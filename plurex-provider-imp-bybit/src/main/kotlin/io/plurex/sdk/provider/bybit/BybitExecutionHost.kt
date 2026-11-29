@@ -354,9 +354,27 @@ class BybitExecutionHost(
   }
 }
 
-/** The provider for Bybit: one host, the exchange itself. */
-class BybitProvider(client: BybitV5ClientApi = BybitV5Client()) : ExecutionHostSource {
+/**
+ * The provider for Bybit: one host, the exchange itself.
+ *
+ * A gateway finds it by its name in `META-INF/services` and makes it with no argument: it then
+ * trades on Bybit's production, with a client of its own that it closes when it is closed. Making
+ * it calls nobody. Given a client, it leaves that client to whoever made it.
+ */
+class BybitProvider
+private constructor(client: BybitV5ClientApi, private val owned: BybitV5Client?) :
+    ExecutionHostSource, AutoCloseable {
+  constructor() : this(BybitV5Client())
+
+  constructor(client: BybitV5ClientApi) : this(client, null)
+
+  private constructor(owned: BybitV5Client) : this(owned, owned)
+
   private val host = BybitExecutionHost(client)
 
   override suspend fun hosts(): List<ExecutionHost> = listOf(host)
+
+  override fun close() {
+    owned?.close()
+  }
 }

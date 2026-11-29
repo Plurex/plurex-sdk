@@ -33,6 +33,10 @@ include("plurex-provider-lib-ws")
 // What providers share that brings ktor's HTTP client with it: a request's signature and how sending one fails.
 include("plurex-provider-lib-http")
 
+// What providers and the gateway share that brings gRPC with it: the contract to and from the model, an
+// error as a gRPC status, and a host reached over the contract.
+include("plurex-provider-lib-grpc")
+
 // The provider for Bybit, from its V5 REST client up.
 include("plurex-provider-imp-bybit")
 

@@ -1,0 +1,93 @@
+package io.plurex.sdk.execution.contract
+
+import com.google.protobuf.Any
+import io.grpc.Status
+import io.grpc.StatusException
+import io.grpc.StatusRuntimeException
+import io.grpc.protobuf.StatusProto
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionError
+import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.hosts.v1.ErrorDetail as ErrorDetailP
+
+// An error as the contract carries it: a gRPC status with an ErrorDetail in its details, and the
+// gRPC status each code comes with as `errors.proto` lists it.
+
+private val GRPC_STATUS_OF: Map<String, Status.Code> =
+    mapOf(
+        ErrorCodes.INVALID_REQUEST to Status.Code.INVALID_ARGUMENT,
+        ErrorCodes.VALIDATION_FAILED to Status.Code.INVALID_ARGUMENT,
+        ErrorCodes.INVALID_CREDENTIAL to Status.Code.UNAUTHENTICATED,
+        ErrorCodes.NOT_SUPPORTED to Status.Code.UNIMPLEMENTED,
+        ErrorCodes.CREDENTIAL_REJECTED to Status.Code.UNAUTHENTICATED,
+        ErrorCodes.ACCESS_DENIED to Status.Code.PERMISSION_DENIED,
+        ErrorCodes.ACCOUNT_SUSPENDED to Status.Code.PERMISSION_DENIED,
+        ErrorCodes.NOT_FOUND to Status.Code.NOT_FOUND,
+        ErrorCodes.ORDER_NOT_FOUND to Status.Code.NOT_FOUND,
+        ErrorCodes.DUPLICATE_CLIENT_ORDER_ID to Status.Code.ALREADY_EXISTS,
+        ErrorCodes.ORDER_ALREADY_CLOSED to Status.Code.FAILED_PRECONDITION,
+        ErrorCodes.INSUFFICIENT_FUNDS to Status.Code.FAILED_PRECONDITION,
+        ErrorCodes.REJECTED to Status.Code.FAILED_PRECONDITION,
+        ErrorCodes.CANCEL_ALL_FAILED to Status.Code.ABORTED,
+        ErrorCodes.RATE_LIMITED to Status.Code.RESOURCE_EXHAUSTED,
+        ErrorCodes.UNAVAILABLE to Status.Code.UNAVAILABLE,
+        ErrorCodes.UPSTREAM_TIMEOUT to Status.Code.DEADLINE_EXCEEDED,
+        ErrorCodes.UPSTREAM_FAILURE to Status.Code.UNKNOWN,
+        ErrorCodes.UNEXPECTED_ERROR to Status.Code.INTERNAL,
+    )
+
+/**
+ * The gRPC status the error code [code] comes with. A code the contract does not list comes with
+ * `UNKNOWN`.
+ */
+fun grpcStatusOf(code: String): Status.Code = GRPC_STATUS_OF[code] ?: Status.Code.UNKNOWN
+
+/** The error as a call fails with it: its gRPC status, with the error itself in the details. */
+fun ExecutionError.toStatusException(): StatusException = toContract().toStatusException()
+
+/** The error as a call fails with it: its gRPC status, with the error itself in the details. */
+fun ErrorDetailP.toStatusException(): StatusException =
+    StatusProto.toStatusException(
+        com.google.rpc.Status.newBuilder()
+            .setCode(grpcStatusOf(code).value())
+            .setMessage(message)
+            .addDetails(Any.pack(this))
+            .build())
+
+fun ExecutionHostException.toStatusException(): StatusException = error.toStatusException()
+
+/**
+ * The error a failed call carries, its code kept as it was sent, whether or not this build knows
+ * it. Null when the status carries none, as one the network raised does.
+ */
+fun Throwable.errorDetail(): ExecutionError? =
+    StatusProto.fromThrowable(this)
+        ?.detailsList
+        ?.firstOrNull { it.`is`(ErrorDetailP::class.java) }
+        ?.unpack(ErrorDetailP::class.java)
+        ?.toModel()
+
+/**
+ * A failed call as a host throws it. A status that carries an error is that error. One that carries
+ * none was raised between here and whoever was called, and is read by its gRPC status: the other
+ * side could not be reached, did not answer in time, or failed.
+ */
+fun StatusException.toExecutionHostException(): ExecutionHostException = failedCall(this, status)
+
+/** As [StatusException.toExecutionHostException], for a call made without coroutines. */
+fun StatusRuntimeException.toExecutionHostException(): ExecutionHostException =
+    failedCall(this, status)
+
+private fun failedCall(thrown: Exception, status: Status): ExecutionHostException {
+  val error =
+      thrown.errorDetail()
+          ?: ExecutionError(
+              when (status.code) {
+                Status.Code.UNAVAILABLE -> ErrorCodes.UNAVAILABLE
+                Status.Code.DEADLINE_EXCEEDED -> ErrorCodes.UPSTREAM_TIMEOUT
+                else -> ErrorCodes.UPSTREAM_FAILURE
+              },
+              "The call failed with ${status.code} and no error",
+          )
+  return ExecutionHostException(error, thrown)
+}

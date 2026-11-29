@@ -1,4 +1,7 @@
-plugins { alias(libs.plugins.kotlin.serialization) }
+plugins {
+  alias(libs.plugins.kotlin.serialization)
+  alias(libs.plugins.shadow)
+}
 
 dependencies {
   api(project(":plurex-provider"))
@@ -31,5 +34,20 @@ tasks.test {
     outputs.upToDateWhen { false }
     outputs.cacheIf { false }
     testLogging { showStandardStreams = true }
+  }
+}
+
+// The plugin: the one jar a user mounts into a gateway. It holds the provider and the libraries
+// it brings, with their service files merged. What the gateway has already is left out, so that
+// ExecutionHost and the model are the gateway's classes: plurex-provider, the Kotlin standard
+// library and kotlinx-coroutines.
+tasks.shadowJar {
+  archiveClassifier = "plugin"
+  mergeServiceFiles()
+  dependencies {
+    exclude(project(":plurex-provider"))
+    exclude(dependency("org.jetbrains.kotlin:.*:.*"))
+    exclude(dependency("org.jetbrains.kotlinx:kotlinx-coroutines-core.*:.*"))
+    exclude(dependency("org.jetbrains:annotations:.*"))
   }
 }

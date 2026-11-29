@@ -7,6 +7,7 @@ plugins {
   alias(libs.plugins.kotlin.serialization) apply false
   alias(libs.plugins.ktfmt) apply false
   alias(libs.plugins.protobuf) apply false
+  alias(libs.plugins.shadow) apply false
 }
 
 val jvmVersion = libs.versions.jvm.get().toInt()

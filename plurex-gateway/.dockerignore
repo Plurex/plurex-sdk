@@ -1,0 +1,3 @@
+# The image is made of the distribution and nothing else.
+*
+!build/install/plurex-gateway

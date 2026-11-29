@@ -1,0 +1,445 @@
+package io.plurex.sdk.gateway
+
+import assertk.assertThat
+import assertk.assertions.contains
+import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
+import assertk.assertions.isNotSameAs
+import assertk.assertions.isNull
+import assertk.assertions.isSameAs
+import assertk.assertions.isTrue
+import io.grpc.ManagedChannel
+import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts
+import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder
+import io.plurex.sdk.conformance.FakeExecutionHost
+import io.plurex.sdk.execution.CredentialType
+import io.plurex.sdk.execution.ExecutionHost
+import io.plurex.sdk.execution.ExecutionHostSource
+import io.plurex.sdk.execution.HostKind
+import io.plurex.sdk.execution.hosts.v1.listHostsRequest
+import io.plurex.sdk.gateway.client.GatewayClient
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.KeyStore
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+import java.util.jar.JarOutputStream
+import kotlin.io.path.copyTo
+import kotlin.io.path.createDirectory
+import kotlin.io.path.name
+import kotlin.io.path.outputStream
+import kotlin.io.path.writeText
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+
+/**
+ * A gateway started as a user starts it, over the plugin jars the providers' builds make: the files
+ * a user mounts. No test here calls an exchange: a provider calls nobody until it is called.
+ */
+class PluginsTest {
+  @TempDir lateinit var directory: Path
+
+  /** The plugin jars the build made, by the provider each is of. */
+  private val built: Map<String, Path> =
+      System.getProperty("plurex.test.plugins")
+          .split(File.pathSeparator)
+          .map(Path::of)
+          .associateBy { jar -> listOf("bybit", "valr").single { it in jar.name } }
+
+  private fun mount(provider: String, at: Path = directory.resolve("$provider.jar")): Path =
+      built.getValue(provider).copyTo(at)
+
+  private fun failureOf(start: () -> Any?): GatewayStartException =
+      runCatching(start).exceptionOrNull() as GatewayStartException
+
+  private fun gather(): Pair<List<Plugin>, GatewayHosts> {
+    val plugins = Plugin.find(directory)
+    return plugins to runBlocking { GatewayHosts.gather(plugins) }
+  }
+
+  @Test
+  fun `the build made a plugin jar for each provider`() {
+    assertThat(built.keys).isEqualTo(setOf("bybit", "valr"))
+    for (jar in built.values) assertThat(jar.name).contains("-plugin.jar")
+  }
+
+  @Test
+  fun `the plugins in the directory add their hosts, as each describes itself`() {
+    mount("bybit")
+    mount("valr")
+    directory.resolve("README.txt").writeText("Not a plugin")
+    directory.resolve(".hidden.jar").writeText("Not a plugin either")
+
+    val (plugins, hosts) = gather()
+    try {
+      assertThat(plugins.map { it.name }).containsExactly(Plugin.OWN, "bybit.jar", "valr.jar")
+      assertThat(plugins.first().sources).isEmpty()
+      assertThat(hosts.all.map { it.described.id to it.plugin })
+          .containsExactly("bybit" to "bybit.jar", "valr" to "valr.jar")
+      for (host in hosts.all) {
+        assertThat(host.described.kind).isEqualTo(HostKind.Exchange)
+        assertThat(host.described.supportedCredentialTypes).containsExactly(CredentialType.API_KEY)
+        assertThat(host.execution.host).isEqualTo(host.described)
+      }
+      val bybit = hosts["bybit"]!!.described.capabilities
+      val valr = hosts["valr"]!!.described.capabilities
+      assertThat(bybit.supportsSubscribeToOrders && valr.supportsSubscribeToOrders).isTrue()
+      assertThat(bybit.supportsSubscribeToTransactions).isFalse()
+      assertThat(valr.supportsSubscribeToTransactions).isTrue()
+      assertThat(bybit.supportsSetMarketPositionMode).isTrue()
+      assertThat(valr.supportsSetMarketPositionMode).isFalse()
+      assertThat(hosts["bybit-paper"]).isNull()
+    } finally {
+      plugins.forEach { it.close() }
+    }
+  }
+
+  @Test
+  fun `a plugin's host is the gateway's ExecutionHost, and its libraries are its own`() {
+    mount("bybit")
+    mount("valr")
+
+    val (plugins, hosts) = gather()
+    try {
+      val own = Gateway::class.java.classLoader
+      val bybit = hosts["bybit"]!!.execution
+      val valr = hosts["valr"]!!.execution
+      val loaders = listOf(bybit, valr).map { it.javaClass.classLoader }
+      // Each plugin is loaded apart, from the gateway and from the other.
+      assertThat(loaders[0]).isNotSameAs(own)
+      assertThat(loaders[1]).isNotSameAs(own)
+      assertThat(loaders[0]).isNotSameAs(loaders[1])
+      for ((host, loader) in listOf(bybit, valr).zip(loaders)) {
+        // What a plugin is written against is the gateway's own class, though the jar is there.
+        assertThat(host).isInstanceOf(ExecutionHost::class)
+        for (shared in
+            listOf(
+                ExecutionHost::class.java.name,
+                ExecutionHostSource::class.java.name,
+                "kotlin.Unit",
+                "kotlinx.coroutines.flow.Flow")) {
+          assertThat(loader.loadClass(shared), name = shared).isSameAs(own.loadClass(shared))
+        }
+        // What a plugin brings, the gateway does not have.
+        val brought = "io.ktor.client.HttpClient"
+        assertThat(loader.loadClass(brought).classLoader).isSameAs(loader)
+        assertThat(runCatching { own.loadClass(brought) }.exceptionOrNull())
+            .isNotNull()
+            .isInstanceOf(ClassNotFoundException::class)
+      }
+      // And one plugin's is not the other's.
+      assertThat(loaders[0].loadClass("okhttp3.OkHttpClient"))
+          .isNotSameAs(loaders[1].loadClass("okhttp3.OkHttpClient"))
+      assertThat(runCatching { own.loadClass(bybit.javaClass.name) }.exceptionOrNull()).isNotNull()
+    } finally {
+      plugins.forEach { it.close() }
+    }
+  }
+
+  @Test
+  fun `a plugin jar does not hold what the gateway provides`() {
+    for (jar in built.values) {
+      java.util.jar.JarFile(jar.toFile()).use { file ->
+        val entries = file.entries().toList().map { it.name }
+        assertThat(entries.filter { it.startsWith("io/plurex/sdk/execution/") }, name = jar.name)
+            .isEmpty()
+        assertThat(entries.filter { it.startsWith("kotlin/") }, name = jar.name).isEmpty()
+        assertThat(entries.filter { it.startsWith("kotlinx/coroutines/flow/") }, name = jar.name)
+            .isEmpty()
+        assertThat(entries, name = jar.name)
+            .contains("META-INF/services/io.plurex.sdk.execution.ExecutionHostSource")
+        // ktor finds its engine through a service file, which is merged in from the engine's jar.
+        assertThat(entries, name = jar.name)
+            .contains("META-INF/services/io.ktor.client.HttpClientEngineContainer")
+      }
+    }
+  }
+
+  @Test
+  fun `a plugin can be a directory of jars`() {
+    mount("valr", directory.resolve("valr").createDirectory().resolve("provider.jar"))
+
+    val (plugins, hosts) = gather()
+    try {
+      assertThat(hosts.all.map { it.described.id to it.plugin }).containsExactly("valr" to "valr")
+    } finally {
+      plugins.forEach { it.close() }
+    }
+  }
+
+  @Test
+  fun `two hosts with one ID stop the gateway, which names both plugins`() {
+    mount("bybit", directory.resolve("first.jar"))
+    mount("bybit", directory.resolve("second.jar"))
+    mount("valr")
+
+    val failure = failureOf { startGateway(GatewaySettings(port = 0, plugins = directory), {}, {}) }
+
+    assertThat(failure.message!!).contains("first.jar")
+    assertThat(failure.message!!).contains("second.jar")
+    assertThat(failure.message!!).contains("bybit")
+  }
+
+  @Test
+  fun `a jar that names no source stops the gateway, which names it`() {
+    mount("bybit")
+    JarOutputStream(directory.resolve("empty.jar").outputStream()).close()
+
+    val failure = failureOf { startGateway(GatewaySettings(port = 0, plugins = directory), {}, {}) }
+
+    assertThat(failure.message!!).contains("empty.jar")
+  }
+
+  @Test
+  fun `a file that is no jar, and a directory with none, stop the gateway, named`() {
+    directory.resolve("broken.jar").writeText("This is not a jar")
+    assertThat(failureOf { Plugin.find(directory) }.message!!).contains("broken.jar")
+
+    Files.delete(directory.resolve("broken.jar"))
+    directory.resolve("nothing-here").createDirectory()
+    assertThat(failureOf { Plugin.find(directory) }.message!!).contains("nothing-here")
+  }
+
+  @Test
+  fun `a plugin that cannot list its hosts stops the gateway, which names it`() {
+    val failing =
+        object : ExecutionHostSource {
+          override suspend fun hosts(): List<ExecutionHost> = error("Nobody answered")
+        }
+    val closed = mutableListOf<String>()
+    val closing =
+        object : ExecutionHostSource, AutoCloseable {
+          override suspend fun hosts(): List<ExecutionHost> = listOf(FakeExecutionHost())
+
+          override fun close() {
+            closed += "closed"
+          }
+        }
+    val plugins = listOf(Plugin("good.jar", listOf(closing)), Plugin("bad.jar", listOf(failing)))
+
+    val failure = failureOf { runBlocking { GatewayHosts.gather(plugins) } }
+
+    assertThat(failure.message!!).contains("bad.jar")
+    plugins.forEach { it.close() }
+    assertThat(closed).containsExactly("closed")
+  }
+
+  @Test
+  fun `a host described as the contract cannot carry it stops the gateway, named`() {
+    val takesNothing = ScriptedHost("takes-nothing", takes = emptyList())
+
+    val failure = failureOf {
+      runBlocking {
+        GatewayHosts.gather(listOf(Plugin("odd.jar", listOf(FixedSource(listOf(takesNothing))))))
+      }
+    }
+
+    assertThat(failure.message!!).contains("odd.jar")
+    assertThat(failure.message!!).contains("takes-nothing")
+  }
+
+  @Test
+  fun `a gateway with no host does not start`() {
+    val missing = directory.resolve("not-there")
+    assertThat(Plugin.find(missing).map { it.name }).containsExactly(Plugin.OWN)
+
+    val failure = failureOf { startGateway(GatewaySettings(port = 0, plugins = missing), {}, {}) }
+
+    assertThat(failure.message!!).contains(missing.toString())
+  }
+
+  // The gateway as it is run.
+
+  private fun hostsOf(channel: ManagedChannel): List<String> =
+      try {
+        runBlocking {
+          GatewayClient(channel).hosts.listHosts(listHostsRequest {}).itemsList.map { it.id }
+        }
+      } finally {
+        channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS)
+      }
+
+  @Test
+  fun `a gateway serves its plugins' hosts on the loopback address, in plaintext, until closed`() {
+    mount("bybit")
+    mount("valr")
+    val said = mutableListOf<String>()
+    val warned = mutableListOf<String>()
+    val settings = GatewaySettings(port = 0, plugins = directory)
+
+    val running = startGateway(settings, said::add, warned::add)
+    try {
+      assertThat(running.hosts.all.map { it.described.id }).containsExactly("bybit", "valr")
+      assertThat(
+              hostsOf(
+                  NettyChannelBuilder.forAddress("127.0.0.1", running.port).usePlaintext().build()))
+          .containsExactly("bybit", "valr")
+      assertThat(isServing(settings, running.port)).isTrue()
+      assertThat(said)
+          .containsExactly(
+              "Hosts from bybit.jar: bybit",
+              "Hosts from valr.jar: valr",
+              "The gateway serves 2 host(s) on 127.0.0.1:${running.port}, in plaintext")
+      assertThat(warned).isEmpty()
+    } finally {
+      running.close(1, TimeUnit.SECONDS)
+    }
+    assertThat(isServing(settings, running.port)).isFalse()
+    assertThat(said.takeLast(2))
+        .containsExactly("The gateway is stopping", "The gateway has stopped")
+  }
+
+  @Test
+  fun `bound in plaintext to more than this machine, a gateway says so`() {
+    mount("valr")
+    val warned = mutableListOf<String>()
+    val settings = GatewaySettings(port = 0, address = "0.0.0.0", plugins = directory)
+
+    val running = startGateway(settings, {}, warned::add)
+    try {
+      assertThat(warned.size).isEqualTo(1)
+      assertThat(isServing(settings, running.port)).isTrue()
+    } finally {
+      running.close(1, TimeUnit.SECONDS)
+    }
+  }
+
+  @Test
+  fun `given a certificate chain and its key, a gateway serves TLS and no plaintext`() {
+    mount("valr")
+    val (chain, key) = selfSigned("gateway.test")
+    val warned = mutableListOf<String>()
+    val settings =
+        GatewaySettings(
+            port = 0,
+            address = "0.0.0.0",
+            plugins = directory,
+            tlsCertChain = chain,
+            tlsPrivateKey = key)
+
+    val running = startGateway(settings, {}, warned::add)
+    try {
+      val trusting =
+          NettyChannelBuilder.forAddress("127.0.0.1", running.port)
+              .sslContext(GrpcSslContexts.forClient().trustManager(chain.toFile()).build())
+              .overrideAuthority("gateway.test")
+              .build()
+      assertThat(hostsOf(trusting)).containsExactly("valr")
+      val plaintext =
+          NettyChannelBuilder.forAddress("127.0.0.1", running.port).usePlaintext().build()
+      assertThat(runCatching { hostsOf(plaintext) }.exceptionOrNull()).isNotNull()
+      // The health check is made from the machine itself, whatever name the certificate is for.
+      assertThat(isServing(settings, running.port)).isTrue()
+      assertThat(warned).isEmpty()
+    } finally {
+      running.close(1, TimeUnit.SECONDS)
+    }
+  }
+
+  /** A certificate for [name] and its key, as PEM files, made with the JDK's keytool. */
+  private fun selfSigned(name: String): Pair<Path, Path> {
+    val store = directory.resolve("../store-${System.nanoTime()}.p12").normalize()
+    val password = "changeit"
+    val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
+    val made =
+        ProcessBuilder(
+                keytool,
+                "-genkeypair",
+                "-alias",
+                "gateway",
+                "-keyalg",
+                "RSA",
+                "-keysize",
+                "2048",
+                "-dname",
+                "CN=$name",
+                "-ext",
+                "san=dns:$name",
+                "-validity",
+                "2",
+                "-storetype",
+                "PKCS12",
+                "-keystore",
+                store.toString(),
+                "-storepass",
+                password,
+                "-keypass",
+                password)
+            .redirectErrorStream(true)
+            .start()
+    made.inputStream.readAllBytes()
+    check(made.waitFor() == 0) { "keytool made no certificate" }
+    val keys = KeyStore.getInstance("PKCS12")
+    Files.newInputStream(store).use { keys.load(it, password.toCharArray()) }
+    Files.delete(store)
+    fun pem(what: String, der: ByteArray): String {
+      val body = Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(der)
+      return "-----BEGIN $what-----\n$body\n-----END $what-----\n"
+    }
+    val chain = store.resolveSibling("chain-${System.nanoTime()}.pem")
+    val key = store.resolveSibling("key-${System.nanoTime()}.pem")
+    chain.writeText(pem("CERTIFICATE", keys.getCertificate("gateway").encoded))
+    key.writeText(pem("PRIVATE KEY", keys.getKey("gateway", password.toCharArray()).encoded))
+    return chain to key
+  }
+
+  // The settings.
+
+  @Test
+  fun `nothing set is the loopback address, port 7070, plaintext and the plugins in slash plugins`() {
+    assertThat(GatewaySettings.from { null })
+        .isEqualTo(
+            GatewaySettings(
+                port = 7070,
+                address = "127.0.0.1",
+                plugins = Path.of("/plugins"),
+                tlsCertChain = null,
+                tlsPrivateKey = null))
+    assertThat(GatewaySettings.from { "" }).isEqualTo(GatewaySettings())
+    assertThat(GatewaySettings().tls).isFalse()
+  }
+
+  @Test
+  fun `each setting is read from its variable`() {
+    val env =
+        mapOf(
+            "PLUREX_GATEWAY_PORT" to "7443",
+            "PLUREX_GATEWAY_ADDRESS" to "0.0.0.0",
+            "PLUREX_GATEWAY_PLUGINS" to "/opt/plugins",
+            "PLUREX_GATEWAY_TLS_CERT_CHAIN" to "/tls/chain.pem",
+            "PLUREX_GATEWAY_TLS_PRIVATE_KEY" to "/tls/key.pem",
+        )
+
+    val settings = GatewaySettings.from(env::get)
+
+    assertThat(settings)
+        .isEqualTo(
+            GatewaySettings(
+                7443,
+                "0.0.0.0",
+                Path.of("/opt/plugins"),
+                Path.of("/tls/chain.pem"),
+                Path.of("/tls/key.pem")))
+    assertThat(settings.tls).isTrue()
+  }
+
+  @Test
+  fun `a port that is none, and half of TLS, are refused`() {
+    for (port in listOf("seventy", "70000", "-1")) {
+      assertThat(
+              failureOf { GatewaySettings.from { name -> port.takeIf { name.endsWith("PORT") } } })
+          .isInstanceOf(GatewayStartException::class)
+    }
+    for (half in listOf("PLUREX_GATEWAY_TLS_CERT_CHAIN", "PLUREX_GATEWAY_TLS_PRIVATE_KEY")) {
+      assertThat(
+              failureOf { GatewaySettings.from { name -> "/tls/it.pem".takeIf { name == half } } })
+          .isInstanceOf(GatewayStartException::class)
+    }
+  }
+}

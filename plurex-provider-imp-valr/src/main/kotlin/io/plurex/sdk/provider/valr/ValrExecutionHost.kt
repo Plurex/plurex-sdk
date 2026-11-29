@@ -350,9 +350,26 @@ class ValrExecutionHost(
 /** What a call the host does not serve is refused with. */
 private fun notSupported(why: String): Nothing = throw valrError(ErrorCodes.NOT_SUPPORTED, why)
 
-/** The provider for VALR: one host, the exchange itself. */
-class ValrProvider(client: ValrClientApi = ValrClient()) : ExecutionHostSource {
+/**
+ * The provider for VALR: one host, the exchange itself.
+ *
+ * A gateway finds it by its name in `META-INF/services` and makes it with no argument: it then
+ * trades on VALR's production, with a client of its own that it closes when it is closed. Making it
+ * calls nobody. Given a client, it leaves that client to whoever made it.
+ */
+class ValrProvider private constructor(client: ValrClientApi, private val owned: ValrClient?) :
+    ExecutionHostSource, AutoCloseable {
+  constructor() : this(ValrClient())
+
+  constructor(client: ValrClientApi) : this(client, null)
+
+  private constructor(owned: ValrClient) : this(owned, owned)
+
   private val host = ValrExecutionHost(client)
 
   override suspend fun hosts(): List<ExecutionHost> = listOf(host)
+
+  override fun close() {
+    owned?.close()
+  }
 }
