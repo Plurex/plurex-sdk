@@ -5,14 +5,17 @@ package io.plurex.sdk.provider.bybit.client
 import io.ktor.client.*
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.*
+import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.NativeFeedSignal
 import io.plurex.sdk.provider.bybit.toInstrument
 import io.plurex.sdk.provider.lib.json.*
+import io.plurex.sdk.provider.lib.ws.privateStream
 import java.math.BigDecimal
 import java.security.InvalidKeyException
 import java.security.NoSuchAlgorithmException
@@ -23,6 +26,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -54,6 +58,7 @@ class BybitV5Client(
           ?: HttpClient(OkHttp) {
             expectSuccess = false
             engine { config { retryOnConnectionFailure(false) } }
+            install(WebSockets)
             install(HttpTimeout) {
               requestTimeoutMillis = timeoutMillis
               connectTimeoutMillis = timeoutMillis
@@ -409,6 +414,13 @@ class BybitV5Client(
         .check()
         .list
   }
+
+  override fun subscribeToAccount(
+      credentials: Credential.ApiKey
+  ): Flow<NativeFeedSignal<BybitV5AccountSubMessage>> =
+      client.privateStream(
+          url = "wss://${env.streamBaseHost}/v5/private",
+          protocol = BybitV5PrivateStream(credentials, json))
 
   /** A read that times out is made again, signed afresh, up to three times. */
   private suspend fun signedGet(

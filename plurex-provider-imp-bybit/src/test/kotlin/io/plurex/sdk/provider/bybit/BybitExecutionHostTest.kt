@@ -36,20 +36,29 @@ import io.plurex.sdk.execution.ListFillsCapabilities
 import io.plurex.sdk.execution.ListOpenOrdersCapabilities
 import io.plurex.sdk.execution.MarketCatalogue
 import io.plurex.sdk.execution.MarketLeverageSetting
+import io.plurex.sdk.execution.MarketPositionModeSpec
+import io.plurex.sdk.execution.MarketSettingEffectScope
+import io.plurex.sdk.execution.MarketSettingSpecs
 import io.plurex.sdk.execution.MarketState
 import io.plurex.sdk.execution.MarketsQuery
+import io.plurex.sdk.execution.NativeFeedSignal
 import io.plurex.sdk.execution.NewOrder
+import io.plurex.sdk.execution.Order
 import io.plurex.sdk.execution.OrderIdentifier
 import io.plurex.sdk.execution.OrderIdentifiers
 import io.plurex.sdk.execution.OrderSide
 import io.plurex.sdk.execution.OrderState
+import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.OrdersScope
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.SubmitOrderCapabilities
+import io.plurex.sdk.execution.TransactionType
 import io.plurex.sdk.provider.bybit.client.*
 import io.plurex.sdk.provider.bybit.host.markets.BybitMarkets
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
@@ -109,9 +118,8 @@ class BybitExecutionHostTest {
           ?.code
 
   @Test
-  fun `the host says what it is, and declares its orders and fills and nothing it does not do yet`() {
+  fun `the host says what it is, and declares everything but a transaction stream`() {
     val host = testObj.host
-    val not = CursorQueryCapability.NOT_SUPPORTED
     val newestFirst = CursorQueryCapability(true, CursorResultOrdering.REVERSE_CHRONOLOGICAL)
 
     assertThat(host.id).isEqualTo(BYBIT_ID)
@@ -137,19 +145,43 @@ class BybitExecutionHostTest {
                         newestFirst,
                         newestFirst),
                 listFills = ListFillsCapabilities(newestFirst, newestFirst, newestFirst),
-                listTransactions = not,
+                listTransactions = newestFirst,
                 submitOrder = SubmitOrderCapabilities(supportsClientOrderId = true),
                 cancelOrder = CancelOrderCapabilities(true, true),
                 cancelOrders = CancelOrdersCapabilities(true, true, true),
                 cancelAllOrders = CancelAllOrdersCapabilities(true, true),
-                supportsGetMarketLeverage = false,
-                supportsSetMarketLeverage = false,
-                supportsGetMarketPositionMode = false,
-                supportsSetMarketPositionMode = false,
-                supportsSubscribeToOrders = false,
+                supportsGetMarketLeverage = true,
+                supportsSetMarketLeverage = true,
+                supportsGetMarketPositionMode = true,
+                supportsSetMarketPositionMode = true,
+                supportsSubscribeToOrders = true,
                 supportsSubscribeToTransactions = false,
-                supportedTransactionTypes = emptyList(),
+                supportedTransactionTypes = TransactionType.entries,
             ))
+  }
+
+  @Test
+  fun `a market has a setting exactly where the host can serve it`() {
+    val markets = runBlocking { testObj.listEvery { testObj.listMarkets(cursor = it) } }
+    val specs = markets.associate { it.instrument to it.settingSpecs }
+    val market = MarketSettingEffectScope.MARKET
+
+    // Spot has neither setting; every contract has leverage that is read and set.
+    assertThat(specs.getValue(btcSpot)).isEqualTo(MarketSettingSpecs())
+    for (contract in listOf(btcPerp, btcUsdcPerp, btcPerpInv)) {
+      val leverage = specs.getValue(contract).leverage!!
+      assertThat(leverage.supportsGet to leverage.setEffectScope).isEqualTo(true to market)
+      assertThat(specs.getValue(contract).positionMode!!.supportsGet).isEqualTo(true)
+    }
+    // Only the USDT perpetuals hold both sides, so only theirs is a mode that can be set.
+    assertThat(specs.getValue(btcPerp).positionMode)
+        .isEqualTo(
+            MarketPositionModeSpec(
+                listOf(PositionMode.NETTING, PositionMode.HEDGING), true, market))
+    for (oneWay in listOf(btcUsdcPerp, btcPerpInv)) {
+      assertThat(specs.getValue(oneWay).positionMode)
+          .isEqualTo(MarketPositionModeSpec(listOf(PositionMode.NETTING), true, null))
+    }
   }
 
   @Test
@@ -233,6 +265,13 @@ class BybitExecutionHostTest {
               { testObj.cancelOrder(credential, byId) },
               { testObj.cancelOrders(credential, OrderIdentifiers.ByIds(listOf(byId.orderId))) },
               { testObj.cancelAllOrders(credential) },
+              { testObj.listTransactions(credential) },
+              { testObj.getMarketLeverage(credential, btcPerp) },
+              { testObj.getMarketPositionMode(credential, btcPerp) },
+              { testObj.setMarketLeverage(credential, btcPerp, BigDecimal.TEN) },
+              { testObj.setMarketPositionMode(credential, btcPerp, PositionMode.HEDGING) },
+              { testObj.subscribeToOrders(credential) },
+              { testObj.subscribeToTransactions(credential) },
           )
       for (call in calls) assertThat(codeOf(call)).isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
     }
@@ -250,21 +289,43 @@ class BybitExecutionHostTest {
   }
 
   @Test
-  fun `every call that is not implemented yet is refused as not supported`() {
-    val calls =
-        listOf<suspend () -> Any?>(
-            { testObj.listTransactions(account) },
-            { testObj.getMarketLeverage(account, btcPerp) },
-            { testObj.getMarketPositionMode(account, btcPerp) },
-            { testObj.setMarketLeverage(account, btcPerp, BigDecimal.TEN) },
-            { testObj.setMarketPositionMode(account, btcPerp, PositionMode.HEDGING) },
-            { testObj.subscribeToOrders(account) },
-            { testObj.subscribeToTransactions(account) },
-        )
-
-    for (call in calls) assertThat(codeOf(call)).isEqualTo(ErrorCodes.NOT_SUPPORTED)
+  fun `the transaction stream, which Bybit has no feed for, is refused as not supported`() {
+    assertThat(codeOf { testObj.subscribeToTransactions(account) })
+        .isEqualTo(ErrorCodes.NOT_SUPPORTED)
     assertThat(client.calls).isEmpty()
   }
+
+  @Test
+  fun `settings, transactions and the order stream are served through the host`() {
+    client.transactionLog =
+        listOf(
+            BybitV5TransactionLogEntry(
+                id = "deposit-1",
+                transactionTime = System.currentTimeMillis().toString(),
+                type = "DEPOSIT",
+                currency = "USDT",
+                change = BigDecimal("25")))
+    client.accountFeed = { flowOf(NativeFeedSignal.Live) }
+    runBlocking {
+      assertThat(testObj.getMarketLeverage(account, btcPerp))
+          .isEqualTo(MarketLeverageSetting.Enabled(BigDecimal("10")))
+      assertThat(testObj.getMarketPositionMode(account, btcPerp)).isEqualTo(PositionMode.HEDGING)
+      assertThat(testObj.setMarketLeverage(account, btcPerp, BigDecimal("5")))
+          .isEqualTo(MarketLeverageSetting.Enabled(BigDecimal("5")))
+      assertThat(testObj.setMarketPositionMode(account, btcPerp, PositionMode.NETTING))
+          .isEqualTo(PositionMode.NETTING)
+
+      val transaction = testObj.listTransactions(account).items.single()
+      assertThat(transaction.id).isEqualTo("deposit-1")
+      assertThat(transaction.type).isEqualTo(TransactionType.DEPOSIT)
+
+      val resting = testObj.submitOrder(account, order)
+      assertThat(testObj.subscribeToOrders(account).first())
+          .isEqualTo(OrderStreamMessage.Reset(listOf(testObj.getOrder(account, byIdOf(resting)))))
+    }
+  }
+
+  private fun byIdOf(order: Order) = OrderIdentifier.ById(order.id)
 
   @Test
   fun `an order is submitted, read, listed and cancelled through the host`() {

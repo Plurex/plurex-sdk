@@ -3,14 +3,21 @@ package io.plurex.sdk.provider.bybit
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.NativeFeedSignal
 import io.plurex.sdk.provider.bybit.client.*
 import java.math.BigDecimal
+import kotlin.time.Duration.Companion.days
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 
 /**
  * Bybit's client with no Bybit behind it. It answers the reads the markets and the portfolio make
  * with what a test sets, and holds orders as a small Bybit would: an order placed is held, found,
  * listed and cancelled, and an order it does not hold, or holds closed, is refused with the code
- * Bybit refuses it with. It counts the calls it gets, and has no answer for anything else.
+ * Bybit refuses it with. It keeps the settings it is asked to make, serves a transaction log in
+ * windows as Bybit does, and has for a private stream whatever feed a test gives it. It counts the
+ * calls it gets, and has no answer for anything else.
  */
 class FakeBybitV5Client : BybitV5ClientApi {
   var instruments: Map<BybitProductType, List<BybitInstrument>> = emptyMap()
@@ -60,6 +67,19 @@ class FakeBybitV5Client : BybitV5ClientApi {
 
   /** The windows the histories were asked for, as category, start and end. */
   val historyWindows = mutableListOf<Triple<BybitProductType, Long?, Long?>>()
+
+  /** The settings asked for, whether or not they were then refused. */
+  val leverageSets = mutableListOf<BybitLeverageSet>()
+  val positionModeSets = mutableListOf<PositionModeSet>()
+
+  /** The rows of the transaction log, in any order, and the most of them a page holds. */
+  var transactionLog: List<BybitV5TransactionLogEntry> = emptyList()
+  var transactionLogPageSize = 50
+
+  /** What the private stream of an account delivers, from when it is collected. */
+  var accountFeed: () -> Flow<NativeFeedSignal<BybitV5AccountSubMessage>> = {
+    error("No account feed was set")
+  }
 
   /** The orders held that are still working. */
   fun working(): List<BybitV5Order> = orders.filter { it.isOpen() }
@@ -350,15 +370,20 @@ class FakeBybitV5Client : BybitV5ClientApi {
 
   private fun unused(call: String): Nothing = error("$call is not faked")
 
-  override suspend fun setPositionMode(credentials: Credential.ApiKey, set: PositionModeSet) =
-      unused("setPositionMode")
+  override suspend fun setPositionMode(credentials: Credential.ApiKey, set: PositionModeSet) {
+    positionModeSets += set
+    called("setPositionMode", credentials, set)
+  }
 
-  override suspend fun setLeverage(credentials: Credential.ApiKey, set: BybitLeverageSet) =
-      unused("setLeverage")
+  override suspend fun setLeverage(credentials: Credential.ApiKey, set: BybitLeverageSet) {
+    leverageSets += set
+    called("setLeverage", credentials, set)
+  }
 
-  override suspend fun getApiKeyInformation(credentials: Credential.ApiKey) =
-      unused("getApiKeyInformation")
-
+  /**
+   * As the live endpoint serves its log: newest first, both ends of a window inclusive, at most 7
+   * days a request, and a cursor on every page that has a row, the last one included.
+   */
   override suspend fun getTransactionLog(
       credentials: Credential.ApiKey,
       category: BybitProductType?,
@@ -369,7 +394,30 @@ class FakeBybitV5Client : BybitV5ClientApi {
       endTime: Long?,
       limit: Int,
       cursor: String?,
-  ) = unused("getTransactionLog")
+  ): BybitListResult<BybitV5TransactionLogEntry> {
+    called("getTransactionLog", credentials, cursor)
+    val start = checkNotNull(startTime) { "The log is asked for by window" }
+    val end = checkNotNull(endTime) { "The log is asked for by window" }
+    check(end - start <= 7.days.inWholeMilliseconds) { "A window of more than 7 days" }
+    val from = cursor?.toInt() ?: 0
+    val page =
+        transactionLog
+            .filter { it.transactionTime.toLong() in start..end }
+            .sortedByDescending { it.transactionTime.toLong() }
+            .drop(from)
+            .take(minOf(limit, transactionLogPageSize))
+    return BybitListResult(page, "${from + page.size}".takeIf { page.isNotEmpty() })
+  }
+
+  override fun subscribeToAccount(
+      credentials: Credential.ApiKey
+  ): Flow<NativeFeedSignal<BybitV5AccountSubMessage>> = flow {
+    called("subscribeToAccount", credentials)
+    emitAll(accountFeed())
+  }
+
+  override suspend fun getApiKeyInformation(credentials: Credential.ApiKey) =
+      unused("getApiKeyInformation")
 
   override suspend fun getCoinsBalance(
       credentials: Credential.ApiKey,

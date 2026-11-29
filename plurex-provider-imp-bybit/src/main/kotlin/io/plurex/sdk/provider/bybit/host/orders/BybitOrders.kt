@@ -46,35 +46,30 @@ import io.plurex.sdk.provider.bybit.client.BybitV5TimeInForce
 import io.plurex.sdk.provider.bybit.client.BybitV5TriggerBy
 import io.plurex.sdk.provider.bybit.client.bybitError
 import io.plurex.sdk.provider.bybit.client.bybitRetCodeError
-import io.plurex.sdk.provider.bybit.client.derivativeSymbolsToInstrumentsCovering
-import io.plurex.sdk.provider.bybit.client.derivativeSymbolsToInstrumentsDescribed
-import io.plurex.sdk.provider.bybit.client.symbolsToInstrumentsCovering
-import io.plurex.sdk.provider.bybit.client.symbolsToInstrumentsDescribed
+import io.plurex.sdk.provider.bybit.client.instrumentsCovering
+import io.plurex.sdk.provider.bybit.client.instrumentsDescribed
+import io.plurex.sdk.provider.bybit.host.HISTORY_RETENTION
+import io.plurex.sdk.provider.bybit.host.HISTORY_WINDOW
+import io.plurex.sdk.provider.bybit.host.decodeCursor
+import io.plurex.sdk.provider.bybit.host.encodeCursor
+import io.plurex.sdk.provider.bybit.host.notACursor
+import io.plurex.sdk.provider.bybit.host.waitingOutRateLimit
+import io.plurex.sdk.provider.bybit.host.walkWindows
 import io.plurex.sdk.provider.bybit.toBybitSymbol
 import java.math.BigDecimal
-import java.util.Base64
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 
 private const val OPEN_ORDER_PAGE_SIZE = 50
 private const val FILL_PAGE_SIZE = 100
 private const val BATCH_CANCEL_SIZE = 10
 private const val CLOSED_ORDER_PAGE_SIZE = 50
 private const val MAX_PAGES_PER_INSTANT = 20
-private const val MAX_WINDOWS_PER_PAGE = 8
-private val HISTORY_WINDOW = 7.days
-private val HISTORY_RETENTION = 728.days
-private const val RATE_LIMIT_RETRIES = 3
-private val RATE_LIMIT_WAIT = 1.seconds
 
 /** How long a new order is given to appear among the open orders before it is looked up alone. */
 private val OPEN_ORDER_SETTLE = 300.milliseconds
@@ -202,8 +197,8 @@ class BybitOrders(
   ): Page<Order> {
     val instrument = (query.scope as? OrdersScope.ByInstrument)?.instrument
     val categories = instrument?.let { listOf(it.category()) } ?: EVERY_CATEGORY
-    var position =
-        cursor?.toHistoryCursor()
+    val start =
+        cursor?.decodeCursor<HistoryCursor>()
             ?: run {
               val now = clock.now()
               val before = (query.bound as? TimeBound.Before)?.before
@@ -214,12 +209,9 @@ class BybitOrders(
               if (lower > upper) return Page(emptyList())
               HistoryCursor(lower = lower, upper = upper)
             }
-    repeat(MAX_WINDOWS_PER_PAGE) {
-      val (orders, next) = closedOrderWindow(credential, instrument, categories, position)
-      if (orders.isNotEmpty() || next == null) return Page(orders, next?.encode())
-      position = next
+    return walkWindows(start, { it.encodeCursor() }) { position ->
+      closedOrderWindow(credential, instrument, categories, position)
     }
-    return Page(emptyList(), position.encode())
   }
 
   private suspend fun closedOrderWindow(
@@ -312,7 +304,7 @@ class BybitOrders(
             listFillsWindowed(credential, EVERY_CATEGORY, symbol = null, cursor) {
                 category,
                 executions ->
-              val instruments = instrumentsDescribed(category, executions.map { it.symbol })
+              val instruments = client.instrumentsDescribed(category, executions.map { it.symbol })
               executions.mapNotNull { execution ->
                 instruments[execution.symbol]?.let { execution.toFill(it) }
               }
@@ -333,19 +325,16 @@ class BybitOrders(
       cursor: String?,
       toFills: suspend (BybitProductType, List<BybitV5Execution>) -> List<Fill>,
   ): Page<Fill> {
-    var position =
-        cursor?.toHistoryCursor()
+    val start =
+        cursor?.decodeCursor<HistoryCursor>()
             ?: clock.now().let { now ->
               HistoryCursor(
                   lower = (now - HISTORY_RETENTION).toEpochMilliseconds(),
                   upper = now.toEpochMilliseconds())
             }
-    repeat(MAX_WINDOWS_PER_PAGE) {
-      val (fills, next) = fillWindow(credential, categories, symbol, position, toFills)
-      if (fills.isNotEmpty() || next == null) return Page(fills, next?.encode())
-      position = next
+    return walkWindows(start, { it.encodeCursor() }) { position ->
+      fillWindow(credential, categories, symbol, position, toFills)
     }
-    return Page(emptyList(), position.encode())
   }
 
   private suspend fun fillWindow(
@@ -748,7 +737,7 @@ class BybitOrders(
                   .firstOrNull()
       if (order != null) {
         return order.toOrder(
-            instrumentsCovering(category, listOf(order.symbol)).getValue(order.symbol))
+            client.instrumentsCovering(category, listOf(order.symbol)).getValue(order.symbol))
       }
     }
     return null
@@ -815,36 +804,14 @@ class BybitOrders(
   }
 
   private suspend fun List<BybitV5Order>.toOrders(category: BybitProductType): List<Order> {
-    val instruments = instrumentsCovering(category, map { it.symbol })
+    val instruments = client.instrumentsCovering(category, map { it.symbol })
     return map { it.toOrder(instruments.getValue(it.symbol)) }
   }
 
   private suspend fun List<BybitV5Order>.toHistoryOrders(category: BybitProductType): List<Order> {
-    val instruments = instrumentsDescribed(category, map { it.symbol })
+    val instruments = client.instrumentsDescribed(category, map { it.symbol })
     return mapNotNull { order -> instruments[order.symbol]?.let { order.toOrder(it) } }
   }
-
-  /**
-   * Responses to a derivatives query without a symbol, and orderLinkId lookups, mix linear and
-   * inverse items under the queried category, so derivatives symbols resolve across both catalogs.
-   */
-  private suspend fun instrumentsCovering(
-      category: BybitProductType,
-      symbols: Collection<String>,
-  ): Map<String, Instrument> =
-      if (category == BybitProductType.spot) client.symbolsToInstrumentsCovering(category, symbols)
-      else client.derivativeSymbolsToInstrumentsCovering(symbols)
-
-  /**
-   * As [instrumentsCovering] for history, where a market Bybit describes nowhere costs its items
-   * and never the page: an order and a fill cannot be without an instrument.
-   */
-  private suspend fun instrumentsDescribed(
-      category: BybitProductType,
-      symbols: Collection<String>,
-  ): Map<String, Instrument> =
-      if (category == BybitProductType.spot) client.symbolsToInstrumentsDescribed(category, symbols)
-      else client.derivativeSymbolsToInstrumentsDescribed(symbols)
 }
 
 /** One order of a batch cancel: as it was named, as it is read, and as Bybit is asked. */
@@ -869,24 +836,7 @@ private data class HistoryCursor(
     val lower: Long,
     val upper: Long,
     val seen: List<String> = emptyList(),
-) {
-  fun encode(): String =
-      Base64.getUrlEncoder()
-          .withoutPadding()
-          .encodeToString(Json.encodeToString(this).toByteArray(Charsets.UTF_8))
-}
-
-private fun String.toHistoryCursor(): HistoryCursor =
-    try {
-      Json.decodeFromString(String(Base64.getUrlDecoder().decode(this), Charsets.UTF_8))
-    } catch (e: SerializationException) {
-      throw notACursor(e)
-    } catch (e: IllegalArgumentException) {
-      throw notACursor(e)
-    }
-
-private fun notACursor(cause: Throwable? = null): ExecutionHostException =
-    bybitError(ErrorCodes.INVALID_REQUEST, "Not a cursor of this listing", cause = cause)
+)
 
 private fun notFound(what: String): ExecutionError =
     ExecutionError(ErrorCodes.ORDER_NOT_FOUND, "The account has no $what")
@@ -1030,16 +980,3 @@ private fun BybitV5NewOrder.triggered(trigger: Trigger): BybitV5NewOrder =
                 null -> null
               })
     }
-
-/** Bybit's limits reset each second and walking windows can reach them, so a hit waits it out. */
-private suspend fun <RESULT> waitingOutRateLimit(fetch: suspend () -> RESULT): RESULT {
-  repeat(RATE_LIMIT_RETRIES) {
-    try {
-      return fetch()
-    } catch (e: ExecutionHostException) {
-      if (e.error.code != ErrorCodes.RATE_LIMITED) throw e
-      delay(RATE_LIMIT_WAIT)
-    }
-  }
-  return fetch()
-}

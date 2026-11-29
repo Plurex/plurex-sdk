@@ -8,7 +8,6 @@ import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.MarginState
 import io.plurex.sdk.execution.MarketCollateral
-import io.plurex.sdk.execution.MarketLeverageSetting
 import io.plurex.sdk.execution.MarketPosition
 import io.plurex.sdk.execution.MarketState
 import io.plurex.sdk.execution.Position
@@ -24,6 +23,7 @@ import io.plurex.sdk.provider.bybit.client.BybitV5WalletBalance
 import io.plurex.sdk.provider.bybit.client.BybitV5WalletCoinBalance
 import io.plurex.sdk.provider.bybit.client.bybitError
 import io.plurex.sdk.provider.bybit.client.symbolsToInstrumentsCovering
+import io.plurex.sdk.provider.bybit.host.settings.leverageSetting
 import io.plurex.sdk.provider.bybit.toBybitProductType
 import io.plurex.sdk.provider.bybit.toBybitSymbol
 import java.math.BigDecimal
@@ -148,22 +148,6 @@ class BybitPortfolio(private val client: BybitV5ClientApi) {
 private const val ACCOUNT_MARGIN_GROUP = "account"
 
 private const val USD = "USD"
-
-/**
- * A market's leverage as the leverage query and the market state both report it. Bybit refuses
- * leverage on a portfolio margined account (110038), whatever its positions still carry.
- */
-internal fun List<BybitV5Position>.leverageSetting(
-    marginMode: BybitV5MarginMode
-): MarketLeverageSetting {
-  if (marginMode == BybitV5MarginMode.PORTFOLIO_MARGIN) return MarketLeverageSetting.Disabled
-  val leverage = firstOrNull()?.leverage
-  return if (leverage != null && leverage > BigDecimal.ZERO) {
-    MarketLeverageSetting.Enabled(leverage)
-  } else {
-    MarketLeverageSetting.Unknown()
-  }
-}
 
 /** `totalMarginBalance` already nets each coin's collateral ratio; `totalEquity` does not. */
 private fun BybitV5WalletBalance.marginValue(marginMode: BybitV5MarginMode): BigDecimal =

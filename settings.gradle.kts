@@ -27,6 +27,9 @@ include("plurex-provider-conformance")
 // What providers share that brings kotlinx-serialization with it: the serializers an exchange's JSON needs.
 include("plurex-provider-lib-json")
 
+// What providers share that brings ktor's websockets with it: the private stream of an account.
+include("plurex-provider-lib-ws")
+
 // The provider for Bybit, from its V5 REST client up.
 include("plurex-provider-imp-bybit")
 

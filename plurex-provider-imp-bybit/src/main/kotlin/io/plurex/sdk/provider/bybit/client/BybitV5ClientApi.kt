@@ -4,6 +4,8 @@ import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.NativeFeedSignal
+import kotlinx.coroutines.flow.Flow
 
 interface BybitV5ClientApi {
 
@@ -137,6 +139,15 @@ interface BybitV5ClientApi {
       credentials: Credential.ApiKey,
       currency: String? = null
   ): List<BybitV5CurrencyCollateralInfo>
+
+  /**
+   * The account's order pushes, over a private stream that is opened when this is collected: each
+   * push after a [NativeFeedSignal.Live], which is sent once Bybit acknowledges the subscription to
+   * its order topic. It ends with an error, never without one, and does not connect again.
+   */
+  fun subscribeToAccount(
+      credentials: Credential.ApiKey
+  ): Flow<NativeFeedSignal<BybitV5AccountSubMessage>>
 }
 
 /**
@@ -221,6 +232,30 @@ suspend fun BybitV5ClientApi.derivativeSymbolsToInstrumentsDescribed(
           }
   return refreshed + delisted
 }
+
+/**
+ * Instruments covering [symbols] as [category] answers with them. A derivatives query without a
+ * symbol, a lookup by orderLinkId and a push mix linear and inverse items under one category, so
+ * derivatives symbols resolve across both catalogues. A symbol Bybit describes nowhere is a
+ * [ExecutionHostException] with [ErrorCodes.UPSTREAM_FAILURE].
+ */
+suspend fun BybitV5ClientApi.instrumentsCovering(
+    category: BybitProductType,
+    symbols: Collection<String>,
+): Map<String, Instrument> =
+    if (category == BybitProductType.spot) symbolsToInstrumentsCovering(category, symbols)
+    else derivativeSymbolsToInstrumentsCovering(symbols)
+
+/**
+ * As [instrumentsCovering] for history, where a market Bybit describes nowhere costs an item its
+ * instrument and never the page. A symbol with no instrument is left out.
+ */
+suspend fun BybitV5ClientApi.instrumentsDescribed(
+    category: BybitProductType,
+    symbols: Collection<String>,
+): Map<String, Instrument> =
+    if (category == BybitProductType.spot) symbolsToInstrumentsDescribed(category, symbols)
+    else derivativeSymbolsToInstrumentsDescribed(symbols)
 
 /**
  * A delisted spot market from its [symbol], the one case an instrument is rebuilt from a symbol: a

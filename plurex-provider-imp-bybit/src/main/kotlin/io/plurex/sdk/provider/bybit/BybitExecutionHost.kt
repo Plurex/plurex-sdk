@@ -46,25 +46,37 @@ import io.plurex.sdk.execution.Wallet
 import io.plurex.sdk.execution.requireCancelAllOrders
 import io.plurex.sdk.execution.requireCancelOrder
 import io.plurex.sdk.execution.requireCancelOrders
+import io.plurex.sdk.execution.requireGetMarketLeverage
+import io.plurex.sdk.execution.requireGetMarketPositionMode
 import io.plurex.sdk.execution.requireGetOrder
 import io.plurex.sdk.execution.requireGetOrders
 import io.plurex.sdk.execution.requireListClosedOrders
 import io.plurex.sdk.execution.requireListFills
 import io.plurex.sdk.execution.requireListOpenOrders
+import io.plurex.sdk.execution.requireListTransactions
+import io.plurex.sdk.execution.requireSetMarketLeverage
+import io.plurex.sdk.execution.requireSetMarketPositionMode
 import io.plurex.sdk.execution.requireSubmitOrder
+import io.plurex.sdk.execution.requireSubscribeToOrders
+import io.plurex.sdk.execution.requireSubscribeToTransactions
 import io.plurex.sdk.provider.bybit.client.BybitV5Client
 import io.plurex.sdk.provider.bybit.client.BybitV5ClientApi
 import io.plurex.sdk.provider.bybit.client.bybitError
+import io.plurex.sdk.provider.bybit.host.account.BYBIT_TRANSACTION_TYPES
+import io.plurex.sdk.provider.bybit.host.account.BybitOrderStream
+import io.plurex.sdk.provider.bybit.host.account.BybitTransactions
 import io.plurex.sdk.provider.bybit.host.markets.BybitMarkets
 import io.plurex.sdk.provider.bybit.host.orders.BybitOrders
 import io.plurex.sdk.provider.bybit.host.portfolio.BybitPortfolio
+import io.plurex.sdk.provider.bybit.host.settings.BybitSettings
 import java.math.BigDecimal
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Bybit as an execution host, over its V5 API. So far it serves the markets, an account's portfolio
- * and its orders and fills; the settings, the transactions and the streams are refused as not
+ * Bybit as an execution host, over its V5 API: the markets, an account's portfolio, its orders and
+ * fills, its leverage and position mode in a market, its transactions, and its orders as they
+ * change. Bybit has no feed of an account's transactions, so that stream is refused as not
  * supported, and the description says so.
  */
 class BybitExecutionHost(
@@ -74,6 +86,9 @@ class BybitExecutionHost(
 ) : ExecutionHost {
   private val portfolio = BybitPortfolio(client)
   private val orders = BybitOrders(client, markets, clock)
+  private val settings = BybitSettings(client)
+  private val transactions = BybitTransactions(client, clock)
+  private val orderStream = BybitOrderStream(client, orders)
 
   override val host =
       Host(
@@ -151,17 +166,29 @@ class BybitExecutionHost(
   override suspend fun listTransactions(
       credential: Credential,
       cursor: String?
-  ): Page<Transaction> = notSupported("listTransactions")
+  ): Page<Transaction> {
+    val account = apiKey(credential)
+    CAPABILITIES.requireListTransactions()
+    return transactions.list(account, cursor)
+  }
 
   override suspend fun getMarketLeverage(
       credential: Credential,
       instrument: Instrument,
-  ): MarketLeverageSetting = notSupported("getMarketLeverage")
+  ): MarketLeverageSetting {
+    val account = apiKey(credential)
+    CAPABILITIES.requireGetMarketLeverage(markets.get(instrument))
+    return settings.leverage(account, instrument)
+  }
 
   override suspend fun getMarketPositionMode(
       credential: Credential,
       instrument: Instrument,
-  ): PositionMode = notSupported("getMarketPositionMode")
+  ): PositionMode {
+    val account = apiKey(credential)
+    CAPABILITIES.requireGetMarketPositionMode(markets.get(instrument))
+    return settings.positionMode(account, instrument)
+  }
 
   override suspend fun submitOrder(credential: Credential, order: NewOrder): Order {
     val account = apiKey(credential)
@@ -194,19 +221,38 @@ class BybitExecutionHost(
       credential: Credential,
       instrument: Instrument,
       leverage: BigDecimal,
-  ): MarketLeverageSetting = notSupported("setMarketLeverage")
+  ): MarketLeverageSetting {
+    val account = apiKey(credential)
+    CAPABILITIES.requireSetMarketLeverage(markets.get(instrument), leverage)
+    return settings.setLeverage(account, instrument, leverage)
+  }
 
   override suspend fun setMarketPositionMode(
       credential: Credential,
       instrument: Instrument,
       mode: PositionMode,
-  ): PositionMode = notSupported("setMarketPositionMode")
+  ): PositionMode {
+    val account = apiKey(credential)
+    CAPABILITIES.requireSetMarketPositionMode(markets.get(instrument), mode)
+    return settings.setPositionMode(account, instrument, mode)
+  }
 
-  override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> =
-      notSupported("subscribeToOrders")
+  /**
+   * The credential is checked when this is called, and Bybit is called when the stream is
+   * collected.
+   */
+  override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> {
+    val account = apiKey(credential)
+    CAPABILITIES.requireSubscribeToOrders()
+    return orderStream.subscribe(account)
+  }
 
-  override fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage> =
-      notSupported("subscribeToTransactions")
+  /** Bybit pushes no postings to an account's balances, so there is nothing to follow. */
+  override fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage> {
+    apiKey(credential)
+    CAPABILITIES.requireSubscribeToTransactions()
+    error("A transaction stream is declared and Bybit has none")
+  }
 
   /** The credential as Bybit's client takes it, refused before any call when it is not one. */
   private fun apiKey(credential: Credential): Credential.ApiKey =
@@ -215,14 +261,12 @@ class BybitExecutionHost(
               ErrorCodes.INVALID_CREDENTIAL, "Bybit takes an API key issued for ${host.id}")
 
   private companion object {
-    val NOT = CursorQueryCapability.NOT_SUPPORTED
-
-    /** Bybit lists orders and fills newest first. */
+    /** Bybit lists orders, fills and transactions newest first. */
     val NEWEST_FIRST = CursorQueryCapability(true, CursorResultOrdering.REVERSE_CHRONOLOGICAL)
 
     /**
-     * Only what is implemented is declared: orders and fills, and no transaction, setting or
-     * stream.
+     * Everything but a transaction stream, which Bybit has no feed for. A setting is declared here
+     * for the host, and each market says in its own specs whether it has the setting.
      */
     val CAPABILITIES =
         HostCapabilities(
@@ -247,7 +291,7 @@ class BybitExecutionHost(
             listFills =
                 ListFillsCapabilities(
                     byOrderId = NEWEST_FIRST, global = NEWEST_FIRST, byInstrument = NEWEST_FIRST),
-            listTransactions = NOT,
+            listTransactions = NEWEST_FIRST,
             submitOrder = SubmitOrderCapabilities(supportsClientOrderId = true),
             cancelOrder =
                 CancelOrderCapabilities(
@@ -259,20 +303,16 @@ class BybitExecutionHost(
                     supportsByClientOrderIdsForInstrument = true),
             cancelAllOrders =
                 CancelAllOrdersCapabilities(supportsGlobal = true, supportsByInstrument = true),
-            supportsGetMarketLeverage = false,
-            supportsSetMarketLeverage = false,
-            supportsGetMarketPositionMode = false,
-            supportsSetMarketPositionMode = false,
-            supportsSubscribeToOrders = false,
+            supportsGetMarketLeverage = true,
+            supportsSetMarketLeverage = true,
+            supportsGetMarketPositionMode = true,
+            supportsSetMarketPositionMode = true,
+            supportsSubscribeToOrders = true,
             supportsSubscribeToTransactions = false,
-            supportedTransactionTypes = emptyList(),
+            supportedTransactionTypes = BYBIT_TRANSACTION_TYPES,
         )
   }
 }
-
-/** What a call that is not implemented yet is refused with. */
-private fun notSupported(call: String): Nothing =
-    throw bybitError(ErrorCodes.NOT_SUPPORTED, "Bybit's host does not support $call yet")
 
 /** The provider for Bybit: one host, the exchange itself. */
 class BybitProvider(client: BybitV5ClientApi = BybitV5Client()) : ExecutionHostSource {

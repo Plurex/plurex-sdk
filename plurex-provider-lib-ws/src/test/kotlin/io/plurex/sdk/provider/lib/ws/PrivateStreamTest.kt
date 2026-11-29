@@ -1,0 +1,250 @@
+package io.plurex.sdk.provider.lib.ws
+
+import assertk.assertThat
+import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNull
+import assertk.assertions.isTrue
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondOk
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.websocket.Frame
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionError
+import io.plurex.sdk.execution.ExecutionHostException
+import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PrivateStreamTest {
+  /** A small exchange's protocol: it logs in, subscribes when let in, and delivers the rest. */
+  private class Protocol : PrivateStreamProtocol<String> {
+    override suspend fun opened(sender: TextSender) = sender.send("login")
+
+    override suspend fun received(text: String, sender: TextSender): List<String> =
+        when (text) {
+          "pong" -> emptyList()
+          "welcome" -> emptyList<String>().also { sender.send("subscribe") }
+          "refused" ->
+              throw ExecutionHostException(
+                  ExecutionError(ErrorCodes.CREDENTIAL_REJECTED, "The key was refused"))
+          else -> text.split(",")
+        }
+
+    override fun ping() = "ping"
+  }
+
+  /** One socket with nothing behind it: what is sent is kept, and a test says what arrives. */
+  private class Socket(scope: TestScope) {
+    val incoming = Channel<Frame>(Channel.UNLIMITED)
+    val sent = mutableListOf<String>()
+    var failSends: Exception? = null
+    val delivered = mutableListOf<String>()
+    var ended: Throwable? = null
+    var done = false
+
+    val stream: Flow<String> = flow {
+      converse(
+          incoming = incoming,
+          send = {
+            failSends?.let { throw it }
+            sent += it
+          },
+          protocol = Protocol(),
+          pingInterval = 20.seconds,
+          staleAfter = 30.seconds,
+          timeSource = scope.testScheduler.timeSource,
+      )
+    }
+
+    /** Collects the stream beside the test, until it ends or the test cancels it. */
+    val collecting: Job =
+        scope.launch {
+          try {
+            stream.collect { delivered += it }
+          } catch (e: ExecutionHostException) {
+            ended = e
+          } finally {
+            done = true
+          }
+        }
+
+    fun arrives(text: String) {
+      incoming.trySend(Frame.Text(text))
+    }
+
+    val endedWith: String?
+      get() = (ended as? ExecutionHostException)?.error?.code
+  }
+
+  @Test
+  fun `the conversation is opened, answered and delivered`() = runTest {
+    val socket = Socket(this)
+    runCurrent()
+    assertThat(socket.sent).containsExactly("login")
+
+    socket.arrives("welcome")
+    socket.arrives("a,b")
+    socket.incoming.trySend(Frame.Binary(true, byteArrayOf(1)))
+    socket.arrives("c")
+    runCurrent()
+
+    assertThat(socket.sent).containsExactly("login", "subscribe")
+    assertThat(socket.delivered).containsExactly("a", "b", "c")
+    assertThat(socket.done).isFalse()
+    socket.collecting.cancel()
+  }
+
+  @Test
+  fun `a ping goes out on the interval, and a socket that answers stays up`() = runTest {
+    val socket = Socket(this)
+    repeat(5) {
+      advanceTimeBy(20.seconds)
+      runCurrent()
+      socket.arrives("pong")
+    }
+    runCurrent()
+
+    assertThat(socket.sent).containsExactly("login", "ping", "ping", "ping", "ping", "ping")
+    assertThat(socket.done).isFalse()
+    socket.collecting.cancel()
+  }
+
+  @Test
+  fun `a socket that goes quiet is taken for dead, and the stream ends as unavailable`() = runTest {
+    val socket = Socket(this)
+    socket.arrives("a")
+    advanceTimeBy(20.seconds)
+    runCurrent()
+    // Quiet for less than the limit: a ping is sent, and nothing answers it.
+    assertThat(socket.sent).containsExactly("login", "ping")
+    assertThat(socket.done).isFalse()
+
+    advanceTimeBy(20.seconds)
+    runCurrent()
+
+    assertThat(socket.endedWith).isEqualTo(ErrorCodes.UNAVAILABLE)
+    assertThat(socket.sent).containsExactly("login", "ping")
+    assertThat(socket.delivered).containsExactly("a")
+  }
+
+  @Test
+  fun `any frame is a sign of life, whatever it holds`() = runTest {
+    val socket = Socket(this)
+    advanceTimeBy(35.seconds)
+    socket.incoming.trySend(Frame.Binary(true, byteArrayOf(1)))
+    advanceTimeBy(5.seconds)
+    runCurrent()
+
+    assertThat(socket.done).isFalse()
+    assertThat(socket.sent).containsExactly("login", "ping", "ping")
+    socket.collecting.cancel()
+  }
+
+  @Test
+  fun `a socket that closes ends the stream as unavailable, cleanly or not`() = runTest {
+    val clean = Socket(this)
+    val broken = Socket(this)
+    clean.arrives("a")
+    clean.incoming.close()
+    broken.incoming.close(IOException("Connection reset"))
+    runCurrent()
+
+    assertThat(clean.delivered).containsExactly("a")
+    assertThat(clean.endedWith).isEqualTo(ErrorCodes.UNAVAILABLE)
+    assertThat(broken.endedWith).isEqualTo(ErrorCodes.UNAVAILABLE)
+    assertThat(broken.ended?.cause?.message).isEqualTo("Connection reset")
+    // Nothing is left running: no ping is sent once the stream has ended.
+    advanceTimeBy(60.seconds)
+    runCurrent()
+    assertThat(clean.sent).containsExactly("login")
+  }
+
+  @Test
+  fun `a refusal the protocol throws ends the stream with the protocol's own error`() = runTest {
+    val socket = Socket(this)
+    socket.arrives("refused")
+    socket.arrives("a")
+    runCurrent()
+
+    assertThat(socket.endedWith).isEqualTo(ErrorCodes.CREDENTIAL_REJECTED)
+    assertThat(socket.delivered).isEmpty()
+  }
+
+  @Test
+  fun `a socket that cannot be written to ends the stream as unavailable`() = runTest {
+    val onAnswer = Socket(this)
+    runCurrent()
+    onAnswer.failSends = IOException("Broken pipe")
+    onAnswer.arrives("welcome")
+    val onPing = Socket(this)
+    runCurrent()
+    onPing.failSends = IOException("Broken pipe")
+    advanceTimeBy(20.seconds)
+    runCurrent()
+
+    assertThat(onAnswer.endedWith).isEqualTo(ErrorCodes.UNAVAILABLE)
+    assertThat(onPing.endedWith).isEqualTo(ErrorCodes.UNAVAILABLE)
+  }
+
+  @Test
+  fun `a collector that goes stops the conversation, and is not taken for a failure`() = runTest {
+    val socket = Socket(this)
+    runCurrent()
+    socket.collecting.cancel()
+    advanceTimeBy(60.seconds)
+    runCurrent()
+
+    assertThat(socket.done).isTrue()
+    assertThat(socket.ended).isNull()
+    assertThat(socket.sent).containsExactly("login")
+  }
+
+  @Test
+  fun `what a collector throws comes through as it was thrown`() = runTest {
+    val socket = Socket(this)
+    socket.collecting.cancel()
+    socket.arrives("a")
+
+    val caught =
+        runCatching {
+              socket.stream.collect { throw IllegalStateException("The collector failed") }
+            }
+            .exceptionOrNull()
+
+    // Not turned into the stream's own failure: it is the collector's, of the kind it threw.
+    assertThat(caught is IllegalStateException).isTrue()
+  }
+
+  @Test
+  fun `a socket that cannot be opened is a stream that ends as unavailable`() {
+    // The mock engine has no websockets, so the connection is refused before anything is sent.
+    val client = HttpClient(MockEngine { respondOk() }) { install(WebSockets) }
+
+    val ended =
+        runCatching {
+              runBlocking {
+                client.privateStream("wss://stream.example/private", Protocol()).toList()
+              }
+            }
+            .exceptionOrNull()
+
+    assertThat((ended as? ExecutionHostException)?.error?.code).isEqualTo(ErrorCodes.UNAVAILABLE)
+  }
+}

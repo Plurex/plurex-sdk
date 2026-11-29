@@ -4,6 +4,7 @@ dependencies {
   api(project(":plurex-provider"))
 
   implementation(project(":plurex-provider-lib-json"))
+  implementation(project(":plurex-provider-lib-ws"))
 
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.ktor.client.core)
