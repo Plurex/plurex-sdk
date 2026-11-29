@@ -8,7 +8,7 @@ import "plurex/execution/hosts/v1/hosts.proto";
 import "plurex/execution/hosts/v1/markets.proto";
 
 option java_multiple_files = true;
-option java_package = "io.plurex.execution.hosts.v1";
+option java_package = "io.plurex.sdk.execution.hosts.v1";
 
 // The hosts a gateway can trade on and the markets of each. No call here carries a credential.
 //

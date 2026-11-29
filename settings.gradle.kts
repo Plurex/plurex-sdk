@@ -19,10 +19,16 @@ include("plurex-gateway-api")
 
 // What a provider is written against: the contract's calls in Kotlin, as the interface ExecutionHost and its
 // model, and what a host is built with.
-include("plurex-provider-plugin")
+include("plurex-provider")
 
 // The checks a provider's host is held to, written against ExecutionHost.
 include("plurex-provider-conformance")
+
+// What providers share that brings kotlinx-serialization with it: the serializers an exchange's JSON needs.
+include("plurex-provider-lib-json")
+
+// The provider for Bybit, from its V5 REST client up.
+include("plurex-provider-imp-bybit")
 
 // The gateway: every host from every provider, served as the contract.
 include("plurex-gateway")

@@ -5,7 +5,7 @@ package plurex.execution.hosts.v1;
 import "buf/validate/validate.proto";
 
 option java_multiple_files = true;
-option java_package = "io.plurex.execution.hosts.v1";
+option java_package = "io.plurex.sdk.execution.hosts.v1";
 
 // What a failed call carries in the details of its gRPC status. A stream that stops ends with a status in the
 // same way: read the current state and open the stream again.

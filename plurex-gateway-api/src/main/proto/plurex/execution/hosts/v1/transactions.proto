@@ -7,7 +7,7 @@ import "google/protobuf/timestamp.proto";
 import "plurex/execution/hosts/v1/common.proto";
 
 option java_multiple_files = true;
-option java_package = "io.plurex.execution.hosts.v1";
+option java_package = "io.plurex.sdk.execution.hosts.v1";
 
 // The kind of a posting to an account balance. A type never mixes profit with principal, so that summing an
 // account's transactions by type answers a real question.

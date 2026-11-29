@@ -4,6 +4,7 @@ import org.gradle.testing.jacoco.tasks.JacocoReport
 
 plugins {
   alias(libs.plugins.kotlin.jvm) apply false
+  alias(libs.plugins.kotlin.serialization) apply false
   alias(libs.plugins.ktfmt) apply false
   alias(libs.plugins.protobuf) apply false
 }
@@ -23,7 +24,7 @@ val gitVersion =
         .trim()
 
 subprojects {
-  group = "io.plurex"
+  group = "io.plurex.sdk"
   version = gitVersion
 
   apply(plugin = "org.jetbrains.kotlin.jvm")
@@ -61,7 +62,7 @@ subprojects {
     classDirectories.setFrom(
         files(
             classDirectories.files.map {
-              fileTree(it) { exclude("io/plurex/execution/hosts/v1/**") }
+              fileTree(it) { exclude("io/plurex/sdk/execution/hosts/v1/**") }
             }
         )
     )

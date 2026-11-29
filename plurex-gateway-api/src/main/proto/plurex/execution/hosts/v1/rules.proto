@@ -5,7 +5,7 @@ package plurex.execution.hosts.v1;
 import "buf/validate/validate.proto";
 
 option java_multiple_files = true;
-option java_package = "io.plurex.execution.hosts.v1";
+option java_package = "io.plurex.sdk.execution.hosts.v1";
 
 // Rules of this contract's own, written beside a field as the standard ones are.
 extend buf.validate.StringRules {

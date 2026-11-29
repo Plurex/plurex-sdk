@@ -9,7 +9,7 @@ import "plurex/execution/hosts/v1/errors.proto";
 import "plurex/execution/hosts/v1/rules.proto";
 
 option java_multiple_files = true;
-option java_package = "io.plurex.execution.hosts.v1";
+option java_package = "io.plurex.sdk.execution.hosts.v1";
 
 // How long a limit order stays working: GTC (until cancelled), IOC (fill what it can now, cancel the rest) or
 // FOK (fill entirely now or cancel).

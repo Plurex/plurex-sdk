@@ -12,7 +12,7 @@ import "plurex/execution/hosts/v1/rules.proto";
 import "plurex/execution/hosts/v1/transactions.proto";
 
 option java_multiple_files = true;
-option java_package = "io.plurex.execution.hosts.v1";
+option java_package = "io.plurex.sdk.execution.hosts.v1";
 
 // Reading and trading one account on its host.
 //

@@ -1,6 +1,6 @@
 dependencies {
   api(project(":plurex-gateway-api"))
-  api(project(":plurex-provider-plugin"))
+  api(project(":plurex-provider"))
 
   testImplementation(libs.assertk)
   testImplementation(libs.junit.jupiter.api)
