@@ -91,8 +91,10 @@ internal fun ValrOpenOrder.toOrder(instrument: Instrument): Order {
       originalQuantity
           ?: quantity
           ?: throw valrError(ErrorCodes.UPSTREAM_FAILURE, "VALR gave open order $orderId no size")
+  // The account stream's open orders carry what remains as quantity; REST names it.
   val remaining =
       remainingQuantity
+          ?: quantity
           ?: throw valrError(
               ErrorCodes.UPSTREAM_FAILURE, "VALR gave open order $orderId no remaining quantity")
   val isStop = type == ValrOrderTypes.STOP_LOSS_LIMIT || type == ValrOrderTypes.TAKE_PROFIT_LIMIT

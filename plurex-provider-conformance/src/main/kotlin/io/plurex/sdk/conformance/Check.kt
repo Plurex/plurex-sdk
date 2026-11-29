@@ -135,7 +135,7 @@ abstract class Check(val name: String, val scope: CheckScope) {
       } catch (e: CheckSkipped) {
         CheckResult.Skipped(e.message.orEmpty())
       } catch (e: ExecutionHostException) {
-        CheckResult.Failed("The host answered ${e.error.code}: ${e.error.message}", e)
+        CheckResult.Failed("The host answered ${e.error.inFull()}", e)
       }
 
   override fun toString(): String = name
@@ -163,7 +163,7 @@ suspend fun expectError(code: String, what: String, call: suspend () -> Any?): E
         call()
       } catch (e: ExecutionHostException) {
         ensure(e.error.code == code) {
-          "$what: expected $code and the host answered ${e.error.code}: ${e.error.message}"
+          "$what: expected $code and the host answered ${e.error.inFull()}"
         }
         return e.error
       }
@@ -179,5 +179,19 @@ suspend fun expectValidationFailure(what: String, inOneField: Boolean, call: sus
   ensure(error.issues.isNotEmpty()) { "$what: refused as VALIDATION_FAILED with no issue named" }
   ensure(!inOneField || error.issues.any { !it.path.isNullOrBlank() }) {
     "$what: the fault is in one field and no issue names its path: ${error.issues}"
+  }
+}
+
+/** An error with everything it carries, the host's own code and words included, for a report. */
+fun ExecutionError.inFull(): String = buildString {
+  append(code).append(": ").append(message)
+  if (nativeCode != null || nativeDescription != null) {
+    append(" [the host's own: ").append(nativeCode ?: "no code")
+    nativeDescription?.let { append(", ").append(it) }
+    append("]")
+  }
+  if (issues.isNotEmpty()) {
+    append(" ")
+        .append(issues.joinToString(prefix = "{", postfix = "}") { "${it.path}: ${it.message}" })
   }
 }

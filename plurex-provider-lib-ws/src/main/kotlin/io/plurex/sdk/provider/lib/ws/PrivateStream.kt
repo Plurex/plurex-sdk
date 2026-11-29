@@ -157,9 +157,9 @@ internal suspend fun <T> FlowCollector<T>.converse(
     } catch (e: CancellationException) {
       // A socket that died cancels its writers; a collector that went cancels this coroutine.
       currentCoroutineContext().ensureActive()
-      throw unavailable("The private stream could not be written to", e)
+      throw unwritable(incoming, protocol, e)
     } catch (e: Exception) {
-      throw unavailable("The private stream could not be written to", e)
+      throw unwritable(incoming, protocol, e)
     }
   }
   coroutineScope {
@@ -190,6 +190,29 @@ internal suspend fun <T> FlowCollector<T>.converse(
       pinger.cancel()
     }
   }
+}
+
+/**
+ * What a stream that could not be written to ends with. An exchange that closes the socket on a
+ * credential it does not take can do so before the first frame is written, so a write that fails on
+ * a socket the exchange closed cleanly is that close, and [protocol] is asked what it says.
+ */
+private suspend fun unwritable(
+    incoming: ReceiveChannel<Frame>,
+    protocol: PrivateStreamProtocol<*>,
+    cause: Exception,
+): ExecutionHostException {
+  val end =
+      withContext(NonCancellable) {
+        withTimeoutOrNull(CLOSE_WAIT) {
+          var read = incoming.receiveCatching()
+          while (!read.isClosed) read = incoming.receiveCatching()
+          read
+        }
+      }
+  val closedCleanly = end != null && end.exceptionOrNull() == null
+  return (if (closedCleanly) protocol.closed() else null)
+      ?: unavailable("The private stream could not be written to", cause)
 }
 
 private val PING_INTERVAL = 20.seconds

@@ -435,6 +435,13 @@ class FakeValrClient : ValrClientApi {
             statuses,
             excludeFailures,
             showZeroVolumeCancels)
+    // As VALR answered on 2026-11-29: the two flags are refused beside statuses, and with
+    // statuses given an order cancelled with nothing traded is listed.
+    if (statuses != null && (excludeFailures != null || showZeroVolumeCancels != null)) {
+      throw valrStatusError(
+          400,
+          """{"code":-12023,"message":"excludeFailures and showZeroVolumeCancels is unsupported when statuses are specified"}""")
+    }
     return orders
         .filter {
           (market == null || it.pair == market.toValrSymbol()) &&
@@ -442,7 +449,8 @@ class FakeValrClient : ValrClientApi {
               (endTime == null || it.createdAt <= endTime) &&
               (statuses == null || it.status.uppercase() in statuses) &&
               (excludeFailures != true || it.status != ValrStatusTypes.FAILED) &&
-              (showZeroVolumeCancels == true ||
+              (statuses != null ||
+                  showZeroVolumeCancels == true ||
                   it.status != ValrStatusTypes.CANCELLED ||
                   it.remaining < it.quantity)
         }

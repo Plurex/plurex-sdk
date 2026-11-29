@@ -775,12 +775,13 @@ class ValrOrdersTest {
     assertThat(client.historyRequests.map { it.limit }.distinct()).containsExactly(100)
     assertThat(client.historyRequests.first().statuses)
         .isEqualTo(listOf("FILLED", "CANCELLED", "FAILED"))
-    // Every order here was cancelled with nothing traded, which VALR lists only when asked to.
+    // Every order here was cancelled with nothing traded. VALR lists those when statuses are
+    // given, and refuses its two flags beside them.
     assertThat(
             client.historyRequests
                 .map { it.excludeFailures to it.showZeroVolumeCancels }
                 .distinct())
-        .containsExactly(false to true)
+        .containsExactly(null to null)
   }
 
   @Test

@@ -483,11 +483,9 @@ class ValrOrders(
             limit = CLOSED_ORDER_PAGE_SIZE,
             startTime = after,
             endTime = position.upper,
-            statuses = CLOSED_STATUSES,
-            // Every closed order is listed, so VALR is told to leave none out, whatever it leaves
-            // out when it is not told: an order it failed, and one cancelled with nothing traded.
-            excludeFailures = false,
-            showZeroVolumeCancels = true)
+            // VALR refuses excludeFailures and showZeroVolumeCancels beside statuses (its code
+            // -12023).
+            statuses = CLOSED_STATUSES)
     val instruments =
         if (instrument != null) emptyMap()
         else client.symbolsToInstrumentsCovering(history.map { it.currencyPair })

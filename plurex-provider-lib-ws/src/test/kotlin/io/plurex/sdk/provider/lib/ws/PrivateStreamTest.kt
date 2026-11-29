@@ -207,11 +207,24 @@ class PrivateStreamTest {
     runCurrent()
     onPing.failSends = IOException("Broken pipe")
     advanceTimeBy(20.seconds)
+    // A failed write waits a moment to see whether the exchange had closed the socket.
+    advanceTimeBy(2.seconds)
     runCurrent()
 
     assertThat(onAnswer.endedWith).isEqualTo(ErrorCodes.UNAVAILABLE)
     assertThat(onPing.endedWith).isEqualTo(ErrorCodes.UNAVAILABLE)
   }
+
+  @Test
+  fun `a write that fails on a socket the exchange closed cleanly is what the close says`() =
+      runTest {
+        val socket = Socket(this, RefusingProtocol())
+        socket.failSends = IOException("Socket closed")
+        socket.incoming.close()
+        runCurrent()
+
+        assertThat(socket.endedWith).isEqualTo(ErrorCodes.ACCESS_DENIED)
+      }
 
   @Test
   fun `a collector that goes stops the conversation, and is not taken for a failure`() = runTest {
