@@ -1,0 +1,12 @@
+# The contracts are linted, and a breaking change fails the build.
+version: v2
+modules:
+  - path: plurex-api/src/main/proto
+deps:
+  - buf.build/bufbuild/protovalidate
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE

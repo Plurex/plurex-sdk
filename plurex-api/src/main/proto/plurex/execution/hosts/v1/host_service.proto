@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package plurex.execution.hosts.v1;
+
+import "buf/validate/validate.proto";
+import "plurex/execution/hosts/v1/common.proto";
+import "plurex/execution/hosts/v1/hosts.proto";
+import "plurex/execution/hosts/v1/markets.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.execution.hosts.v1";
+
+// The hosts a gateway can trade on and the markets of each. No call here carries a credential.
+//
+// A listing is paged: follow next_cursor until it is absent. An empty page with a cursor is not the end.
+service HostService {
+  // Lists the hosts and what each supports.
+  rpc ListHosts(ListHostsRequest) returns (ListHostsResponse);
+  // Lists the markets a host can trade, with the order rules of each.
+  rpc ListMarkets(ListMarketsRequest) returns (ListMarketsResponse);
+  // Reads one market of a host. Fails with NOT_FOUND where the host has no such market.
+  rpc GetMarket(GetMarketRequest) returns (GetMarketResponse);
+}
+
+message ListHostsRequest {
+  // next_cursor of the previous page; absent for the first page.
+  optional string cursor = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListHostsResponse {
+  repeated Host items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListMarketsRequest {
+  string host_id = 1 [(buf.validate.field).required = true];
+  // The exact base asset; absent matches any.
+  optional string base = 2 [
+    (buf.validate.field).string.pattern = "^[A-Z0-9.]{1,32}$",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // The exact quote asset; absent matches any.
+  optional string quote = 3 [
+    (buf.validate.field).string.pattern = "^[A-Z0-9.]{1,32}$",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Matches any listed type; empty matches every type.
+  repeated InstrumentType types = 4 [
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+  // A fuzzy match on the canonical symbol, whatever its case.
+  optional string search = 5 [(buf.validate.field).string.min_len = 1];
+  // next_cursor of the previous page, valid only with the same request; absent for the first page.
+  optional string cursor = 6 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListMarketsResponse {
+  repeated Market items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message GetMarketRequest {
+  string host_id = 1 [(buf.validate.field).required = true];
+  Instrument instrument = 2 [(buf.validate.field).required = true];
+}
+
+message GetMarketResponse {
+  Market market = 1 [(buf.validate.field).required = true];
+}

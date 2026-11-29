@@ -9,20 +9,32 @@ written for any one of them.
 
 ## What is here
 
-Nothing is released yet. This is what the repository is to hold:
+Nothing is released yet.
 
-| Part | What it is |
-|---|---|
-| `plurex-api` | the contracts, as `.proto` files: the gRPC API a program is written against, from which a client is generated in any language |
-| `plurex-station` | the station: one container, with no store, that serves the API and talks to the exchanges. You run it, with your own exchange keys, from your own address |
-| `plurex-sdk-kotlin` | a Kotlin client of the station |
-| `plurex-provider-<exchange>` | a provider: one exchange's trading, its market data or both, behind the same contracts. Anyone can write one |
-| `plurex-conformance` | the checks a provider runs against its exchange to show that it does what it declares |
+| Part | What it is | State |
+|---|---|---|
+| [`plurex-api`](plurex-api) | the contract, as `.proto` files: the gRPC API a program is written against, from which a client is generated in any language | in draft |
+| `plurex-gateway` | the gateway: one container, with no store, that serves the API and talks to the exchanges. You run it, with your own exchange keys, from your own address | to come |
+| [`plurex-sdk-kotlin`](plurex-sdk-kotlin) | a Kotlin client of the gateway | a first version over the generated code: the calls, the account's credential on each, and each request checked against the contract's rules |
+| `plurex-provider-<exchange>` | a provider: one exchange's trading behind the API, as a Kotlin jar a gateway loads. Anyone can write one | to come |
+| `plurex-conformance` | the checks a provider runs against its exchange to show that it does what it declares | to come |
 
-## What the station does and does not do
+## Building
 
-- It reads market data from each exchange directly and places your orders with your own exchange keys. Neither
-  passes through anyone else's server.
+Gradle, on JDK 17.
+
+```
+./gradlew build          # generate from the contract, lint, test, coverage
+./gradlew ktfmtFormat    # format the Kotlin
+buf lint                 # lint the contract
+```
+
+Coverage is written to `<module>/build/reports/jacoco/test/`.
+
+## What the gateway does and does not do
+
+- It places your orders with your own exchange keys, which pass through nobody else's server. It carries no
+  market data: a program that trades has its prices from somewhere already.
 - Nobody but you can reach it, configure it, update it or switch it off.
 - It makes no decision about an order. You choose the exchange, the account and every parameter.
 - It keeps no state and sends no telemetry.

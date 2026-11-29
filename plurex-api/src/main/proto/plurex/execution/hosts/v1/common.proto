@@ -1,0 +1,161 @@
+syntax = "proto3";
+
+package plurex.execution.hosts.v1;
+
+import "buf/validate/validate.proto";
+import "plurex/execution/hosts/v1/rules.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.execution.hosts.v1";
+
+// An amount of one asset. The value is a decimal, as every price, size, amount, leverage and ratio in this
+// contract is: an exact number written as a string, so that no precision is lost in a float.
+message AssetValue {
+  // An asset ID: uppercase A-Z, 0-9 and dots, 1 to 32 characters.
+  string asset = 1 [(buf.validate.field).required = true];
+  string value = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+}
+
+// How a contract is margined and settled: spot (no contract), linear (settled in the quote asset), inverse
+// (settled in the base asset) or quanto (settled in an asset other than base or quote).
+enum ContractType {
+  CONTRACT_TYPE_UNSPECIFIED = 0;
+  CONTRACT_TYPE_SPOT = 1;
+  CONTRACT_TYPE_LINEAR = 2;
+  CONTRACT_TYPE_INVERSE = 3;
+  CONTRACT_TYPE_QUANTO = 4;
+}
+
+// How a market's sizes are measured. Every size (orders, fills, positions, size constraints) is in native
+// contracts of contract_size units of contract_size_asset, which is not necessarily the base asset. Notional
+// amounts are in the quote asset.
+message ContractDetails {
+  ContractType contract_type = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+  // The asset the contract settles in; absent for spot markets.
+  optional string settlement_asset = 2 [(buf.validate.field).string.min_len = 1];
+  string contract_size = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  string contract_size_asset = 4 [(buf.validate.field).required = true];
+}
+
+// The kind of an instrument, where a filter names kinds and not instruments.
+enum InstrumentType {
+  INSTRUMENT_TYPE_UNSPECIFIED = 0;
+  INSTRUMENT_TYPE_SPOT = 1;
+  INSTRUMENT_TYPE_PERP = 2;
+  INSTRUMENT_TYPE_PERP_INV = 3;
+  INSTRUMENT_TYPE_FUTURE = 4;
+  INSTRUMENT_TYPE_FUTURE_INV = 5;
+  INSTRUMENT_TYPE_OPTION = 6;
+}
+
+// Whether an option is a right to buy or to sell.
+enum OptionRight {
+  OPTION_RIGHT_UNSPECIFIED = 0;
+  OPTION_RIGHT_CALL = 1;
+  OPTION_RIGHT_PUT = 2;
+}
+
+// An instrument, identified by its fields and not by a host's symbol.
+message Instrument {
+  // The base asset's ID.
+  string base = 1 [
+    (buf.validate.field).string.pattern = "^[A-Z0-9.]{1,32}$",
+    (buf.validate.field).required = true
+  ];
+  // The quote asset's ID.
+  string quote = 2 [
+    (buf.validate.field).string.pattern = "^[A-Z0-9.]{1,32}$",
+    (buf.validate.field).required = true
+  ];
+
+  oneof type {
+    option (buf.validate.oneof).required = true;
+
+    Spot spot = 3;
+    Perp perp = 4;
+    PerpInv perp_inv = 5;
+    Future future = 6;
+    FutureInv future_inv = 7;
+    Option option = 8;
+  }
+
+  // A spot pair: buying or selling the base asset for the quote asset.
+  message Spot {}
+
+  // A linear perpetual swap, quoted and settled in the quote asset.
+  message Perp {}
+
+  // An inverse perpetual swap, quoted in the quote asset and settled in the base asset.
+  message PerpInv {}
+
+  // A linear dated future, quoted and settled in the quote asset.
+  message Future {
+    // The contract's expiry date, YYYY-MM-DD.
+    string expiry = 1 [
+      (buf.validate.field).string.pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      (buf.validate.field).required = true
+    ];
+  }
+
+  // An inverse dated future, quoted in the quote asset and settled in the base asset.
+  message FutureInv {
+    // The contract's expiry date, YYYY-MM-DD.
+    string expiry = 1 [
+      (buf.validate.field).string.pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      (buf.validate.field).required = true
+    ];
+  }
+
+  // An option contract. Options are not listed or tradable; they appear only in account activity a host
+  // reports.
+  message Option {
+    // The contract's expiry date, YYYY-MM-DD.
+    string expiry = 1 [
+      (buf.validate.field).string.pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      (buf.validate.field).required = true
+    ];
+    // A positive strike price in the quote asset, as a plain decimal with no exponent and no trailing
+    // fractional zeros: 50000, not 50000.0 or 5E4.
+    string strike = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.pattern = "^(?:0|[1-9][0-9]*)(?:\\.[0-9]*[1-9])?$"
+    ];
+    OptionRight right = 3 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).enum.defined_only = true
+    ];
+  }
+}
+
+// The side of an order, or of a trade's taker.
+enum OrderSide {
+  ORDER_SIDE_UNSPECIFIED = 0;
+  ORDER_SIDE_BUY = 1;
+  ORDER_SIDE_SELL = 2;
+}
+
+// The order a paged listing returns its items in.
+enum CursorResultOrdering {
+  CURSOR_RESULT_ORDERING_UNSPECIFIED = 0;
+  CURSOR_RESULT_ORDERING_CHRONOLOGICAL = 1;
+  CURSOR_RESULT_ORDERING_REVERSE_CHRONOLOGICAL = 2;
+}
+
+// Whether one variant of a paged listing is supported, and its ordering when it is.
+message CursorQueryCapability {
+  bool supported = 1;
+  // Absent when the variant is not supported.
+  optional CursorResultOrdering default_ordering = 2 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+}

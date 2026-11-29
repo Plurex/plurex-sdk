@@ -1,0 +1,20 @@
+syntax = "proto2";
+
+package plurex.execution.hosts.v1;
+
+import "buf/validate/validate.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.execution.hosts.v1";
+
+// Rules of this contract's own, written beside a field as the standard ones are.
+extend buf.validate.StringRules {
+  // The string is an exact decimal number: an optional minus, digits, an optional fraction and an optional
+  // exponent, as in "67250.5", "-0.01" and "1e-8". Prices, sizes, amounts, leverage and ratios are all
+  // written this way, so that no precision is lost in a float.
+  optional bool decimal = 91001 [(buf.validate.predefined).cel = {
+    id: "string.decimal"
+    message: "value must be a decimal number"
+    expression: "!rule || this.matches('^-?(?:0|[1-9][0-9]*)(?:\\\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$')"
+  }];
+}

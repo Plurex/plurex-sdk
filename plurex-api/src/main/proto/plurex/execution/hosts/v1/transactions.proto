@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package plurex.execution.hosts.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "plurex/execution/hosts/v1/common.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.execution.hosts.v1";
+
+// The kind of a posting to an account balance. A type never mixes profit with principal, so that summing an
+// account's transactions by type answers a real question.
+enum TransactionType {
+  TRANSACTION_TYPE_UNSPECIFIED = 0;
+  // A fee charged on a fill, or a maker rebate paid on it, which has a positive amount.
+  TRANSACTION_TYPE_TRADING_FEE = 1;
+  // A perpetual funding payment.
+  TRANSACTION_TYPE_FUNDING_PAYMENT = 2;
+  // Interest on borrowed assets.
+  TRANSACTION_TYPE_BORROW_INTEREST = 3;
+  // A financing charge.
+  TRANSACTION_TYPE_FINANCING = 4;
+  // A fee charged on liquidation.
+  TRANSACTION_TYPE_LIQUIDATION_FEE = 5;
+  // Profit or loss realized on a contract, whether at a reducing fill, a periodic settlement or expiry.
+  TRANSACTION_TYPE_SETTLEMENT = 6;
+  // One asset leg of a spot fill, the base or quote amount exchanged; a fill's legs share its fill ID and
+  // group ID.
+  TRANSACTION_TYPE_TRADE = 7;
+  // A rebate paid separately from fills.
+  TRANSACTION_TYPE_REBATE = 8;
+  TRANSACTION_TYPE_DEPOSIT = 9;
+  TRANSACTION_TYPE_WITHDRAWAL = 10;
+  // A transfer in or out.
+  TRANSACTION_TYPE_TRANSFER = 11;
+  // An exchange of assets outside the order book.
+  TRANSACTION_TYPE_CONVERSION = 12;
+  TRANSACTION_TYPE_ADJUSTMENT = 13;
+  TRANSACTION_TYPE_OTHER = 14;
+}
+
+// One posting to an account balance.
+message Transaction {
+  // The posting's stable ID within the account, the same in history and on the stream.
+  string id = 1 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp effective_at = 2 [(buf.validate.field).required = true];
+  // Signed: positive increases the balance, negative decreases it.
+  AssetValue amount = 3 [(buf.validate.field).required = true];
+  TransactionType type = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+  // The related instrument; absent when unknown or not applicable.
+  optional Instrument instrument = 5;
+  // Absent when the host does not report it.
+  optional string order_id = 6 [(buf.validate.field).string.min_len = 1];
+  // Absent when the host does not report it.
+  optional string fill_id = 7 [(buf.validate.field).string.min_len = 1];
+  // The host's ID for the position the posting belongs to; in hedging mode each side of a market has its
+  // own. Absent when the host does not report it.
+  optional string position_id = 8 [(buf.validate.field).string.min_len = 1];
+  // Groups the postings from one host record, such as a fill's settlement and fee; absent when the host does
+  // not report it.
+  optional string group_id = 9 [(buf.validate.field).string.min_len = 1];
+  // Absent when the host does not report it.
+  optional string native_type = 10 [(buf.validate.field).string.min_len = 1];
+  // Absent when the host does not report it.
+  optional string description = 11 [(buf.validate.field).string.min_len = 1];
+}
