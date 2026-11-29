@@ -199,7 +199,7 @@ class ClosedOrdersListingCheck(private val market: Market) :
     val rested = with(context) { rest(market) }
     context.awaitResting(rested.id)
     val cancelled = with(context) { cancelRested(rested) }
-    for ((_, scope, bounded) in declared) {
+    for ((capability, scope, bounded) in declared) {
       val bound =
           when (bounded) {
             -1 -> TimeBound.Before(cancelled.createdAt + 1.minutes)
@@ -209,10 +209,20 @@ class ClosedOrdersListingCheck(private val market: Market) :
       val query = ClosedOrdersQuery(scope, bound)
       val what = "The closed orders of $scope${bound?.let { ", $it" }.orEmpty()}"
       val toItsEnd = bound is TimeBound.After
+      // A listing that runs back in time has passed the order once it reaches one created well
+      // before it. Following it further would walk the account's whole history on every read,
+      // and a history that trails the cancel by a moment is only seen by reading again.
+      val newestFirst = capability.defaultOrdering == CursorResultOrdering.REVERSE_CHRONOLOGICAL
+      val passed = cancelled.createdAt - 1.minutes
       val listed =
           context.await({ orders: List<Order> -> orders.any { it.id == rested.id } }) {
             context.follow(
-                what, { orders: List<Order> -> !toItsEnd && orders.any { it.id == rested.id } }) {
+                what,
+                { orders: List<Order> ->
+                  !toItsEnd &&
+                      (orders.any { it.id == rested.id } ||
+                          (newestFirst && orders.any { it.createdAt < passed }))
+                }) {
                   host.listClosedOrders(context.credential, query, it)
                 }
           }

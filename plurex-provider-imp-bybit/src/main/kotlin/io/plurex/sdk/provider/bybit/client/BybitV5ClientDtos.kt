@@ -383,6 +383,8 @@ data class BybitV5Order(
     val marketUnit: String? = null,
     @SerialName("orderLinkId") val orderLinkId: String? = null,
     val order_link_id: String? = null,
+    /** The last traded price when the order was placed; blank where Bybit gives none. */
+    val lastPriceOnCreated: String? = null,
     val createdTime: String,
     val orderStatus: BybitV5OrderStatus,
     val orderId: String,
@@ -644,21 +646,32 @@ private val json = Json {
   explicitNulls = false
 }
 
+/**
+ * What a response with no answer of Bybit's in it means, by its HTTP status. Bybit answers a key it
+ * cannot read at all with 401 and nothing else, where a key it reads and does not know gets 10003.
+ */
+@PublishedApi
+internal fun HttpResponse.statusCode(): String =
+    when (status.value) {
+      401 -> ErrorCodes.CREDENTIAL_REJECTED
+      403 -> ErrorCodes.ACCESS_DENIED
+      429 -> ErrorCodes.RATE_LIMITED
+      else -> ErrorCodes.UPSTREAM_FAILURE
+    }
+
 internal suspend inline fun <reified T> HttpResponse.bybitV5ResponseBody(): BybitV5Response<T> {
   val text = bodyAsText()
   return try {
     json.decodeFromString(text)
   } catch (e: SerializationException) {
     if (text.isBlank()) {
-      throw bybitError(
-          ErrorCodes.UPSTREAM_FAILURE, "Empty response body (status $status)", cause = e)
+      throw bybitError(statusCode(), "Empty response body (status $status)", cause = e)
     }
     val empty =
         try {
           json.decodeFromString<BybitV5ResponseEmpty>(text)
         } catch (notBybit: SerializationException) {
-          throw bybitError(
-              ErrorCodes.UPSTREAM_FAILURE, "Response is not Bybit's (status $status)", cause = e)
+          throw bybitError(statusCode(), "Response is not Bybit's (status $status)", cause = e)
         }
     if (empty.retCode == 0) {
       throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "deserialization failed", cause = e)

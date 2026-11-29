@@ -262,7 +262,8 @@ class BybitOrderTransformsTest {
                 MarketSizing.Size(BigDecimal.ONE),
                 Trigger(bd("51000"), TriggerCondition.REF_PRICE_GTE, null)))
     assertThat((spotSell.type as Order.TriggerLimit).trigger)
-        .isEqualTo(Trigger(bd("49000"), TriggerCondition.REF_PRICE_LTE, null))
+        .isEqualTo(
+            Trigger(bd("49000"), TriggerCondition.REF_PRICE_LTE, TriggerReferencePrice.LAST_TRADE))
     assertThat(untriggered.type).isEqualTo(Order.Limit(BigDecimal.ONE, bd("50000")))
   }
 

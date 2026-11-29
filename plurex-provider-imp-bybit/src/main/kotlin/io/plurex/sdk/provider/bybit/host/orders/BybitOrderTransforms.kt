@@ -112,8 +112,9 @@ internal fun BybitV5Order.toOrder(instrument: Instrument): Order {
                   BybitV5TriggerBy.LastPrice -> TriggerReferencePrice.LAST_TRADE
                   BybitV5TriggerBy.IndexPrice -> TriggerReferencePrice.INDEX
                   BybitV5TriggerBy.MarkPrice -> TriggerReferencePrice.MARK
+                  // Spot reports none, and has only the last traded price to trigger by.
                   BybitV5TriggerBy.UNKNOWN,
-                  null -> null
+                  null -> TriggerReferencePrice.LAST_TRADE.takeIf { instrument is Instrument.Spot }
                 },
         )
       }
