@@ -12,8 +12,24 @@ dependencies {
   implementation(libs.ktor.client.okhttp.jvm)
 
   testImplementation(project(":plurex-provider-conformance"))
+  testImplementation(testFixtures(project(":plurex-provider-conformance")))
   testImplementation(libs.assertk)
   testImplementation(libs.junit.jupiter.api)
+  testImplementation(libs.junit.plat.launcher)
   testImplementation(libs.ktor.client.mock)
   testRuntimeOnly(libs.junit.jupiter.engine)
+}
+
+// The live conformance test runs only when its key is in the environment, which Gradle does not
+// watch:
+// with the key there, the tests are never taken as up to date or from the cache, and what they
+// print is shown.
+val liveRun = providers.environmentVariable("PLUREX_VALR_KEY").isPresent
+
+tasks.test {
+  if (liveRun) {
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
+    testLogging { showStandardStreams = true }
+  }
 }
