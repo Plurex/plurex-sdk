@@ -24,7 +24,10 @@ import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.HostKind
+import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.ListingCursors
+import io.plurex.sdk.execution.Order
+import io.plurex.sdk.execution.OrderState
 import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.Wallet
 import io.plurex.sdk.execution.contract.errorDetail
@@ -48,11 +51,13 @@ import io.plurex.sdk.execution.hosts.v1.submitOrderRequest
 import io.plurex.sdk.execution.hosts.v1.subscribeToOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.subscribeToTransactionsRequest
 import java.math.BigDecimal
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -473,12 +478,29 @@ class GatewayTest {
   }
 
   @Test
-  fun `an answer the contract cannot carry is a failure of the host`() {
+  fun `an answer that breaks the contract's rules is passed on as the host gave it`() {
+    // A host's answers are held to the rules by its tests and its conformance run, not here.
     exchange.wallets =
         listOf(Wallet(asset = "", total = BigDecimal.ONE, available = BigDecimal.ONE))
+    val unnamed =
+        Order(
+            id = "",
+            createdAt = Instant.fromEpochSeconds(1_700_000_000),
+            side = io.plurex.sdk.execution.OrderSide.BUY,
+            instrument = Instrument.Spot("BTC", "USDT"),
+            state = OrderState.LIVE,
+            sizeTraded = BigDecimal.ZERO,
+            type = Order.Limit(BigDecimal.ONE, BigDecimal.TEN))
+    exchange.orders = { flowOf(OrderStreamMessage.Reset(listOf(unnamed))) }
 
-    assertThat(refusalOf { gateway.account(live).listWallets(listWalletsRequest {}) })
-        .isEqualTo(Refusal(Status.Code.UNKNOWN, ErrorCodes.UPSTREAM_FAILURE))
+    val wallets = runBlocking { gateway.account(live).listWallets(listWalletsRequest {}) }
+    val reset = runBlocking {
+      gateway.account(live).subscribeToOrders(subscribeToOrdersRequest {}).first()
+    }
+
+    assertThat(wallets.itemsList.map { it.asset }).containsExactly("")
+    assertThat(reset.reset.ordersList.map { it.id }).containsExactly("")
+    assertThat(gateway.logged).isEmpty()
   }
 
   // The streams.

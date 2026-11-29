@@ -56,11 +56,10 @@ internal class HostServer(
         val host = host(request.hostId)
         val query = read { request.toModel() }
         val page = host.execution.listMarkets(query, request.cursor.takeIf { request.hasCursor() })
-        rules.answer(
-            listMarketsResponse {
-              items += page.items.map { it.toContract() }
-              page.nextCursor?.let { nextCursor = it }
-            })
+        listMarketsResponse {
+          items += page.items.map { it.toContract() }
+          page.nextCursor?.let { nextCursor = it }
+        }
       }
 
   override suspend fun getMarket(request: GetMarketRequest): GetMarketResponse =
@@ -68,7 +67,6 @@ internal class HostServer(
         rules.request(request)
         val host = host(request.hostId)
         val instrument = read { request.instrument.toModel() }
-        rules.answer(
-            getMarketResponse { market = host.execution.getMarket(instrument).toContract() })
+        getMarketResponse { market = host.execution.getMarket(instrument).toContract() }
       }
 }

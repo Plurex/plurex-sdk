@@ -23,6 +23,7 @@ dependencies {
   testImplementation(project(":plurex-gateway-client-kotlin"))
   testImplementation(project(":plurex-provider-conformance"))
   testImplementation(testFixtures(project(":plurex-provider-conformance")))
+  testImplementation(testFixtures(project(":plurex-provider-lib-grpc")))
   testImplementation(libs.grpc.inprocess)
   testImplementation(libs.assertk)
   testImplementation(libs.junit.jupiter.api)

@@ -473,8 +473,10 @@ fun MarketSizing.toContract(): MarketSizingP {
 fun Trigger.toContract(): TriggerP =
     TriggerP.newBuilder()
         .setPrice(price.text())
-        .setCondition(condition.toContract())
-        .also { b -> reference?.let { b.setReference(it.toContract()) } }
+        .also { b ->
+          condition?.let { b.setCondition(it.toContract()) }
+          reference?.let { b.setReference(it.toContract()) }
+        }
         .build()
 
 fun Order.toContract(): OrderP {

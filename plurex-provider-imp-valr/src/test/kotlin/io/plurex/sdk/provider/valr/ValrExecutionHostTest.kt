@@ -56,6 +56,7 @@ import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.TransactionStreamMessage
 import io.plurex.sdk.execution.TransactionType
+import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.provider.valr.client.ValrAccount
 import io.plurex.sdk.provider.valr.client.ValrAccountLeverageInformation
 import io.plurex.sdk.provider.valr.client.ValrCurrencyPairTypes
@@ -517,7 +518,8 @@ class ValrExecutionHostTest {
           .containsExactly(btcUsdt, btcZar, btcPerp, Instrument.Perp("ETH", "USDT"))
       val report =
           Conformance.assess(
-              host = testObj,
+              // Every answer and stream message is held to the contract's rules as well.
+              host = ContractCheckingExecutionHost(testObj),
               credential = account,
               topOfBook = { tops.getValue(it.toValrSymbol()) },
               config =

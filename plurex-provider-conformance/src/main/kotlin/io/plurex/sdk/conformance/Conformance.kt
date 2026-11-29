@@ -65,6 +65,9 @@ data class ConformanceReport(
 }
 
 object Conformance {
+  /** What a report names a host by when its description could not be read. */
+  const val UNDESCRIBED = "undescribed-host"
+
   /**
    * Runs every check against [host] on the account [credential] is for, one after another, and
    * reports what each found. Orders are placed on that account: use one kept for testing.
@@ -81,7 +84,16 @@ object Conformance {
       config: ConformanceConfig = ConformanceConfig(),
       select: (Check) -> Boolean = { true },
   ): ConformanceReport = coroutineScope {
-    val hostId = host.host.id
+    // A host that cannot say what it is has a report like any other, and no check is run.
+    val hostId =
+        try {
+          host.host.id
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          val failed = FixtureRecord("The host's description", "${e.message}", e)
+          return@coroutineScope ConformanceReport(UNDESCRIBED, emptyList(), listOf(failed))
+        }
     val selection =
         try {
           MarketSelector.select(host, credential, topOfBook, config)

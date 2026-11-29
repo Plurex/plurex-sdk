@@ -53,6 +53,7 @@ import io.plurex.sdk.execution.OrdersScope
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.TransactionType
+import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.provider.bybit.client.*
 import io.plurex.sdk.provider.bybit.host.markets.BybitMarkets
 import java.math.BigDecimal
@@ -443,7 +444,8 @@ class BybitExecutionHostTest {
           .containsExactly(btcSpot, btcUsdcPerp, btcPerp, btcPerpInv)
       val report =
           Conformance.assess(
-              host = testObj,
+              // Every answer and stream message is held to the contract's rules as well.
+              host = ContractCheckingExecutionHost(testObj),
               credential = account,
               topOfBook = { TopOfBook(book.bid, book.ask) },
               config =

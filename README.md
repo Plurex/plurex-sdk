@@ -29,7 +29,7 @@ The gateway:
 | Part | What it is | State |
 |---|---|---|
 | [`plurex-gateway-api`](plurex-gateway-api) | the gRPC API, as `.proto` files: what a program is written against, and what a client is generated from | in draft |
-| [`plurex-gateway`](plurex-gateway) | the gateway: one container, with no store, that serves the API over the execution hosts its provider plugins add | the server: both services over the hosts of the plugin jars in its plugins directory, each call's credential, each request and answer held to the API's rules, errors as gRPC statuses, health, TLS when given a certificate, and a `Dockerfile`; a plugin takes no configuration yet |
+| [`plurex-gateway`](plurex-gateway) | the gateway: one container, with no store, that serves the API over the execution hosts its provider plugins add | the server: both services over the hosts of the plugin jars in its plugins directory, each call's credential, each request held to the API's rules, errors as gRPC statuses, health, TLS when given a certificate, and a `Dockerfile`; a plugin takes no configuration yet |
 | [`plurex-gateway-client-kotlin`](plurex-gateway-client-kotlin) | a Kotlin client, thin over the code generated from the API | the calls, the account's credential on each, and each request checked against the API's rules |
 
 Provider plugins:

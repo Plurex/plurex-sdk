@@ -39,6 +39,7 @@ enum class Fault {
   BOUNDED_CLOSED_ORDERS_MISS_THE_NEWEST,
   GET_ORDERS_FAILS_ON_AN_UNKNOWN_ORDER,
   REPORTS_ANOTHER_TRIGGER,
+  REPORTS_ANOTHER_TRIGGER_CONDITION,
   REPORTS_ANOTHER_POSITION_EFFECT,
   ACCEPTS_THE_CANCEL_OF_AN_UNKNOWN_ORDER,
   ECHOES_ORDER_IDS_FOR_CLIENT_ORDER_IDS,
@@ -92,6 +93,9 @@ enum class Fault {
  *
  * [slow] makes it an exchange that accepts before its reads show it: an order is first not found,
  * then pending, then as it is, and a cancelled order reads working once more.
+ *
+ * Without [reportsTriggerCondition] it is an exchange that does not say which way a trigger fires:
+ * a trigger order reads back with no condition, which is no fault.
  */
 class FakeExecutionHost(
     private val faults: Set<Fault> = emptySet(),
@@ -102,6 +106,7 @@ class FakeExecutionHost(
     usdt: BigDecimal = BigDecimal("1000"),
     btc: BigDecimal = BigDecimal("0.01"),
     private val slow: Boolean = false,
+    private val reportsTriggerCondition: Boolean = true,
 ) : ExecutionHost {
   val account = Credential.ApiKey(ID, "key", "secret")
 
@@ -657,9 +662,19 @@ class FakeExecutionHost(
                       Order.TriggerLimit(
                           type.size,
                           type.price,
-                          if (Fault.REPORTS_ANOTHER_TRIGGER in faults)
-                              type.trigger.copy(price = type.trigger.price + BigDecimal.ONE)
-                          else type.trigger,
+                          when {
+                            Fault.REPORTS_ANOTHER_TRIGGER in faults ->
+                                type.trigger.copy(price = type.trigger.price + BigDecimal.ONE)
+                            Fault.REPORTS_ANOTHER_TRIGGER_CONDITION in faults ->
+                                type.trigger.copy(
+                                    condition =
+                                        if (type.trigger.condition ==
+                                            TriggerCondition.REF_PRICE_GTE)
+                                            TriggerCondition.REF_PRICE_LTE
+                                        else TriggerCondition.REF_PRICE_GTE)
+                            !reportsTriggerCondition -> type.trigger.copy(condition = null)
+                            else -> type.trigger
+                          },
                           type.timeInForce,
                           type.postOnly)
                   is NewOrder.TriggerMarket -> error("refused above")

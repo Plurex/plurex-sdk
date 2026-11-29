@@ -102,10 +102,9 @@ internal fun BybitV5Order.toOrder(instrument: Instrument): Order {
                 when (triggerDirection) {
                   1 -> TriggerCondition.REF_PRICE_GTE
                   2 -> TriggerCondition.REF_PRICE_LTE
-                  // Spot reports no direction.
-                  else ->
-                      if (side == OrderSide.BUY) TriggerCondition.REF_PRICE_GTE
-                      else TriggerCondition.REF_PRICE_LTE
+                  // Bybit reports no direction for a spot order, and nothing else of the order
+                  // says which way its trigger fires: it is not reported, never guessed.
+                  else -> null
                 },
             reference =
                 when (triggerBy) {

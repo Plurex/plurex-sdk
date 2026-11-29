@@ -112,6 +112,50 @@ class ConformanceTest {
     assertNothingLeft(host)
   }
 
+  @Test
+  fun `a host that does not report which way a trigger fires conforms`() {
+    val host = FakeExecutionHost(reportsTriggerCondition = false)
+
+    val report = assess(host)
+
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(report.conforms).isTrue()
+    assertThat(namesOf(report.skipped))
+        .containsExactlyInAnyOrder(*skippedOfEverything.toTypedArray())
+    // The trigger order was placed with a condition, and read back with none.
+    val triggers = { type: Any? ->
+      when (type) {
+        is NewOrder.TriggerLimit -> type.trigger
+        is Order.TriggerLimit -> type.trigger
+        else -> null
+      }
+    }
+    assertThat(host.submitted.mapNotNull { triggers(it.type) }.map { it.condition != null })
+        .containsExactly(true)
+    assertThat(host.accepted().mapNotNull { triggers(it.type) }.map { it.condition })
+        .containsExactly(null)
+    assertNothingLeft(host)
+  }
+
+  @Test
+  fun `a host that cannot describe itself has a report that says so, and no check is run`() {
+    val fake = FakeExecutionHost()
+    val host =
+        object : ExecutionHost by fake {
+          override val host: Host
+            get() = error("No description")
+        }
+
+    val report = runBlocking { Conformance.assess(host, fake.account, book, config) }
+
+    assertThat(report.conforms).isFalse()
+    assertThat(report.hostId).isEqualTo(Conformance.UNDESCRIBED)
+    assertThat(report.records).isEmpty()
+    assertThat(report.fixtures.map { it.name to it.failed })
+        .containsExactly("The host's description" to true)
+    assertThat(fake.submitted).isEmpty()
+  }
+
   private val caught =
       mapOf(
           Fault.LISTS_AN_UNDECLARED_INSTRUMENT_TYPE to "The markets are listed and read back",
@@ -130,6 +174,8 @@ class ConformanceTest {
               "A cancelled order is among the closed orders of $SPOT",
           Fault.GET_ORDERS_FAILS_ON_AN_UNKNOWN_ORDER to "Several orders are read at once in $SPOT",
           Fault.REPORTS_ANOTHER_TRIGGER to "A trigger limit order rests and is cancelled in $PERP",
+          Fault.REPORTS_ANOTHER_TRIGGER_CONDITION to
+              "A trigger limit order rests and is cancelled in $PERP",
           Fault.REPORTS_ANOTHER_POSITION_EFFECT to "Limit orders open both sides of a hedged $PERP",
           Fault.ACCEPTS_THE_CANCEL_OF_AN_UNKNOWN_ORDER to
               "Several orders are cancelled by ID in $SPOT",

@@ -282,7 +282,11 @@ internal fun Host.unknownInstrument(): Instrument? =
       else -> null
     }
 
-/** What of [order] differs from what was submitted as [submitted], or null. Decimals by value. */
+/**
+ * What of [order] differs from what was submitted as [submitted], or null. Decimals by value. An
+ * option the host does not report, a trigger's condition among them, is not compared: it may be
+ * absent, and is never wrong when present.
+ */
 internal fun echoFault(submitted: NewOrder, order: Order): String? {
   if (order.instrument != submitted.instrument)
       return "submitted in ${submitted.instrument}, reported in ${order.instrument}"
@@ -298,7 +302,7 @@ internal fun echoFault(submitted: NewOrder, order: Order): String? {
   fun off(reported: BigDecimal, sent: BigDecimal): Boolean = reported.compareTo(sent) != 0
   fun triggerDiffers(reported: Trigger, sent: Trigger): Boolean =
       off(reported.price, sent.price) ||
-          reported.condition != sent.condition ||
+          differs(reported.condition, sent.condition) ||
           (sent.reference != null && differs(reported.reference, sent.reference))
   fun sizingDiffers(reported: MarketSizing?, sent: MarketSizing): Boolean =
       when (reported) {

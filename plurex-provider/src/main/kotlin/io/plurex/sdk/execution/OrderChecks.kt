@@ -156,10 +156,13 @@ private class Faults {
     increment("$at.trigger.price", "The trigger price", trigger.price, support.price.increment)
     val conditions =
         if (order.side == OrderSide.BUY) support.buyConditions else support.sellConditions
-    if (trigger.condition !in conditions)
+    val condition = trigger.condition
+    if (condition == null)
+        add("$at.trigger.condition", "A trigger on an order to submit states its condition")
+    else if (condition !in conditions)
         add(
             "$at.trigger.condition",
-            "${trigger.condition} is not supported for an order to ${order.side}; supported: $conditions")
+            "$condition is not supported for an order to ${order.side}; supported: $conditions")
     val reference = trigger.reference
     when (val policy = support.referencePrice) {
       is TriggerReferencePricePolicy.HostSelected ->

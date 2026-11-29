@@ -315,21 +315,29 @@ class BybitOrdersTest {
   fun `a spot trigger is a stop order, which has no direction and no price to choose`() {
     val trigger =
         Trigger(bd("50500"), TriggerCondition.REF_PRICE_GTE, TriggerReferencePrice.LAST_TRADE)
-    submit(
-        NewOrder(
-            instrument = spot,
-            side = OrderSide.BUY,
-            reduceOnly = false,
-            type =
-                NewOrder.TriggerLimit(bd("0.001"), bd("51000"), LimitOrderTif.GTC, false, trigger)))
-    submit(
-        NewOrder(
-            instrument = spot,
-            side = OrderSide.BUY,
-            reduceOnly = false,
-            type =
-                NewOrder.TriggerMarket(
-                    MarketSizing.Notional(bd("100")), MarketOrderTif.IOC, trigger)))
+    val limit =
+        submit(
+            NewOrder(
+                instrument = spot,
+                side = OrderSide.BUY,
+                reduceOnly = false,
+                type =
+                    NewOrder.TriggerLimit(
+                        bd("0.001"), bd("51000"), LimitOrderTif.GTC, false, trigger)))
+    val market =
+        submit(
+            NewOrder(
+                instrument = spot,
+                side = OrderSide.BUY,
+                reduceOnly = false,
+                type =
+                    NewOrder.TriggerMarket(
+                        MarketSizing.Notional(bd("100")), MarketOrderTif.IOC, trigger)))
+
+    // Bybit does not say which way a spot trigger fires, so neither does the order read back.
+    val readBack = Trigger(bd("50500"), condition = null, TriggerReferencePrice.LAST_TRADE)
+    assertThat((limit.type as Order.TriggerLimit).trigger).isEqualTo(readBack)
+    assertThat((market.type as Order.TriggerMarket).trigger).isEqualTo(readBack)
 
     for (sent in client.placed) {
       assertThat(sent.orderFilter).isEqualTo(BybitV5OrderFilter.StopOrder)

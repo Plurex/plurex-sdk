@@ -16,6 +16,7 @@ dependencies {
 
   testImplementation(project(":plurex-provider-conformance"))
   testImplementation(testFixtures(project(":plurex-provider-conformance")))
+  testImplementation(testFixtures(project(":plurex-provider-lib-grpc")))
   testImplementation(libs.assertk)
   testImplementation(libs.junit.jupiter.api)
   testImplementation(libs.junit.plat.launcher)

@@ -5,6 +5,7 @@ import io.plurex.sdk.conformance.live.Environment
 import io.plurex.sdk.conformance.live.LiveRun
 import io.plurex.sdk.conformance.live.publish
 import io.plurex.sdk.conformance.live.requireConforms
+import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.provider.bybit.BybitExecutionHost
 import io.plurex.sdk.provider.bybit.client.BybitV5Client
 import java.util.concurrent.TimeUnit
@@ -81,7 +82,8 @@ class BybitLiveConformanceTest {
     val report =
         try {
           BybitTopOfBook(bybit).use { topOfBook ->
-            val host = BybitExecutionHost(client)
+            // Every answer and stream message is held to the contract's rules as well.
+            val host = ContractCheckingExecutionHost(BybitExecutionHost(client))
             runBlocking {
               Conformance.assess(
                   host, account, topOfBook, run.config(host, bad, missing), run::select)

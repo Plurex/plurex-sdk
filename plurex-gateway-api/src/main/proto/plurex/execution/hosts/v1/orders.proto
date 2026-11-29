@@ -112,9 +112,11 @@ message Trigger {
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
   ];
-  TriggerCondition condition = 2 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).enum.defined_only = true
+  // The direction that fires the trigger. Always stated on an order submitted. Absent on an order read back
+  // when the host does not report it: a host never works it out from the order's side.
+  optional TriggerCondition condition = 2 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
   ];
   // The price the trigger watches. Required where the market's reference price policy is user selectable.
   // Where the host selects it, leave it absent: any value is rejected, even a matching one.
@@ -126,7 +128,8 @@ message Trigger {
 
 // An order on the account as the host reports it. The options it was submitted with (reduce only, position
 // effect, time in force, post only) are here where the host reports them, and absent where it does not: they
-// are never filled in from what was sent.
+// are never filled in from what was sent. A trigger's condition is absent in the same way, where the host
+// does not report which way the trigger fires.
 message Order {
   string id = 1 [(buf.validate.field).required = true];
   google.protobuf.Timestamp created_at = 2 [(buf.validate.field).required = true];
@@ -202,6 +205,7 @@ message Order {
       (buf.validate.field).required = true,
       (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
     ];
+    // Its condition is absent when the host does not report it.
     Trigger trigger = 3 [(buf.validate.field).required = true];
     // As it was submitted; absent when the host does not report it.
     optional LimitOrderTif time_in_force = 4 [
@@ -227,6 +231,7 @@ message Order {
   message TriggerMarket {
     // The requested amount and its unit as the host accepted them; absent unless the host reports both.
     optional MarketSizing sizing = 1;
+    // Its condition is absent when the host does not report it.
     Trigger trigger = 2 [(buf.validate.field).required = true];
     // As it was submitted; absent when the host does not report it.
     optional MarketOrderTif time_in_force = 3 [
@@ -237,7 +242,8 @@ message Order {
 }
 
 // An order to submit. It states everything about itself and nothing has a default: an order that leaves out
-// reduce_only, its time in force or, for a limit, post_only is refused, never read as one value or another.
+// reduce_only, its time in force, for a limit, post_only or, for a trigger, its condition is refused, never
+// read as one value or another.
 message NewOrder {
   Instrument instrument = 1 [(buf.validate.field).required = true];
   OrderSide side = 2 [
@@ -295,6 +301,12 @@ message NewOrder {
 
   // A limit order placed when its trigger fires.
   message TriggerLimit {
+    option (buf.validate.message).cel = {
+      id: "trigger_limit.trigger_condition"
+      message: "an order to submit states its trigger's condition"
+      expression: "!has(this.trigger) || has(this.trigger.condition)"
+    };
+
     // In native contracts; see ContractDetails.
     string size = 1 [
       (buf.validate.field).required = true,
@@ -309,16 +321,24 @@ message NewOrder {
       (buf.validate.field).enum.defined_only = true
     ];
     optional bool post_only = 4 [(buf.validate.field).required = true];
+    // Its condition is stated: see the rule above.
     Trigger trigger = 5 [(buf.validate.field).required = true];
   }
 
   // A market order placed when its trigger fires.
   message TriggerMarket {
+    option (buf.validate.message).cel = {
+      id: "trigger_market.trigger_condition"
+      message: "an order to submit states its trigger's condition"
+      expression: "!has(this.trigger) || has(this.trigger.condition)"
+    };
+
     MarketSizing sizing = 1 [(buf.validate.field).required = true];
     MarketOrderTif time_in_force = 2 [
       (buf.validate.field).required = true,
       (buf.validate.field).enum.defined_only = true
     ];
+    // Its condition is stated: see the rule above.
     Trigger trigger = 3 [(buf.validate.field).required = true];
   }
 }

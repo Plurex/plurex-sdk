@@ -244,8 +244,14 @@ class BybitOrderTransformsTest {
                 triggerDirection = 1,
                 triggerBy = BybitV5TriggerBy.UNKNOWN)
             .toOrder(perp)
-    // Spot reports no direction: a buy is taken to wait for a rise, and a sell for a fall.
+    // Spot reports no direction, as nothing or as 0: its condition is not reported, on either side.
     val spotSell = order(side = BybitSideV5.Sell).copy(triggerPrice = bd("49000")).toOrder(spot)
+    val spotBuy =
+        order(side = BybitSideV5.Buy)
+            .copy(triggerPrice = bd("49000"), triggerDirection = 0)
+            .toOrder(spot)
+    // A direction Bybit does not name is not reported either, on a contract as on spot.
+    val unnamed = order().copy(triggerPrice = bd("49000"), triggerDirection = 3).toOrder(perp)
     val untriggered = order().copy(triggerPrice = BigDecimal.ZERO).toOrder(perp)
 
     assertThat(limit.type)
@@ -261,9 +267,11 @@ class BybitOrderTransformsTest {
             Order.TriggerMarket(
                 MarketSizing.Size(BigDecimal.ONE),
                 Trigger(bd("51000"), TriggerCondition.REF_PRICE_GTE, null)))
-    assertThat((spotSell.type as Order.TriggerLimit).trigger)
-        .isEqualTo(
-            Trigger(bd("49000"), TriggerCondition.REF_PRICE_LTE, TriggerReferencePrice.LAST_TRADE))
+    for (spotOrder in listOf(spotSell, spotBuy)) {
+      assertThat((spotOrder.type as Order.TriggerLimit).trigger, name = "${spotOrder.side}")
+          .isEqualTo(Trigger(bd("49000"), condition = null, TriggerReferencePrice.LAST_TRADE))
+    }
+    assertThat((unnamed.type as Order.TriggerLimit).trigger.condition).isNull()
     assertThat(untriggered.type).isEqualTo(Order.Limit(BigDecimal.ONE, bd("50000")))
   }
 

@@ -235,6 +235,26 @@ class OrderChecksTest {
   }
 
   @Test
+  fun `a trigger on an order to submit states its condition`() {
+    val unstated = Trigger(bd("49000"), condition = null)
+    val limit = order(triggerLimit(unstated))
+    val atMarket =
+        order(
+            NewOrder.TriggerMarket(MarketSizing.Notional(bd("100")), MarketOrderTif.IOC, unstated))
+
+    val expected =
+        mapOf(
+            limit to "order.trigger_limit.trigger.condition",
+            atMarket to "order.trigger_market.trigger.condition")
+    for ((order, path) in expected) {
+      assertThat(market.pathsOf(order)).containsExactly(path)
+      val error = errorOf { market.requireAccepts(order) }
+      assertThat(error?.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
+      assertThat(error?.issues?.map { it.path }).isEqualTo(listOf(path))
+    }
+  }
+
+  @Test
   fun `a trigger's reference price is absent where the host chooses it, and stated where it does not`() {
     val stated = Trigger(bd("49000"), lte, TriggerReferencePrice.MARK)
     val selectable =

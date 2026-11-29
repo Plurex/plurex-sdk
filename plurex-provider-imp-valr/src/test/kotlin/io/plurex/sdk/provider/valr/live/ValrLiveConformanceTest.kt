@@ -5,6 +5,7 @@ import io.plurex.sdk.conformance.live.Environment
 import io.plurex.sdk.conformance.live.LiveRun
 import io.plurex.sdk.conformance.live.publish
 import io.plurex.sdk.conformance.live.requireConforms
+import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.provider.valr.ValrExecutionHost
 import io.plurex.sdk.provider.valr.client.ValrClient
 import java.util.concurrent.TimeUnit
@@ -80,7 +81,8 @@ class ValrLiveConformanceTest {
     val report =
         try {
           ValrTopOfBook().use { topOfBook ->
-            val host = ValrExecutionHost(client)
+            // Every answer and stream message is held to the contract's rules as well.
+            val host = ContractCheckingExecutionHost(ValrExecutionHost(client))
             runBlocking {
               Conformance.assess(
                   host, account, topOfBook, run.config(host, bad, missing), run::select)

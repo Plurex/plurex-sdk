@@ -270,7 +270,8 @@ class FakeBybitV5Client : BybitV5ClientApi {
             cumExecFee = BigDecimal.ZERO.takeIf { account != null },
             orderType = order.orderType,
             triggerPrice = order.triggerPrice,
-            triggerDirection = order.triggerDirection,
+            // As Bybit does: an order placed with no direction, as every spot order is, reads 0.
+            triggerDirection = order.triggerDirection ?: 0,
             triggerBy = order.triggerBy,
             createType = "CreateByUser".takeIf { order.category != BybitProductType.spot },
             reduceOnly = order.reduce_only ?: false,

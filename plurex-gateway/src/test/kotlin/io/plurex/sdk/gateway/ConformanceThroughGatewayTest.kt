@@ -17,6 +17,7 @@ import io.plurex.sdk.conformance.TopOfBookSource
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.PositionMode
+import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.execution.contract.RemoteExecutionHost
 import io.plurex.sdk.execution.contract.RemoteExecutionHostSource
 import java.math.BigDecimal
@@ -59,7 +60,9 @@ class ConformanceThroughGatewayTest {
 
   private fun run(slow: Boolean) {
     val direct = FakeExecutionHost(slow = slow)
-    val expected = assess(direct, direct.account)
+    // The gateway passes a host's answers on unchecked, so the host itself is where they are held
+    // to the contract's rules: every answer and stream message of the fake, as the suite runs.
+    val expected = assess(ContractCheckingExecutionHost(direct), direct.account)
     assertThat(expected.conforms, name = expected.format()).isTrue()
 
     val fake = FakeExecutionHost(slow = slow)

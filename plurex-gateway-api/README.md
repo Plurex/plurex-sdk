@@ -81,13 +81,18 @@ What the rules do not say, and why:
   which are answers. A flag that must be stated is `optional` and `required` together: the field then tells
   absent from `false`, and absent is refused. An order to submit states everything this way and nothing in it
   has a default: `reduce_only`, a limit's `post_only`, and its time in force.
+- **A trigger's `condition` is `optional`, and an order to submit states it.** `Trigger` is one message for an
+  order submitted and an order read back. Read back, its condition is absent when the host does not report it;
+  submitted, a rule on the order's type refuses a trigger without one.
 - **A `message` string** may be empty.
 - **Nothing about a number's value**: that a size is positive, or a price sits on its market's tick, is the
   host's to refuse, with an error code.
 
-The rules bind whoever sends. A gateway checks each request it receives and each answer a host gives it. A
-client checks its requests and does not check what it is answered, so an enum value or a variant added after
-it was built reaches it as one it does not know, and is not refused.
+The rules bind whoever sends. A gateway checks each request it receives. It does not check what a host
+answers: a host's answers are held to the rules by its tests and by the conformance run, where every answer
+and every stream message is converted to the contract and validated, and nothing is refused for it while
+serving. A client checks its requests and does not check what it is answered, so an enum value or a variant
+added after it was built reaches it as one it does not know, and is not refused.
 
 A test in this module evaluates every rule in the contract, so one that cannot be compiled fails the build.
 `buf lint` checks them too.

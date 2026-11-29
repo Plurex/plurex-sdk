@@ -430,7 +430,7 @@ fun MarketSizingP.toModel(): MarketSizing =
 fun TriggerP.toModel(): Trigger =
     Trigger(
         price = price.decimal(),
-        condition = condition.toModel(),
+        condition = if (hasCondition()) condition.toModel() else null,
         reference = if (hasReference()) reference.toModel() else null,
     )
 

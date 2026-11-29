@@ -154,7 +154,10 @@ internal class AccountServer(
     return Account(host.execution, credential)
   }
 
-  /** One call on an account: the request's rules, the credential, the host, the answer's rules. */
+  /**
+   * One call on an account: the request's rules, the credential, the host. The host's answer is
+   * passed on as the host gave it.
+   */
   private inline fun <R : Message> onAccount(
       call: String,
       request: Message,
@@ -164,7 +167,7 @@ internal class AccountServer(
         rules.request(request)
         val account = admit()
         try {
-          rules.answer(account.ask())
+          account.ask()
         } catch (e: ExecutionHostException) {
           throw e.without(account.credential)
         }
@@ -185,7 +188,7 @@ internal class AccountServer(
       rules.request(request)
       val account = admit()
       try {
-        account.follow().collect { emit(rules.answer(convert(it))) }
+        account.follow().collect { emit(convert(it)) }
       } catch (e: ExecutionHostException) {
         throw e.without(account.credential)
       }

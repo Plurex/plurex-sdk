@@ -807,19 +807,20 @@ private fun LimitOrderTif.toValr(): ValrTimeInForce =
  * side: a buy that fires at or above the stop price is a stop loss, and one at or below it a take
  * profit; a sell is the other way about.
  */
-private fun stopType(side: OrderSide, condition: TriggerCondition): ValrStopType =
-    when (side) {
-      OrderSide.BUY ->
-          when (condition) {
-            TriggerCondition.REF_PRICE_GTE -> ValrStopType.STOP_LOSS_LIMIT
-            TriggerCondition.REF_PRICE_LTE -> ValrStopType.TAKE_PROFIT_LIMIT
-          }
-      OrderSide.SELL ->
-          when (condition) {
-            TriggerCondition.REF_PRICE_LTE -> ValrStopType.STOP_LOSS_LIMIT
-            TriggerCondition.REF_PRICE_GTE -> ValrStopType.TAKE_PROFIT_LIMIT
-          }
-    }
+private fun stopType(side: OrderSide, condition: TriggerCondition?): ValrStopType {
+  val rising =
+      when (condition) {
+        TriggerCondition.REF_PRICE_GTE -> true
+        TriggerCondition.REF_PRICE_LTE -> false
+        // The market's rules have refused an order that states none before this.
+        null ->
+            throw valrError(
+                ErrorCodes.VALIDATION_FAILED,
+                "A trigger on an order to submit states its condition")
+      }
+  return if ((side == OrderSide.BUY) == rising) ValrStopType.STOP_LOSS_LIMIT
+  else ValrStopType.TAKE_PROFIT_LIMIT
+}
 
 private val CLOSED_ORDER_CURSORS = ListingCursors("closed-orders", 3)
 private val EVERY_FILL_CURSORS = ListingCursors("fills", 1)

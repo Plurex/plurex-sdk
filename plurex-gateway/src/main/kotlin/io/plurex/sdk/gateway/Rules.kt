@@ -8,8 +8,9 @@ import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
 
 /**
- * The rules written in the contract, which a gateway holds each request it receives and each answer
- * a host gives it to.
+ * The rules written in the contract, which a gateway holds each request it receives to. What a host
+ * answers is not checked here: a host's answers are held to the contract by its tests and by the
+ * conformance run, and nothing is refused for it while serving.
  */
 internal class ContractRules(
     private val validator: Validator = ValidatorFactory.newBuilder().build()
@@ -36,17 +37,5 @@ internal class ContractRules(
                   it.path?.let { path -> "$path: ${it.message}" } ?: it.message
                 },
                 issues = faults))
-  }
-
-  /** [answer], or `UPSTREAM_FAILURE` when the host answered what the contract cannot carry. */
-  fun <R : Message> answer(answer: R): R {
-    val faults = broken(answer)
-    if (faults.isNotEmpty())
-        throw ExecutionHostException(
-            ExecutionError(
-                ErrorCodes.UPSTREAM_FAILURE,
-                "The host's answer breaks the contract at " +
-                    faults.joinToString { it.path ?: "the message" }))
-    return answer
   }
 }

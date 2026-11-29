@@ -123,9 +123,16 @@ class RoundTripTest {
 
   /**
    * A message of [type] with every field set to a value of its own. [pick] chooses the case of each
-   * union and varies the enums and flags; [sparse] leaves out whatever may be absent.
+   * union and varies the enums and flags; [sparse] leaves out whatever may be absent. [submitted]
+   * says the message is part of an order to submit, which states what an order read back may lack.
    */
-  private fun fill(type: Descriptor, like: Message, pick: Int, sparse: Boolean): Message {
+  private fun fill(
+      type: Descriptor,
+      like: Message,
+      pick: Int,
+      sparse: Boolean,
+      submitted: Boolean = false,
+  ): Message {
     filled += type.fullName
     val builder = like.newBuilderForType()
     if (type.fullName == Timestamp.getDescriptor().fullName) {
@@ -135,7 +142,7 @@ class RoundTripTest {
     for (field in type.fields) {
       val inUnion = field.realContainingOneof != null
       if (inUnion && field !in chosen) continue
-      val mayBeAbsent = field.toProto().proto3Optional && !statedAnyway(field)
+      val mayBeAbsent = field.toProto().proto3Optional && !statedAnyway(field, submitted)
       if (sparse && !inUnion && (mayBeAbsent || field.isRepeated)) continue
       fun value(index: Int): Any =
           when (field.javaType) {
@@ -148,7 +155,8 @@ class RoundTripTest {
                     field.messageType,
                     builder.newBuilderForField(field).build(),
                     pick + index,
-                    sparse)
+                    sparse,
+                    submitted || type.fullName.startsWith("$PACKAGE.NewOrder"))
             else -> error("${field.fullName}: a ${field.javaType} has no value here")
           }
       if (field.isRepeated) repeat(2) { builder.addRepeatedField(field, value(it)) }
@@ -167,10 +175,14 @@ class RoundTripTest {
         else -> "${field.number}${index}.5"
       }
 
-  /** The flags an order to submit has to state, which the contract marks optional to tell. */
-  private fun statedAnyway(field: FieldDescriptor): Boolean =
-      field.containingType.fullName.startsWith("$PACKAGE.NewOrder") &&
-          field.name in setOf("reduce_only", "post_only")
+  /**
+   * What an order to submit has to state, though the contract marks it optional: its flags, to tell
+   * absent from false, and its trigger's condition, which only an order read back may lack.
+   */
+  private fun statedAnyway(field: FieldDescriptor, submitted: Boolean): Boolean =
+      (field.containingType.fullName.startsWith("$PACKAGE.NewOrder") &&
+          field.name in setOf("reduce_only", "post_only")) ||
+          (submitted && field.fullName == "$PACKAGE.Trigger.condition")
 
   private fun everyMessage(): List<Descriptor> {
     val files = mutableSetOf<FileDescriptor>()

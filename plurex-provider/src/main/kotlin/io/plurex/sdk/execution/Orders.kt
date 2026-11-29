@@ -38,10 +38,14 @@ sealed interface MarketSizing {
   data class Notional(val notional: BigDecimal) : MarketSizing
 }
 
-/** [reference] is null when the host chooses the price the trigger is measured against. */
+/**
+ * [condition] is always stated on an order submitted. On an order read back it is null when the
+ * host does not report which way the trigger fires: a host never works it out from the order's
+ * side. [reference] is null when the host chooses the price the trigger is measured against.
+ */
 data class Trigger(
     val price: BigDecimal,
-    val condition: TriggerCondition,
+    val condition: TriggerCondition?,
     val reference: TriggerReferencePrice? = null,
 )
 

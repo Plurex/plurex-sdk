@@ -149,8 +149,10 @@ class BybitOrders(
             when (type) {
               is NewOrder.Limit -> Order.Limit(type.size, type.price)
               is NewOrder.Market -> Order.Market(type.sizing)
-              is NewOrder.TriggerLimit -> Order.TriggerLimit(type.size, type.price, type.trigger)
-              is NewOrder.TriggerMarket -> Order.TriggerMarket(type.sizing, type.trigger)
+              is NewOrder.TriggerLimit ->
+                  Order.TriggerLimit(type.size, type.price, type.trigger.asAccepted(isSpot))
+              is NewOrder.TriggerMarket ->
+                  Order.TriggerMarket(type.sizing, type.trigger.asAccepted(isSpot))
             },
     )
   }
@@ -975,6 +977,13 @@ private fun BybitV5NewOrder.market(sizing: MarketSizing, timeInForce: MarketOrde
             })
 
 /**
+ * The trigger as Bybit accepted it. A spot order was placed with no direction, as Bybit takes none,
+ * so its trigger has no condition: Bybit was not told one, and reports none when the order is read.
+ */
+private fun Trigger.asAccepted(isSpot: Boolean): Trigger =
+    if (isSpot) copy(condition = null) else this
+
+/**
  * A contract's trigger states its direction and the price it watches. Spot has neither field: its
  * trigger is a stop order, which watches the last trade and fires on reaching the price.
  */
@@ -988,6 +997,11 @@ private fun BybitV5NewOrder.triggered(trigger: Trigger): BybitV5NewOrder =
               when (trigger.condition) {
                 TriggerCondition.REF_PRICE_GTE -> 1
                 TriggerCondition.REF_PRICE_LTE -> 2
+                // The market's rules have refused an order that states none before this.
+                null ->
+                    throw bybitError(
+                        ErrorCodes.VALIDATION_FAILED,
+                        "A trigger on an order to submit states its condition")
               },
           triggerBy =
               when (trigger.reference) {
