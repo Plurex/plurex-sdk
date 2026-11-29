@@ -14,14 +14,13 @@ import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.NativeFeedSignal
 import io.plurex.sdk.provider.bybit.toInstrument
+import io.plurex.sdk.provider.lib.http.HMAC_SHA256
+import io.plurex.sdk.provider.lib.http.hmacHex
+import io.plurex.sdk.provider.lib.http.upstream
 import io.plurex.sdk.provider.lib.json.*
 import io.plurex.sdk.provider.lib.ws.privateStream
 import java.math.BigDecimal
-import java.security.InvalidKeyException
-import java.security.NoSuchAlgorithmException
 import java.util.concurrent.ConcurrentHashMap
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -34,6 +33,9 @@ import kotlinx.serialization.UseSerializers
 import kotlinx.serialization.json.Json
 
 private const val INSTRUMENTS_PAGE_SIZE = 1000
+
+/** Bybit, as a failure to reach it names it. */
+private const val BYBIT = "Bybit"
 private val INSTRUMENTS_RELOAD_INTERVAL = 1.minutes
 
 enum class BybitEnv(val restBaseHost: String, val streamBaseHost: String) {
@@ -427,25 +429,26 @@ class BybitV5Client(
       credentials: Credential.ApiKey,
       vararg path: String,
       block: HttpRequestBuilder.() -> Unit = {},
-  ): HttpResponse = bybitTransport {
-    repeat(3) { attempt ->
-      try {
-        return client.get {
-          url {
-            protocol = URLProtocol.HTTPS
-            host = this@BybitV5Client.env.restBaseHost
-            this.path(*path)
+  ): HttpResponse =
+      upstream(BYBIT) {
+        repeat(3) { attempt ->
+          try {
+            return client.get {
+              url {
+                protocol = URLProtocol.HTTPS
+                host = this@BybitV5Client.env.restBaseHost
+                this.path(*path)
+              }
+              block()
+              sign(credentials, url.build().encodedQuery)
+            }
+          } catch (e: HttpRequestTimeoutException) {
+            if (attempt == 2) throw e
+            delay(2000L shl attempt)
           }
-          block()
-          sign(credentials, url.build().encodedQuery)
         }
-      } catch (e: HttpRequestTimeoutException) {
-        if (attempt == 2) throw e
-        delay(2000L shl attempt)
+        error("Read attempts exhausted")
       }
-    }
-    error("Read attempts exhausted")
-  }
 
   private suspend inline fun <reified T> signedPost(
       credentials: Credential.ApiKey,
@@ -453,7 +456,7 @@ class BybitV5Client(
       body: T
   ): HttpResponse {
     val bodyString = json.encodeToString(body)
-    return bybitTransport {
+    return upstream(BYBIT) {
       client.post {
         url {
           protocol = URLProtocol.HTTPS
@@ -482,26 +485,8 @@ class BybitV5Client(
       timestamp: String,
       recvWindow: String,
       content: String
-  ): String {
-    val rawData = timestamp + credentials.key + recvWindow + content
-    return try {
-      val hmacSHA256 = Mac.getInstance("HmacSHA256")
-      val secretKeySpec = SecretKeySpec(credentials.secret.toByteArray(), "HmacSHA256")
-      hmacSHA256.init(secretKeySpec)
-      val digest = hmacSHA256.doFinal(rawData.toByteArray())
-      toHexString(digest)
-    } catch (e: NoSuchAlgorithmException) {
-      throw RuntimeException("Unable to sign request", e)
-    } catch (e: InvalidKeyException) {
-      throw RuntimeException("Unable to sign request", e)
-    }
-  }
-
-  private fun toHexString(a: ByteArray): String {
-    val sb = StringBuilder(a.size * 2)
-    for (b in a) sb.append(String.format("%02x", b))
-    return sb.toString()
-  }
+  ): String =
+      hmacHex(HMAC_SHA256, credentials.secret, timestamp + credentials.key + recvWindow + content)
 
   fun close() {
     client.close()
@@ -512,7 +497,7 @@ class BybitV5Client(
       symbol: String? = null,
       cursor: String? = null
   ): BybitCategoryListResult<BybitInstrument> =
-      bybitTransport {
+      upstream(BYBIT) {
             client.get {
               url {
                 protocol = URLProtocol.HTTPS

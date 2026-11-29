@@ -5,6 +5,8 @@ import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
 import io.plurex.sdk.execution.AssetValue
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.LimitOrderTif
 import io.plurex.sdk.execution.MarketOrderTif
@@ -19,6 +21,7 @@ import io.plurex.sdk.execution.TriggerCondition
 import io.plurex.sdk.execution.TriggerReferencePrice
 import io.plurex.sdk.provider.bybit.client.BybitProductType
 import io.plurex.sdk.provider.bybit.client.BybitSideV5
+import io.plurex.sdk.provider.bybit.client.BybitV5Execution
 import io.plurex.sdk.provider.bybit.client.BybitV5Order
 import io.plurex.sdk.provider.bybit.client.BybitV5OrderStatus
 import io.plurex.sdk.provider.bybit.client.BybitV5OrderType
@@ -101,6 +104,46 @@ class BybitOrderTransformsTest {
     assertThat(actual.createdAt).isEqualTo(Instant.fromEpochMilliseconds(1700000000000))
     assertThat(actual.side).isEqualTo(OrderSide.BUY)
     assertThat(actual.state).isEqualTo(OrderState.LIVE)
+  }
+
+  @Test
+  fun `an order Bybit reports without what an order has cannot be used, and nothing is made up for it`() {
+    fun codeOf(order: BybitV5Order): String? =
+        (runCatching { order.toOrder(perp) }.exceptionOrNull() as? ExecutionHostException)
+            ?.error
+            ?.code
+
+    // A limit order with no price, an order with no time, and a fee that is no number.
+    assertThat(codeOf(order().copy(price = null))).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+    assertThat(codeOf(order().copy(createdTime = ""))).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+    assertThat(codeOf(order().copy(cumFeeDetail = mapOf("USDT" to ""))))
+        .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+    // A market order has no price of its own to report.
+    assertThat(order(BybitV5OrderType.Market).copy(price = null).toOrder(perp).type)
+        .isEqualTo(Order.Market(MarketSizing.Size(BigDecimal.ONE)))
+  }
+
+  @Test
+  fun `an execution with no time cannot be used`() {
+    val execution =
+        BybitV5Execution(
+            symbol = "BTCUSDT",
+            orderId = "o-1",
+            side = BybitSideV5.Buy,
+            execId = "e-1",
+            execPrice = bd("50000"),
+            execQty = BigDecimal.ONE,
+            execFee = bd("0.5"),
+            execTime = "1700000000000",
+            execType = "Trade",
+            isMaker = false)
+
+    assertThat(execution.toFill(perp).executedAt)
+        .isEqualTo(Instant.fromEpochMilliseconds(1700000000000))
+    val undated =
+        runCatching { execution.copy(execTime = "").toFill(perp) }.exceptionOrNull()
+            as ExecutionHostException
+    assertThat(undated.error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
   }
 
   @Test

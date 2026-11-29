@@ -2,6 +2,7 @@ package io.plurex.sdk.provider.bybit.host.markets
 
 import io.plurex.sdk.execution.ContractDetails
 import io.plurex.sdk.execution.ContractType
+import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.LimitOrderOptionSupport
 import io.plurex.sdk.execution.LimitOrderSpec
@@ -33,6 +34,7 @@ import io.plurex.sdk.provider.bybit.client.BybitInstrument
 import io.plurex.sdk.provider.bybit.client.BybitProductType
 import io.plurex.sdk.provider.bybit.client.BybitV5ClientApi
 import io.plurex.sdk.provider.bybit.client.BybitV5InstrumentStatus
+import io.plurex.sdk.provider.bybit.client.bybitError
 import io.plurex.sdk.provider.bybit.toInstrument
 import java.math.BigDecimal
 
@@ -59,15 +61,16 @@ class BybitMarkets(private val client: BybitV5ClientApi) {
 }
 
 private fun BybitInstrument.toMarket(productType: BybitProductType): Market {
-  val instrument = checkNotNull(toInstrument(productType))
+  val instrument =
+      toInstrument(productType) ?: throw unusable("is not a market of the kind it is listed as")
   val isSpot = instrument.type == InstrumentType.SPOT
   val isDerivative = !isSpot
   // Only the USDT perpetuals can hold both sides of a position at once.
   val canHedge = instrument.type == InstrumentType.PERP && quoteCoin == "USDT"
 
   val sizeIncrement =
-      if (isSpot) lotSizeFilter.basePrecision ?: lotSizeFilter.qtyStep!!
-      else lotSizeFilter.qtyStep!!
+      (if (isSpot) lotSizeFilter.basePrecision ?: lotSizeFilter.qtyStep else lotSizeFilter.qtyStep)
+          ?: throw unusable("has no size increment")
   val minValue = lotSizeFilter.minOrderAmt ?: lotSizeFilter.minNotionalValue
   val price = PriceConstraints(priceFilter.tickSize)
   val size = SizeConstraints(sizeIncrement, min = lotSizeFilter.minOrderQty)
@@ -162,16 +165,20 @@ private fun BybitInstrument.contractDetails(productType: BybitProductType): Cont
       BybitProductType.linear ->
           ContractDetails(
               contractType = ContractType.LINEAR,
-              settlementAsset = requireNotNull(settleCoin),
+              settlementAsset = settleCoin ?: throw unusable("has no settlement coin"),
               contractSize = BigDecimal.ONE,
               contractSizeAsset = baseCoin,
           )
       BybitProductType.inverse ->
           ContractDetails(
               contractType = ContractType.INVERSE,
-              settlementAsset = requireNotNull(settleCoin),
+              settlementAsset = settleCoin ?: throw unusable("has no settlement coin"),
               contractSize = BigDecimal.ONE,
               contractSizeAsset = quoteCoin,
           )
-      BybitProductType.option -> error("Bybit options are not supported")
+      BybitProductType.option -> throw unusable("is an option, which this host lists none of")
     }
+
+/** A market Bybit lists without what a market has: an answer that cannot be used. */
+private fun BybitInstrument.unusable(why: String) =
+    bybitError(ErrorCodes.UPSTREAM_FAILURE, "Bybit's market $symbol $why")

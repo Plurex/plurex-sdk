@@ -14,6 +14,7 @@ import io.plurex.sdk.execution.MarketState
 import io.plurex.sdk.execution.Position
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.Wallet
+import io.plurex.sdk.execution.maintenanceMarginUsage
 import io.plurex.sdk.provider.valr.client.ValrAccountMarginInformation
 import io.plurex.sdk.provider.valr.client.ValrClientApi
 import io.plurex.sdk.provider.valr.client.ValrPosition
@@ -24,7 +25,6 @@ import io.plurex.sdk.provider.valr.client.valrInstrument
 import io.plurex.sdk.provider.valr.host.settings.marketLeverageSetting
 import io.plurex.sdk.provider.valr.toValrSymbol
 import java.math.BigDecimal
-import java.math.MathContext
 
 /** An account's wallets, positions and margin on VALR. */
 class ValrPortfolio(
@@ -148,14 +148,6 @@ private fun ValrAccountMarginInformation.maintenanceMarginUsage(): BigDecimal? =
       marginFraction != null -> maintenanceMarginUsage(autoCloseMarginFraction, marginFraction)
       nothingOpen() -> BigDecimal.ZERO
       else -> null
-    }
-
-/** Maintenance over equity, held at 1 once equity no longer exceeds it. */
-internal fun maintenanceMarginUsage(maintenance: BigDecimal, equity: BigDecimal): BigDecimal =
-    when {
-      maintenance.signum() == 0 -> BigDecimal.ZERO
-      equity <= maintenance -> BigDecimal.ONE
-      else -> maintenance.divide(equity, MathContext.DECIMAL128)
     }
 
 private fun ValrAccountMarginInformation.nothingOpen(): Boolean =

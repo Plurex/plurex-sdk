@@ -1,6 +1,7 @@
 package io.plurex.sdk.execution
 
 import java.math.BigDecimal
+import java.math.MathContext
 import kotlin.time.Instant
 
 /** One side of a market position. [size] is more than zero, in contracts. */
@@ -33,6 +34,18 @@ data class MarginState(
     val maintenanceMargin: BigDecimal? = null,
     val maintenanceMarginUsage: BigDecimal? = null,
 )
+
+/**
+ * [MarginState.maintenanceMarginUsage] from the margin an account must maintain and the equity it
+ * has, each in one unit: [maintenance] over [equity], none when nothing is to be maintained, and
+ * held at 1 once the equity no longer exceeds it.
+ */
+fun maintenanceMarginUsage(maintenance: BigDecimal, equity: BigDecimal): BigDecimal =
+    when {
+      maintenance.signum() == 0 -> BigDecimal.ZERO
+      equity <= maintenance -> BigDecimal.ONE
+      else -> maintenance.divide(equity, MathContext.DECIMAL128)
+    }
 
 /** The collateral a new order in a market draws on, valued in [valueAsset]. */
 data class MarketCollateral(

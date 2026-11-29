@@ -1,0 +1,171 @@
+package io.plurex.sdk.conformance.checks
+
+import io.plurex.sdk.conformance.*
+import io.plurex.sdk.execution.*
+import java.math.BigDecimal
+
+private fun MarketState.leverage(): MarketLeverageSetting? =
+    when (this) {
+      is MarketState.Derivative -> leverageSetting
+      is MarketState.SpotMargin -> leverageSetting
+      is MarketState.Spot -> null
+    }
+
+/**
+ * The account's leverage in a market is read, and, where the market lets it be set, set to another
+ * value the market accepts, read back from the setting and from the account's state, and put back.
+ */
+class LeverageSettingCheck(private val market: Market) :
+    Check("The leverage of ${market.instrument} is read and set", CheckScope.SETTINGS) {
+  private var original: BigDecimal? = null
+
+  override suspend fun perform(context: CheckContext): String {
+    val host = context.host
+    val instrument = market.instrument
+    if (!host.host.readsLeverage(market))
+        skip("Neither the host nor $instrument declares that its leverage can be read")
+    val spec = market.settingSpecs.leverage!!
+    val initial = host.getMarketLeverage(context.credential, instrument)
+    if (initial is MarketLeverageSetting.Enabled) {
+      ensure(initial.leverage >= spec.min && initial.leverage <= spec.max) {
+        "The leverage reads ${initial.leverage}, outside ${spec.min} to ${spec.max}"
+      }
+    }
+    if (!host.host.setsLeverage(market)) return "reads $initial; $instrument declares no setting it"
+    val from =
+        (initial as? MarketLeverageSetting.Enabled)?.leverage
+            ?: return "reads $initial, which the check could not put back, so it is not set"
+    val target =
+        when {
+          from + spec.step <= spec.max && spec.accepts(from + spec.step) -> from + spec.step
+          spec.min.compareTo(from) != 0 -> spec.min
+          else -> return "reads $initial, the one leverage $instrument accepts"
+        }
+
+    original = from
+    val answered = host.setMarketLeverage(context.credential, instrument, target)
+    ensure(sameLeverage(answered, MarketLeverageSetting.Enabled(target))) {
+      "Set to $target and answered with $answered"
+    }
+    val read =
+        context.await({ sameLeverage(it, answered) }) {
+          host.getMarketLeverage(context.credential, instrument)
+        }
+    ensure(sameLeverage(read, answered)) { "Set to $target and it reads $read" }
+    val state =
+        context.await({ it != null && sameLeverage(it, answered) }) {
+          host.getMarketState(context.credential, instrument).leverage()
+        }
+    ensure(state != null && sameLeverage(state, answered)) {
+      "Set to $target and the account's state in $instrument says $state"
+    }
+    return "from $from to $target and back"
+  }
+
+  override suspend fun rollback(context: CheckContext) {
+    val back = original ?: return
+    context.host.setMarketLeverage(context.credential, market.instrument, back)
+  }
+}
+
+/** A leverage outside what the market accepts is refused as a fault of the request. */
+class LeverageOutOfRangeCheck(private val market: Market) :
+    Check("A leverage ${market.instrument} does not accept is refused", CheckScope.SETTINGS) {
+  private var original: BigDecimal? = null
+
+  override suspend fun perform(context: CheckContext): String {
+    val host = context.host
+    val instrument = market.instrument
+    if (!host.host.setsLeverage(market))
+        skip("Neither the host nor $instrument declares that its leverage can be set")
+    val spec = market.settingSpecs.leverage!!
+    // What to put back, should the host take what it says it does not.
+    original =
+        (host.getMarketState(context.credential, instrument).leverage()
+                as? MarketLeverageSetting.Enabled)
+            ?.leverage
+    val beyond = spec.max + spec.step.max(BigDecimal.ONE)
+    expectValidationFailure("Setting a leverage of $beyond, above ${spec.max}", inOneField = true) {
+      host.setMarketLeverage(context.credential, instrument, beyond)
+    }
+    original = null
+    return "$beyond refused"
+  }
+
+  override suspend fun rollback(context: CheckContext) {
+    val back = original ?: return
+    context.host.setMarketLeverage(context.credential, market.instrument, back)
+  }
+}
+
+/**
+ * The account's position mode in a market is read, and, where the market lets it be set, set to
+ * each other mode the market offers, read back, and put back.
+ */
+class PositionModeSettingCheck(private val market: Market) :
+    Check("The position mode of ${market.instrument} is read and set", CheckScope.SETTINGS) {
+  private var original: PositionMode? = null
+
+  override suspend fun perform(context: CheckContext): String {
+    val host = context.host
+    val instrument = market.instrument
+    if (!host.host.readsPositionMode(market))
+        skip("Neither the host nor $instrument declares that its position mode can be read")
+    val spec = market.settingSpecs.positionMode!!
+    val initial = host.getMarketPositionMode(context.credential, instrument)
+    ensure(initial in spec.supportedModes) {
+      "The position mode reads $initial, and $instrument offers ${spec.supportedModes}"
+    }
+    if (!host.host.setsPositionMode(market))
+        return "reads $initial; $instrument declares no setting it"
+    val others = spec.supportedModes.filter { it != initial }
+    if (others.isEmpty()) return "reads $initial, the one mode $instrument offers"
+
+    original = initial
+    for (mode in others) {
+      val answered = host.setMarketPositionMode(context.credential, instrument, mode)
+      ensure(answered == mode) { "Set to $mode and answered with $answered" }
+      val read =
+          context.await({ it == mode }) {
+            host.getMarketPositionMode(context.credential, instrument)
+          }
+      ensure(read == mode) { "Set to $mode and it reads $read" }
+    }
+    return "from $initial to ${others.joinToString()} and back"
+  }
+
+  override suspend fun rollback(context: CheckContext) {
+    val back = original ?: return
+    context.host.setMarketPositionMode(context.credential, market.instrument, back)
+  }
+}
+
+/** A position mode the market does not offer is refused as a fault of the request. */
+class UnofferedPositionModeCheck(private val market: Market) :
+    Check("A position mode ${market.instrument} does not offer is refused", CheckScope.SETTINGS) {
+  private var original: PositionMode? = null
+
+  override suspend fun perform(context: CheckContext): String {
+    val host = context.host
+    val instrument = market.instrument
+    if (!host.host.setsPositionMode(market))
+        skip("Neither the host nor $instrument declares that its position mode can be set")
+    val offered = market.settingSpecs.positionMode!!.supportedModes
+    val unoffered =
+        PositionMode.entries.firstOrNull { it !in offered }
+            ?: skip("$instrument offers every position mode")
+    // What to put back, should the host take what it says it does not.
+    if (host.host.readsPositionMode(market))
+        original = host.getMarketPositionMode(context.credential, instrument)
+    expectValidationFailure("Setting the position mode $unoffered", inOneField = true) {
+      host.setMarketPositionMode(context.credential, instrument, unoffered)
+    }
+    original = null
+    return "$unoffered refused"
+  }
+
+  override suspend fun rollback(context: CheckContext) {
+    val back = original ?: return
+    context.host.setMarketPositionMode(context.credential, market.instrument, back)
+  }
+}

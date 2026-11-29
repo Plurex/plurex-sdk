@@ -2,130 +2,432 @@ package io.plurex.sdk.conformance
 
 import io.plurex.sdk.execution.*
 import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 
-/** What a [FakeExecutionHost] can be told to get wrong, to show that a check catches it. */
+/**
+ * What a [FakeExecutionHost] can be told to get wrong, to show that a check catches it. Where a
+ * fault is of one market, the fake gets it wrong in one market only, so that one check fails.
+ */
 enum class Fault {
-  KEEPS_A_CANCELLED_ORDER_OPEN,
-  REJECTS_A_MISSING_ORDER,
-  TAKES_ANY_SIZE,
-  TAKES_ANY_CREDENTIAL,
-  ANSWERS_AN_UNSUPPORTED_READ,
+  // The description.
   LISTS_AN_UNDECLARED_INSTRUMENT_TYPE,
+  ANSWERS_AN_UNSUPPORTED_READ,
+
+  // The portfolio.
+  OVERSTATES_A_MARKET_BALANCE,
+  ANSWERS_FOR_AN_UNKNOWN_MARKET,
+  IGNORES_THE_KINDS_OF_MARKET_ASKED_FOR,
+
+  // The settings.
+  FORGETS_A_LEVERAGE_IT_WAS_SET,
+  TAKES_ANY_LEVERAGE,
+  ANSWERS_ANOTHER_POSITION_MODE,
+  TAKES_ANY_POSITION_MODE,
+
+  // Orders that rest.
+  KEEPS_A_CANCELLED_ORDER_OPEN,
   CANCELS_A_CLOSED_ORDER_AGAIN,
+  BOUNDED_CLOSED_ORDERS_MISS_THE_NEWEST,
+  GET_ORDERS_FAILS_ON_AN_UNKNOWN_ORDER,
+  REPORTS_ANOTHER_TRIGGER,
+  REPORTS_ANOTHER_POSITION_EFFECT,
+  ACCEPTS_THE_CANCEL_OF_AN_UNKNOWN_ORDER,
+  ECHOES_ORDER_IDS_FOR_CLIENT_ORDER_IDS,
+  FINDS_NO_CLIENT_ORDER_ID_IN_ONE_MARKET,
+  CANCEL_BY_CLIENT_ORDER_ID_CANCELS_NOTHING,
+  CANCEL_ALL_IN_ONE_MARKET_CANCELS_EVERYWHERE,
+  CANCEL_ALL_LEAVES_A_MARKET,
+
+  // Orders that are refused.
+  REJECTS_A_MISSING_ORDER,
+  TAKES_A_SIZE_UNDER_THE_LEAST,
+  TAKES_ANY_SIZE,
+  TAKES_ANY_PRICE,
+  TAKES_A_VALUE_UNDER_THE_LEAST,
+  TAKES_A_POSITION_EFFECT_IT_DOES_NOT_DECLARE,
+  FUNDS_ANY_ORDER,
+  TAKES_A_CLIENT_ORDER_ID_TWICE,
+  REJECTS_AN_ORDER_IN_AN_UNKNOWN_MARKET,
+
+  // Orders that trade.
+  REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_MARKET_ORDER,
+  FILLS_A_LIMIT_ORDER_BEYOND_ITS_PRICE,
+  NETS_A_HEDGED_POSITION,
+  LISTS_HALF_A_FILL,
+
+  // The streams.
+  RESET_MISSES_AN_OPEN_ORDER,
+  STREAM_SAYS_NOTHING_OF_A_TRIGGER_ORDER,
+  TRANSACTION_STREAM_DOES_NOT_SAY_IT_IS_OPEN,
+  STREAMS_A_POSTING_NOT_LISTED,
+
+  // The transactions.
+  LISTS_A_TRANSACTION_TWICE,
+  LISTS_AN_UNDECLARED_TRANSACTION_TYPE,
+  POSTS_ANOTHER_POSITION,
+  TRANSACTIONS_STOP_AT_A_DAY,
+
+  // The credentials.
+  TAKES_ANY_CREDENTIAL,
+  TAKES_ANY_CREDENTIAL_ON_AN_ORDER,
+  ENDS_THE_STREAM_OF_NO_ACCOUNT,
+  REJECTS_A_CREDENTIAL_IT_CANNOT_TAKE,
 }
 
 /**
- * A small exchange in memory: one spot market, one account, limit orders that rest until they are
- * cancelled. It does what it declares, bar the [faults] it is given.
+ * A small exchange in memory, with one account: a spot market, a linear perpetual with every
+ * setting, and an inverse perpetual. A limit order rests unless it crosses the top of book the fake
+ * is made with, and then fills there, as a market order does; a trigger order waits. Fills move
+ * balances and positions and post transactions, and both streams report what happens. It does what
+ * it declares, bar the [faults] it is given.
+ *
+ * [slow] makes it an exchange that accepts before its reads show it: an order is first not found,
+ * then pending, then as it is, and a cancelled order reads working once more.
  */
-class FakeExecutionHost(private val faults: Set<Fault> = emptySet()) : ExecutionHost {
+class FakeExecutionHost(
+    private val faults: Set<Fault> = emptySet(),
+    capabilities: HostCapabilities = FULL,
+    private val markets: List<Market> = MARKETS,
+    private val bid: BigDecimal = BigDecimal("60000"),
+    private val ask: BigDecimal = BigDecimal("60001"),
+    usdt: BigDecimal = BigDecimal("1000"),
+    btc: BigDecimal = BigDecimal("0.01"),
+    private val slow: Boolean = false,
+) : ExecutionHost {
   val account = Credential.ApiKey(ID, "key", "secret")
-  val market =
-      Market(
-          instrument = Instrument.Spot("BTC", "USDT"),
-          symbol = "BTCUSDT",
-          contractDetails = ContractDetails(ContractType.SPOT, null, BigDecimal.ONE, "BTC"),
-          orderTypes =
-              OrderTypes(
-                  limit =
-                      LimitOrderSpec(
-                          price = PriceConstraints(BigDecimal("0.01")),
-                          size = SizeConstraints(BigDecimal("0.0001"), BigDecimal("0.0001")),
-                          value = ValueConstraints(BigDecimal("5")),
-                          options =
-                              LimitOrderOptionSupport(
-                                  supportsReduceOnly = false,
-                                  supportedTimeInForce = listOf(LimitOrderTif.GTC),
-                                  supportsPostOnly = false,
-                                  supportsPositionEffect = false,
-                              ),
-                      )),
-          settingSpecs = MarketSettingSpecs(),
-      )
 
+  private val balances = mutableMapOf("USDT" to usdt, "BTC" to btc)
   private val orders = linkedMapOf<String, Order>()
+  private val fills = mutableListOf<Fill>()
+  private val transactions = mutableListOf<Transaction>()
+  private val leverage = mutableMapOf<Instrument, BigDecimal>()
+  private val modes = mutableMapOf<Instrument, PositionMode>()
+  private val longs = mutableMapOf<Instrument, BigDecimal>()
+  private val shorts = mutableMapOf<Instrument, BigDecimal>()
   private val stillListedOpen = mutableSetOf<String>()
+  private val orderStreams = mutableListOf<Channel<OrderStreamMessage>>()
+  private val transactionStreams = mutableListOf<Channel<TransactionStreamMessage>>()
+  private var lastId = 0
+  private var keptOneOpen = false
 
-  private val paged = CursorQueryCapability(true, CursorResultOrdering.CHRONOLOGICAL)
-  private val not = CursorQueryCapability.NOT_SUPPORTED
+  /** For a slow exchange: how many reads of an order are still to hide it, and its state before. */
+  private val unseen = mutableMapOf<String, Int>()
+  private val beforeCancel = mutableMapOf<String, Order>()
+
+  /** Every leverage and every position mode it was asked to set, in the order it was asked. */
+  val leverageSets = mutableListOf<Pair<Instrument, BigDecimal>>()
+  val positionModeSets = mutableListOf<Pair<Instrument, PositionMode>>()
+
+  /** Every order it was asked to accept, whether or not it did. */
+  val submitted = mutableListOf<NewOrder>()
 
   override val host =
       Host(
           id = ID,
           kind = HostKind.Exchange,
-          capabilities =
-              HostCapabilities(
-                  getOrder = GetOrderCapabilities(true, false),
-                  getOrders = GetOrdersCapabilities(false, false, false),
-                  listOpenOrders = ListOpenOrdersCapabilities(paged, paged),
-                  listClosedOrders = ListClosedOrdersCapabilities(not, paged, not, not, not, not),
-                  listFills = ListFillsCapabilities(not, not, not),
-                  listTransactions = not,
-                  submitOrder = SubmitOrderCapabilities(true),
-                  cancelOrder = CancelOrderCapabilities(false, false),
-                  cancelOrders = CancelOrdersCapabilities(false, false, false),
-                  cancelAllOrders = CancelAllOrdersCapabilities(false, false),
-                  supportsGetMarketLeverage = false,
-                  supportsSetMarketLeverage = false,
-                  supportsGetMarketPositionMode = false,
-                  supportsSetMarketPositionMode = false,
-                  supportsSubscribeToOrders = false,
-                  supportsSubscribeToTransactions = false,
-                  supportedTransactionTypes = emptyList(),
-              ),
+          capabilities = capabilities,
           supportedInstrumentTypes =
-              if (Fault.LISTS_AN_UNDECLARED_INSTRUMENT_TYPE in faults) listOf(InstrumentType.PERP)
-              else listOf(InstrumentType.SPOT),
+              markets
+                  .map { it.instrument.type }
+                  .distinct()
+                  .filter {
+                    it != InstrumentType.PERP_INV ||
+                        Fault.LISTS_AN_UNDECLARED_INSTRUMENT_TYPE !in faults
+                  },
           supportedCredentialTypes = listOf(CredentialType.API_KEY),
       )
+
+  private val capabilities
+    get() = host.capabilities
+
+  init {
+    // A deposit, and an order that traded and was charged a fee, from before any default window.
+    val then = Clock.System.now() - 9.days
+    val old =
+        Order(
+            id = "old-1",
+            createdAt = then,
+            side = OrderSide.BUY,
+            instrument = SPOT,
+            state = OrderState.FILLED,
+            sizeTraded = BigDecimal("0.001"),
+            averagePrice = BigDecimal("50000"),
+            totalFees = listOf(AssetValue("USDT", BigDecimal("0.05"))),
+            origin = OrderOrigin.User,
+            reduceOnly = false,
+            type = Order.Limit(BigDecimal("0.001"), BigDecimal("50000"), LimitOrderTif.GTC, false),
+        )
+    orders[old.id] = old
+    transactions +=
+        Transaction(
+            id = "t-deposit",
+            effectiveAt = then - 1.days,
+            amount = AssetValue("USDT", usdt),
+            type =
+                if (Fault.LISTS_AN_UNDECLARED_TRANSACTION_TYPE in faults) TransactionType.REBATE
+                else TransactionType.DEPOSIT,
+        )
+    record(old, BigDecimal("0.001"), BigDecimal("50000"), then, positionId = null, streamed = false)
+  }
+
+  private fun has(fault: Fault, instrument: Instrument? = null, only: Instrument = SPOT) =
+      fault in faults && (instrument == null || instrument == only)
 
   private fun refuse(code: String, message: String): Nothing =
       throw ExecutionHostException(ExecutionError(code, message))
 
-  private fun notSupported(what: String): Nothing = refuse(ErrorCodes.NOT_SUPPORTED, what)
-
-  private fun known(credential: Credential) {
-    if (credential != account && Fault.TAKES_ANY_CREDENTIAL !in faults)
+  private fun known(credential: Credential, taking: Fault? = Fault.TAKES_ANY_CREDENTIAL) {
+    if (credential.hostId != ID || credential.type != CredentialType.API_KEY)
+        refuse(
+            if (Fault.REJECTS_A_CREDENTIAL_IT_CANNOT_TAKE in faults) ErrorCodes.CREDENTIAL_REJECTED
+            else ErrorCodes.INVALID_CREDENTIAL,
+            "Not an API key for $ID")
+    if (credential != account && taking !in faults)
         refuse(ErrorCodes.CREDENTIAL_REJECTED, "No account holds this key")
   }
 
   private fun the(instrument: Instrument): Market =
-      if (instrument == market.instrument) market
-      else refuse(ErrorCodes.NOT_FOUND, "No market $instrument")
+      markets.find { it.instrument == instrument }
+          ?: refuse(ErrorCodes.NOT_FOUND, "No market $instrument")
 
-  private fun find(order: OrderIdentifier): Order {
-    val found =
-        when (order) {
-          is OrderIdentifier.ById -> orders[order.orderId]
-          is OrderIdentifier.ByClientOrderId ->
-              orders.values.find { it.clientOrderId == order.clientOrderId }
-          is OrderIdentifier.ByClientOrderIdForInstrument -> notSupported("By instrument")
-        }
-    return found
-        ?: if (Fault.REJECTS_A_MISSING_ORDER in faults) refuse(ErrorCodes.REJECTED, "No")
-        else refuse(ErrorCodes.ORDER_NOT_FOUND, "No such order")
+  private fun balance(asset: String) = balances[asset] ?: BigDecimal.ZERO
+
+  private fun <T> page(items: List<T>, cursor: String?, size: Int = 1): Page<T> {
+    val at =
+        cursor?.toIntOrNull()
+            ?: if (cursor == null) 0 else refuse(ErrorCodes.INVALID_REQUEST, "Not a cursor")
+    return Page(items.drop(at).take(size), (at + size).takeIf { it < items.size }?.toString())
   }
 
-  /** One item a page, so that every listing has to be followed to its end. */
-  private fun <T> page(items: List<T>, cursor: String?): Page<T> {
-    val at = cursor?.toInt() ?: 0
-    return Page(items.drop(at).take(1), (at + 1).takeIf { it < items.size }?.toString())
-  }
+  // The markets.
 
-  override suspend fun listMarkets(query: MarketsQuery, cursor: String?) =
-      page(listOf(market), cursor)
+  override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> =
+      page(
+          markets.filter { market ->
+            (query.base == null || market.instrument.base == query.base) &&
+                (query.quote == null || market.instrument.quote == query.quote) &&
+                (query.types.isEmpty() ||
+                    market.instrument.type in query.types ||
+                    Fault.IGNORES_THE_KINDS_OF_MARKET_ASKED_FOR in faults)
+          },
+          cursor)
 
   override suspend fun getMarket(instrument: Instrument) = the(instrument)
 
-  override suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order {
+  // The portfolio.
+
+  override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> {
     known(credential)
-    return find(order)
+    return page(
+        balances.map { (asset, held) -> Wallet(asset = asset, total = held, available = held) },
+        cursor)
   }
 
-  override suspend fun getOrders(credential: Credential, orders: OrderIdentifiers): List<Order> =
-      if (Fault.ANSWERS_AN_UNSUPPORTED_READ in faults) emptyList() else notSupported("getOrders")
+  private fun position(instrument: Instrument): MarketPosition {
+    val mark = (bid + ask).divide(BigDecimal(2))
+    fun side(size: BigDecimal?, name: String, liquidation: String) =
+        size
+            ?.takeIf { it.signum() > 0 }
+            ?.let {
+              Position(
+                  size = it,
+                  entryPrice = mark,
+                  markPrice = mark,
+                  liquidationPrice = mark.multiply(BigDecimal(liquidation)),
+                  id = "${instrument.name()}:$name")
+            }
+    return MarketPosition(
+        instrument,
+        longSide = side(longs[instrument], "LONG", "0.5"),
+        shortSide = side(shorts[instrument], "SHORT", "1.5"),
+        mode = modes[instrument] ?: PositionMode.NETTING)
+  }
+
+  override suspend fun listOpenPositions(
+      credential: Credential,
+      cursor: String?
+  ): Page<MarketPosition> {
+    known(credential)
+    return page(
+        markets
+            .filter { it.instrument != SPOT }
+            .map { position(it.instrument) }
+            .filter { it.longSide != null || it.shortSide != null },
+        cursor)
+  }
+
+  override suspend fun listMarginStates(
+      credential: Credential,
+      cursor: String?
+  ): Page<MarginState> {
+    known(credential)
+    return Page(listOf(MarginState("unified", "USDT", balance("USDT"), BigDecimal.ZERO)))
+  }
+
+  private fun collateralAsset(instrument: Instrument) =
+      if (instrument is Instrument.PerpInv) instrument.base else instrument.quote
+
+  override suspend fun getMarketState(credential: Credential, instrument: Instrument): MarketState {
+    known(credential)
+    if (markets.none { it.instrument == instrument } &&
+        Fault.ANSWERS_FOR_AN_UNKNOWN_MARKET in faults)
+        return MarketState.Spot(
+            instrument, AssetBalance(BigDecimal.ZERO), AssetBalance(BigDecimal.ZERO))
+    val market = the(instrument)
+    if (instrument == SPOT) {
+      val more =
+          if (Fault.OVERSTATES_A_MARKET_BALANCE in faults) BigDecimal.ONE else BigDecimal.ZERO
+      return MarketState.Spot(
+          instrument, AssetBalance(balance("BTC")), AssetBalance(balance("USDT") + more))
+    }
+    val asset = collateralAsset(instrument)
+    return MarketState.Derivative(
+        instrument,
+        leverageSetting =
+            market.settingSpecs.leverage?.let {
+              MarketLeverageSetting.Enabled(leverageOf(instrument))
+            },
+        collateral = MarketCollateral(asset, balance(asset), balance(asset)),
+        position = position(instrument))
+  }
+
+  // The settings.
+
+  private fun leverageOf(instrument: Instrument) = leverage[instrument] ?: BigDecimal.TEN
+
+  override suspend fun getMarketLeverage(
+      credential: Credential,
+      instrument: Instrument
+  ): MarketLeverageSetting {
+    known(credential)
+    if (instrument == SPOT && Fault.ANSWERS_AN_UNSUPPORTED_READ in faults)
+        return MarketLeverageSetting.Disabled
+    capabilities.requireGetMarketLeverage(the(instrument))
+    return MarketLeverageSetting.Enabled(leverageOf(instrument))
+  }
+
+  override suspend fun setMarketLeverage(
+      credential: Credential,
+      instrument: Instrument,
+      leverage: BigDecimal,
+  ): MarketLeverageSetting {
+    known(credential)
+    leverageSets += instrument to leverage
+    val market = the(instrument)
+    if (has(Fault.TAKES_ANY_LEVERAGE, instrument, PERP))
+        capabilities.requireSetMarketLeverage(market, market.settingSpecs.leverage!!.min)
+    else capabilities.requireSetMarketLeverage(market, leverage)
+    if (!has(Fault.FORGETS_A_LEVERAGE_IT_WAS_SET, instrument, PERP))
+        this.leverage[instrument] = leverage
+    return MarketLeverageSetting.Enabled(leverage)
+  }
+
+  override suspend fun getMarketPositionMode(
+      credential: Credential,
+      instrument: Instrument
+  ): PositionMode {
+    known(credential)
+    capabilities.requireGetMarketPositionMode(the(instrument))
+    return modes[instrument] ?: PositionMode.NETTING
+  }
+
+  override suspend fun setMarketPositionMode(
+      credential: Credential,
+      instrument: Instrument,
+      mode: PositionMode,
+  ): PositionMode {
+    known(credential)
+    positionModeSets += instrument to mode
+    val market = the(instrument)
+    if (has(Fault.TAKES_ANY_POSITION_MODE, instrument, INVERSE))
+        capabilities.requireSetMarketPositionMode(market, PositionMode.NETTING)
+    else capabilities.requireSetMarketPositionMode(market, mode)
+    if ((longs[instrument] ?: BigDecimal.ZERO).signum() > 0 ||
+        (shorts[instrument] ?: BigDecimal.ZERO).signum() > 0)
+        refuse(ErrorCodes.REJECTED, "The mode cannot change while a position is open")
+    val was = modes[instrument] ?: PositionMode.NETTING
+    modes[instrument] = mode
+    return if (has(Fault.ANSWERS_ANOTHER_POSITION_MODE, instrument, PERP)) was else mode
+  }
+
+  // Reading orders.
+
+  /** An order as a read shows it now, which for a slow exchange trails what it is. */
+  private fun shown(order: Order, advance: Boolean): Order? {
+    if (!slow) return order
+    val hidden = unseen[order.id] ?: 0
+    if (hidden > 0) {
+      if (advance) unseen[order.id] = hidden - 1
+      return if (hidden > 1) null
+      else order.copy(state = OrderState.PENDING, sizeTraded = BigDecimal.ZERO, averagePrice = null)
+    }
+    val before = beforeCancel[order.id] ?: return order
+    if (advance) beforeCancel -= order.id
+    return before
+  }
+
+  private fun byIdentifier(order: OrderIdentifier): Order? =
+      when (order) {
+        is OrderIdentifier.ById -> orders[order.orderId]
+        is OrderIdentifier.ByClientOrderId ->
+            orders.values.findLast { it.clientOrderId == order.clientOrderId }
+        is OrderIdentifier.ByClientOrderIdForInstrument ->
+            orders.values.findLast {
+              it.clientOrderId == order.clientOrderId && it.instrument == order.instrument
+            }
+      }
+
+  private fun find(order: OrderIdentifier): Order =
+      byIdentifier(order)
+          ?: if (Fault.REJECTS_A_MISSING_ORDER in faults) refuse(ErrorCodes.REJECTED, "No")
+          else refuse(ErrorCodes.ORDER_NOT_FOUND, "No such order")
+
+  override suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order {
+    known(credential)
+    capabilities.requireGetOrder(order)
+    return shown(find(order), advance = true)
+        ?: refuse(ErrorCodes.ORDER_NOT_FOUND, "No such order yet")
+  }
+
+  override suspend fun getOrders(credential: Credential, orders: OrderIdentifiers): List<Order> {
+    known(credential)
+    capabilities.requireGetOrders(orders)
+    val identifiers =
+        when (orders) {
+          is OrderIdentifiers.ByIds -> orders.orderIds.map { OrderIdentifier.ById(it) }
+          is OrderIdentifiers.ByClientOrderIds ->
+              orders.clientOrderIds.map { OrderIdentifier.ByClientOrderId(it) }
+          is OrderIdentifiers.ByClientOrderIdsForInstrument ->
+              orders.clientOrderIds.map {
+                OrderIdentifier.ByClientOrderIdForInstrument(orders.instrument, it)
+              }
+        }
+    if (identifiers.any {
+      has(Fault.GET_ORDERS_FAILS_ON_AN_UNKNOWN_ORDER, byIdentifier(it)?.instrument ?: PERP)
+    } && identifiers.any { byIdentifier(it) == null })
+        refuse(ErrorCodes.ORDER_NOT_FOUND, "One of the orders is not known")
+    return identifiers.mapNotNull { byIdentifier(it) }.mapNotNull { shown(it, advance = true) }
+  }
+
+  private fun inScope(order: Order, scope: OrdersScope) =
+      scope !is OrdersScope.ByInstrument || order.instrument == scope.instrument
+
+  private fun listedOpen(): List<Order> =
+      orders.values
+          .mapNotNull { order ->
+            val seen = shown(order, advance = false)
+            if (order.id in stillListedOpen) order else seen
+          }
+          .filter { it.state == OrderState.LIVE || it.id in stillListedOpen }
 
   override suspend fun listOpenOrders(
       credential: Credential,
@@ -133,8 +435,8 @@ class FakeExecutionHost(private val faults: Set<Fault> = emptySet()) : Execution
       cursor: String?,
   ): Page<Order> {
     known(credential)
-    return page(
-        orders.values.filter { it.state == OrderState.LIVE || it.id in stillListedOpen }, cursor)
+    capabilities.requireListOpenOrders(scope)
+    return page(listedOpen().filter { inScope(it, scope) }, cursor)
   }
 
   override suspend fun listClosedOrders(
@@ -143,114 +445,716 @@ class FakeExecutionHost(private val faults: Set<Fault> = emptySet()) : Execution
       cursor: String?,
   ): Page<Order> {
     known(credential)
-    if (query.scope !is OrdersScope.ByInstrument || query.bound != null) notSupported("That scope")
-    return Page(orders.values.filter { it.state == OrderState.CANCELLED })
+    capabilities.requireListClosedOrders(query)
+    val now = Clock.System.now()
+    val closed =
+        orders.values
+            .mapNotNull { shown(it, advance = false) }
+            .filter { it.state in CLOSED && inScope(it, query.scope) }
+            .filter {
+              when (val bound = query.bound) {
+                null -> true
+                is TimeBound.Before -> it.createdAt < bound.before
+                is TimeBound.After -> it.createdAt > bound.after
+              }
+            }
+            .filter {
+              query.bound == null ||
+                  !has(Fault.BOUNDED_CLOSED_ORDERS_MISS_THE_NEWEST, it.instrument) ||
+                  it.createdAt < now - 1.minutes
+            }
+    return page(closed, cursor, size = 5)
   }
 
-  override suspend fun listFills(credential: Credential, query: FillsQuery, cursor: String?) =
-      notSupported("listFills")
-
-  override suspend fun listTransactions(credential: Credential, cursor: String?) =
-      notSupported("listTransactions")
-
-  override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> {
+  override suspend fun listFills(
+      credential: Credential,
+      query: FillsQuery,
+      cursor: String?
+  ): Page<Fill> {
     known(credential)
-    return page(
-        listOf(
-            Wallet(asset = "USDT", total = BigDecimal("1000"), available = BigDecimal("1000")),
-            Wallet(asset = "BTC", total = BigDecimal.ZERO, available = BigDecimal.ZERO),
-        ),
-        cursor,
-    )
+    capabilities.requireListFills(query)
+    val listed =
+        fills
+            .filter {
+              when (query) {
+                is FillsQuery.ByOrderId -> it.orderId == query.orderId
+                FillsQuery.Global -> true
+                is FillsQuery.ByInstrument -> it.instrument == query.instrument
+              }
+            }
+            .map {
+              if (has(Fault.LISTS_HALF_A_FILL, it.instrument) && it.orderId != "old-1")
+                  it.copy(size = it.size.divide(BigDecimal(2)))
+              else it
+            }
+    return page(listed, cursor, size = 2)
   }
 
-  override suspend fun listOpenPositions(credential: Credential, cursor: String?) =
-      Page<MarketPosition>(emptyList())
+  override suspend fun listTransactions(
+      credential: Credential,
+      cursor: String?
+  ): Page<Transaction> {
+    known(credential)
+    capabilities.requireListTransactions()
+    val since = Clock.System.now() - 1.days
+    val listed =
+        transactions.filter {
+          Fault.TRANSACTIONS_STOP_AT_A_DAY !in faults || it.effectiveAt > since
+        }
+    return page(
+        if (Fault.LISTS_A_TRANSACTION_TWICE in faults) listed + listed.first() else listed,
+        cursor,
+        size = 3)
+  }
 
-  override suspend fun listMarginStates(credential: Credential, cursor: String?) =
-      Page<MarginState>(emptyList())
+  // Submitting orders.
 
-  override suspend fun getMarketState(credential: Credential, instrument: Instrument) =
-      MarketState.Spot(
-          the(instrument).instrument,
-          base = AssetBalance(BigDecimal.ZERO),
-          quote = AssetBalance(BigDecimal("1000")),
-      )
+  /** The market as its rules are applied, which a fault makes laxer than it declares. */
+  private fun asApplied(market: Market): Market {
+    if (market.instrument != SPOT) return market
+    val limit = market.orderTypes.limit
+    val size = limit.size
+    return market.copy(
+        orderTypes =
+            market.orderTypes.copy(
+                limit =
+                    limit.copy(
+                        price =
+                            if (Fault.TAKES_ANY_PRICE in faults) PriceConstraints(BigDecimal.ZERO)
+                            else limit.price,
+                        size =
+                            SizeConstraints(
+                                if (Fault.TAKES_ANY_SIZE in faults) BigDecimal.ZERO
+                                else size.increment,
+                                size.min.takeIf { Fault.TAKES_A_SIZE_UNDER_THE_LEAST !in faults }),
+                        value =
+                            if (Fault.TAKES_A_VALUE_UNDER_THE_LEAST in faults) ValueConstraints()
+                            else limit.value)))
+  }
 
-  override suspend fun getMarketLeverage(credential: Credential, instrument: Instrument) =
-      notSupported("getMarketLeverage")
+  private fun requireRules(market: Market, order: NewOrder) {
+    val lax = has(Fault.TAKES_A_POSITION_EFFECT_IT_DOES_NOT_DECLARE, market.instrument)
+    val issues =
+        asApplied(market).issuesWith(order).filterNot {
+          lax && (it.path == "order.position_effect" || it.path == "order.reduce_only")
+        }
+    if (issues.isNotEmpty())
+        throw ExecutionHostException(
+            ExecutionError(ErrorCodes.VALIDATION_FAILED, issues.first().message, issues = issues))
+  }
 
-  override suspend fun getMarketPositionMode(credential: Credential, instrument: Instrument) =
-      notSupported("getMarketPositionMode")
+  /**
+   * What an order of [size] at [price] takes of the collateral asset, at the account's leverage.
+   */
+  private fun requireFunds(market: Market, order: NewOrder, price: BigDecimal, size: BigDecimal) {
+    val instrument = market.instrument
+    if (order.positionEffect == PositionEffect.CLOSE || order.reduceOnly) return
+    if (has(Fault.FUNDS_ANY_ORDER, instrument)) return
+    val contracts = size.multiply(market.contractDetails.contractSize)
+    val (asset, needed) =
+        when {
+          instrument == SPOT && order.side == OrderSide.BUY -> "USDT" to price.multiply(contracts)
+          instrument == SPOT -> "BTC" to contracts
+          instrument is Instrument.PerpInv ->
+              "BTC" to
+                  contracts.divide(price.multiply(leverageOf(instrument)), MathContext.DECIMAL64)
+          else ->
+              "USDT" to
+                  price.multiply(contracts).divide(leverageOf(instrument), MathContext.DECIMAL64)
+        }
+    if (needed > balance(asset))
+        refuse(ErrorCodes.INSUFFICIENT_FUNDS, "The order takes $needed $asset")
+  }
 
   override suspend fun submitOrder(credential: Credential, order: NewOrder): Order {
-    known(credential)
-    val type = order.type as? NewOrder.Limit ?: notSupported("Only limit orders")
-    val increment = the(order.instrument).orderTypes.limit.size.increment
-    if (type.size.remainder(increment).signum() != 0 && Fault.TAKES_ANY_SIZE !in faults)
-        throw ExecutionHostException(
-            ExecutionError(
-                ErrorCodes.VALIDATION_FAILED,
-                "The size is off the increment",
-                issues = listOf(ExecutionError.Issue("order.limit.size", "not on $increment")),
-            ))
-    val accepted =
+    known(credential, Fault.TAKES_ANY_CREDENTIAL_ON_AN_ORDER)
+    submitted += order
+    capabilities.requireSubmitOrder(order)
+    val market =
+        markets.find { it.instrument == order.instrument }
+            ?: refuse(
+                if (Fault.REJECTS_AN_ORDER_IN_AN_UNKNOWN_MARKET in faults) ErrorCodes.REJECTED
+                else ErrorCodes.NOT_FOUND,
+                "No market ${order.instrument}")
+    val instrument = market.instrument
+    requireRules(market, order)
+    val clientId = order.clientOrderId
+    if (clientId != null &&
+        !has(Fault.TAKES_A_CLIENT_ORDER_ID_TWICE, instrument) &&
+        orders.values.any { it.clientOrderId == clientId && it.state == OrderState.LIVE })
+        refuse(ErrorCodes.DUPLICATE_CLIENT_ORDER_ID, "An open order has the client ID $clientId")
+
+    val touch = if (order.side == OrderSide.BUY) ask else bid
+    val sizes = market.orderTypes.limit.size
+    val type = order.type
+    // What the order trades now, and at what price; null when it trades nothing yet.
+    val trades: Pair<BigDecimal, BigDecimal>? =
+        when (type) {
+          is NewOrder.Limit -> {
+            val crosses = if (order.side == OrderSide.BUY) type.price >= ask else type.price <= bid
+            if (crosses && type.postOnly)
+                refuse(ErrorCodes.REJECTED, "A post only order would trade")
+            requireFunds(market, order, type.price, type.size)
+            (type.size to touch).takeIf { crosses }
+          }
+          is NewOrder.Market -> {
+            val size =
+                when (val sizing = type.sizing) {
+                  is MarketSizing.Size -> sizing.size
+                  is MarketSizing.Notional ->
+                      sizing.notional
+                          .divide(
+                              touch.multiply(market.contractDetails.contractSize),
+                              MathContext.DECIMAL64)
+                          .setScale(sizes.increment.scale(), RoundingMode.DOWN)
+                }
+            requireFunds(market, order, touch, size)
+            size to touch
+          }
+          is NewOrder.TriggerLimit -> {
+            requireFunds(market, order, type.price, type.size)
+            null
+          }
+          is NewOrder.TriggerMarket -> refuse(ErrorCodes.NOT_SUPPORTED, "No trigger market orders")
+        }
+    if (trades != null && order.positionEffect == PositionEffect.CLOSE && hedged(instrument)) {
+      val held =
+          (if (order.side == OrderSide.SELL) longs else shorts)[instrument] ?: BigDecimal.ZERO
+      if (trades.first > held) refuse(ErrorCodes.REJECTED, "There is no such position to close")
+    }
+
+    val rests =
+        type is NewOrder.TriggerLimit ||
+            (type is NewOrder.Limit && type.timeInForce == LimitOrderTif.GTC)
+    val effect =
+        if (Fault.REPORTS_ANOTHER_POSITION_EFFECT in faults && order.positionEffect != null)
+            PositionEffect.CLOSE
+        else order.positionEffect
+    var accepted =
         Order(
-            id = "${orders.size + 1}",
+            id = "${++lastId}",
             createdAt = Clock.System.now(),
             side = order.side,
-            instrument = order.instrument,
-            state = OrderState.LIVE,
+            instrument = instrument,
+            state = if (rests) OrderState.LIVE else OrderState.CANCELLED,
             sizeTraded = BigDecimal.ZERO,
-            clientOrderId = order.clientOrderId,
+            clientOrderId = clientId,
             origin = OrderOrigin.User,
             reduceOnly = order.reduceOnly,
-            type = Order.Limit(type.size, type.price, type.timeInForce, type.postOnly),
+            positionEffect = effect,
+            type =
+                when (type) {
+                  is NewOrder.Limit ->
+                      Order.Limit(type.size, type.price, type.timeInForce, type.postOnly)
+                  is NewOrder.Market ->
+                      Order.Market(
+                          type.sizing,
+                          if (has(
+                              Fault.REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_MARKET_ORDER, instrument))
+                              MarketOrderTif.FOK
+                          else type.timeInForce)
+                  is NewOrder.TriggerLimit ->
+                      Order.TriggerLimit(
+                          type.size,
+                          type.price,
+                          if (Fault.REPORTS_ANOTHER_TRIGGER in faults)
+                              type.trigger.copy(price = type.trigger.price + BigDecimal.ONE)
+                          else type.trigger,
+                          type.timeInForce,
+                          type.postOnly)
+                  is NewOrder.TriggerMarket -> error("refused above")
+                },
         )
     orders[accepted.id] = accepted
-    return accepted
+    if (slow) unseen[accepted.id] = 2
+    if (trades == null) {
+      // An order that neither trades nor rests is cancelled at once.
+      if (rests) publish(OrderChange.Opened, accepted)
+      else {
+        publish(OrderChange.Opened, accepted)
+        publish(OrderChange.Cancelled, accepted)
+      }
+    } else {
+      val (size, price) = trades
+      val beyond =
+          if (type is NewOrder.Limit && has(Fault.FILLS_A_LIMIT_ORDER_BEYOND_ITS_PRICE, instrument))
+              type.price +
+                  (if (order.side == OrderSide.BUY) BigDecimal.ONE else BigDecimal.ONE.negate())
+          else price
+      val fee = fill(market, order, size, price)
+      accepted =
+          accepted.copy(
+              state = OrderState.FILLED,
+              sizeTraded = size,
+              averagePrice = beyond,
+              totalFees = listOf(fee))
+      orders[accepted.id] = accepted
+      publish(OrderChange.Opened, accepted)
+      publish(OrderChange.Filled, accepted)
+    }
+    return if (slow)
+        accepted.copy(
+            state = OrderState.PENDING,
+            sizeTraded = BigDecimal.ZERO,
+            averagePrice = null,
+            totalFees = emptyList())
+    else accepted
+  }
+
+  private fun hedged(instrument: Instrument) =
+      modes[instrument] == PositionMode.HEDGING && Fault.NETS_A_HEDGED_POSITION !in faults
+
+  /** Moves the balances and the position by one fill, records it, and returns the fee charged. */
+  private fun fill(
+      market: Market,
+      order: NewOrder,
+      size: BigDecimal,
+      price: BigDecimal
+  ): AssetValue {
+    val instrument = market.instrument
+    val buys = order.side == OrderSide.BUY
+    val contracts = size.multiply(market.contractDetails.contractSize)
+    var positionId: String? = null
+    val feeAsset: String
+    val fee: BigDecimal
+    if (instrument == SPOT) {
+      val quote = price.multiply(contracts)
+      feeAsset = "USDT"
+      fee = quote.multiply(FEE_RATE)
+      balances["BTC"] = balance("BTC") + (if (buys) contracts else contracts.negate())
+      balances["USDT"] = balance("USDT") + (if (buys) quote.negate() else quote) - fee
+    } else {
+      feeAsset = collateralAsset(instrument)
+      fee =
+          (if (instrument is Instrument.PerpInv) contracts.divide(price, MathContext.DECIMAL64)
+              else price.multiply(contracts))
+              .multiply(FEE_RATE)
+      balances[feeAsset] = balance(feeAsset) - fee
+      val (adds, reduces) = if (buys) longs to shorts else shorts to longs
+      val (added, reduced) = if (buys) "LONG" to "SHORT" else "SHORT" to "LONG"
+      val held = reduces[instrument] ?: BigDecimal.ZERO
+      val closing =
+          if (hedged(instrument))
+              size.takeIf { order.positionEffect == PositionEffect.CLOSE } ?: BigDecimal.ZERO
+          else size.min(held)
+      reduces[instrument] = held - closing
+      adds[instrument] = (adds[instrument] ?: BigDecimal.ZERO) + (size - closing)
+      positionId =
+          if (Fault.POSTS_ANOTHER_POSITION in faults) "elsewhere"
+          else "${instrument.name()}:${if (closing.signum() > 0) reduced else added}"
+    }
+    val held = orders.getValue("$lastId").copy(totalFees = listOf(AssetValue(feeAsset, fee)))
+    record(held, size, price, Clock.System.now(), positionId, streamed = true)
+    return AssetValue(feeAsset, fee)
+  }
+
+  /** One fill of [order]: the fill itself, and the postings it makes to the balances. */
+  private fun record(
+      order: Order,
+      size: BigDecimal,
+      price: BigDecimal,
+      at: Instant,
+      positionId: String?,
+      streamed: Boolean,
+  ) {
+    val fillId = "f-${fills.size + 1}"
+    val fee = order.totalFees.single()
+    fills +=
+        Fill(
+            id = fillId,
+            orderId = order.id,
+            instrument = order.instrument,
+            side = order.side,
+            executedAt = at,
+            price = price,
+            size = size,
+            fees = order.totalFees,
+            role = TradeRole.TAKER)
+    fun post(type: TransactionType, amount: AssetValue) {
+      val posting =
+          Transaction(
+              id = "t-${transactions.size + 1}",
+              effectiveAt = at,
+              amount = amount,
+              type = type,
+              instrument = order.instrument,
+              orderId = order.id,
+              fillId = fillId,
+              positionId = positionId,
+              groupId = fillId)
+      transactions += posting
+      if (streamed) {
+        val sent =
+            if (Fault.STREAMS_A_POSTING_NOT_LISTED in faults) posting.copy(id = "s-${posting.id}")
+            else posting
+        transactionStreams.forEach { it.trySend(TransactionStreamMessage.Posted(sent)) }
+      }
+    }
+    if (order.instrument == SPOT) {
+      val sign = if (order.side == OrderSide.BUY) BigDecimal.ONE else BigDecimal.ONE.negate()
+      post(TransactionType.TRADE, AssetValue("BTC", size.multiply(sign)))
+      post(TransactionType.TRADE, AssetValue("USDT", price.multiply(size).multiply(sign).negate()))
+    }
+    post(TransactionType.TRADING_FEE, AssetValue(fee.asset, fee.value.negate()))
+  }
+
+  // Cancelling orders.
+
+  private fun cancel(order: Order) {
+    if (slow) beforeCancel[order.id] = order
+    val cancelled = order.copy(state = OrderState.CANCELLED)
+    orders[order.id] = cancelled
+    // The first order cancelled only, so that one check meets it.
+    if (has(Fault.KEEPS_A_CANCELLED_ORDER_OPEN, order.instrument) && !keptOneOpen) {
+      keptOneOpen = true
+      stillListedOpen += order.id
+    }
+    publish(OrderChange.Cancelled, cancelled)
+  }
+
+  /** Cancels one order as a single cancel does, throwing what a single cancel fails with. */
+  private fun cancelOne(identifier: OrderIdentifier) {
+    val found = find(identifier)
+    if (found.state != OrderState.LIVE) {
+      // Listed open until it is cancelled once more, which is how the fault is cleared.
+      stillListedOpen -= found.id
+      if (has(Fault.CANCELS_A_CLOSED_ORDER_AGAIN, found.instrument)) return
+      refuse(ErrorCodes.ORDER_ALREADY_CLOSED, "The order is ${found.state}")
+    }
+    cancel(found)
   }
 
   override suspend fun cancelOrder(credential: Credential, order: OrderIdentifier) {
     known(credential)
-    if (order !is OrderIdentifier.ById) notSupported("Cancel by client order ID")
-    val found = find(order)
-    if (found.state != OrderState.LIVE) {
-      if (Fault.CANCELS_A_CLOSED_ORDER_AGAIN in faults) return
-      refuse(ErrorCodes.ORDER_ALREADY_CLOSED, "The order is ${found.state}")
-    }
-    orders[found.id] = found.copy(state = OrderState.CANCELLED)
-    if (Fault.KEEPS_A_CANCELLED_ORDER_OPEN in faults) stillListedOpen += found.id
+    capabilities.requireCancelOrder(order)
+    if (order !is OrderIdentifier.ById &&
+        Fault.CANCEL_BY_CLIENT_ORDER_ID_CANCELS_NOTHING in faults &&
+        byIdentifier(order)?.instrument == SPOT)
+        return
+    cancelOne(order)
   }
 
-  override suspend fun cancelOrders(credential: Credential, orders: OrderIdentifiers) =
-      notSupported("cancelOrders")
-
-  override suspend fun cancelAllOrders(credential: Credential, scope: OrdersScope) =
-      notSupported("cancelAllOrders")
-
-  override suspend fun setMarketLeverage(
+  override suspend fun cancelOrders(
       credential: Credential,
-      instrument: Instrument,
-      leverage: BigDecimal,
-  ) = notSupported("setMarketLeverage")
+      orders: OrderIdentifiers
+  ): List<CancelResult> {
+    known(credential)
+    capabilities.requireCancelOrders(orders)
+    val named: List<Pair<String, OrderIdentifier>> =
+        when (orders) {
+          is OrderIdentifiers.ByIds -> orders.orderIds.map { it to OrderIdentifier.ById(it) }
+          is OrderIdentifiers.ByClientOrderIds ->
+              orders.clientOrderIds.map { it to OrderIdentifier.ByClientOrderId(it) }
+          is OrderIdentifiers.ByClientOrderIdsForInstrument ->
+              orders.clientOrderIds.map {
+                it to OrderIdentifier.ByClientOrderIdForInstrument(orders.instrument, it)
+              }
+        }
+    return named.map { (given, identifier) ->
+      val found = byIdentifier(identifier)
+      val echoed =
+          if (Fault.ECHOES_ORDER_IDS_FOR_CLIENT_ORDER_IDS in faults &&
+              orders is OrderIdentifiers.ByClientOrderIds)
+              found?.id ?: given
+          else given
+      val unknown = ExecutionError(ErrorCodes.ORDER_NOT_FOUND, "No such order")
+      when {
+        orders is OrderIdentifiers.ByClientOrderIdsForInstrument &&
+            Fault.FINDS_NO_CLIENT_ORDER_ID_IN_ONE_MARKET in faults ->
+            CancelResult.Failed(echoed, unknown)
+        found == null ->
+            if (Fault.ACCEPTS_THE_CANCEL_OF_AN_UNKNOWN_ORDER in faults)
+                CancelResult.Accepted(echoed)
+            else CancelResult.Failed(echoed, unknown)
+        found.state != OrderState.LIVE ->
+            CancelResult.Failed(
+                echoed, ExecutionError(ErrorCodes.ORDER_ALREADY_CLOSED, "It is ${found.state}"))
+        else -> {
+          cancel(found)
+          CancelResult.Accepted(echoed)
+        }
+      }
+    }
+  }
 
-  override suspend fun setMarketPositionMode(
-      credential: Credential,
-      instrument: Instrument,
-      mode: PositionMode,
-  ) = notSupported("setMarketPositionMode")
+  override suspend fun cancelAllOrders(credential: Credential, scope: OrdersScope) {
+    known(credential)
+    capabilities.requireCancelAllOrders(scope)
+    val everywhere =
+        scope is OrdersScope.ByInstrument &&
+            has(Fault.CANCEL_ALL_IN_ONE_MARKET_CANCELS_EVERYWHERE, scope.instrument)
+    orders.values
+        .filter { it.state == OrderState.LIVE && (everywhere || inScope(it, scope)) }
+        .filterNot {
+          scope is OrdersScope.Global &&
+              has(Fault.CANCEL_ALL_LEAVES_A_MARKET, it.instrument, INVERSE)
+        }
+        .forEach { cancel(it) }
+  }
 
-  override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> =
-      notSupported("subscribeToOrders")
+  // The streams.
 
-  override fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage> =
-      notSupported("subscribeToTransactions")
+  private fun publish(change: OrderChange, order: Order) {
+    if (Fault.STREAM_SAYS_NOTHING_OF_A_TRIGGER_ORDER in faults && order.type is Order.TriggerLimit)
+        return
+    orderStreams.forEach { it.trySend(OrderStreamMessage.Update(change, order)) }
+  }
+
+  override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> {
+    if (credential != account &&
+        credential.hostId == ID &&
+        Fault.ENDS_THE_STREAM_OF_NO_ACCOUNT in faults)
+        return emptyFlow()
+    known(credential, taking = null)
+    capabilities.requireSubscribeToOrders()
+    return flow {
+      val updates = Channel<OrderStreamMessage>(Channel.UNLIMITED)
+      orderStreams += updates
+      try {
+        val open = orders.values.filter { it.state == OrderState.LIVE || it.id in stillListedOpen }
+        emit(
+            OrderStreamMessage.Reset(
+                if (Fault.RESET_MISSES_AN_OPEN_ORDER in faults) open.drop(1) else open))
+        for (update in updates) emit(update)
+      } finally {
+        orderStreams -= updates
+      }
+    }
+  }
+
+  override fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage> {
+    known(credential, taking = null)
+    capabilities.requireSubscribeToTransactions()
+    return flow {
+      val postings = Channel<TransactionStreamMessage>(Channel.UNLIMITED)
+      transactionStreams += postings
+      try {
+        if (Fault.TRANSACTION_STREAM_DOES_NOT_SAY_IT_IS_OPEN !in faults)
+            emit(TransactionStreamMessage.Opened)
+        for (posting in postings) emit(posting)
+      } finally {
+        transactionStreams -= postings
+      }
+    }
+  }
+
+  // What a test asks of it.
 
   /** The orders it holds that are still working. */
   fun working(): List<Order> = orders.values.filter { it.state == OrderState.LIVE }
 
+  /** Every order it has accepted in this run, whatever became of it. */
+  fun accepted(): List<Order> = orders.values.filter { it.id != "old-1" }
+
+  /** The positions it holds, as sizes by market and side; empty when the account is flat. */
+  fun positions(): Map<String, BigDecimal> =
+      (longs.mapKeys { "${it.key.name()} long" } + shorts.mapKeys { "${it.key.name()} short" })
+          .filterValues { it.signum() > 0 }
+
+  fun leverageOf(market: Market): BigDecimal = leverageOf(market.instrument)
+
+  fun positionModeOf(market: Market): PositionMode =
+      modes[market.instrument] ?: PositionMode.NETTING
+
+  fun balanceOf(asset: String): BigDecimal = balance(asset)
+
+  /** How many streams are being followed now. */
+  fun streams(): Int = orderStreams.size + transactionStreams.size
+
   companion object {
     const val ID = "fake"
+
+    val SPOT = Instrument.Spot("BTC", "USDT")
+    val PERP = Instrument.Perp("BTC", "USDT")
+    val INVERSE = Instrument.PerpInv("BTC", "USD")
+
+    private val FEE_RATE = BigDecimal("0.001")
+    private val CLOSED = setOf(OrderState.FILLED, OrderState.CANCELLED, OrderState.REJECTED)
+    private val paged = CursorQueryCapability(true, CursorResultOrdering.CHRONOLOGICAL)
+    private val not = CursorQueryCapability.NOT_SUPPORTED
+
+    /** Everything but reading an order by its client order ID in one market. */
+    val FULL =
+        HostCapabilities(
+            getOrder = GetOrderCapabilities(true, false),
+            getOrders = GetOrdersCapabilities(true, true, true),
+            listOpenOrders = ListOpenOrdersCapabilities(paged, paged),
+            listClosedOrders =
+                ListClosedOrdersCapabilities(paged, paged, paged, paged, paged, paged),
+            listFills = ListFillsCapabilities(paged, paged, paged),
+            listTransactions = paged,
+            submitOrder = SubmitOrderCapabilities(true),
+            cancelOrder = CancelOrderCapabilities(true, true),
+            cancelOrders = CancelOrdersCapabilities(true, true, true),
+            cancelAllOrders = CancelAllOrdersCapabilities(true, true),
+            supportsGetMarketLeverage = true,
+            supportsSetMarketLeverage = true,
+            supportsGetMarketPositionMode = true,
+            supportsSetMarketPositionMode = true,
+            supportsSubscribeToOrders = true,
+            supportsSubscribeToTransactions = true,
+            supportedTransactionTypes =
+                listOf(TransactionType.TRADE, TransactionType.TRADING_FEE, TransactionType.DEPOSIT),
+        )
+
+    /** Nothing a host need not have: orders are submitted, and read and cancelled by ID. */
+    val MINIMAL =
+        HostCapabilities(
+            getOrder = GetOrderCapabilities(false, false),
+            getOrders = GetOrdersCapabilities(false, false, false),
+            listOpenOrders = ListOpenOrdersCapabilities(not, not),
+            listClosedOrders = ListClosedOrdersCapabilities(not, not, not, not, not, not),
+            listFills = ListFillsCapabilities(not, not, not),
+            listTransactions = not,
+            submitOrder = SubmitOrderCapabilities(false),
+            cancelOrder = CancelOrderCapabilities(false, false),
+            cancelOrders = CancelOrdersCapabilities(false, false, false),
+            cancelAllOrders = CancelAllOrdersCapabilities(false, false),
+            supportsGetMarketLeverage = false,
+            supportsSetMarketLeverage = false,
+            supportsGetMarketPositionMode = false,
+            supportsSetMarketPositionMode = false,
+            supportsSubscribeToOrders = false,
+            supportsSubscribeToTransactions = false,
+            supportedTransactionTypes = emptyList(),
+        )
+
+    private val limitOnly =
+        LimitOrderOptionSupport(
+            supportsReduceOnly = false,
+            supportedTimeInForce = listOf(LimitOrderTif.GTC, LimitOrderTif.IOC),
+            supportsPostOnly = false,
+            supportsPositionEffect = false)
+    private val every =
+        LimitOrderOptionSupport(
+            supportsReduceOnly = true,
+            supportedTimeInForce = listOf(LimitOrderTif.GTC, LimitOrderTif.IOC, LimitOrderTif.FOK),
+            supportsPostOnly = true,
+            supportsPositionEffect = true)
+    private val bothWays = listOf(TriggerCondition.REF_PRICE_GTE, TriggerCondition.REF_PRICE_LTE)
+
+    /** A spot market: market orders are bought by notional and sold by size; no settings. */
+    val SPOT_MARKET =
+        Market(
+            instrument = SPOT,
+            symbol = "BTCUSDT",
+            contractDetails = ContractDetails(ContractType.SPOT, null, BigDecimal.ONE, "BTC"),
+            orderTypes =
+                OrderTypes(
+                    limit =
+                        LimitOrderSpec(
+                            price = PriceConstraints(BigDecimal("0.01")),
+                            size = SizeConstraints(BigDecimal("0.0001"), BigDecimal("0.001")),
+                            value = ValueConstraints(BigDecimal("5")),
+                            options = limitOnly),
+                    market =
+                        MarketOrderSpec(
+                            sizingSupport =
+                                MarketOrderSizingSupport(
+                                    buy = listOf(MarketOrderSizingType.NOTIONAL),
+                                    sell = listOf(MarketOrderSizingType.SIZE)),
+                            size = SizeConstraints(BigDecimal("0.0001"), BigDecimal("0.001")),
+                            notional = NotionalConstraints(BigDecimal("0.01"), BigDecimal("5")),
+                            options =
+                                MarketOrderOptionSupport(
+                                    false, listOf(MarketOrderTif.IOC), false))),
+            settingSpecs = MarketSettingSpecs(),
+        )
+
+    /** A linear perpetual of a thousandth of a coin, with every type of order and every setting. */
+    val PERP_MARKET =
+        Market(
+            instrument = PERP,
+            symbol = "BTCUSDT-PERP",
+            contractDetails =
+                ContractDetails(ContractType.LINEAR, "USDT", BigDecimal("0.001"), "BTC"),
+            orderTypes =
+                OrderTypes(
+                    limit =
+                        LimitOrderSpec(
+                            price = PriceConstraints(BigDecimal("0.1")),
+                            size = SizeConstraints(BigDecimal.ONE, BigDecimal(2)),
+                            value = ValueConstraints(BigDecimal("5")),
+                            options = every),
+                    market =
+                        MarketOrderSpec(
+                            sizingSupport =
+                                MarketOrderSizingSupport(
+                                    buy = listOf(MarketOrderSizingType.SIZE),
+                                    sell = listOf(MarketOrderSizingType.SIZE)),
+                            size = SizeConstraints(BigDecimal.ONE, BigDecimal(2)),
+                            notional = null,
+                            options =
+                                MarketOrderOptionSupport(true, listOf(MarketOrderTif.IOC), true)),
+                    triggerLimit =
+                        TriggerLimitOrderSpec(
+                            price = PriceConstraints(BigDecimal("0.1")),
+                            size = SizeConstraints(BigDecimal.ONE, BigDecimal(2)),
+                            value = ValueConstraints(BigDecimal("5")),
+                            options = every,
+                            trigger =
+                                TriggerOrderSupport(
+                                    price = PriceConstraints(BigDecimal("0.1")),
+                                    referencePrice =
+                                        TriggerReferencePricePolicy.UserSelectable(
+                                            listOf(
+                                                TriggerReferencePrice.MARK,
+                                                TriggerReferencePrice.LAST_TRADE)),
+                                    sellConditions = bothWays,
+                                    buyConditions = bothWays))),
+            settingSpecs =
+                MarketSettingSpecs(
+                    leverage =
+                        MarketLeverageSpec(
+                            BigDecimal.ONE,
+                            BigDecimal(20),
+                            BigDecimal.ONE,
+                            supportsGet = true,
+                            setEffectScope = MarketSettingEffectScope.MARKET),
+                    positionMode =
+                        MarketPositionModeSpec(
+                            listOf(PositionMode.NETTING, PositionMode.HEDGING),
+                            supportsGet = true,
+                            setEffectScope = MarketSettingEffectScope.MARKET)),
+        )
+
+    /**
+     * An inverse perpetual of one dollar, whose value is its size whatever its price: limit orders
+     * only, leverage in halves, and netting the one position mode.
+     */
+    val INVERSE_MARKET =
+        Market(
+            instrument = INVERSE,
+            symbol = "BTCUSD",
+            contractDetails = ContractDetails(ContractType.INVERSE, "BTC", BigDecimal.ONE, "USD"),
+            orderTypes =
+                OrderTypes(
+                    limit =
+                        LimitOrderSpec(
+                            price = PriceConstraints(BigDecimal("0.5")),
+                            size = SizeConstraints(BigDecimal.ONE, BigDecimal.ONE),
+                            value = ValueConstraints(BigDecimal("5")),
+                            options = every.copy(supportsPositionEffect = false))),
+            settingSpecs =
+                MarketSettingSpecs(
+                    leverage =
+                        MarketLeverageSpec(
+                            BigDecimal.ONE,
+                            BigDecimal(10),
+                            BigDecimal("0.5"),
+                            supportsGet = true,
+                            setEffectScope = MarketSettingEffectScope.MARKET),
+                    positionMode =
+                        MarketPositionModeSpec(
+                            listOf(PositionMode.NETTING),
+                            supportsGet = true,
+                            setEffectScope = MarketSettingEffectScope.MARKET)),
+        )
+
+    val MARKETS = listOf(SPOT_MARKET, PERP_MARKET, INVERSE_MARKET)
+
+    /** The spot market with limit orders alone, for a host that has nothing it need not have. */
+    val PLAIN_SPOT_MARKET =
+        SPOT_MARKET.copy(orderTypes = OrderTypes(limit = SPOT_MARKET.orderTypes.limit))
   }
 }

@@ -6,6 +6,7 @@ import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.hasSize
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNotEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import io.plurex.sdk.execution.CancelResult
@@ -527,6 +528,24 @@ class BybitOrdersTest {
   }
 
   @Test
+  fun `an order Bybit still lists among the working ones once it has closed is not an open order`() {
+    hold(BybitProductType.linear, "BTCUSDT", "open")
+    hold(BybitProductType.linear, "BTCUSDT", "filled", BybitV5OrderStatus.Filled)
+    hold(BybitProductType.spot, "BTCUSDT", "cancelled", BybitV5OrderStatus.Cancelled)
+    client.listedOnceClosed += listOf("filled", "cancelled")
+
+    val everywhere = runBlocking { testObj.listOpen(account, OrdersScope.Global, null) }
+    val inPerp = runBlocking { testObj.listOpen(account, OrdersScope.ByInstrument(perp), null) }
+    val inSpot = runBlocking { testObj.listOpen(account, OrdersScope.ByInstrument(spot), null) }
+
+    assertThat(everywhere.items.map { it.id }).containsExactly("BTC-USDT-PERP::open")
+    assertThat(inPerp.items.map { it.id }).containsExactly("BTC-USDT-PERP::open")
+    // A page of nothing but what has closed is empty, and is not the end of Bybit's listing.
+    assertThat(inSpot.items).isEmpty()
+    assertThat(inSpot.nextCursor).isNotNull()
+  }
+
+  @Test
   fun `the open orders of one market are paged by Bybit's cursor, to a page with none`() {
     client.openOrderPageSize = 2
     hold(BybitProductType.linear, "BTCUSDT", "p-1", created = now - 1.hours)
@@ -542,11 +561,41 @@ class BybitOrdersTest {
 
     assertThat(first.items.map { it.id })
         .containsExactly("BTC-USDT-PERP::p-1", "BTC-USDT-PERP::p-2")
-    assertThat(first.nextCursor).isEqualTo("2")
     assertThat(second.items.map { it.id }).containsExactly("BTC-USDT-PERP::p-3")
-    assertThat(second.nextCursor).isEqualTo("3")
     // Bybit ends a listing with a blank cursor, which is no cursor.
     assertThat(last).isEqualTo(Page(emptyList()))
+    // The cursor given out is the host's own, and not Bybit's, which was "2".
+    assertThat(first.nextCursor).isNotEqualTo("2")
+  }
+
+  @Test
+  fun `a cursor the listing of one market's open orders did not give is refused before Bybit is called`() {
+    client.openOrderPageSize = 1
+    hold(BybitProductType.linear, "BTCUSDT", "p-1")
+    hold(BybitProductType.linear, "BTCUSDT", "p-2")
+    hold(BybitProductType.spot, "BTCUSDT", "s-1")
+    hold(BybitProductType.spot, "BTCUSDT", "s-2")
+    hold(BybitProductType.linear, "BTCUSDT", "filled", BybitV5OrderStatus.Filled)
+    val (ofPerp, ofSpot, ofFills) =
+        runBlocking {
+          listOf(
+              testObj.listOpen(account, OrdersScope.ByInstrument(perp), null).nextCursor!!,
+              testObj.listOpen(account, OrdersScope.ByInstrument(spot), null).nextCursor!!,
+              testObj.listFills(account, FillsQuery.ByInstrument(perp), null).nextCursor!!)
+        }
+    client.calls.clear()
+
+    // Bybit's own cursor, anything else, and the cursors of another market and another listing.
+    for (cursor in listOf("1", "not a cursor", ofSpot, ofFills)) {
+      assertThat(codeOf { testObj.listOpen(account, OrdersScope.ByInstrument(perp), cursor) })
+          .isEqualTo(ErrorCodes.INVALID_REQUEST)
+    }
+    assertThat(client.calls).isEmpty()
+    assertThat(
+            runBlocking { testObj.listOpen(account, OrdersScope.ByInstrument(perp), ofPerp) }
+                .items
+                .map { it.id })
+        .containsExactly("BTC-USDT-PERP::p-2")
   }
 
   private suspend fun <T> walk(page: suspend (String?) -> Page<T>): List<T> {
@@ -703,9 +752,13 @@ class BybitOrdersTest {
             BybitProductType.spot to listOf(execution("another-market's")))
     val query = FillsQuery.ByOrderId("order-1".toOrderId(perp))
 
-    val page = runBlocking { testObj.listFills(account, query, cursor = "1") }
+    val first = runBlocking { testObj.listFills(account, query, cursor = null) }
+    val last = runBlocking { testObj.listFills(account, query, first.nextCursor) }
 
-    val fill = page.items.single()
+    assertThat(first.items.map { it.id }).containsExactly("fill-2", "fill-1")
+    // Bybit gives a cursor with a page that has a fill, and none with the page after the last.
+    assertThat(last).isEqualTo(Page(emptyList()))
+    val fill = first.items.last()
     assertThat(fill.id).isEqualTo("fill-1")
     assertThat(fill.orderId).isEqualTo("BTC-USDT-PERP::order-1")
     assertThat(fill.instrument).isEqualTo(perp)
@@ -718,11 +771,50 @@ class BybitOrdersTest {
     assertThat(fill.fees.single().asset).isEqualTo("USDT")
     assertThat(fill.fees.single().value).isEqualTo(bd("0.001"))
     assertThat(fill.realizedPnl).isNull()
-    assertThat(page.nextCursor).isEqualTo("2")
     // No time is asked for: an order's fills are found whenever they were.
     assertThat(client.historyWindows).isEmpty()
     assertThat(codeOf { testObj.listFills(account, FillsQuery.ByOrderId("order-1"), null) })
         .isEqualTo(ErrorCodes.ORDER_NOT_FOUND)
+  }
+
+  @Test
+  fun `a cursor the listing of one order's fills did not give is refused before Bybit is called`() {
+    client.executions =
+        mapOf(
+            BybitProductType.linear to
+                listOf(execution("fill-1"), execution("other's").copy(orderId = "order-2")))
+    val query = FillsQuery.ByOrderId("order-1".toOrderId(perp))
+    val other = FillsQuery.ByOrderId("order-2".toOrderId(perp))
+    val (own, ofOther, ofMarket) =
+        runBlocking {
+          listOf(
+              testObj.listFills(account, query, null).nextCursor!!,
+              testObj.listFills(account, other, null).nextCursor!!,
+              testObj.listFills(account, FillsQuery.ByInstrument(perp), null).nextCursor!!)
+        }
+    client.calls.clear()
+
+    // Bybit's own cursor, anything else, and the cursors of another order and another listing.
+    for (cursor in listOf("1", "not a cursor", ofOther, ofMarket)) {
+      assertThat(codeOf { testObj.listFills(account, query, cursor) })
+          .isEqualTo(ErrorCodes.INVALID_REQUEST)
+    }
+    assertThat(client.calls).isEmpty()
+    assertThat(runBlocking { testObj.listFills(account, query, own) }).isEqualTo(Page(emptyList()))
+  }
+
+  @Test
+  fun `a fill both derivatives categories answer with is listed once among the fills of the account`() {
+    val inInverse = execution("inverse-fill", symbol = "BTCUSD")
+    client.executions =
+        mapOf(
+            BybitProductType.linear to listOf(execution("linear-fill"), inInverse),
+            BybitProductType.inverse to listOf(inInverse))
+
+    val fills = runBlocking { walk { testObj.listFills(account, FillsQuery.Global, it) } }
+
+    assertThat(fills.map { it.id to it.instrument })
+        .containsExactlyInAnyOrder("linear-fill" to perp, "inverse-fill" to inverse)
   }
 
   @Test
@@ -861,6 +953,73 @@ class BybitOrdersTest {
             })
         .isEqualTo(ErrorCodes.ORDER_NOT_FOUND)
     assertThat(client.cancels).hasSize(5)
+  }
+
+  @Test
+  fun `a cancel of an order Bybit did not find fails as the lookup failed, when it could not be looked up`() {
+    hold(BybitProductType.linear, "BTCUSDT", "filled", BybitV5OrderStatus.Filled)
+    client.before = { call, _ ->
+      if (call == "getOrders") throw bybitRetCodeError(10006, "Too many visits!")!!
+    }
+    val id = "BTC-USDT-PERP::filled"
+
+    // Closed or never held is not known, so the caller is told neither.
+    assertThat(codeOf { testObj.cancel(account, OrderIdentifier.ById(id)) })
+        .isEqualTo(ErrorCodes.RATE_LIMITED)
+    val results = runBlocking { testObj.cancelSeveral(account, OrderIdentifiers.ByIds(listOf(id))) }
+    assertThat(results.single().identifier).isEqualTo(id)
+    assertThat(results.single().code()).isEqualTo(ErrorCodes.RATE_LIMITED)
+  }
+
+  @Test
+  fun `a spot order that waits on its trigger is cancelled as a stop order, which Bybit finds it among`() {
+    fun stop(orderId: String, orderLinkId: String) =
+        bybitV5StopLimitOrderFixture()
+            .copy(
+                category = BybitProductType.spot,
+                symbol = "BTCUSDT",
+                orderId = orderId,
+                orderLinkId = orderLinkId,
+                orderStatus = BybitV5OrderStatus.Untriggered)
+            .also { client.orders += it }
+    stop("stop-1", "mine-1")
+    stop("stop-2", "mine-2")
+    stop("stop-3", "mine-3")
+
+    runBlocking {
+      testObj.cancel(account, OrderIdentifier.ById("BTC-USDT-SPOT::stop-1"))
+      testObj.cancel(account, OrderIdentifier.ByClientOrderIdForInstrument(spot, "mine-2"))
+      assertThat(
+              testObj.cancelSeveral(
+                  account, OrderIdentifiers.ByIds(listOf("BTC-USDT-SPOT::stop-3"))))
+          .containsExactly(CancelResult.Accepted("BTC-USDT-SPOT::stop-3"))
+    }
+
+    assertThat(client.working()).isEmpty()
+    // Asked first among the orders that work, where Bybit does not find it, and then by its ID
+    // among the stop orders.
+    assertThat(client.cancels)
+        .containsExactly(
+            BybitV5CancelOrder(BybitProductType.spot, "BTCUSDT", orderId = "stop-1"),
+            BybitV5CancelOrder(
+                BybitProductType.spot,
+                "BTCUSDT",
+                orderId = "stop-1",
+                orderFilter = BybitV5OrderFilter.StopOrder),
+            BybitV5CancelOrder(BybitProductType.spot, "BTCUSDT", orderLinkId = "mine-2"),
+            BybitV5CancelOrder(
+                BybitProductType.spot,
+                "BTCUSDT",
+                orderId = "stop-2",
+                orderFilter = BybitV5OrderFilter.StopOrder),
+            BybitV5CancelOrder(
+                BybitProductType.spot,
+                "BTCUSDT",
+                orderId = "stop-3",
+                orderFilter = BybitV5OrderFilter.StopOrder))
+    // Once cancelled it is a closed order, as any other is.
+    assertThat(codeOf { testObj.cancel(account, OrderIdentifier.ById("BTC-USDT-SPOT::stop-1")) })
+        .isEqualTo(ErrorCodes.ORDER_ALREADY_CLOSED)
   }
 
   @Test

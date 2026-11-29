@@ -28,7 +28,15 @@ import io.plurex.sdk.execution.Trigger
 import io.plurex.sdk.execution.TriggerCondition
 import io.plurex.sdk.execution.TriggerReferencePrice
 import io.plurex.sdk.execution.cancelEach
+import io.plurex.sdk.execution.each
+import io.plurex.sdk.execution.inOrderGiven
+import io.plurex.sdk.execution.isClosed
+import io.plurex.sdk.execution.name
+import io.plurex.sdk.execution.notACursor
+import io.plurex.sdk.execution.orderAlreadyClosed
+import io.plurex.sdk.execution.orderNotFound
 import io.plurex.sdk.execution.requireAccepts
+import io.plurex.sdk.execution.words
 import io.plurex.sdk.provider.bybit.client.BybitProductType
 import io.plurex.sdk.provider.bybit.client.BybitV5BatchCancelOrderItem
 import io.plurex.sdk.provider.bybit.client.BybitV5BatchCancelOrderRequest
@@ -52,7 +60,6 @@ import io.plurex.sdk.provider.bybit.host.HISTORY_RETENTION
 import io.plurex.sdk.provider.bybit.host.HISTORY_WINDOW
 import io.plurex.sdk.provider.bybit.host.decodeCursor
 import io.plurex.sdk.provider.bybit.host.encodeCursor
-import io.plurex.sdk.provider.bybit.host.notACursor
 import io.plurex.sdk.provider.bybit.host.waitingOutRateLimit
 import io.plurex.sdk.provider.bybit.host.walkWindows
 import io.plurex.sdk.provider.bybit.toBybitSymbol
@@ -82,8 +89,6 @@ private val EVERY_CATEGORY =
  * category, settleCoin and symbol, so one derivatives query covers linear and inverse.
  */
 private val CLIENT_ID_LOOKUP_CATEGORIES = listOf(BybitProductType.linear, BybitProductType.spot)
-
-private val CLOSED = setOf(OrderState.FILLED, OrderState.CANCELLED, OrderState.REJECTED)
 
 /**
  * An account's orders and fills on Bybit. An order's ID is the market's name and Bybit's own ID
@@ -151,12 +156,17 @@ class BybitOrders(
   }
 
   suspend fun get(credential: Credential.ApiKey, order: OrderIdentifier): Order =
-      find(credential, order) ?: throw ExecutionHostException(notFound(order.words()))
+      find(credential, order) ?: throw ExecutionHostException(orderNotFound(order.words()))
 
   /** Each order asked for with its own read, since Bybit reads one at a time. */
   suspend fun getSeveral(credential: Credential.ApiKey, orders: OrderIdentifiers): List<Order> =
       orders.each().mapNotNull { (_, order) -> find(credential, order) }
 
+  /**
+   * The open orders. An order Bybit lists among its working orders that reads as closed is left
+   * out, so that the listing holds open orders whatever Bybit lists: a page can be empty and have a
+   * cursor.
+   */
   suspend fun listOpen(
       credential: Credential.ApiKey,
       scope: OrdersScope,
@@ -166,21 +176,25 @@ class BybitOrders(
         OrdersScope.Global -> {
           // Every open order is one page, so no cursor was ever given out.
           if (cursor != null) throw notACursor()
-          Page(openOrders(credential))
+          Page(openOrders(credential).filterNot { it.state.isClosed() })
         }
         is OrdersScope.ByInstrument -> {
           val instrument = scope.instrument
+          val listing = "open orders of ${instrument.name()}"
           val result =
               client.getOrdersPage(
                   credentials = credential,
                   category = instrument.category(),
                   symbol = instrument.toBybitSymbol(),
-                  cursor = cursor,
+                  cursor = cursor?.nativeCursor(listing),
                   limit = OPEN_ORDER_PAGE_SIZE)
           Page(
               items =
-                  result.list.map { it.toOrder(instrument) }.sortedByDescending { it.createdAt },
-              nextCursor = result.nextPageCursor?.takeIf { it.isNotBlank() })
+                  result.list
+                      .map { it.toOrder(instrument) }
+                      .filterNot { it.state.isClosed() }
+                      .sortedByDescending { it.createdAt },
+              nextCursor = result.nextPageCursor.issuedBy(listing))
         }
       }
 
@@ -235,7 +249,7 @@ class BybitOrders(
                             endTime = position.upper + 1,
                             limit = CLOSED_ORDER_PAGE_SIZE)
                         .list
-                val oldest = history.minOfOrNull { it.createdTime.toLong() }
+                val oldest = history.minOfOrNull { it.createdAtMillis() }
                 val orders =
                     if (instrument != null) history.map { it.toOrder(instrument) }
                     else history.toHistoryOrders(category)
@@ -254,7 +268,7 @@ class BybitOrders(
             .distinctBy { it.id }
             .sortedWith(compareByDescending<Order> { it.createdAt }.thenByDescending { it.id })
     // What the history holds that is still working is not a closed order.
-    val orders = reached.filter { it.state in CLOSED }
+    val orders = reached.filter { it.state.isClosed() }
     val windowExhausted = pages.none { it.cutAt != null }
     if (windowExhausted && windowStart <= position.lower) return@coroutineScope orders to null
     if (!windowExhausted && watermark == position.upper && reached.isEmpty()) {
@@ -278,7 +292,8 @@ class BybitOrders(
           // An order ID lookup ignores time, so it needs no walk, and pages by Bybit's own cursor.
           val id =
               parseOrderId(query.orderId)
-                  ?: throw ExecutionHostException(notFound("order ${query.orderId}"))
+                  ?: throw ExecutionHostException(orderNotFound("order ${query.orderId}"))
+          val listing = "fills of order $id"
           val result =
               client.getExecutions(
                   credentials = credential,
@@ -286,10 +301,10 @@ class BybitOrders(
                   orderId = id.nativeId,
                   execType = "Trade",
                   limit = FILL_PAGE_SIZE,
-                  cursor = cursor)
+                  cursor = cursor?.nativeCursor(listing))
           Page(
               items = result.list.map { it.toFill(id.instrument) },
-              nextCursor = result.nextPageCursor?.takeIf { it.isNotBlank() })
+              nextCursor = result.nextPageCursor.issuedBy(listing))
         }
         is FillsQuery.ByInstrument -> {
           val instrument = query.instrument
@@ -351,19 +366,23 @@ class BybitOrders(
         }
     val cut = runs.filter { (_, run) -> run.cut }
     val watermark =
-        cut.maxOfOrNull { (_, run) -> run.executions.minOf { it.execTime.toLong() } } ?: windowStart
+        cut.maxOfOrNull { (_, run) -> run.executions.minOf { it.executedAtMillis() } }
+            ?: windowStart
     val fills =
         runs
             .flatMap { (category, run) ->
               val reached =
                   run.executions
-                      .filter { it.execTime.toLong() >= watermark }
+                      .filter { it.executedAtMillis() >= watermark }
                       .filterNot {
-                        it.execTime.toLong() == position.upper && it.execId in position.seen
+                        it.executedAtMillis() == position.upper && it.execId in position.seen
                       }
                       .distinctBy { it.execId }
               if (reached.isEmpty()) emptyList() else toFills(category, reached)
             }
+            // Bybit can answer one derivatives category with what is in the other, as it does for
+            // orders, and a fill both answer with is one fill.
+            .distinctBy { it.id }
             .sortedByDescending { it.executedAt }
     if (cut.isEmpty()) {
       val next =
@@ -376,7 +395,7 @@ class BybitOrders(
     }
     val seenAtWatermark =
         runs.flatMap { (_, run) ->
-          run.executions.filter { it.execTime.toLong() == watermark }.map { it.execId }
+          run.executions.filter { it.executedAtMillis() == watermark }.map { it.execId }
         }
     val seen = if (watermark == position.upper) position.seen + seenAtWatermark else seenAtWatermark
     return fills to position.copy(upper = watermark, seen = seen.distinct())
@@ -411,7 +430,7 @@ class BybitOrders(
       executions += page.list
       native = page.nextPageCursor?.takeIf { it.isNotBlank() }
       if (page.list.isEmpty() || native == null) return ExecutionRun(executions, cut = false)
-      if (executions.minOf { it.execTime.toLong() } < executions.maxOf { it.execTime.toLong() }) {
+      if (executions.minOf { it.executedAtMillis() } < executions.maxOf { it.executedAtMillis() }) {
         return ExecutionRun(executions, cut = true)
       }
     }
@@ -422,13 +441,15 @@ class BybitOrders(
 
   /**
    * Cancels one order. Bybit answers a cancel of an order it has closed as it answers one of an
-   * order it never held, so an order that is not found is looked up, to say which of the two it is.
+   * order it never held, so an order that is not found is looked up, to say which of the two it is
+   * ([notFound]).
    */
   suspend fun cancel(credential: Credential.ApiKey, order: OrderIdentifier) {
     when (order) {
       is OrderIdentifier.ById -> {
         val id =
-            parseOrderId(order.orderId) ?: throw ExecutionHostException(notFound(order.words()))
+            parseOrderId(order.orderId)
+                ?: throw ExecutionHostException(orderNotFound(order.words()))
         cancelIn(credential, id.instrument, order, orderId = id.nativeId)
       }
       is OrderIdentifier.ByClientOrderIdForInstrument ->
@@ -457,7 +478,7 @@ class BybitOrders(
     try {
       client.cancelOrder(credential, cancel)
     } catch (e: ExecutionHostException) {
-      val error = closedIfHeld(credential, order, e.error)
+      val error = notFound(credential, order, e.error) ?: return
       throw if (error === e.error) e else ExecutionHostException(error, e)
     }
   }
@@ -482,7 +503,7 @@ class BybitOrders(
     val unreadable =
         parsed
             .filter { (_, id) -> id == null }
-            .map { (given, _) -> CancelResult.Failed(given, notFound("order $given")) }
+            .map { (given, _) -> CancelResult.Failed(given, orderNotFound("order $given")) }
     val cancelled = coroutineScope {
       parsed
           .mapNotNull { (given, id) -> id?.let { given to it } }
@@ -570,8 +591,8 @@ class BybitOrders(
               }
       when {
         held == null ->
-            failed += CancelResult.Failed(clientId, notFound("order with client ID $clientId"))
-        held.state in CLOSED -> failed += CancelResult.Failed(clientId, alreadyClosed(held))
+            failed += CancelResult.Failed(clientId, orderNotFound("order with client ID $clientId"))
+        held.state.isClosed() -> failed += CancelResult.Failed(clientId, closed(held))
         else -> byInstrument.getOrPut(held.instrument) { mutableListOf() }.add(clientId)
       }
     }
@@ -600,34 +621,63 @@ class BybitOrders(
           return cancels.map { CancelResult.Failed(it.identifier, e.error) }
         }
     return cancels.mapIndexed { i, cancel ->
-      val error = answers.getOrNull(i).cancelError()
+      val error =
+          answers.getOrNull(i).cancelError()?.let { refused ->
+            try {
+              notFound(credential, cancel.order, refused)
+            } catch (e: ExecutionHostException) {
+              e.error
+            }
+          }
       if (error == null) CancelResult.Accepted(cancel.identifier)
-      else CancelResult.Failed(cancel.identifier, closedIfHeld(credential, cancel.order, error))
+      else CancelResult.Failed(cancel.identifier, error)
     }
   }
 
   /**
-   * [error] as a cancel's failure: when it says the order is not found and the account does hold
-   * the order, closed, it is the failure of cancelling a closed order.
+   * What a cancel that failed with [error] comes to, null when the order was cancelled after all.
+   * Any other failure than the order not being found is itself. An order Bybit did not find is
+   * looked up:
+   * - one the account does not hold is not found;
+   * - one it holds closed is the failure of cancelling a closed order;
+   * - a spot order that waits on a trigger is not among the orders Bybit cancels unless it is asked
+   *   among those, so it is cancelled again as a stop order, and as a take profit or stop loss
+   *   order.
+   *
+   * The lookup is what tells the three apart, so when it fails this throws what it failed with: the
+   * caller is never told that an order does not exist when the host could not find out.
    */
-  private suspend fun closedIfHeld(
+  private suspend fun notFound(
       credential: Credential.ApiKey,
       order: OrderIdentifier,
       error: ExecutionError,
-  ): ExecutionError {
+  ): ExecutionError? {
     if (error.code != ErrorCodes.ORDER_NOT_FOUND) return error
-    val held =
-        try {
-          find(credential, order)
-        } catch (e: ExecutionHostException) {
-          null
-        }
-    return if (held != null && held.state in CLOSED) {
-      alreadyClosed(held)
-          .copy(nativeCode = error.nativeCode, nativeDescription = error.nativeDescription)
-    } else {
-      error
+    val held = find(credential, order) ?: return error
+    if (held.state.isClosed())
+        return closed(held)
+            .copy(nativeCode = error.nativeCode, nativeDescription = error.nativeDescription)
+    val id = parseOrderId(held.id)
+    val waitsOnTrigger = held.type is Order.TriggerLimit || held.type is Order.TriggerMarket
+    if (id == null || !waitsOnTrigger || id.instrument.category() != BybitProductType.spot)
+        return error
+    var last = error
+    for (filter in listOf(BybitV5OrderFilter.StopOrder, BybitV5OrderFilter.tpslOrder)) {
+      try {
+        client.cancelOrder(
+            credential,
+            BybitV5CancelOrder(
+                category = BybitProductType.spot,
+                symbol = id.instrument.toBybitSymbol(),
+                orderId = id.nativeId,
+                orderFilter = filter))
+        return null
+      } catch (e: ExecutionHostException) {
+        if (e.error.code != ErrorCodes.ORDER_NOT_FOUND) return e.error
+        last = e.error
+      }
     }
+    return last
   }
 
   suspend fun cancelAll(credential: Credential.ApiKey, scope: OrdersScope) {
@@ -814,6 +864,9 @@ class BybitOrders(
   }
 }
 
+private fun closed(order: Order): ExecutionError =
+    orderAlreadyClosed("order ${order.id}", order.state)
+
 /** One order of a batch cancel: as it was named, as it is read, and as Bybit is asked. */
 private class Cancel(
     val identifier: String,
@@ -837,40 +890,6 @@ private data class HistoryCursor(
     val upper: Long,
     val seen: List<String> = emptyList(),
 )
-
-private fun notFound(what: String): ExecutionError =
-    ExecutionError(ErrorCodes.ORDER_NOT_FOUND, "The account has no $what")
-
-private fun alreadyClosed(order: Order): ExecutionError =
-    ExecutionError(ErrorCodes.ORDER_ALREADY_CLOSED, "Order ${order.id} is ${order.state}")
-
-private fun OrderIdentifier.words(): String =
-    when (this) {
-      is OrderIdentifier.ById -> "order $orderId"
-      is OrderIdentifier.ByClientOrderId -> "order with client ID $clientOrderId"
-      is OrderIdentifier.ByClientOrderIdForInstrument ->
-          "order with client ID $clientOrderId in $instrument"
-    }
-
-/** Each order named, with the identifier it was named by. */
-private fun OrderIdentifiers.each(): List<Pair<String, OrderIdentifier>> =
-    when (this) {
-      is OrderIdentifiers.ByIds -> orderIds.map { it to OrderIdentifier.ById(it) }
-      is OrderIdentifiers.ByClientOrderIds ->
-          clientOrderIds.map { it to OrderIdentifier.ByClientOrderId(it) }
-      is OrderIdentifiers.ByClientOrderIdsForInstrument ->
-          clientOrderIds.map { it to OrderIdentifier.ByClientOrderIdForInstrument(instrument, it) }
-    }
-
-/** A result for each identifier, as given and in the order given. */
-private fun List<String>.inOrderGiven(results: List<CancelResult>): List<CancelResult> {
-  val byIdentifier = results.associateBy { it.identifier }
-  return map {
-    byIdentifier[it]
-        ?: CancelResult.Failed(
-            it, ExecutionError(ErrorCodes.UPSTREAM_FAILURE, "Bybit gave no result for $it"))
-  }
-}
 
 /** Bybit's answer to one cancel of a batch as an error, or null when it accepted the cancel. */
 private fun BybitV5BatchRetExtInfoItem?.cancelError(): ExecutionError? =
@@ -980,3 +999,20 @@ private fun BybitV5NewOrder.triggered(trigger: Trigger): BybitV5NewOrder =
                 null -> null
               })
     }
+
+/**
+ * A cursor of Bybit's own as the cursor a listing gives out: it says which [listing] it is of, so
+ * that it is taken back only by the listing that gave it.
+ */
+@Serializable private data class NativeCursor(val listing: String, val native: String)
+
+/** Bybit's cursor as the cursor of [listing], null when Bybit gave none. */
+private fun String?.issuedBy(listing: String): String? =
+    this?.takeIf { it.isNotBlank() }?.let { NativeCursor(listing, it).encodeCursor() }
+
+/**
+ * Bybit's cursor out of a cursor [listing] gave. Anything else is refused with
+ * [ErrorCodes.INVALID_REQUEST], so that Bybit is sent no cursor but its own.
+ */
+private fun String.nativeCursor(listing: String): String =
+    decodeCursor<NativeCursor>().takeIf { it.listing == listing }?.native ?: throw notACursor()

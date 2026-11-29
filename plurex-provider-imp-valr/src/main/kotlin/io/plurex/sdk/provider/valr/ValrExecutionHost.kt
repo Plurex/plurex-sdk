@@ -42,19 +42,28 @@ import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
 import io.plurex.sdk.execution.Wallet
+import io.plurex.sdk.execution.instrument
+import io.plurex.sdk.execution.requireApiKey
 import io.plurex.sdk.execution.requireCancelAllOrders
 import io.plurex.sdk.execution.requireCancelOrder
 import io.plurex.sdk.execution.requireCancelOrders
+import io.plurex.sdk.execution.requireGetMarketLeverage
 import io.plurex.sdk.execution.requireGetOrder
 import io.plurex.sdk.execution.requireGetOrders
 import io.plurex.sdk.execution.requireListClosedOrders
 import io.plurex.sdk.execution.requireListFills
 import io.plurex.sdk.execution.requireListOpenOrders
+import io.plurex.sdk.execution.requireListTransactions
+import io.plurex.sdk.execution.requireNoCursor
+import io.plurex.sdk.execution.requireSetMarketLeverage
 import io.plurex.sdk.execution.requireSubmitOrder
+import io.plurex.sdk.execution.requireSubscribeToOrders
+import io.plurex.sdk.execution.requireSubscribeToTransactions
 import io.plurex.sdk.provider.valr.client.ValrClient
 import io.plurex.sdk.provider.valr.client.ValrClientApi
 import io.plurex.sdk.provider.valr.client.valrError
 import io.plurex.sdk.provider.valr.host.account.ValrAccountTransactions
+import io.plurex.sdk.provider.valr.host.account.ValrOrderStream
 import io.plurex.sdk.provider.valr.host.markets.ValrMarkets
 import io.plurex.sdk.provider.valr.host.orders.ValrOrders
 import io.plurex.sdk.provider.valr.host.portfolio.ValrPortfolio
@@ -64,10 +73,10 @@ import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
 
 /**
- * VALR as an execution host, over its REST API. It serves the markets, an account's portfolio, its
- * orders and fills, its transactions and its leverage. VALR has no position mode to read or set,
- * and the streams are not served yet: those are refused as not supported, and the description says
- * so.
+ * VALR as an execution host, over its REST API and its account stream. It serves the markets, an
+ * account's portfolio, its orders and fills, its transactions and its leverage, and follows the
+ * account's orders and transactions as they change. VALR has no position mode to read or set: that
+ * is refused as not supported, and the description says so.
  */
 class ValrExecutionHost(
     client: ValrClientApi,
@@ -76,8 +85,9 @@ class ValrExecutionHost(
 ) : ExecutionHost {
   private val portfolio = ValrPortfolio(client, markets)
   private val orders = ValrOrders(client, markets, clock)
+  private val orderStream = ValrOrderStream(client, orders)
   private val transactions = ValrAccountTransactions(client)
-  private val leverage = ValrLeverageSettings(client, markets)
+  private val leverage = ValrLeverageSettings(client)
 
   override val host =
       Host(
@@ -93,31 +103,47 @@ class ValrExecutionHost(
 
   override suspend fun getMarket(instrument: Instrument): Market = markets.get(instrument)
 
-  override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> =
-      Page(portfolio.wallets(apiKey(credential)))
+  override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> {
+    val account = apiKey(credential)
+    requireNoCursor(cursor)
+    return Page(portfolio.wallets(account))
+  }
 
   override suspend fun listOpenPositions(
       credential: Credential,
       cursor: String?,
-  ): Page<MarketPosition> = Page(portfolio.openPositions(apiKey(credential)))
+  ): Page<MarketPosition> {
+    val account = apiKey(credential)
+    requireNoCursor(cursor)
+    return Page(portfolio.openPositions(account))
+  }
 
   override suspend fun listMarginStates(
       credential: Credential,
       cursor: String?
-  ): Page<MarginState> = Page(portfolio.marginStates(apiKey(credential)))
+  ): Page<MarginState> {
+    val account = apiKey(credential)
+    requireNoCursor(cursor)
+    return Page(portfolio.marginStates(account))
+  }
 
-  override suspend fun getMarketState(credential: Credential, instrument: Instrument): MarketState =
-      portfolio.marketState(apiKey(credential), instrument)
+  override suspend fun getMarketState(credential: Credential, instrument: Instrument): MarketState {
+    val account = apiKey(credential)
+    listed(instrument)
+    return portfolio.marketState(account, instrument)
+  }
 
   override suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order {
     val account = apiKey(credential)
     CAPABILITIES.requireGetOrder(order)
+    listed(order.instrument())
     return this.orders.get(account, order)
   }
 
   override suspend fun getOrders(credential: Credential, orders: OrderIdentifiers): List<Order> {
     val account = apiKey(credential)
     CAPABILITIES.requireGetOrders(orders)
+    listed(orders.instrument())
     return this.orders.getSeveral(account, orders)
   }
 
@@ -128,6 +154,7 @@ class ValrExecutionHost(
   ): Page<Order> {
     val account = apiKey(credential)
     CAPABILITIES.requireListOpenOrders(scope)
+    listed(scope.instrument())
     return orders.listOpen(account, scope, cursor)
   }
 
@@ -138,6 +165,7 @@ class ValrExecutionHost(
   ): Page<Order> {
     val account = apiKey(credential)
     CAPABILITIES.requireListClosedOrders(query)
+    listed(query.scope.instrument())
     return orders.listClosed(account, query, cursor)
   }
 
@@ -148,33 +176,47 @@ class ValrExecutionHost(
   ): Page<Fill> {
     val account = apiKey(credential)
     CAPABILITIES.requireListFills(query)
+    listed(query.instrument())
     return orders.listFills(account, query, cursor)
   }
 
   override suspend fun listTransactions(
       credential: Credential,
       cursor: String?
-  ): Page<Transaction> = transactions.list(apiKey(credential), cursor)
+  ): Page<Transaction> {
+    val account = apiKey(credential)
+    CAPABILITIES.requireListTransactions()
+    return transactions.list(account, cursor)
+  }
 
   override suspend fun getMarketLeverage(
       credential: Credential,
       instrument: Instrument,
-  ): MarketLeverageSetting = leverage.get(apiKey(credential), instrument)
+  ): MarketLeverageSetting {
+    val account = apiKey(credential)
+    CAPABILITIES.requireGetMarketLeverage(listed(instrument))
+    return leverage.get(account, instrument)
+  }
 
   override suspend fun getMarketPositionMode(
       credential: Credential,
       instrument: Instrument,
-  ): PositionMode = notSupported("VALR has no position mode to read")
+  ): PositionMode {
+    apiKey(credential)
+    notSupported("VALR has no position mode to read")
+  }
 
   override suspend fun submitOrder(credential: Credential, order: NewOrder): Order {
     val account = apiKey(credential)
     CAPABILITIES.requireSubmitOrder(order)
+    listed(order.instrument)
     return orders.submit(account, order)
   }
 
   override suspend fun cancelOrder(credential: Credential, order: OrderIdentifier) {
     val account = apiKey(credential)
     CAPABILITIES.requireCancelOrder(order)
+    listed(order.instrument())
     orders.cancel(account, order)
   }
 
@@ -184,12 +226,14 @@ class ValrExecutionHost(
   ): List<CancelResult> {
     val account = apiKey(credential)
     CAPABILITIES.requireCancelOrders(orders)
+    listed(orders.instrument())
     return this.orders.cancelSeveral(account, orders)
   }
 
   override suspend fun cancelAllOrders(credential: Credential, scope: OrdersScope) {
     val account = apiKey(credential)
     CAPABILITIES.requireCancelAllOrders(scope)
+    listed(scope.instrument())
     orders.cancelAll(account, scope)
   }
 
@@ -197,25 +241,54 @@ class ValrExecutionHost(
       credential: Credential,
       instrument: Instrument,
       leverage: BigDecimal,
-  ): MarketLeverageSetting = this.leverage.set(apiKey(credential), instrument, leverage)
+  ): MarketLeverageSetting {
+    val account = apiKey(credential)
+    CAPABILITIES.requireSetMarketLeverage(listed(instrument), leverage)
+    return this.leverage.set(account, instrument, leverage)
+  }
 
   override suspend fun setMarketPositionMode(
       credential: Credential,
       instrument: Instrument,
       mode: PositionMode,
-  ): PositionMode = notSupported("VALR has no position mode to set")
+  ): PositionMode {
+    apiKey(credential)
+    notSupported("VALR has no position mode to set")
+  }
 
-  override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> =
-      notSupported("VALR's host does not support subscribeToOrders yet")
+  /**
+   * The credential is checked when this is called, and VALR is called when the stream is collected.
+   */
+  override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> {
+    val account = apiKey(credential)
+    CAPABILITIES.requireSubscribeToOrders()
+    return orderStream.subscribe(account)
+  }
 
-  override fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage> =
-      notSupported("VALR's host does not support subscribeToTransactions yet")
+  /**
+   * The credential is checked when this is called, and VALR is called when the stream is collected.
+   */
+  override fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage> {
+    val account = apiKey(credential)
+    CAPABILITIES.requireSubscribeToTransactions()
+    return transactions.subscribe(account)
+  }
 
   /** The credential as VALR's client takes it, refused before any call when it is not one. */
-  private fun apiKey(credential: Credential): Credential.ApiKey =
-      (credential as? Credential.ApiKey)?.takeIf { it.hostId == host.id }
-          ?: throw valrError(
-              ErrorCodes.INVALID_CREDENTIAL, "VALR takes an API key issued for ${host.id}")
+  private fun apiKey(credential: Credential): Credential.ApiKey = host.requireApiKey(credential)
+
+  /**
+   * The market a call names, asked of the catalogue before VALR is asked anything about it: a kind
+   * of instrument this host has none of is not supported, and a market it does not list is not
+   * found.
+   */
+  private suspend fun listed(instrument: Instrument): Market = markets.get(instrument.onValr())
+
+  /** As [listed], for a call that may name no market. */
+  @JvmName("listedOrNone")
+  private suspend fun listed(instrument: Instrument?) {
+    if (instrument != null) listed(instrument)
+  }
 
   private companion object {
     val NOT = CursorQueryCapability.NOT_SUPPORTED
@@ -267,8 +340,8 @@ class ValrExecutionHost(
             supportsSetMarketLeverage = true,
             supportsGetMarketPositionMode = false,
             supportsSetMarketPositionMode = false,
-            supportsSubscribeToOrders = false,
-            supportsSubscribeToTransactions = false,
+            supportsSubscribeToOrders = true,
+            supportsSubscribeToTransactions = true,
             supportedTransactionTypes = ValrAccountTransactions.SUPPORTED_TYPES,
         )
   }

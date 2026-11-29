@@ -3,7 +3,7 @@ package io.plurex.sdk.provider.bybit.host
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Page
-import io.plurex.sdk.provider.bybit.client.bybitError
+import io.plurex.sdk.execution.notACursor
 import java.util.Base64
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
@@ -77,6 +77,3 @@ internal inline fun <reified CURSOR> String.decodeCursor(): CURSOR =
     } catch (e: IllegalArgumentException) {
       throw notACursor(e)
     }
-
-internal fun notACursor(cause: Throwable? = null): ExecutionHostException =
-    bybitError(ErrorCodes.INVALID_REQUEST, "Not a cursor of this listing", cause = cause)

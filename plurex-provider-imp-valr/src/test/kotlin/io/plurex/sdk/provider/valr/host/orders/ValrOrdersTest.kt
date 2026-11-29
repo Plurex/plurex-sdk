@@ -18,6 +18,7 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.FillsQuery
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.LimitOrderTif
+import io.plurex.sdk.execution.ListingCursors
 import io.plurex.sdk.execution.MarketCatalogue
 import io.plurex.sdk.execution.MarketOrderTif
 import io.plurex.sdk.execution.MarketSizing
@@ -70,6 +71,10 @@ class ValrOrdersTest {
   private val testObj = ValrOrders(client, MarketCatalogue(load = ValrMarkets(client)::load), clock)
 
   private fun bd(value: String) = BigDecimal(value)
+
+  /** The cursors of the two listings of fills, to give one as its listing would have. */
+  private val everyFill = ListingCursors("fills", 1)
+  private val marketFills = ListingCursors("fills-in-market", 2)
 
   private fun errorOf(call: suspend () -> Any?): ExecutionError? =
       (runCatching { runBlocking { call() } }.exceptionOrNull() as? ExecutionHostException)?.error
@@ -661,6 +666,33 @@ class ValrOrdersTest {
   }
 
   @Test
+  fun `a stop order VALR gives no stop price cannot be used, and is given no price of the host's own`() {
+    client.orders += held("stop-1", type = ValrOrderTypes.STOP_LOSS_LIMIT)
+
+    assertThat(codeOf { testObj.get(account, OrderIdentifier.ById("BTC-USDT-SPOT::stop-1")) })
+        .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+    assertThat(codeOf { testObj.listOpen(account, OrdersScope.Global, null) })
+        .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+  }
+
+  @Test
+  fun `an open order VALR gives no size, or nothing of what is left of it, cannot be used`() {
+    val open = held("order-1").toOpen()
+
+    val unsized = open.copy(originalQuantity = null, quantity = null)
+    val unknownLeft = open.copy(remainingQuantity = null)
+    for (unusable in listOf(unsized, unknownLeft)) {
+      val thrown = runCatching { unusable.toOrder(spot) }.exceptionOrNull()
+      assertThat((thrown as? ExecutionHostException)?.error?.code)
+          .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+    }
+    // The quantity VALR's stream sends is the order's size where the original quantity is absent.
+    val pushed = open.copy(originalQuantity = null, quantity = bd("0.1")).toOrder(spot)
+    assertThat(pushed.type).isEqualTo(Order.Limit(bd("0.1"), bd("50000")))
+    assertThat(pushed.sizeTraded).isEqualByComparingTo(bd("0"))
+  }
+
+  @Test
   fun `several orders are read one by one, and one that is not known is left out`() {
     client.orders += held("a", customerOrderId = "mine")
     client.orders += held("b")
@@ -743,6 +775,12 @@ class ValrOrdersTest {
     assertThat(client.historyRequests.map { it.limit }.distinct()).containsExactly(100)
     assertThat(client.historyRequests.first().statuses)
         .isEqualTo(listOf("FILLED", "CANCELLED", "FAILED"))
+    // Every order here was cancelled with nothing traded, which VALR lists only when asked to.
+    assertThat(
+            client.historyRequests
+                .map { it.excludeFailures to it.showZeroVolumeCancels }
+                .distinct())
+        .containsExactly(false to true)
   }
 
   @Test
@@ -775,7 +813,20 @@ class ValrOrdersTest {
   @Test
   fun `a cursor that was not given out is refused`() {
     val query = ClosedOrdersQuery(OrdersScope.Global)
-    for (cursor in listOf("x", "1", "-1:5", "1:x", ":")) {
+    val closed = ListingCursors("closed-orders", 3)
+    val millis = now.toEpochMilliseconds().toString()
+    val notIssued =
+        listOf(
+            "x",
+            "1",
+            "100:$millis",
+            " ",
+            // A count or a time that is none, and a cursor of another listing.
+            closed.encode("-1", millis, "* - -"),
+            closed.encode("x", millis, "* - -"),
+            closed.encode("100", "x", "* - -"),
+            everyFill.encode("trade-99"))
+    for (cursor in notIssued) {
       assertThat(codeOf { testObj.listClosed(account, query, cursor) }, name = cursor)
           .isEqualTo(ErrorCodes.INVALID_REQUEST)
     }
@@ -787,13 +838,39 @@ class ValrOrdersTest {
   }
 
   @Test
+  fun `a cursor of closed orders is of the query it was given out for, and of no other`() {
+    repeat(150) { i ->
+      client.orders +=
+          held("order-$i", status = ValrStatusTypes.CANCELLED, createdAt = now - (i * 30).minutes)
+    }
+    val every = ClosedOrdersQuery(OrdersScope.Global)
+    val issued = runBlocking { testObj.listClosed(account, every, null) }.nextCursor!!
+    client.calls.clear()
+
+    val others =
+        listOf(
+            ClosedOrdersQuery(OrdersScope.ByInstrument(spot)),
+            ClosedOrdersQuery(OrdersScope.Global, TimeBound.Before(now)),
+            ClosedOrdersQuery(OrdersScope.Global, TimeBound.After(now - 10.days)))
+    for (other in others) {
+      assertThat(codeOf { testObj.listClosed(account, other, issued) }, name = "$other")
+          .isEqualTo(ErrorCodes.INVALID_REQUEST)
+    }
+    assertThat(accountCalls()).isEmpty()
+    // With its own query it is the next page.
+    assertThat(runBlocking { testObj.listClosed(account, every, issued) }.items).hasSize(50)
+  }
+
+  @Test
   fun `the fills of every market are paged by the ID of the last trade seen`() {
     client.trades =
         listOf(valrAccountTradeFixture("before-id")) +
             List(100) { valrAccountTradeFixture("trade-$it") } +
             valrAccountTradeFixture("trade-100", fee = "0")
 
-    val page = runBlocking { testObj.listFills(account, FillsQuery.Global, "before-id") }
+    val page = runBlocking {
+      testObj.listFills(account, FillsQuery.Global, everyFill.encode("before-id"))
+    }
 
     assertThat(page.items).hasSize(100)
     val fill = page.items.first()
@@ -807,7 +884,7 @@ class ValrOrdersTest {
     assertThat(fill.executedAt).isEqualTo(Instant.parse("2025-07-04T08:38:13.407Z"))
     // VALR does not say which side of the trade made the market.
     assertThat(fill.role).isNull()
-    assertThat(page.nextCursor).isEqualTo("trade-99")
+    assertThat(page.nextCursor).isEqualTo(everyFill.encode("trade-99"))
 
     val last = runBlocking { testObj.listFills(account, FillsQuery.Global, page.nextCursor) }
     assertThat(last.items.map { it.id }).containsExactly("trade-100")
@@ -841,16 +918,56 @@ class ValrOrdersTest {
         List(250) { valrAccountTradeFixture("trade-$it") } +
             valrAccountTradeFixture("zar", pair = "BTCZAR")
 
-    val page = runBlocking { testObj.listFills(account, FillsQuery.ByInstrument(spot), "100") }
+    val first = runBlocking { testObj.listFills(account, FillsQuery.ByInstrument(spot), null) }
+    val page = runBlocking {
+      testObj.listFills(account, FillsQuery.ByInstrument(spot), first.nextCursor)
+    }
 
+    assertThat(first.nextCursor).isEqualTo(marketFills.encode("BTC-USDT-SPOT", "100"))
     assertThat(page.items).hasSize(100)
     assertThat(page.items.first().id).isEqualTo("trade-100")
-    assertThat(page.nextCursor).isEqualTo("200")
-    val last = runBlocking { testObj.listFills(account, FillsQuery.ByInstrument(spot), "200") }
+    assertThat(page.nextCursor).isEqualTo(marketFills.encode("BTC-USDT-SPOT", "200"))
+    val last = runBlocking {
+      testObj.listFills(account, FillsQuery.ByInstrument(spot), page.nextCursor)
+    }
     assertThat(last.items).hasSize(50)
     assertThat(last.nextCursor).isNull()
     assertThat(client.tradesRequests.map { it.market to it.skip })
-        .containsExactly(spot to 100, spot to 200)
+        .containsExactly(spot to 0, spot to 100, spot to 200)
+  }
+
+  @Test
+  fun `a cursor of fills is one its own listing gave out, and no other string reaches VALR`() {
+    client.trades = List(150) { valrAccountTradeFixture("trade-$it") }
+    val ofEvery = runBlocking { testObj.listFills(account, FillsQuery.Global, null) }.nextCursor!!
+    val ofSpot =
+        runBlocking { testObj.listFills(account, FillsQuery.ByInstrument(spot), null) }.nextCursor!!
+    client.calls.clear()
+    client.tradesRequests.clear()
+
+    val every = FillsQuery.Global
+    val inSpot = FillsQuery.ByInstrument(spot)
+    val refused =
+        listOf(
+            // VALR's own ID of a trade, a blank, and what is no encoding of anything.
+            every to "trade-99",
+            every to " ",
+            every to "not a cursor!",
+            // Each listing's cursor in the other, and one market's cursor in another market.
+            every to ofSpot,
+            inSpot to ofEvery,
+            FillsQuery.ByInstrument(zar) to ofSpot,
+            // A count that is none, and the cursor given out spelt another way.
+            inSpot to marketFills.encode("BTC-USDT-SPOT", "-1"),
+            inSpot to marketFills.encode("BTC-USDT-SPOT", "x"),
+            every to "$ofEvery=",
+            every to ofEvery.dropLast(1))
+    for ((query, cursor) in refused) {
+      assertThat(codeOf { testObj.listFills(account, query, cursor) }, name = "$query $cursor")
+          .isEqualTo(ErrorCodes.INVALID_REQUEST)
+    }
+    assertThat(accountCalls()).isEmpty()
+    assertThat(client.tradesRequests).isEmpty()
   }
 
   @Test

@@ -6,11 +6,11 @@ import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNull
-import io.plurex.sdk.conformance.CheckContext
 import io.plurex.sdk.conformance.CheckResult
 import io.plurex.sdk.conformance.CheckScope
 import io.plurex.sdk.conformance.Conformance
 import io.plurex.sdk.conformance.ConformanceConfig
+import io.plurex.sdk.conformance.ConformanceReport
 import io.plurex.sdk.conformance.TopOfBook
 import io.plurex.sdk.conformance.listEvery
 import io.plurex.sdk.execution.CancelAllOrdersCapabilities
@@ -56,6 +56,7 @@ import io.plurex.sdk.execution.TransactionType
 import io.plurex.sdk.provider.bybit.client.*
 import io.plurex.sdk.provider.bybit.host.markets.BybitMarkets
 import java.math.BigDecimal
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -279,6 +280,39 @@ class BybitExecutionHostTest {
   }
 
   @Test
+  fun `a listing that is one page takes no cursor, and refuses one before Bybit is called`() {
+    val calls =
+        listOf<suspend () -> Any?>(
+            { testObj.listWallets(account, "a cursor") },
+            { testObj.listOpenPositions(account, "a cursor") },
+            { testObj.listMarginStates(account, "a cursor") },
+            { testObj.listOpenOrders(account, OrdersScope.Global, "a cursor") },
+        )
+
+    for (call in calls) assertThat(codeOf(call)).isEqualTo(ErrorCodes.INVALID_REQUEST)
+    assertThat(client.calls).isEmpty()
+  }
+
+  @Test
+  fun `a kind of instrument the host has no markets of is not supported, and as a market is not found`() {
+    val future = Instrument.Future("BTC", "USDT", java.time.LocalDate.of(2026, 12, 25))
+    val calls =
+        listOf<suspend () -> Any?>(
+            { testObj.getMarketState(account, future) },
+            { testObj.submitOrder(account, order.copy(instrument = future)) },
+            { testObj.listOpenOrders(account, OrdersScope.ByInstrument(future)) },
+            { testObj.listFills(account, FillsQuery.ByInstrument(future)) },
+            { testObj.cancelAllOrders(account, OrdersScope.ByInstrument(future)) },
+            { testObj.getMarketLeverage(account, future) },
+            { testObj.getMarketPositionMode(account, future) },
+        )
+
+    for (call in calls) assertThat(codeOf(call)).isEqualTo(ErrorCodes.NOT_SUPPORTED)
+    assertThat(codeOf { testObj.getMarket(future) }).isEqualTo(ErrorCodes.NOT_FOUND)
+    assertThat(client.calls.toSet()).isEqualTo(setOf("getInstruments"))
+  }
+
+  @Test
   fun `a failure of Bybit's client comes through as it was thrown`() {
     val thrown = bybitError(ErrorCodes.RATE_LIMITED, "Slow down", retCode = 10006)
     client.walletBalances = { throw thrown }
@@ -366,47 +400,185 @@ class BybitExecutionHostTest {
     assertThat(client.placed).isEmpty()
   }
 
-  @Test
-  fun `the host passes the conformance suite, and leaves no order working`() {
+  private val book = FakeBook(bid = BigDecimal("60000"), ask = BigDecimal("60001"))
+
+  /** One run of the suite: what it reported, the account it ran on, and what that held before. */
+  private class Assessed(
+      val report: ConformanceReport,
+      val account: FakeBybitAccount,
+      val coinsBefore: Map<String, BigDecimal>,
+      val equityBefore: BigDecimal,
+  )
+
+  /**
+   * Runs the whole suite against the host over a Bybit that trades at [book], on an account that
+   * holds USDT and USDC and, a month ago, bought on spot the BTC it holds: an order old enough, and
+   * charged a fee, for the histories to be followed back to.
+   */
+  private fun assess(allowOrdersToTrade: Boolean): Assessed {
     client.accountKey = account.key
-    runBlocking {
-      val markets =
-          testObj
-              .listEvery { testObj.listMarkets(cursor = it) }
-              .groupBy { it.instrument.type }
-              .values
-              .map { it.first() }
-      assertThat(markets.map { it.instrument.type })
-          .containsExactly(InstrumentType.SPOT, InstrumentType.PERP, InstrumentType.PERP_INV)
-      val context =
-          CheckContext(
+    client.accountFeed = client::pushingFeed
+    val traded = client.trading(book, mapOf("USDT" to "100", "USDC" to "25"))
+    return runBlocking {
+      val aMonthAgo = System.currentTimeMillis() - 30.days.inWholeMilliseconds
+      client.now = { aMonthAgo }
+      client.placeOrder(
+          account,
+          BybitV5NewOrder(
+              category = BybitProductType.spot,
+              symbol = "BTCUSDT",
+              side = BybitSideV5.Buy,
+              orderType = BybitV5OrderType.Market,
+              marketUnit = BybitV5MarketUnit.baseCoin,
+              qty = BigDecimal("0.001"),
+              timeInForce = BybitV5TimeInForce.IOC))
+      client.now = System::currentTimeMillis
+      client.calls.clear()
+      client.placed.clear()
+      val coinsBefore = traded.coins.toMap()
+      val equityBefore = traded.wallet(emptyList()).totalEquity!!
+
+      val markets = testObj.listEvery { testObj.listMarkets(cursor = it) }
+      assertThat(markets.map { it.instrument })
+          .containsExactly(btcSpot, btcUsdcPerp, btcPerp, btcPerpInv)
+      val report =
+          Conformance.assess(
               host = testObj,
               credential = account,
-              topOfBook = { TopOfBook(BigDecimal("60000"), BigDecimal("60001")) },
+              topOfBook = { TopOfBook(book.bid, book.ask) },
               config =
                   ConformanceConfig(
                       markets = markets,
+                      allowOrdersToTrade = allowOrdersToTrade,
                       badCredential = Credential.ApiKey(BYBIT_ID, "nobody", "nothing"),
-                      missingOrderId = "BTC-USDT-SPOT::999",
+                      missingOrderId = "BTC-USDT-SPOT::999999",
                       patience = 300.milliseconds,
+                      streamPatience = 300.milliseconds,
                   ),
-              markets = markets,
           )
-      val checks = Conformance.checks(markets)
 
-      for (check in checks) {
-        assertThat(check.run(context), name = check.name).isInstanceOf(CheckResult.Passed::class)
-        check.rollback(context)
-      }
-      assertThat(checks.map { it.scope }.toSet()).isEqualTo(CheckScope.entries.toSet())
-      // Six checks that take no market, three in each of the three markets, and the last two.
-      assertThat(checks.size).isEqualTo(17)
-      // An order rested and was cancelled in each market, and no other was ever accepted.
-      assertThat(client.orders.map { it.orderStatus })
-          .containsExactly(
-              BybitV5OrderStatus.Cancelled,
-              BybitV5OrderStatus.Cancelled,
-              BybitV5OrderStatus.Cancelled)
+      assertThat(report.failed.map { it.check.name }, name = report.format()).isEmpty()
+      assertThat(report.fixtures.filter { it.failed }, name = report.format()).isEmpty()
+      assertThat(report.conforms).isEqualTo(true)
+      assertThat(report.records.map { it.check.scope }.toSet())
+          .isEqualTo(CheckScope.entries.toSet())
+      // Every check of the suite ran: none is left out.
+      assertThat(report.records.map { it.check.name })
+          .isEqualTo(Conformance.checks(markets).map { it.name })
+      // No order is left working, no position is held, and every setting is as it was.
+      assertThat(client.working()).isEmpty()
+      assertThat(traded.flat()).isEqualTo(true)
+      assertThat(traded.settings())
+          .isEqualTo(
+              listOf("BTCPERP", "BTCUSDT", "BTCUSD").associateWith { BigDecimal.TEN to false })
+      Assessed(report, traded, coinsBefore, equityBefore)
     }
+  }
+
+  /** The checks a report skipped, each with the reason it gave. */
+  private fun ConformanceReport.skips(): Map<String, String> =
+      skipped.associate { it.check.name to (it.result as CheckResult.Skipped).reason }
+
+  private val spot = "Spot(base=BTC, quote=USDT)"
+  private val usdcPerp = "Perp(base=BTC, quote=USDC)"
+  private val usdtPerp = "Perp(base=BTC, quote=USDT)"
+  private val inverse = "PerpInv(base=BTC, quote=USD)"
+  private val contracts = listOf(usdcPerp, usdtPerp, inverse)
+
+  /**
+   * What the suite skips of Bybit whether or not orders may trade, each with why: what Bybit, or
+   * one of these markets, does not have. Spot has no leverage and no position mode; only the USDT
+   * perpetual holds both sides of a position, and it offers both modes; each contract's least size
+   * is its size increment; the inverse contract has no least value; and Bybit has no feed of an
+   * account's transactions.
+   */
+  private val alwaysSkipped: Map<String, String> =
+      mapOf(
+          "The leverage of $spot is read and set" to
+              "Neither the host nor $spot declares that its leverage can be read",
+          "A leverage $spot does not accept is refused" to
+              "Neither the host nor $spot declares that its leverage can be set",
+          "The position mode of $spot is read and set" to
+              "Neither the host nor $spot declares that its position mode can be read",
+          "A position mode $usdtPerp does not offer is refused" to
+              "$usdtPerp offers every position mode",
+          "A value under the least is refused in $inverse" to "$inverse publishes no least value",
+          "The transaction stream opens" to NO_TRANSACTION_STREAM,
+          "The transaction stream reported the postings of the run" to NO_TRANSACTION_STREAM,
+      ) +
+          listOf(spot, usdcPerp, inverse).flatMap {
+            listOf(
+                "A position mode $it does not offer is refused" to
+                    "Neither the host nor $it declares that its position mode can be set",
+                "Limit orders open both sides of a hedged $it" to
+                    "$it does not declare a position effect on limit orders")
+          } +
+          contracts.map {
+            "A size under the least is refused in $it" to
+                "The least size of $it is its size increment: nothing is under it"
+          }
+
+  @Test
+  fun `the host passes the conformance suite with every order resting, and leaves the account as it was`() {
+    val assessed = assess(allowOrdersToTrade = false)
+    val report = assessed.report
+
+    // Beside what is always skipped, the four checks of each market that let an order trade.
+    assertThat(report.skips(), name = report.format())
+        .isEqualTo(
+            alwaysSkipped +
+                listOf(spot, usdcPerp, usdtPerp, inverse).flatMap {
+                  listOf(
+                      "A market order trades and is traded back in $it" to TRADING_OFF,
+                      "A limit order priced to trade fills in $it" to TRADING_OFF,
+                      "A hedged $it holds a long and a short at once" to TRADING_OFF,
+                      "The fills of what traded in $it are listed" to TRADING_OFF)
+                })
+    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(32 to 85)
+    // No order of the run traded: each was cancelled, and the account holds what it held.
+    val placed = client.orders.drop(1)
+    assertThat(placed.filter { it.orderStatus != BybitV5OrderStatus.Cancelled }).isEmpty()
+    assertThat(placed.isNotEmpty()).isEqualTo(true)
+    assertThat(assessed.account.coins.toMap()).isEqualTo(assessed.coinsBefore)
+  }
+
+  @Test
+  fun `the host passes the conformance suite with orders that trade, and leaves the account flat`() {
+    val assessed = assess(allowOrdersToTrade = true)
+    val report = assessed.report
+
+    // Beside what is always skipped, the hedged position where a market holds no two sides.
+    assertThat(report.skips(), name = report.format())
+        .isEqualTo(
+            alwaysSkipped +
+                mapOf(
+                    "A hedged $spot holds a long and a short at once" to "$spot has no positions",
+                    "A hedged $usdcPerp holds a long and a short at once" to
+                        "$usdcPerp does not declare a position effect on an order that trades",
+                    "A hedged $inverse holds a long and a short at once" to
+                        "$inverse does not declare a position effect on an order that trades"))
+    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(19 to 98)
+    // Orders traded in every market, each was traded back, and what the account holds is what it
+    // held less the fees and the spread it paid: a coin is never more, and the whole is worth
+    // under a dollar less.
+    val filled = client.orders.drop(1).filter { it.orderStatus == BybitV5OrderStatus.Filled }
+    assertThat(filled.map { it.category to it.symbol }.toSet())
+        .isEqualTo(
+            setOf(
+                BybitProductType.spot to "BTCUSDT",
+                BybitProductType.linear to "BTCPERP",
+                BybitProductType.linear to "BTCUSDT",
+                BybitProductType.inverse to "BTCUSD"))
+    val coins = assessed.account.coins
+    for ((coin, before) in assessed.coinsBefore) assertThat(coins.getValue(coin) <= before, coin)
+        .isEqualTo(true)
+    val lost = assessed.equityBefore - assessed.account.wallet(emptyList()).totalEquity!!
+    assertThat(lost > BigDecimal.ZERO && lost < BigDecimal.ONE, "lost $lost").isEqualTo(true)
+  }
+
+  private companion object {
+    const val TRADING_OFF = "The run may not let an order trade (config.allowOrdersToTrade is off)"
+    const val NO_TRANSACTION_STREAM =
+        "The host does not declare a transaction stream (supportsSubscribeToTransactions)"
   }
 }

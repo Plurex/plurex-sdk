@@ -30,6 +30,9 @@ include("plurex-provider-lib-json")
 // What providers share that brings ktor's websockets with it: the private stream of an account.
 include("plurex-provider-lib-ws")
 
+// What providers share that brings ktor's HTTP client with it: a request's signature and how sending one fails.
+include("plurex-provider-lib-http")
+
 // The provider for Bybit, from its V5 REST client up.
 include("plurex-provider-imp-bybit")
 

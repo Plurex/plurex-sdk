@@ -11,6 +11,7 @@ import io.plurex.sdk.execution.FillsQuery
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.LimitOrderTif
+import io.plurex.sdk.execution.ListingCursors
 import io.plurex.sdk.execution.MarketCatalogue
 import io.plurex.sdk.execution.MarketOrderTif
 import io.plurex.sdk.execution.MarketSizing
@@ -26,7 +27,18 @@ import io.plurex.sdk.execution.Page
 import io.plurex.sdk.execution.TimeBound
 import io.plurex.sdk.execution.TriggerCondition
 import io.plurex.sdk.execution.cancelEach
+import io.plurex.sdk.execution.cancelResult
+import io.plurex.sdk.execution.each
+import io.plurex.sdk.execution.inOrderGiven
+import io.plurex.sdk.execution.isClosed
+import io.plurex.sdk.execution.name
+import io.plurex.sdk.execution.notACursor
+import io.plurex.sdk.execution.orderAlreadyClosed
+import io.plurex.sdk.execution.orderNotFound
 import io.plurex.sdk.execution.requireAccepts
+import io.plurex.sdk.execution.toCursorCount
+import io.plurex.sdk.execution.toCursorMillis
+import io.plurex.sdk.execution.words
 import io.plurex.sdk.provider.valr.client.ValrAccountTrade
 import io.plurex.sdk.provider.valr.client.ValrClientApi
 import io.plurex.sdk.provider.valr.client.ValrLimitOrderNew
@@ -56,8 +68,6 @@ import kotlinx.coroutines.delay
 private const val FILL_PAGE_SIZE = 100
 private const val CLOSED_ORDER_PAGE_SIZE = 100
 private val CLOSED_STATUSES = listOf("FILLED", "CANCELLED", "FAILED")
-
-private val CLOSED = setOf(OrderState.FILLED, OrderState.CANCELLED, OrderState.REJECTED)
 
 /** How often, and how many times, a new order's status is asked for again while VALR has none. */
 private val STATUS_RETRY_WAIT = 250.milliseconds
@@ -253,7 +263,7 @@ class ValrOrders(
             reduceOnly = options.reduceOnly,
             type = order.type.asAccepted(options.postOnly),
         )
-    if (state !in CLOSED) return Outcome.Held(shown)
+    if (!state.isClosed()) return Outcome.Held(shown)
     val closed =
         try {
           client.orderHistorySummary(credential, status.orderId).toOrder(instrument)
@@ -341,13 +351,13 @@ class ValrOrders(
       }
 
   suspend fun get(credential: Credential.ApiKey, order: OrderIdentifier): Order =
-      find(credential, order) ?: throw ExecutionHostException(notFound(order.words()))
+      find(credential, order) ?: throw ExecutionHostException(orderNotFound(order.words()))
 
   /** Each order asked for with its own read, since VALR reads one at a time. */
   suspend fun getSeveral(credential: Credential.ApiKey, orders: OrderIdentifiers): List<Order> =
       orders.each().mapNotNull { (_, order) -> find(credential, order) }
 
-  private suspend fun find(credential: Credential.ApiKey, order: OrderIdentifier): Order? =
+  internal suspend fun find(credential: Credential.ApiKey, order: OrderIdentifier): Order? =
       when (order) {
         is OrderIdentifier.ById -> parseOrderId(order.orderId)?.let { findById(credential, it) }
         is OrderIdentifier.ByClientOrderIdForInstrument -> {
@@ -383,7 +393,7 @@ class ValrOrders(
       status: ValrStatusOrder,
       instrument: Instrument,
   ): Order {
-    if (status.orderStatusType.toOrderState() in CLOSED) {
+    if (status.orderStatusType.toOrderState().isClosed()) {
       orNoSuchOrder { client.orderHistorySummary(credential, status.orderId) }
           ?.toOrder(instrument)
           ?.let {
@@ -394,12 +404,12 @@ class ValrOrders(
         credential, status.toOrder(instrument) ?: throw unknownType(status.orderType))
   }
 
-  private suspend fun withLiveTrades(credential: Credential.ApiKey, order: Order): Order =
-      if (order.state in CLOSED || order.sizeTraded.signum() == 0) order
+  internal suspend fun withLiveTrades(credential: Credential.ApiKey, order: Order): Order =
+      if (order.state.isClosed() || order.sizeTraded.signum() == 0) order
       else order.withTrades(orderTrades(credential, order))
 
   /** The order's trades, from its pair's account trade history since it was created. */
-  private suspend fun orderTrades(
+  internal suspend fun orderTrades(
       credential: Credential.ApiKey,
       order: Order,
   ): List<ValrAccountTrade> {
@@ -445,8 +455,9 @@ class ValrOrders(
 
   /**
    * VALR pages its history newest first by offset. The cursor pins the upper time bound of the
-   * first page, so that orders closing during the walk cannot shift the later pages. A bound is on
-   * when an order was created, which is the time VALR's history is asked by.
+   * first page, so that orders closing during the walk cannot shift the later pages, and names the
+   * query it was given out for, so that it is a cursor of no other. A bound is on when an order was
+   * created, which is the time VALR's history is asked by.
    */
   suspend fun listClosed(
       credential: Credential.ApiKey,
@@ -456,7 +467,14 @@ class ValrOrders(
     val instrument = (query.scope as? OrdersScope.ByInstrument)?.instrument?.onValr()
     val after = (query.bound as? TimeBound.After)?.after
     val before = (query.bound as? TimeBound.Before)?.before
-    val position = cursor?.toClosedOrderCursor() ?: ClosedOrderCursor(0, before ?: clock.now())
+    val listing =
+        listOf(
+                instrument?.name() ?: EVERY_MARKET,
+                before?.toEpochMilliseconds() ?: NO_BOUND,
+                after?.toEpochMilliseconds() ?: NO_BOUND)
+            .joinToString(" ")
+    val position =
+        cursor?.toClosedOrderCursor(listing) ?: ClosedOrderCursor(0, before ?: clock.now(), listing)
     val history =
         client.orderHistory(
             credential = credential,
@@ -465,7 +483,11 @@ class ValrOrders(
             limit = CLOSED_ORDER_PAGE_SIZE,
             startTime = after,
             endTime = position.upper,
-            statuses = CLOSED_STATUSES)
+            statuses = CLOSED_STATUSES,
+            // Every closed order is listed, so VALR is told to leave none out, whatever it leaves
+            // out when it is not told: an order it failed, and one cancelled with nothing traded.
+            excludeFailures = false,
+            showZeroVolumeCancels = true)
     val instruments =
         if (instrument != null) emptyMap()
         else client.symbolsToInstrumentsCovering(history.map { it.currencyPair })
@@ -473,7 +495,7 @@ class ValrOrders(
         history
             // An order of a type this host does not know costs that order, and never the page.
             .mapNotNull { it.toOrder(instrument ?: instruments.valrInstrument(it.currencyPair)) }
-            .filter { it.state in CLOSED }
+            .filter { it.state.isClosed() }
             .filter { after == null || it.createdAt >= after }
             .filter { it.createdAt <= position.upper }
     val next =
@@ -484,7 +506,8 @@ class ValrOrders(
 
   /**
    * VALR lists the account's trades newest first: those of every pair by the ID of the last trade
-   * seen, and those of one pair by offset. It does not list the trades of one order.
+   * seen, and those of one pair by offset. It does not list the trades of one order. A cursor is
+   * read back only as one this listing gave out, so nothing else is sent to VALR as a trade's ID.
    */
   suspend fun listFills(
       credential: Credential.ApiKey,
@@ -493,31 +516,38 @@ class ValrOrders(
   ): Page<Fill> =
       when (query) {
         FillsQuery.Global -> {
+          val beforeId = cursor?.let { EVERY_FILL_CURSORS.decode(it).single() }
           val trades =
               client.accountTradeHistory(
-                  credential = credential, limit = FILL_PAGE_SIZE, beforeId = cursor)
+                  credential = credential, limit = FILL_PAGE_SIZE, beforeId = beforeId)
           // A pair VALR lists nowhere fails the page: a fill is never dropped, nor its pair
           // guessed.
           val instruments = client.symbolsToInstrumentsCovering(trades.map { it.currencyPair })
           Page(
               items = trades.map { it.toFill(instruments.valrInstrument(it.currencyPair)) },
-              nextCursor = if (trades.size < FILL_PAGE_SIZE) null else trades.last().id)
+              nextCursor =
+                  if (trades.size < FILL_PAGE_SIZE) null
+                  else EVERY_FILL_CURSORS.encode(trades.last().id))
         }
         is FillsQuery.ByInstrument -> {
           val instrument = query.instrument.onValr()
+          // The cursor names the market it was given out for, and is a cursor of no other.
           val skip =
-              cursor?.let { it.toIntOrNull()?.takeIf { at -> at >= 0 } ?: throw notACursor() }
+              cursor?.let {
+                val (market, read) = MARKET_FILL_CURSORS.decode(it)
+                if (market != instrument.name()) throw notACursor()
+                read.toCursorCount()
+              } ?: 0
           val trades =
               client.accountTradeHistory(
-                  credential = credential,
-                  market = instrument,
-                  skip = skip ?: 0,
-                  limit = FILL_PAGE_SIZE)
+                  credential = credential, market = instrument, skip = skip, limit = FILL_PAGE_SIZE)
           Page(
               items = trades.map { it.toFill(instrument) },
               nextCursor =
                   if (trades.size < FILL_PAGE_SIZE) null
-                  else ((skip ?: 0) + trades.size).toString())
+                  else
+                      MARKET_FILL_CURSORS.encode(
+                          instrument.name(), (skip + trades.size).toString()))
         }
         is FillsQuery.ByOrderId ->
             throw valrError(ErrorCodes.NOT_SUPPORTED, "VALR does not list the fills of one order")
@@ -532,7 +562,8 @@ class ValrOrders(
     when (order) {
       is OrderIdentifier.ById -> {
         val id =
-            parseOrderId(order.orderId) ?: throw ExecutionHostException(notFound(order.words()))
+            parseOrderId(order.orderId)
+                ?: throw ExecutionHostException(orderNotFound(order.words()))
         cancelHeld(credential, Named(order.words(), id.instrument, orderId = id.nativeId))
       }
       is OrderIdentifier.ByClientOrderIdForInstrument ->
@@ -550,8 +581,8 @@ class ValrOrders(
   private suspend fun cancelHeld(credential: Credential.ApiKey, order: Named) {
     val state = stateOf(credential, order)
     when {
-      state == null -> throw ExecutionHostException(notFound(order.words))
-      state in CLOSED -> throw ExecutionHostException(alreadyClosed(order.words, state))
+      state == null -> throw ExecutionHostException(orderNotFound(order.words))
+      state.isClosed() -> throw ExecutionHostException(orderAlreadyClosed(order.words, state))
       else -> sendCancel(credential, order)
     }
   }
@@ -572,8 +603,8 @@ class ValrOrders(
             null
           }
       val error =
-          if (state != null && state in CLOSED) alreadyClosed(order.words, state)
-          else notFound(order.words)
+          if (state != null && state.isClosed()) orderAlreadyClosed(order.words, state)
+          else orderNotFound(order.words)
       throw ExecutionHostException(
           error.copy(
               nativeCode = e.error.nativeCode, nativeDescription = e.error.nativeDescription),
@@ -617,7 +648,7 @@ class ValrOrders(
                   orders.orderIds
                       .distinct()
                       .map { id ->
-                        async { result(id) { cancel(credential, OrderIdentifier.ById(id)) } }
+                        async { cancelResult(id) { cancel(credential, OrderIdentifier.ById(id)) } }
                       }
                       .awaitAll()
                 })
@@ -645,9 +676,10 @@ class ValrOrders(
           .distinct()
           .map { clientId ->
             async {
-              result(clientId) {
+              cancelResult(clientId) {
                 val words = "order with client ID $clientId"
-                val held = openByClientId[clientId] ?: throw ExecutionHostException(notFound(words))
+                val held =
+                    openByClientId[clientId] ?: throw ExecutionHostException(orderNotFound(words))
                 sendCancel(
                     credential,
                     Named(
@@ -684,7 +716,7 @@ class ValrOrders(
           .distinct()
           .map { clientId ->
             async {
-              result(clientId) {
+              cancelResult(clientId) {
                 val order =
                     Named(
                         "order with client ID $clientId in $instrument",
@@ -756,15 +788,6 @@ private fun ExecutionError.isNoSuchOrder(): Boolean =
     code == ErrorCodes.ORDER_NOT_FOUND ||
         (code == ErrorCodes.REJECTED && nativeDescription?.contains(INVALID_ORDER) == true)
 
-/** The cancel of [identifier] as a result: accepted, or failed as the single cancel failed. */
-private suspend fun result(identifier: String, cancel: suspend () -> Unit): CancelResult =
-    try {
-      cancel()
-      CancelResult.Accepted(identifier)
-    } catch (e: ExecutionHostException) {
-      CancelResult.Failed(identifier, e.error)
-    }
-
 /** What was asked for as the type of the order accepted, with what VALR reports of its options. */
 private fun NewOrder.Type.asAccepted(postOnly: Boolean?): Order.Type =
     when (this) {
@@ -800,26 +823,32 @@ private fun stopType(side: OrderSide, condition: TriggerCondition): ValrStopType
           }
     }
 
-/** Where a walk through the closed orders stands: how many were read, up to which time. */
-private data class ClosedOrderCursor(val skip: Int, val upper: Instant) {
-  fun encode(): String = "$skip:${upper.toEpochMilliseconds()}"
+private val CLOSED_ORDER_CURSORS = ListingCursors("closed-orders", 3)
+private val EVERY_FILL_CURSORS = ListingCursors("fills", 1)
+private val MARKET_FILL_CURSORS = ListingCursors("fills-in-market", 2)
+
+/** What a listing of every market has where one of a single market has the market's name. */
+private const val EVERY_MARKET = "*"
+
+/** What a listing with no bound before, or none after, has where a bounded one has the time. */
+private const val NO_BOUND = "-"
+
+/**
+ * Where a walk through the closed orders stands: how many were read, up to which time, and of which
+ * [listing], the market and the bounds the walk began with.
+ */
+private data class ClosedOrderCursor(val skip: Int, val upper: Instant, val listing: String) {
+  fun encode(): String =
+      CLOSED_ORDER_CURSORS.encode(skip.toString(), upper.toEpochMilliseconds().toString(), listing)
 }
 
-private fun String.toClosedOrderCursor(): ClosedOrderCursor {
-  val skip = substringBefore(':').toIntOrNull()
-  val upper = substringAfter(':', "").toLongOrNull()
-  if (skip == null || skip < 0 || upper == null) throw notACursor()
-  return ClosedOrderCursor(skip, Instant.fromEpochMilliseconds(upper))
+/** The cursor of a walk through [listing]; one given out for another listing is none of its. */
+private fun String.toClosedOrderCursor(listing: String): ClosedOrderCursor {
+  val (skip, upper, of) = CLOSED_ORDER_CURSORS.decode(this)
+  if (of != listing) throw notACursor()
+  return ClosedOrderCursor(
+      skip.toCursorCount(), Instant.fromEpochMilliseconds(upper.toCursorMillis()), listing)
 }
-
-private fun notACursor(): ExecutionHostException =
-    valrError(ErrorCodes.INVALID_REQUEST, "Not a cursor of this listing")
-
-private fun notFound(what: String): ExecutionError =
-    ExecutionError(ErrorCodes.ORDER_NOT_FOUND, "The account has no $what")
-
-private fun alreadyClosed(what: String, state: OrderState): ExecutionError =
-    ExecutionError(ErrorCodes.ORDER_ALREADY_CLOSED, "The $what is $state")
 
 private fun duplicate(clientOrderId: String): ExecutionError =
     ExecutionError(
@@ -833,31 +862,3 @@ private fun byClientOrderIdAlone(what: String): ExecutionHostException =
     valrError(
         ErrorCodes.NOT_SUPPORTED,
         "VALR's host does not support $what by its client order ID without its market")
-
-private fun OrderIdentifier.words(): String =
-    when (this) {
-      is OrderIdentifier.ById -> "order $orderId"
-      is OrderIdentifier.ByClientOrderId -> "order with client ID $clientOrderId"
-      is OrderIdentifier.ByClientOrderIdForInstrument ->
-          "order with client ID $clientOrderId in $instrument"
-    }
-
-/** Each order named, with the identifier it was named by. */
-private fun OrderIdentifiers.each(): List<Pair<String, OrderIdentifier>> =
-    when (this) {
-      is OrderIdentifiers.ByIds -> orderIds.map { it to OrderIdentifier.ById(it) }
-      is OrderIdentifiers.ByClientOrderIds ->
-          clientOrderIds.map { it to OrderIdentifier.ByClientOrderId(it) }
-      is OrderIdentifiers.ByClientOrderIdsForInstrument ->
-          clientOrderIds.map { it to OrderIdentifier.ByClientOrderIdForInstrument(instrument, it) }
-    }
-
-/** A result for each identifier, as given and in the order given. */
-private fun List<String>.inOrderGiven(results: List<CancelResult>): List<CancelResult> {
-  val byIdentifier = results.associateBy { it.identifier }
-  return map {
-    byIdentifier[it]
-        ?: CancelResult.Failed(
-            it, ExecutionError(ErrorCodes.UPSTREAM_FAILURE, "VALR gave no result for $it"))
-  }
-}

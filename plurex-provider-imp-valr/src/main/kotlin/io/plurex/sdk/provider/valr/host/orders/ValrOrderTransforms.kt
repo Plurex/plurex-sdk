@@ -5,14 +5,14 @@ import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.Fill
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.InstrumentType
+import io.plurex.sdk.execution.MarketOrderId
 import io.plurex.sdk.execution.MarketSizing
 import io.plurex.sdk.execution.Order
 import io.plurex.sdk.execution.OrderSide
 import io.plurex.sdk.execution.OrderState
 import io.plurex.sdk.execution.Trigger
 import io.plurex.sdk.execution.TriggerCondition
-import io.plurex.sdk.execution.instrumentNamed
-import io.plurex.sdk.execution.name
+import io.plurex.sdk.execution.marketOrderId
 import io.plurex.sdk.provider.valr.VALR_INSTRUMENT_TYPES
 import io.plurex.sdk.provider.valr.client.ValrAccountTrade
 import io.plurex.sdk.provider.valr.client.ValrHistoryOrder
@@ -28,28 +28,20 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeParseException
 import kotlin.time.Instant
 
-private const val ORDER_ID_SEPARATOR = "::"
-
 /**
  * An order's ID as this host gives it: the market's name, then VALR's own ID, as in
  * `BTC-ZAR-SPOT::1234`. VALR finds an order only within a pair, so the ID has to say which. Whoever
  * holds the ID treats it as opaque.
  */
 internal fun String.toOrderId(instrument: Instrument): String =
-    "${instrument.name()}$ORDER_ID_SEPARATOR$this"
+    MarketOrderId(instrument, this).toString()
 
 /** What an order ID of this host says: the market the order is in, and VALR's own ID for it. */
-internal data class ValrOrderId(val instrument: Instrument, val nativeId: String)
+internal typealias ValrOrderId = MarketOrderId
 
 /** What [id] says, or null when it is not an ID this host could have given. */
-internal fun parseOrderId(id: String): ValrOrderId? {
-  val at = id.indexOf(ORDER_ID_SEPARATOR)
-  if (at < 0) return null
-  val instrument = instrumentNamed(id.substring(0, at)) ?: return null
-  val nativeId = id.substring(at + ORDER_ID_SEPARATOR.length)
-  if (nativeId.isEmpty() || instrument.type !in VALR_INSTRUMENT_TYPES) return null
-  return ValrOrderId(instrument, nativeId)
-}
+internal fun parseOrderId(id: String): ValrOrderId? =
+    marketOrderId(id)?.takeIf { it.instrument.type in VALR_INSTRUMENT_TYPES }
 
 private val ORDER_STATES =
     mapOf(
@@ -91,10 +83,18 @@ internal fun ValrStatusOrder.toOrder(instrument: Instrument): Order? =
 
 /**
  * The order in [instrument]. Only orders that rest are open, so one whose type is not a stop is a
- * limit order.
+ * limit order. An open order VALR gives no size, or nothing of what is left of it, cannot be used:
+ * neither is made up.
  */
 internal fun ValrOpenOrder.toOrder(instrument: Instrument): Order {
-  val size = originalQuantity ?: quantity ?: BigDecimal.ZERO
+  val size =
+      originalQuantity
+          ?: quantity
+          ?: throw valrError(ErrorCodes.UPSTREAM_FAILURE, "VALR gave open order $orderId no size")
+  val remaining =
+      remainingQuantity
+          ?: throw valrError(
+              ErrorCodes.UPSTREAM_FAILURE, "VALR gave open order $orderId no remaining quantity")
   val isStop = type == ValrOrderTypes.STOP_LOSS_LIMIT || type == ValrOrderTypes.TAKE_PROFIT_LIMIT
   val isLimit = type in LIMIT_TYPES
   return checkNotNull(
@@ -108,7 +108,7 @@ internal fun ValrOpenOrder.toOrder(instrument: Instrument): Order {
           size = size,
           price = price,
           stopPrice = stopPrice,
-          sizeTraded = size - (remainingQuantity ?: size),
+          sizeTraded = size - remaining,
           customerOrderId = customerOrderId,
           marketSizing = null,
           // A type that is not known says nothing of the options the order was placed with.
@@ -169,6 +169,7 @@ internal fun options(type: String, instrument: Instrument): Options {
 /**
  * An order as the kit has it, from what each of VALR's order shapes says. VALR reports no time in
  * force, no origin and, for a stop, no price it is measured against. Null when [type] is not known.
+ * A stop order with no stop price cannot be used: a trigger has a price, and none is made up.
  */
 private fun valrOrder(
     instrument: Instrument,
@@ -198,7 +199,11 @@ private fun valrOrder(
                 price = price,
                 trigger =
                     Trigger(
-                        price = stopPrice ?: BigDecimal.ZERO,
+                        price =
+                            stopPrice
+                                ?: throw valrError(
+                                    ErrorCodes.UPSTREAM_FAILURE,
+                                    "VALR gave stop order $nativeId no stop price"),
                         condition = valrStopTypeToTriggerCondition(type, orderSide)),
                 postOnly = options.postOnly,
             )

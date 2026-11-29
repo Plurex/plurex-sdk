@@ -1,0 +1,156 @@
+package io.plurex.sdk.conformance.checks
+
+import io.plurex.sdk.conformance.*
+import io.plurex.sdk.execution.*
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+
+/**
+ * The listing of transactions is followed to its end: every posting has an ID of its own and a type
+ * the host declares, and a posting that names an order of the run is in that order's market and, in
+ * a derivative market, names the position the order traded into. A spot order of the run that
+ * traded has, where the host declares the type TRADE, a leg in its base asset and one in its quote
+ * asset, one credited and one debited.
+ */
+class TransactionsListingCheck :
+    Check("The transactions are listed to their end", CheckScope.TRANSACTIONS) {
+  override suspend fun perform(context: CheckContext): String {
+    val host = context.host
+    val capabilities = host.host.capabilities
+    if (!capabilities.listTransactions.supported)
+        skip("The host does not declare a listing of transactions (listTransactions)")
+    val declared = capabilities.supportedTransactionTypes
+    val what = "The transaction listing"
+    suspend fun list(enough: (List<Transaction>) -> Boolean = { false }) =
+        context.follow(what, enough) { host.listTransactions(context.credential, it) }
+
+    val transactions = list()
+    val ids = transactions.map { it.id }
+    ensure(ids.none { it.isBlank() }) { "$what holds a posting with no ID" }
+    ensure(ids.toSet().size == ids.size) {
+      "$what holds a posting twice: ${ids.groupBy { it }.filterValues { it.size > 1 }.keys}"
+    }
+    for (transaction in transactions) {
+      ensure(transaction.type in declared) {
+        "Posting ${transaction.id} is of type ${transaction.type}, and the host declares $declared"
+      }
+      ensure(transaction.amount.asset.isNotBlank()) { "Posting ${transaction.id} is of no asset" }
+    }
+
+    val orders = context.ledger.orders.associateBy { it.orderId }
+    val positionIds = context.ledger.positionIds
+    var joined = 0
+    for (transaction in transactions) {
+      val order = orders[transaction.orderId] ?: continue
+      joined++
+      ensure(transaction.instrument == null || transaction.instrument == order.instrument) {
+        "Posting ${transaction.id} names order ${order.orderId}, of ${order.instrument}, and is " +
+            "in ${transaction.instrument}"
+      }
+      val sides = positionIds[order.orderId]
+      ensure(sides == null || transaction.positionId == null || transaction.positionId in sides) {
+        "Posting ${transaction.id} names order ${order.orderId} and the position " +
+            "${transaction.positionId}, and the order traded into $sides"
+      }
+    }
+
+    val tradedSpot =
+        orders.values.filter {
+          OrderEvent.TRADED in it.events && it.instrument.type == InstrumentType.SPOT
+        }
+    if (TransactionType.TRADE in declared && tradedSpot.isNotEmpty()) {
+      fun unexplained(listed: List<Transaction>) =
+          tradedSpot.filterNot { order ->
+            val legs =
+                listed.filter { it.type == TransactionType.TRADE && it.orderId == order.orderId }
+            val base =
+                legs
+                    .filter { it.amount.asset == order.instrument.base }
+                    .map { it.amount.value.signum() }
+            val quote =
+                legs
+                    .filter { it.amount.asset == order.instrument.quote }
+                    .map { it.amount.value.signum() }
+            base.isNotEmpty() &&
+                quote.isNotEmpty() &&
+                base.all { it == base.first() && it != 0 } &&
+                quote.all { it == -base.first() }
+          }
+      // The postings of a fill can trail it: the listing is read again while a leg is missing.
+      val left =
+          if (unexplained(transactions).isEmpty()) emptyList()
+          else
+              unexplained(
+                  context.await({ unexplained(it).isEmpty() }) {
+                    list { unexplained(it).isEmpty() }
+                  })
+      ensure(left.isEmpty()) {
+        "Spot orders traded and have no TRADE leg credited in one of their assets and debited " +
+            "in the other: ${left.map { "${it.orderId} (${it.instrument})" }}"
+      }
+    }
+    return "${transactions.size} postings, $joined of them of the run's orders"
+  }
+}
+
+/**
+ * The histories reach back past what a host lists by default. The newest closed order older than
+ * eight days that was charged a fee is looked for, and the listing of every fill and the listing of
+ * transactions are each followed back to it.
+ */
+class HistoryReachCheck :
+    Check("The histories reach an order older than a week", CheckScope.TRANSACTIONS) {
+  override suspend fun perform(context: CheckContext): String {
+    val host = context.host
+    val capabilities = host.host.capabilities
+    if (!capabilities.listClosedOrders.global.supported)
+        skip("The host does not declare a listing of every closed order")
+    val fills = capabilities.listFills.global.supported
+    val transactions = capabilities.listTransactions.supported
+    if (!fills && !transactions)
+        skip("The host declares neither a listing of every fill nor one of transactions")
+    val cutoff = Clock.System.now() - OLDER_THAN
+    fun Order.old() = createdAt < cutoff && totalFees.any { it.value.signum() != 0 }
+    val order =
+        context
+            .follow("The closed orders", { orders: List<Order> -> orders.any { it.old() } }) {
+              host.listClosedOrders(context.credential, ClosedOrdersQuery(OrdersScope.Global), it)
+            }
+            .firstOrNull { it.old() }
+            ?: skip("The account has no closed order older than $OLDER_THAN that was charged a fee")
+
+    val reached = mutableListOf<String>()
+    if (fills) {
+      val listed =
+          context.follow(
+              "The fills of the account",
+              { found: List<Fill> -> found.any { it.orderId == order.id } }) {
+                host.listFills(context.credential, FillsQuery.Global, it)
+              }
+      ensure(listed.any { it.orderId == order.id }) {
+        "The fills of the account end before those of order ${order.id}, of ${order.createdAt}"
+      }
+      reached += "fills"
+    }
+    if (transactions) {
+      val listed =
+          context.follow(
+              "The transaction listing",
+              { found: List<Transaction> -> found.any { it.orderId == order.id } }) {
+                host.listTransactions(context.credential, it)
+              }
+      // A host that names no order on any posting cannot be followed back to one.
+      if (listed.any { it.orderId != null }) {
+        ensure(listed.any { it.orderId == order.id }) {
+          "The transactions end before those of order ${order.id}, of ${order.createdAt}"
+        }
+        reached += "transactions"
+      }
+    }
+    return "${reached.joinToString(" and ")} reach order ${order.id}, of ${order.createdAt}"
+  }
+
+  private companion object {
+    val OLDER_THAN = 8.days
+  }
+}

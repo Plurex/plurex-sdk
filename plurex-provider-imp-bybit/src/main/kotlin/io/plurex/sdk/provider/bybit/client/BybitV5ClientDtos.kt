@@ -2,8 +2,6 @@
 
 package io.plurex.sdk.provider.bybit.client
 
-import io.ktor.client.network.sockets.ConnectTimeoutException
-import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.plurex.sdk.execution.ErrorCodes
@@ -14,9 +12,7 @@ import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.MarketSizing
 import io.plurex.sdk.execution.OrderOrigin
 import io.plurex.sdk.provider.lib.json.*
-import java.io.IOException
 import java.math.BigDecimal
-import java.net.SocketTimeoutException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -311,6 +307,8 @@ data class BybitV5CancelOrder(
     val symbol: String,
     val orderId: String? = null,
     val orderLinkId: String? = null,
+    /** Spot only: which of its orders to look among. Absent, Bybit looks among those that work. */
+    val orderFilter: BybitV5OrderFilter? = null,
 )
 
 @Serializable
@@ -564,8 +562,10 @@ data class BybitV5Response<T>(
 internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostException? {
   fun error(code: String, message: String) = bybitError(code, message, retCode, retMsg)
   return when (retCode) {
+    // A position mode, or a leverage, that is set already is the one asked for.
     0,
-    110025 -> null
+    110025,
+    110043 -> null
     10001 ->
         // Request parameter error
         if (retMsg == "position idx not match position mode")
@@ -573,14 +573,22 @@ internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostExcep
         else error(ErrorCodes.REJECTED, "$retCode $retMsg")
 
     10006,
+    10018,
     10429 -> error(ErrorCodes.RATE_LIMITED, retMsg)
+    10000 -> error(ErrorCodes.UPSTREAM_TIMEOUT, retMsg)
+    10016 -> error(ErrorCodes.UPSTREAM_FAILURE, retMsg)
     110072,
     170141 -> error(ErrorCodes.DUPLICATE_CLIENT_ORDER_ID, retMsg)
     110008,
-    110010 -> error(ErrorCodes.ORDER_ALREADY_CLOSED, retMsg)
+    110010,
+    170142 -> error(ErrorCodes.ORDER_ALREADY_CLOSED, retMsg)
+    // A key Bybit does not know, a signature the key's secret did not make, and a key that expired.
     10003,
+    10004,
     33004 -> error(ErrorCodes.CREDENTIAL_REJECTED, retMsg)
-    10005 -> error(ErrorCodes.ACCESS_DENIED, retMsg)
+    // A key without the permission, and one called from an address it is not bound to.
+    10005,
+    10010 -> error(ErrorCodes.ACCESS_DENIED, retMsg)
 
     110004,
     110044,
@@ -593,6 +601,7 @@ internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostExcep
     176015,
     170131 -> error(ErrorCodes.INSUFFICIENT_FUNDS, retMsg)
 
+    170143,
     170213,
     175007,
     110001 -> error(ErrorCodes.ORDER_NOT_FOUND, retMsg)
@@ -627,23 +636,6 @@ data class BybitV5ResponseEmpty(
     val retExtInfo: BybitV5BatchRetExtInfo? = null,
     val time: Long? = null,
 )
-
-/**
- * What sending a request can fail with, as the kit's error: no answer in time is a timeout, and any
- * other failure to exchange the request and its response is an upstream failure.
- */
-internal inline fun <T> bybitTransport(send: () -> T): T =
-    try {
-      send()
-    } catch (e: HttpRequestTimeoutException) {
-      throw bybitError(ErrorCodes.UPSTREAM_TIMEOUT, "Bybit did not answer in time", cause = e)
-    } catch (e: ConnectTimeoutException) {
-      throw bybitError(ErrorCodes.UPSTREAM_TIMEOUT, "Bybit did not answer in time", cause = e)
-    } catch (e: SocketTimeoutException) {
-      throw bybitError(ErrorCodes.UPSTREAM_TIMEOUT, "Bybit did not answer in time", cause = e)
-    } catch (e: IOException) {
-      throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "Bybit could not be reached", cause = e)
-    }
 
 private val json = Json {
   coerceInputValues = true

@@ -1,6 +1,7 @@
 package io.plurex.sdk.provider.bybit.host.settings
 
 import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.MarketLeverageSetting
 import io.plurex.sdk.execution.PositionMode
@@ -9,6 +10,7 @@ import io.plurex.sdk.provider.bybit.client.BybitV5ClientApi
 import io.plurex.sdk.provider.bybit.client.BybitV5MarginMode
 import io.plurex.sdk.provider.bybit.client.BybitV5Position
 import io.plurex.sdk.provider.bybit.client.PositionModeSet
+import io.plurex.sdk.provider.bybit.client.bybitError
 import io.plurex.sdk.provider.bybit.host.orders.category
 import io.plurex.sdk.provider.bybit.toBybitSymbol
 import java.math.BigDecimal
@@ -50,13 +52,24 @@ class BybitSettings(private val client: BybitV5ClientApi) {
   }
 
   /**
-   * A one-way position is Bybit's position 0, and the two sides of a hedged one are 1 and 2. A
-   * market Bybit reports no position for is one-way.
+   * A one-way position is Bybit's position 0, and the two sides of a hedged one are 1 and 2. Bybit
+   * lists a market's position whether or not one is held; should it list none, the mode is the one
+   * mode the market [offers], and where the market offers more than one it is not known, which is
+   * an answer that cannot be used.
    */
-  suspend fun positionMode(credential: Credential.ApiKey, instrument: Instrument): PositionMode {
+  suspend fun positionMode(
+      credential: Credential.ApiKey,
+      instrument: Instrument,
+      offers: List<PositionMode>,
+  ): PositionMode {
     val positions =
         client.getPositions(credential, instrument.category(), symbol = instrument.toBybitSymbol())
-    val positionIdx = positions.firstOrNull()?.positionIdx ?: 0
+    val positionIdx =
+        positions.firstOrNull()?.positionIdx
+            ?: return offers.singleOrNull()
+                ?: throw bybitError(
+                    ErrorCodes.UPSTREAM_FAILURE,
+                    "Bybit listed no position for $instrument, so its position mode is not known")
     return if (positionIdx == 0) PositionMode.NETTING else PositionMode.HEDGING
   }
 

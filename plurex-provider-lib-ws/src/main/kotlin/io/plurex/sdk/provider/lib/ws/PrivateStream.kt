@@ -55,6 +55,22 @@ interface PrivateStreamProtocol<T> {
 
   /** The text of a ping, which the exchange answers with a frame of its own. */
   fun ping(): String
+
+  /**
+   * The socket could not be opened, and [cause] is why. Returns what the stream ends with when the
+   * exchange refused the connection request itself, as one that authenticates the handshake refuses
+   * a credential; null, as it is unless a protocol says otherwise, ends the stream with
+   * [ErrorCodes.UNAVAILABLE].
+   */
+  fun refused(cause: Exception): ExecutionHostException? = null
+
+  /**
+   * The exchange closed the socket, and the connection did not fail. Returns what the stream ends
+   * with when the close itself says something, as when an exchange closes on a credential it does
+   * not take; null, as it is unless a protocol says otherwise, ends the stream with
+   * [ErrorCodes.UNAVAILABLE].
+   */
+  fun closed(): ExecutionHostException? = null
 }
 
 /**
@@ -69,7 +85,8 @@ interface PrivateStreamProtocol<T> {
  *
  * The stream never ends without an error, and it does not connect again: whoever collects it opens
  * another. It ends with [ErrorCodes.UNAVAILABLE] when the socket cannot be opened, is closed, fails
- * or goes quiet, and with whatever [protocol] throws.
+ * or goes quiet, unless [protocol] reads a refusal in how it was not opened or was closed, and with
+ * whatever [protocol] throws.
  *
  * This client needs ktor's `WebSockets` plugin installed.
  */
@@ -80,7 +97,7 @@ fun <T> HttpClient.privateStream(
     staleAfter: Duration = STALE_AFTER,
     request: HttpRequestBuilder.() -> Unit = {},
 ): Flow<T> = flow {
-  val session = connect(url, request)
+  val session = connect(url, protocol, request)
   try {
     converse(
         incoming = session.incoming,
@@ -107,6 +124,7 @@ fun <T> HttpClient.privateStream(
 
 private suspend fun HttpClient.connect(
     url: String,
+    protocol: PrivateStreamProtocol<*>,
     request: HttpRequestBuilder.() -> Unit,
 ): DefaultClientWebSocketSession =
     try {
@@ -117,7 +135,7 @@ private suspend fun HttpClient.connect(
       currentCoroutineContext().ensureActive()
       throw unavailable("The private stream could not be opened", e)
     } catch (e: Exception) {
-      throw unavailable("The private stream could not be opened", e)
+      throw protocol.refused(e) ?: unavailable("The private stream could not be opened", e)
     }
 
 /**
@@ -160,7 +178,9 @@ internal suspend fun <T> FlowCollector<T>.converse(
         val read = incoming.receiveCatching()
         val frame =
             read.getOrNull()
-                ?: throw unavailable("The private stream was closed", read.exceptionOrNull())
+                ?: throw read.exceptionOrNull()?.let {
+                  unavailable("The private stream was closed", it)
+                } ?: protocol.closed() ?: unavailable("The private stream was closed")
         lastFrame.set(timeSource.markNow())
         if (frame is Frame.Text) {
           for (item in protocol.received(frame.readText(), sender)) emit(item)

@@ -10,14 +10,13 @@ import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
-import io.plurex.sdk.execution.MarketCatalogue
 import io.plurex.sdk.execution.MarketLeverageSetting
 import io.plurex.sdk.provider.valr.FakeValrClient
 import io.plurex.sdk.provider.valr.VALR_ID
+import io.plurex.sdk.provider.valr.ValrExecutionHost
 import io.plurex.sdk.provider.valr.client.ValrAccountLeverageInformation
 import io.plurex.sdk.provider.valr.client.ValrAccountMarginStatus
 import io.plurex.sdk.provider.valr.client.ValrSetLeverageRequest
-import io.plurex.sdk.provider.valr.host.markets.ValrMarkets
 import io.plurex.sdk.provider.valr.withMarkets
 import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
@@ -30,8 +29,19 @@ class ValrLeverageSettingsTest {
 
   /** An account with futures on, in markets whose perpetual takes one to ten times. */
   private val client = FakeValrClient().apply { withMarkets() }
+  private val settings = ValrLeverageSettings(client)
+
+  /** The host, which holds a call to the market's own spec before the settings are asked. */
+  private val host = ValrExecutionHost(client)
+
   private val testObj =
-      ValrLeverageSettings(client, MarketCatalogue(load = ValrMarkets(client)::load))
+      object {
+        suspend fun get(credential: Credential, instrument: Instrument) =
+            host.getMarketLeverage(credential, instrument)
+
+        suspend fun set(credential: Credential, instrument: Instrument, leverage: BigDecimal) =
+            host.setMarketLeverage(credential, instrument, leverage)
+      }
 
   private fun errorOf(call: suspend () -> Any?): ExecutionError? =
       (runCatching { runBlocking { call() } }.exceptionOrNull() as? ExecutionHostException)?.error
@@ -78,6 +88,15 @@ class ValrLeverageSettingsTest {
       assertThat(error?.code, name = leverage).isEqualTo(ErrorCodes.VALIDATION_FAILED)
       assertThat(error?.issues?.map { it.path }, name = leverage).isEqualTo(listOf("leverage"))
     }
+    assertThat(client.leverageSets).isEmpty()
+  }
+
+  @Test
+  fun `a leverage that is not a whole number is refused by the settings themselves`() {
+    val error = errorOf { settings.set(account, perp, BigDecimal("2.5")) }
+
+    assertThat(error?.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
+    assertThat(error?.issues?.map { it.path }).isEqualTo(listOf("leverage"))
     assertThat(client.leverageSets).isEmpty()
   }
 

@@ -6,6 +6,8 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
 import io.plurex.sdk.execution.ContractDetails
 import io.plurex.sdk.execution.ContractType
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.LimitOrderTif
 import io.plurex.sdk.execution.Market
@@ -200,6 +202,19 @@ internal class BybitMarketsTest {
     assertThat(market.settingSpecs.positionMode!!.supportedModes)
         .isEqualTo(listOf(PositionMode.NETTING))
     assertThat(market.settingSpecs.leverage!!.max).isEqualTo(BigDecimal("100"))
+  }
+
+  @Test
+  fun `a market Bybit lists without a size increment or a settlement coin cannot be used`() {
+    fun codeOfLoading(perp: BybitInstrument): String? {
+      client.instruments = mapOf(BybitProductType.linear to listOf(perp))
+      return (runCatching { load() }.exceptionOrNull() as? ExecutionHostException)?.error?.code
+    }
+
+    assertThat(codeOfLoading(btcUsdtPerp.copy(lotSizeFilter = BybitSizeFilter())))
+        .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+    assertThat(codeOfLoading(btcUsdtPerp.copy(settleCoin = null)))
+        .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
   }
 
   @Test

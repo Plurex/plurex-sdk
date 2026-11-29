@@ -3,16 +3,19 @@ package io.plurex.sdk.provider.valr
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
+import assertk.assertions.isEqualByComparingTo
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
 import assertk.assertions.isNull
-import io.plurex.sdk.conformance.CheckContext
 import io.plurex.sdk.conformance.CheckResult
 import io.plurex.sdk.conformance.CheckScope
 import io.plurex.sdk.conformance.Conformance
 import io.plurex.sdk.conformance.ConformanceConfig
+import io.plurex.sdk.conformance.ConformanceReport
 import io.plurex.sdk.conformance.TopOfBook
 import io.plurex.sdk.conformance.listEvery
+import io.plurex.sdk.execution.AssetValue
 import io.plurex.sdk.execution.CancelAllOrdersCapabilities
 import io.plurex.sdk.execution.CancelOrderCapabilities
 import io.plurex.sdk.execution.CancelOrdersCapabilities
@@ -36,19 +39,26 @@ import io.plurex.sdk.execution.ListFillsCapabilities
 import io.plurex.sdk.execution.ListOpenOrdersCapabilities
 import io.plurex.sdk.execution.MarketCatalogue
 import io.plurex.sdk.execution.MarketLeverageSetting
+import io.plurex.sdk.execution.MarketOrderTif
+import io.plurex.sdk.execution.MarketSizing
 import io.plurex.sdk.execution.MarketState
 import io.plurex.sdk.execution.MarketsQuery
+import io.plurex.sdk.execution.NativeFeedSignal
 import io.plurex.sdk.execution.NewOrder
+import io.plurex.sdk.execution.Order
 import io.plurex.sdk.execution.OrderIdentifier
 import io.plurex.sdk.execution.OrderIdentifiers
 import io.plurex.sdk.execution.OrderSide
 import io.plurex.sdk.execution.OrderState
+import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.OrdersScope
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.SubmitOrderCapabilities
+import io.plurex.sdk.execution.TransactionStreamMessage
 import io.plurex.sdk.execution.TransactionType
 import io.plurex.sdk.provider.valr.client.ValrAccount
 import io.plurex.sdk.provider.valr.client.ValrAccountLeverageInformation
+import io.plurex.sdk.provider.valr.client.ValrCurrencyPairTypes
 import io.plurex.sdk.provider.valr.client.ValrMarketSummary
 import io.plurex.sdk.provider.valr.client.ValrSetLeverageRequest
 import io.plurex.sdk.provider.valr.client.ValrStatusTypes
@@ -57,7 +67,12 @@ import io.plurex.sdk.provider.valr.client.ValrTransactionTypeInfo
 import io.plurex.sdk.provider.valr.client.valrError
 import io.plurex.sdk.provider.valr.host.markets.ValrMarkets
 import java.math.BigDecimal
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
@@ -156,8 +171,8 @@ class ValrExecutionHostTest {
                 supportsSetMarketLeverage = true,
                 supportsGetMarketPositionMode = false,
                 supportsSetMarketPositionMode = false,
-                supportsSubscribeToOrders = false,
-                supportsSubscribeToTransactions = false,
+                supportsSubscribeToOrders = true,
+                supportsSubscribeToTransactions = true,
                 supportedTransactionTypes =
                     listOf(
                         TransactionType.TRADING_FEE,
@@ -303,14 +318,36 @@ class ValrExecutionHostTest {
               { testObj.listTransactions(credential) },
               { testObj.getMarketLeverage(credential, btcPerp) },
               { testObj.setMarketLeverage(credential, btcPerp, BigDecimal("2")) },
+              { testObj.getMarketPositionMode(credential, btcPerp) },
+              { testObj.setMarketPositionMode(credential, btcPerp, PositionMode.NETTING) },
               { testObj.submitOrder(credential, order) },
               { testObj.cancelOrder(credential, byId) },
               { testObj.cancelOrders(credential, OrderIdentifiers.ByIds(listOf(byId.orderId))) },
               { testObj.cancelAllOrders(credential) },
+              { testObj.subscribeToOrders(credential) },
+              { testObj.subscribeToTransactions(credential) },
           )
       for (call in calls) assertThat(codeOf(call)).isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
     }
     assertThat(client.calls).isEmpty()
+  }
+
+  @Test
+  fun `the streams are checked when they are asked for, and VALR is called when they are collected`() {
+    val orders = testObj.subscribeToOrders(account)
+    val transactions = testObj.subscribeToTransactions(account)
+    assertThat(client.calls).isEmpty()
+
+    client.accountFeed = { flow { emit(NativeFeedSignal.Live) } }
+    val followed = collected(orders)
+    val posted = collected(transactions)
+
+    // VALR's feed ended, and a stream that stops ends with an error.
+    assertThat(followed)
+        .isEqualTo(listOf(OrderStreamMessage.Reset(emptyList())) to ErrorCodes.UNAVAILABLE)
+    assertThat(posted).isEqualTo(listOf(TransactionStreamMessage.Opened) to ErrorCodes.UNAVAILABLE)
+    // Each stream is a socket of its own.
+    assertThat(client.calls.count { it == "subscribeToAccount" }).isEqualTo(2)
   }
 
   @Test
@@ -329,8 +366,6 @@ class ValrExecutionHostTest {
         listOf<suspend () -> Any?>(
             { testObj.getMarketPositionMode(account, btcPerp) },
             { testObj.setMarketPositionMode(account, btcPerp, PositionMode.NETTING) },
-            { testObj.subscribeToOrders(account) },
-            { testObj.subscribeToTransactions(account) },
             { testObj.getOrder(account, OrderIdentifier.ByClientOrderId("mine")) },
             { testObj.getOrders(account, OrderIdentifiers.ByClientOrderIds(listOf("mine"))) },
             { testObj.listFills(account, FillsQuery.ByOrderId(byId.orderId)) },
@@ -338,6 +373,57 @@ class ValrExecutionHostTest {
 
     for (call in calls) assertThat(codeOf(call)).isEqualTo(ErrorCodes.NOT_SUPPORTED)
     assertThat(client.calls).isEmpty()
+  }
+
+  @Test
+  fun `a listing VALR answers whole gave out no cursor, and refuses any`() {
+    val calls =
+        listOf<suspend () -> Any?>(
+            { testObj.listWallets(account, "1") },
+            { testObj.listOpenPositions(account, "1") },
+            { testObj.listMarginStates(account, "1") },
+            { testObj.listOpenOrders(account, OrdersScope.Global, "1") },
+        )
+
+    for (call in calls) assertThat(codeOf(call)).isEqualTo(ErrorCodes.INVALID_REQUEST)
+    assertThat(accountCalls()).isEmpty()
+  }
+
+  @Test
+  fun `a cursor of one listing is no cursor of another, and VALR is not called with it`() {
+    client.transactions =
+        List(100) {
+          ValrTransactionRecord(
+              id = "tx-$it",
+              transactionType = ValrTransactionTypeInfo("FUTURES_FUNDING_EARNED"),
+              creditCurrency = "USDT",
+              creditValue = BigDecimal("4.25"),
+              eventAt = "2025-01-01T16:00:00.000Z")
+        }
+    val ofTransactions = runBlocking { testObj.listTransactions(account) }.nextCursor!!
+    client.calls.clear()
+
+    assertThat(codeOf { testObj.listFills(account, FillsQuery.Global, ofTransactions) })
+        .isEqualTo(ErrorCodes.INVALID_REQUEST)
+    assertThat(codeOf { testObj.listClosedOrders(account, cursor = ofTransactions) })
+        .isEqualTo(ErrorCodes.INVALID_REQUEST)
+    assertThat(codeOf { testObj.listTransactions(account, "tx-99") })
+        .isEqualTo(ErrorCodes.INVALID_REQUEST)
+    assertThat(accountCalls()).isEmpty()
+    // The listing it is of takes it, and asks VALR for what follows the record it names.
+    assertThat(runBlocking { testObj.listTransactions(account, ofTransactions) }.items).isEmpty()
+    assertThat(client.transactionCursors.last()).isEqualTo("tx-99")
+  }
+
+  @Test
+  fun `an order in a kind of market VALR has none of is not supported, and in a market it does not list not found`() {
+    val inverse = order.copy(instrument = Instrument.PerpInv("BTC", "USD"))
+    val unlisted = order.copy(instrument = Instrument.Spot("SOL", "USDT"))
+
+    assertThat(codeOf { testObj.submitOrder(account, inverse) }).isEqualTo(ErrorCodes.NOT_SUPPORTED)
+    assertThat(codeOf { testObj.submitOrder(account, unlisted) }).isEqualTo(ErrorCodes.NOT_FOUND)
+    assertThat(client.limits).isEmpty()
+    assertThat(accountCalls()).isEmpty()
   }
 
   @Test
@@ -381,46 +467,247 @@ class ValrExecutionHostTest {
     assertThat(accountCalls()).isEmpty()
   }
 
-  @Test
-  fun `the host passes the conformance suite, and leaves no order working`() {
+  /** The top of each market's book, which the suite prices its orders by and the fake fills at. */
+  private val tops =
+      mapOf(
+          "BTCUSDT" to TopOfBook(BigDecimal("60000"), BigDecimal("60001")),
+          "BTCZAR" to TopOfBook(BigDecimal("1100000"), BigDecimal("1100050")),
+          "BTCUSDTPERP" to TopOfBook(BigDecimal("60010"), BigDecimal("60012")),
+          "ETHUSDTPERP" to TopOfBook(BigDecimal("3000"), BigDecimal("3000.5")))
+
+  private val startingFunds =
+      mapOf("BTC" to "0.5", "ZAR" to "50", "USDT" to "1000", "USDC" to "250")
+
+  /**
+   * Runs the whole suite, with no check left out, against a VALR that funds, matches and reports
+   * orders: two spot markets, one the account buys in and one it can only sell in, and two
+   * perpetuals. The account has a history that takes more than a page to follow, back to an order
+   * older than eight days that was charged a fee.
+   */
+  private fun assess(
+      allowOrdersToTrade: Boolean,
+      refusesInResponse: Boolean,
+  ): Pair<ConformanceReport, FakeValrExchange> {
     client.accountKey = account.key
-    runBlocking {
-      val markets =
-          testObj
-              .listEvery { testObj.listMarkets(cursor = it) }
-              .groupBy { it.instrument.type }
-              .values
-              .map { it.first() }
-      // Each kind of market VALR has.
-      assertThat(markets.map { it.instrument.type })
-          .containsExactly(InstrumentType.SPOT, InstrumentType.PERP)
-      val context =
-          CheckContext(
+    client.pairs +=
+        valrPairFixture(
+            "ETHUSDTPERP",
+            "ETH",
+            "USDT",
+            type = ValrCurrencyPairTypes.FUTURE,
+            minBaseAmount = "0.01",
+            minQuoteAmount = "5",
+            tickSize = "0.5",
+            baseDecimalPlaces = 3,
+            initialMarginFraction = 0.05)
+    val exchange =
+        FakeValrExchange(
+            client,
+            book = tops::getValue,
+            funds = startingFunds,
+            refusesInResponse = refusesInResponse)
+    val now = Clock.System.now()
+    repeat(120) { exchange.filledBefore("recent-$it", "BTCUSDT", now - 1.hours - it.minutes) }
+    exchange.filledBefore("aged", "BTCUSDT", now - 10.days)
+
+    return runBlocking {
+      val markets = testObj.listEvery { testObj.listMarkets(cursor = it) }
+      // Every market the fake lists: two of each kind VALR has.
+      assertThat(markets.map { it.instrument })
+          .containsExactly(btcUsdt, btcZar, btcPerp, Instrument.Perp("ETH", "USDT"))
+      val report =
+          Conformance.assess(
               host = testObj,
               credential = account,
-              topOfBook = { TopOfBook(BigDecimal("60000"), BigDecimal("60001")) },
+              topOfBook = { tops.getValue(it.toValrSymbol()) },
               config =
                   ConformanceConfig(
                       markets = markets,
+                      allowOrdersToTrade = allowOrdersToTrade,
                       badCredential = Credential.ApiKey(VALR_ID, "nobody", "nothing"),
-                      missingOrderId = "BTC-USDT-SPOT::999",
+                      // An ID in this host's format: a market's name, then an ID as VALR makes one.
+                      missingOrderId = "BTC-USDT-SPOT::00000000-0000-4000-8000-000000000000",
                       patience = 300.milliseconds,
-                  ),
-              markets = markets,
-          )
-      val checks = Conformance.checks(markets)
+                      streamPatience = 300.milliseconds,
+                  ))
 
-      for (check in checks) {
-        assertThat(check.run(context), name = check.name).isInstanceOf(CheckResult.Passed::class)
-        check.rollback(context)
-      }
-      assertThat(checks.map { it.scope }.toSet()).isEqualTo(CheckScope.entries.toSet())
-      // Six checks that take no market, three in each of the two markets, and the last two.
-      assertThat(checks.size).isEqualTo(14)
-      // An order rested and was cancelled in each market, and no other was ever accepted.
-      assertThat(client.orders.map { it.status })
-          .containsExactly(ValrStatusTypes.CANCELLED, ValrStatusTypes.CANCELLED)
-      assertThat(client.orders.map { it.pair }).containsExactly("BTCUSDT", "BTCUSDTPERP")
+      assertThat(report.failed.map { it.check.name }, name = report.format()).isEmpty()
+      assertThat(report.fixtures.map { it.failed }, name = report.format())
+          .containsExactly(false, false)
+      assertThat(report.conforms).isEqualTo(true)
+      // No check was left out, and every scope has one.
+      assertThat(report.records.map { it.check.name })
+          .isEqualTo(Conformance.checks(markets).map { it.name })
+      assertThat(report.records.map { it.check.scope }.toSet())
+          .isEqualTo(CheckScope.entries.toSet())
+      report to exchange
+    }
+  }
+
+  @Test
+  fun `orders that trade are read as VALR reports them, with their fills, postings and position`() {
+    FakeValrExchange(client, book = tops::getValue, funds = startingFunds)
+    fun submit(instrument: Instrument, side: OrderSide, type: NewOrder.Type) = runBlocking {
+      testObj.submitOrder(account, NewOrder(instrument, side, reduceOnly = false, type = type))
+    }
+
+    // A spot buy by quote amount buys what the amount is worth at the ask, in whole increments.
+    val notional = MarketSizing.Notional(BigDecimal("12"))
+    val bought = submit(btcUsdt, OrderSide.BUY, NewOrder.Market(notional, MarketOrderTif.IOC))
+    assertThat(bought.state).isEqualTo(OrderState.FILLED)
+    assertThat(bought.type).isEqualTo(Order.Market(notional))
+    assertThat(bought.sizeTraded).isEqualByComparingTo(BigDecimal("0.00019999"))
+    assertThat(bought.averagePrice).isNotNull().isEqualByComparingTo(BigDecimal("60001"))
+    assertThat(bought.totalFees).containsExactly(AssetValue("BTC", BigDecimal("0.00000019999")))
+    runBlocking {
+      assertThat(testObj.getOrder(account, OrderIdentifier.ById(bought.id)))
+          .isEqualTo(bought.copy(origin = null))
+      val legs = testObj.listTransactions(account).items
+      assertThat(legs.map { it.type })
+          .containsExactly(
+              TransactionType.TRADE, TransactionType.TRADE, TransactionType.TRADING_FEE)
+      assertThat(legs.map { it.amount })
+          .containsExactly(
+              AssetValue("USDT", BigDecimal("-11.99959999")),
+              AssetValue("BTC", BigDecimal("0.00019999")),
+              AssetValue("BTC", BigDecimal("-0.00000019999")))
+      assertThat(legs.map { it.orderId }.distinct()).containsExactly(bought.id)
+    }
+
+    // A limit order that rests until cancelled, priced through the book, fills at the ask and
+    // opens a long; a larger sell then closes it and leaves a short, which is another position.
+    val limit = NewOrder.Limit(BigDecimal("0.001"), BigDecimal("60100"), LimitOrderTif.GTC, false)
+    val opened = submit(btcPerp, OrderSide.BUY, limit)
+    assertThat(opened.state).isEqualTo(OrderState.FILLED)
+    assertThat(opened.averagePrice).isNotNull().isEqualByComparingTo(BigDecimal("60012"))
+    val long = runBlocking { testObj.listOpenPositions(account).items.single() }
+    assertThat(long.longSide?.size).isEqualTo(BigDecimal("0.001"))
+    assertThat(long.longSide?.entryPrice).isEqualTo(BigDecimal("60012"))
+
+    val size = MarketSizing.Size(BigDecimal("0.003"))
+    val sold = submit(btcPerp, OrderSide.SELL, NewOrder.Market(size, MarketOrderTif.IOC))
+    runBlocking {
+      val position = (testObj.getMarketState(account, btcPerp) as MarketState.Derivative).position
+      assertThat(position.longSide).isNull()
+      assertThat(position.shortSide?.size).isEqualTo(BigDecimal("0.002"))
+      assertThat(position.shortSide?.entryPrice).isEqualTo(BigDecimal("60010"))
+      assertThat(position.shortSide?.id == long.longSide?.id).isEqualTo(false)
+
+      val fills = testObj.listFills(account, FillsQuery.ByInstrument(btcPerp)).items
+      assertThat(fills.map { it.orderId }).containsExactly(sold.id, opened.id)
+      assertThat(fills.map { it.side }).containsExactly(OrderSide.SELL, OrderSide.BUY)
+      // The fee of each fill, and between them what closing the long two dollars lower lost.
+      val postings = testObj.listTransactions(account).items.filter { it.instrument == btcPerp }
+      assertThat(postings.map { it.type })
+          .containsExactly(
+              TransactionType.TRADING_FEE, TransactionType.SETTLEMENT, TransactionType.TRADING_FEE)
+      assertThat(postings[1].amount).isEqualTo(AssetValue("USDT", BigDecimal("-0.002")))
+      assertThat(postings.map { it.orderId }).containsExactly(sold.id, null, opened.id)
+      assertThat(postings.map { it.positionId }.distinct()).containsExactly(long.longSide?.id)
+    }
+  }
+
+  private fun ConformanceReport.skippedWithReasons(): Map<String, String> =
+      skipped.associate { it.check.name to (it.result as CheckResult.Skipped).reason }
+
+  /** What the suite skips whether or not its orders may trade: what VALR, or a market, has not. */
+  private val skippedForWhatValrHasNot: Map<String, String> = buildMap {
+    val spots = listOf(btcUsdt, btcZar)
+    val perps = listOf(btcPerp, Instrument.Perp("ETH", "USDT"))
+    for (market in spots) {
+      put(
+          "The leverage of $market is read and set",
+          "Neither the host nor $market declares that its leverage can be read")
+      put(
+          "A leverage $market does not accept is refused",
+          "Neither the host nor $market declares that its leverage can be set")
+    }
+    for (market in spots + perps) {
+      put(
+          "The position mode of $market is read and set",
+          "Neither the host nor $market declares that its position mode can be read")
+      put(
+          "A position mode $market does not offer is refused",
+          "Neither the host nor $market declares that its position mode can be set")
+      put(
+          "Limit orders open both sides of a hedged $market",
+          "$market does not declare a position effect on limit orders")
+    }
+    for (market in perps) {
+      put(
+          "A trigger limit order rests and is cancelled in $market",
+          "$market does not declare trigger limit orders")
+    }
+    put(
+        "A size under the least is refused in $btcPerp",
+        "The least size of $btcPerp is its size increment: nothing is under it")
+  }
+
+  @Test
+  fun `the host passes the conformance suite, and leaves no order working`() {
+    // VALR accepts each order it then fails, and the order reads failed.
+    val (report, exchange) = assess(allowOrdersToTrade = false, refusesInResponse = false)
+
+    val tradingOff = "The run may not let an order trade (config.allowOrdersToTrade is off)"
+    assertThat(report.skippedWithReasons(), name = report.format())
+        .isEqualTo(
+            skippedForWhatValrHasNot +
+                report.markets
+                    .map { it.instrument }
+                    .flatMap { market ->
+                      listOf(
+                          "A market order trades and is traded back in $market",
+                          "A limit order priced to trade fills in $market",
+                          "A hedged $market holds a long and a short at once",
+                          "The fills of what traded in $market are listed")
+                    }
+                    .associateWith { tradingOff })
+    // Nothing is left working, nothing traded, and the account is as it was.
+    assertThat(client.working()).isEmpty()
+    assertThat(client.orders.count { it.status == ValrStatusTypes.FILLED }).isEqualTo(121)
+    assertThat(client.trades.size).isEqualTo(121)
+    assertThat(exchange.heldPositions()).isEmpty()
+    assertThat(exchange.funds()).isEqualTo(startingFunds.mapValues { BigDecimal(it.value) })
+    assertThat(report.markets.map { exchange.leverageOf(it.symbol) }.distinct()).containsExactly(5)
+  }
+
+  @Test
+  fun `the host passes the conformance suite with orders that trade, and leaves the account flat`() {
+    // VALR refuses each order it fails in its answer to the request.
+    val (report, exchange) = assess(allowOrdersToTrade = true, refusesInResponse = true)
+
+    assertThat(report.skippedWithReasons(), name = report.format())
+        .isEqualTo(
+            skippedForWhatValrHasNot +
+                listOf(btcUsdt, btcZar).associate {
+                  "A hedged $it holds a long and a short at once" to "$it has no positions"
+                } +
+                listOf(btcPerp, Instrument.Perp("ETH", "USDT")).associate {
+                  "A hedged $it holds a long and a short at once" to
+                      "$it does not declare a position effect on an order that trades"
+                })
+    // Nothing is left working, no position is held, and the leverage is as it was.
+    assertThat(client.working()).isEmpty()
+    assertThat(exchange.heldPositions()).isEmpty()
+    assertThat(client.balances().map { it.reserved.signum() }.distinct()).containsExactly(0)
+    assertThat(report.markets.map { exchange.leverageOf(it.symbol) }.distinct()).containsExactly(5)
+
+    // A market order and a limit order traded in each market, and each was traded back.
+    val traded = client.trades.filterNot { it.orderId == "aged" || it.orderId.startsWith("recent") }
+    assertThat(traded.groupingBy { it.currencyPair }.eachCount())
+        .isEqualTo(tops.keys.associateWith { 4 })
+    // What was bought was sold, so the account holds what it started with but for what the trades
+    // cost it: their fees, and the spread it crossed each way. USDC was never traded.
+    val funds = exchange.funds()
+    val started = startingFunds.mapValues { BigDecimal(it.value) }
+    val btcFees = traded.filter { it.feeCurrency == "BTC" }.sumOf { it.fee }
+    assertThat(funds.getValue("BTC").compareTo(started.getValue("BTC") - btcFees)).isEqualTo(0)
+    assertThat(btcFees.signum()).isEqualTo(1)
+    assertThat(funds.getValue("USDC")).isEqualTo(started.getValue("USDC"))
+    for ((currency, most) in mapOf("ZAR" to "1", "USDT" to "1")) {
+      val lost = started.getValue(currency) - funds.getValue(currency)
+      assertThat(lost.signum(), name = "$currency lost $lost").isEqualTo(1)
+      assertThat(lost < BigDecimal(most), name = "$currency lost $lost").isEqualTo(true)
     }
   }
 }

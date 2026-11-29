@@ -34,7 +34,7 @@ import org.junit.jupiter.api.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PrivateStreamTest {
   /** A small exchange's protocol: it logs in, subscribes when let in, and delivers the rest. */
-  private class Protocol : PrivateStreamProtocol<String> {
+  private open class Protocol : PrivateStreamProtocol<String> {
     override suspend fun opened(sender: TextSender) = sender.send("login")
 
     override suspend fun received(text: String, sender: TextSender): List<String> =
@@ -50,8 +50,18 @@ class PrivateStreamTest {
     override fun ping() = "ping"
   }
 
+  /** An exchange that refuses a credential at the handshake, or by closing the socket. */
+  private class RefusingProtocol : Protocol() {
+    override fun refused(cause: Exception) =
+        ExecutionHostException(
+            ExecutionError(ErrorCodes.CREDENTIAL_REJECTED, "The handshake was refused"), cause)
+
+    override fun closed() =
+        ExecutionHostException(ExecutionError(ErrorCodes.ACCESS_DENIED, "The socket was closed"))
+  }
+
   /** One socket with nothing behind it: what is sent is kept, and a test says what arrives. */
-  private class Socket(scope: TestScope) {
+  private class Socket(scope: TestScope, protocol: Protocol = Protocol()) {
     val incoming = Channel<Frame>(Channel.UNLIMITED)
     val sent = mutableListOf<String>()
     var failSends: Exception? = null
@@ -66,7 +76,7 @@ class PrivateStreamTest {
             failSends?.let { throw it }
             sent += it
           },
-          protocol = Protocol(),
+          protocol = protocol,
           pingInterval = 20.seconds,
           staleAfter = 30.seconds,
           timeSource = scope.testScheduler.timeSource,
@@ -247,4 +257,35 @@ class PrivateStreamTest {
 
     assertThat((ended as? ExecutionHostException)?.error?.code).isEqualTo(ErrorCodes.UNAVAILABLE)
   }
+
+  @Test
+  fun `a protocol says what a socket that was not opened was refused with`() {
+    val client = HttpClient(MockEngine { respondOk() }) { install(WebSockets) }
+
+    val ended =
+        runCatching {
+              runBlocking {
+                client.privateStream("wss://stream.example/private", RefusingProtocol()).toList()
+              }
+            }
+            .exceptionOrNull()
+
+    assertThat((ended as? ExecutionHostException)?.error?.code)
+        .isEqualTo(ErrorCodes.CREDENTIAL_REJECTED)
+  }
+
+  @Test
+  fun `a protocol says what a clean close means, and a broken socket is unavailable still`() =
+      runTest {
+        val clean = Socket(this, RefusingProtocol())
+        val broken = Socket(this, RefusingProtocol())
+        clean.arrives("a")
+        clean.incoming.close()
+        broken.incoming.close(IOException("Connection reset"))
+        runCurrent()
+
+        assertThat(clean.delivered).containsExactly("a")
+        assertThat(clean.endedWith).isEqualTo(ErrorCodes.ACCESS_DENIED)
+        assertThat(broken.endedWith).isEqualTo(ErrorCodes.UNAVAILABLE)
+      }
 }

@@ -193,10 +193,14 @@ private fun BybitV5WalletCoinBalance.isolatedAvailableBalance(): BigDecimal =
 private fun BigDecimal?.reported(field: String): BigDecimal =
     this ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "Bybit returned a blank $field")
 
+/**
+ * The position Bybit lists for a market: one entry when it is one-way, two when it is hedged. The
+ * mode is what the entries say, and none when Bybit lists no entry.
+ */
 private fun List<BybitV5Position>.toMarketPosition(instrument: Instrument): MarketPosition {
   var long: Position? = null
   var short: Position? = null
-  var mode = PositionMode.NETTING
+  var mode: PositionMode? = null
 
   forEach { pos ->
     when (pos.positionIdx) {
@@ -225,7 +229,8 @@ private fun Instrument.settlementAsset(): String =
 
 /**
  * One side of a position, or null when it has no size. Bybit gives a position side no ID, and an
- * entry price that is blank or zero is none.
+ * entry price or a liquidation price that is blank or zero is none: no price liquidates the
+ * position.
  */
 private fun BybitV5Position.toPosition(instrument: Instrument): Position? =
     if (size.signum() == 0) null
@@ -235,7 +240,7 @@ private fun BybitV5Position.toPosition(instrument: Instrument): Position? =
             entryPrice = avgPrice?.takeIf { it.signum() > 0 },
             markPrice = markPrice,
             unrealizedPnl = unrealisedPnl?.let { AssetValue(instrument.settlementAsset(), it) },
-            liquidationPrice = liqPrice,
+            liquidationPrice = liqPrice?.takeIf { it.signum() > 0 },
         )
 
 private fun BybitV5WalletCoinBalance.availableTradingBalance(): BigDecimal {

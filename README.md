@@ -36,11 +36,11 @@ Provider plugins:
 
 | Part | What it is | State |
 |---|---|---|
-| [`plurex-provider`](plurex-provider) | what a provider plugin is written against: the API's calls as a Kotlin interface, `ExecutionHost`, with a model of its own, and what a host is built with | the interface, the model, the market catalogue, and the checks a host makes of an order and of a call before its exchange is called |
-| [`plurex-provider-conformance`](plurex-provider-conformance) | the conformance suite. Whoever runs it gives it a top of book, so that it can price an order to rest or to trade | the run, its report and the first eleven checks |
-| `plurex-provider-lib-<what>` | what provider plugins share that brings a library with it, so that a plugin takes only what it uses | [`-json`](plurex-provider-lib-json): the serializers an exchange's decimals need; [`-ws`](plurex-provider-lib-ws): an exchange's private stream over a websocket |
+| [`plurex-provider`](plurex-provider) | what a provider plugin is written against: the API's calls as a Kotlin interface, `ExecutionHost`, with a model of its own, and what a host is built with | the interface, the model, the market catalogue, the checks a host makes of an order and of a call before its exchange is called, and what a host names its orders and pages its listings with |
+| [`plurex-provider-conformance`](plurex-provider-conformance) | the conformance suite. Whoever runs it gives it a top of book, so that it can price an order to rest or to trade | the run, with its fixtures, the markets it picks and its report, and the checks of every call, stream, capability and error code: a host's description, the portfolio, the settings, orders that rest, are refused and trade, the streams, the transactions and the credentials |
+| `plurex-provider-lib-<what>` | what provider plugins share that brings a library with it, so that a plugin takes only what it uses | [`-json`](plurex-provider-lib-json): the serializers an exchange's decimals need; [`-ws`](plurex-provider-lib-ws): an exchange's private stream over a websocket; [`-http`](plurex-provider-lib-http): a request's signature, and what sending one fails with |
 | [`plurex-provider-imp-bybit`](plurex-provider-imp-bybit) | the provider plugin for Bybit | its V5 client, its markets, the portfolio's reads, orders and fills, leverage and position mode, transactions, and the order stream; Bybit has no transaction stream |
-| [`plurex-provider-imp-valr`](plurex-provider-imp-valr) | the provider plugin for VALR | its REST client; the execution host to come |
+| [`plurex-provider-imp-valr`](plurex-provider-imp-valr) | the provider plugin for VALR | its REST client, its markets, the portfolio's reads, orders and fills, leverage, transactions, and the order and transaction streams; VALR has no position mode |
 
 ## What the gateway does and does not do
 

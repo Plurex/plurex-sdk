@@ -3,10 +3,10 @@ package io.plurex.sdk.provider.bybit.client
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.NativeFeedSignal
+import io.plurex.sdk.provider.lib.http.HMAC_SHA256
+import io.plurex.sdk.provider.lib.http.hmacHex
 import io.plurex.sdk.provider.lib.ws.PrivateStreamProtocol
 import io.plurex.sdk.provider.lib.ws.TextSender
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -89,8 +89,5 @@ internal class BybitV5PrivateStream(
 private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.content
 
 /** What a private stream's authentication is signed with: the secret, over when it expires. */
-internal fun bybitWsSignature(secret: String, expires: Long): String {
-  val mac = Mac.getInstance("HmacSHA256")
-  mac.init(SecretKeySpec(secret.toByteArray(), "HmacSHA256"))
-  return mac.doFinal("GET/realtime$expires".toByteArray()).joinToString("") { "%02x".format(it) }
-}
+internal fun bybitWsSignature(secret: String, expires: Long): String =
+    hmacHex(HMAC_SHA256, secret, "GET/realtime$expires")

@@ -90,3 +90,15 @@ data class Host(
     val supportedInstrumentTypes: List<InstrumentType>,
     val supportedCredentialTypes: List<CredentialType>,
 )
+
+/**
+ * [credential] as the exchange's API key this host is called with. Throws with
+ * [ErrorCodes.INVALID_CREDENTIAL] when it is of another kind or was issued for another host: a host
+ * checks this before anything else, so that nothing is sent anywhere on a credential it cannot
+ * take.
+ */
+fun Host.requireApiKey(credential: Credential): Credential.ApiKey =
+    (credential as? Credential.ApiKey)?.takeIf { it.hostId == id }
+        ?: throw ExecutionHostException(
+            ExecutionError(
+                ErrorCodes.INVALID_CREDENTIAL, "The host $id takes an API key issued for $id"))

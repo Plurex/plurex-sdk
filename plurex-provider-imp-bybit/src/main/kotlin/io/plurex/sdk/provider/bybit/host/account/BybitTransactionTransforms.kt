@@ -6,6 +6,7 @@ import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionType
 import io.plurex.sdk.provider.bybit.client.BybitProductType
 import io.plurex.sdk.provider.bybit.client.BybitV5TransactionLogEntry
+import io.plurex.sdk.provider.bybit.host.orders.bybitMillis
 import io.plurex.sdk.provider.bybit.host.orders.toOrderId
 import java.math.BigDecimal
 import kotlin.time.Instant
@@ -42,13 +43,18 @@ internal fun BybitV5TransactionLogEntry.instrumentCategory(): BybitProductType? 
 
 /**
  * The postings one row of Bybit's transaction log makes. A row is one posting, but for a trade that
- * has both a fee and a cash flow, which is two: the fee, and what was exchanged or realized. The
- * two share the row's ID as their group, and each has an ID of its own under it.
+ * has both a fee and a cash flow, which is two: the fee, and what was exchanged or realized, each
+ * with an ID of its own under the row's.
+ *
+ * A contract's two share the row's ID as their group. A spot fill is a row for each of its two
+ * coins, so its postings are grouped by the fill, which both rows name: its two legs share a fill
+ * ID and a group ID, and its fee is with them.
  *
  * Bybit gives a row no position and no description, and those are left absent.
  */
 internal fun BybitV5TransactionLogEntry.toTransactions(instrument: Instrument?): List<Transaction> {
-  val effectiveAt = Instant.fromEpochMilliseconds(transactionTime.toLongOrNull() ?: 0L)
+  val effectiveAt =
+      Instant.fromEpochMilliseconds(bybitMillis(transactionTime, "the transaction '$id'"))
   // The host's order ID, so a transaction joins its order; Bybit's own when the market is unknown.
   val orderId =
       this.orderId
@@ -90,31 +96,38 @@ internal fun BybitV5TransactionLogEntry.toTransactions(instrument: Instrument?):
       // A spot row's cash flow is principal exchanged; a contract row's is realized profit or loss.
       val isSpot = category.equals("spot", ignoreCase = true)
       val cashFlowType = if (isSpot) TransactionType.TRADE else TransactionType.SETTLEMENT
-      // Bybit states a fee as what was charged, so a fee below zero is a rebate that was paid.
+      // Bybit states a fee as what was charged, so a fee below zero is a maker's rebate on the
+      // fill, which is a trading fee with an amount above zero.
       val feeAmount = fee?.negate()
-      val feeType =
-          if (feeAmount != null && feeAmount.signum() < 0) TransactionType.TRADING_FEE
-          else TransactionType.REBATE
+      // The postings of a spot fill are grouped by the fill, a contract's two by their row.
+      val fillGroup = fillId?.takeIf { isSpot }
       when {
         feeAmount != null && cashFlow != null ->
             listOf(
-                posting(feeType, feeAmount, id = "$rowId:fee", groupId = rowId),
+                posting(
+                    TransactionType.TRADING_FEE,
+                    feeAmount,
+                    id = "$rowId:fee",
+                    groupId = fillGroup ?: rowId),
                 posting(
                     cashFlowType,
                     cashFlow,
                     id = if (isSpot) "$rowId:trade" else "$rowId:settlement",
-                    groupId = rowId))
-        feeAmount != null -> one(feeType, feeAmount)
-        cashFlow != null -> one(cashFlowType, cashFlow)
+                    groupId = fillGroup ?: rowId))
+        feeAmount != null ->
+            listOf(posting(TransactionType.TRADING_FEE, feeAmount, groupId = fillGroup))
+        cashFlow != null -> listOf(posting(cashFlowType, cashFlow, groupId = fillGroup))
         else -> {
           val amount = change ?: BigDecimal.ZERO
-          one(
-              when {
-                isSpot -> TransactionType.TRADE
-                amount.signum() < 0 -> TransactionType.TRADING_FEE
-                else -> TransactionType.SETTLEMENT
-              },
-              amount)
+          listOf(
+              posting(
+                  when {
+                    isSpot -> TransactionType.TRADE
+                    amount.signum() < 0 -> TransactionType.TRADING_FEE
+                    else -> TransactionType.SETTLEMENT
+                  },
+                  amount,
+                  groupId = fillGroup))
         }
       }
     }

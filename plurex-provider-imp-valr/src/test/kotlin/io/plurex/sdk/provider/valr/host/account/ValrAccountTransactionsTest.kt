@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.containsOnly
 import assertk.assertions.hasSize
+import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
 import io.plurex.sdk.execution.AssetValue
@@ -11,15 +12,23 @@ import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.ListingCursors
+import io.plurex.sdk.execution.NativeFeedSignal
+import io.plurex.sdk.execution.TransactionStreamMessage
 import io.plurex.sdk.execution.TransactionType
 import io.plurex.sdk.provider.valr.FakeValrClient
 import io.plurex.sdk.provider.valr.VALR_ID
+import io.plurex.sdk.provider.valr.client.ValrAccountSubMessage
 import io.plurex.sdk.provider.valr.client.ValrTransactionAdditionalInfo
 import io.plurex.sdk.provider.valr.client.ValrTransactionRecord
 import io.plurex.sdk.provider.valr.client.ValrTransactionTypeInfo
+import io.plurex.sdk.provider.valr.client.valrError
+import io.plurex.sdk.provider.valr.collected
+import io.plurex.sdk.provider.valr.valrAccountTradeFixture
 import io.plurex.sdk.provider.valr.withMarkets
 import java.math.BigDecimal
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Test
@@ -33,6 +42,9 @@ class ValrAccountTransactionsTest {
     explicitNulls = false
   }
   private val effectiveAt = "2025-01-01T00:00:00Z"
+
+  /** The listing's own cursors, to give it one for an ID as it would have given it out. */
+  private val cursors = ListingCursors("transactions", 1)
 
   private fun record(
       id: String,
@@ -90,7 +102,7 @@ class ValrAccountTransactionsTest {
   fun `a page is asked for from the cursor, and a record's legs are postings of one group`() {
     client.transactions = listOf(record("cursor-id-1", "DEPOSIT"), limitBuy)
 
-    val page = runBlocking { testObj.list(account, "cursor-id-1") }
+    val page = runBlocking { testObj.list(account, cursors.encode("cursor-id-1")) }
 
     assertThat(client.transactionCursors).containsExactly("cursor-id-1")
     assertThat(page.nextCursor).isNull()
@@ -120,17 +132,48 @@ class ValrAccountTransactionsTest {
   }
 
   @Test
-  fun `a full page gives the ID of its last record as the cursor, and a blank cursor is none`() {
+  fun `a full page gives a cursor of its own for the ID of its last record`() {
     client.transactions = (1..101).map { record("tx-$it", "DEPOSIT", credit = "USDT" to "10.00") }
 
-    val first = runBlocking { testObj.list(account, " ") }
+    val first = runBlocking { testObj.list(account, null) }
     assertThat(first.items).hasSize(100)
-    assertThat(first.nextCursor).isEqualTo("tx-100")
+    assertThat(first.nextCursor).isEqualTo(cursors.encode("tx-100"))
 
     val second = runBlocking { testObj.list(account, first.nextCursor) }
     assertThat(second.items.map { it.id }).containsExactly("tx-101:credit")
     assertThat(second.nextCursor).isNull()
     assertThat(client.transactionCursors).containsExactly(null, "tx-100")
+  }
+
+  @Test
+  fun `a cursor the listing did not give out is refused, and nothing of it reaches VALR`() {
+    client.transactions = (1..101).map { record("tx-$it", "DEPOSIT", credit = "USDT" to "10.00") }
+    val issued = runBlocking { testObj.list(account, null) }.nextCursor!!
+    client.calls.clear()
+    client.transactionCursors.clear()
+    val notIssued =
+        listOf(
+            // VALR's own ID, a blank, and what is no encoding of anything.
+            "tx-100",
+            " ",
+            "not a cursor!",
+            // Another listing's cursor for the same ID, and this listing's cursor of no ID.
+            ListingCursors("fills", 1).encode("tx-100"),
+            ListingCursors("transactions", 2).encode("tx-100", "tx-99"),
+            // The cursor given out, spelt another way.
+            "$issued=",
+            issued.dropLast(1))
+
+    for (cursor in notIssued) {
+      val code =
+          (runCatching { runBlocking { testObj.list(account, cursor) } }.exceptionOrNull()
+                  as? ExecutionHostException)
+              ?.error
+              ?.code
+      assertThat(code, name = cursor).isEqualTo(ErrorCodes.INVALID_REQUEST)
+    }
+    assertThat(client.calls).isEmpty()
+    assertThat(client.transactionCursors).isEmpty()
   }
 
   @Test
@@ -291,11 +334,13 @@ class ValrAccountTransactionsTest {
   }
 
   @Test
-  fun `a record whose time cannot be read is posted at the epoch`() {
+  fun `a record whose time cannot be read cannot be used, and is given no time of the host's own`() {
     val undated = record("u-1", "DEPOSIT", credit = "USDT" to "1").copy(eventAt = "yesterday")
 
-    assertThat(undated.toTransactions().single().effectiveAt)
-        .isEqualTo(Instant.fromEpochMilliseconds(0))
+    val thrown = runCatching { undated.toTransactions() }.exceptionOrNull()
+
+    assertThat((thrown as? ExecutionHostException)?.error?.code)
+        .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
   }
 
   @Test
@@ -357,5 +402,70 @@ class ValrAccountTransactionsTest {
     assertThat(transaction.amount).isEqualTo(AssetValue("USDT", BigDecimal("4.25")))
     assertThat(transaction.instrument).isEqualTo(Instrument.Perp("BTC", "USDT"))
     assertThat(transaction.effectiveAt).isEqualTo(Instant.parse("2025-01-01T16:00:00Z"))
+  }
+
+  private fun feed(vararg signals: NativeFeedSignal<ValrAccountSubMessage>) {
+    client.accountFeed = { flow { signals.forEach { emit(it) } } }
+  }
+
+  @Test
+  fun `the stream opens once VALR's feed is live, and sends each posting as the history lists it`() {
+    val funding =
+        record(
+            id = "ws-tx-1",
+            type = "FUTURES_FUNDING_PAID",
+            description = "Funding Paid",
+            debit = "USDT" to "3.50",
+            info =
+                ValrTransactionAdditionalInfo(
+                    currencyPairSymbol = "BTCUSDTPERP", positionId = "pos-1"))
+    client.transactions = listOf(funding, limitBuy)
+    val listed = runBlocking { testObj.list(account, null) }.items
+    client.calls.clear()
+    feed(
+        NativeFeedSignal.Live,
+        NativeFeedSignal.Message(ValrAccountSubMessage.NewAccountHistoryRecord(funding)),
+        // A push that is not a posting sends nothing.
+        NativeFeedSignal.Message(
+            ValrAccountSubMessage.NewAccountTrade(valrAccountTradeFixture("trade-1"))),
+        NativeFeedSignal.Message(ValrAccountSubMessage.NewAccountHistoryRecord(limitBuy)))
+
+    val (sent, code) = collected(testObj.subscribe(account))
+
+    assertThat(sent.first()).isEqualTo(TransactionStreamMessage.Opened)
+    val posted = sent.drop(1).map { (it as TransactionStreamMessage.Posted).transaction }
+    // The same IDs, instruments and order IDs as the listing gives.
+    assertThat(posted).isEqualTo(listed)
+    val paid = posted.first()
+    assertThat(paid.id).isEqualTo("ws-tx-1:debit")
+    assertThat(paid.type).isEqualTo(TransactionType.FUNDING_PAYMENT)
+    assertThat(paid.amount).isEqualTo(AssetValue("USDT", BigDecimal("-3.50")))
+    assertThat(paid.instrument).isEqualTo(Instrument.Perp("BTC", "USDT"))
+    assertThat(paid.positionId).isEqualTo("pos-1")
+    assertThat(posted[1].orderId).isEqualTo("BTC-ZAR-SPOT::valr-ord-1")
+    assertThat(client.calls.first()).isEqualTo("subscribeToAccount")
+    // VALR's feed ended, and a stream that stops ends with an error.
+    assertThat(code).isEqualTo(ErrorCodes.UNAVAILABLE)
+  }
+
+  @Test
+  fun `a feed that ends before VALR has authenticated it never opens the stream`() {
+    feed()
+    val ended = collected(testObj.subscribe(account))
+    client.accountFeed = {
+      flow { throw valrError(ErrorCodes.CREDENTIAL_REJECTED, "VALR closed the account stream") }
+    }
+    val refused = collected(testObj.subscribe(account))
+
+    assertThat(ended).isEqualTo(emptyList<TransactionStreamMessage>() to ErrorCodes.UNAVAILABLE)
+    assertThat(refused)
+        .isEqualTo(emptyList<TransactionStreamMessage>() to ErrorCodes.CREDENTIAL_REJECTED)
+  }
+
+  @Test
+  fun `nothing is asked of VALR until the transaction stream is collected`() {
+    testObj.subscribe(account)
+
+    assertThat(client.calls).isEmpty()
   }
 }

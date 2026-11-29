@@ -12,6 +12,7 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.MarketCollateral
 import io.plurex.sdk.execution.MarketLeverageSetting
+import io.plurex.sdk.execution.MarketPosition
 import io.plurex.sdk.execution.MarketState
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.Wallet
@@ -288,9 +289,11 @@ class BybitPortfolioTest {
   }
 
   @Test
-  fun `liqPrice is the position's liquidation price, and none when Bybit sends none`() {
+  fun `liqPrice is the position's liquidation price, and none when Bybit sends none or zero`() {
     val open = open("BTCUSDT").copy(liqPrice = bd(37688))
-    val linearUsdt = inTurn(listOf(open), listOf(open.copy(liqPrice = null)))
+    val linearUsdt =
+        inTurn(
+            listOf(open), listOf(open.copy(liqPrice = null)), listOf(open.copy(liqPrice = bd(0))))
     client.positions = { category, _, settleCoin ->
       if (category == BybitProductType.linear && settleCoin == "USDT") linearUsdt() else emptyList()
     }
@@ -304,6 +307,21 @@ class BybitPortfolioTest {
 
     assertThat(liquidationPrice()).isEqualTo(bd(37688))
     assertThat(liquidationPrice()).isNull()
+    // No price liquidates a position whose liquidation price is zero.
+    assertThat(liquidationPrice()).isNull()
+  }
+
+  @Test
+  fun `a market Bybit lists no position for has a position with no side and no mode`() {
+    stubMarginMode("REGULAR_MARGIN")
+    client.positions = { _, _, _ -> emptyList() }
+    stubWallet(unifiedWalletFixture())
+
+    val actual = derivativeState(btcPerp)
+
+    assertThat(actual.position)
+        .isEqualTo(MarketPosition(instrument = btcPerp, longSide = null, shortSide = null))
+    assertThat(actual.position.mode).isNull()
   }
 
   @Test

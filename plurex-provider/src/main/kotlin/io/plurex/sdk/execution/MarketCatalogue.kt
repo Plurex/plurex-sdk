@@ -114,8 +114,6 @@ private fun cursorKey(cursor: String): Key {
         emptyList()
       }
   val type = parts.firstOrNull()?.toIntOrNull()
-  if (parts.size != 4 || type == null)
-      throw ExecutionHostException(
-          ExecutionError(ErrorCodes.INVALID_REQUEST, "Not a cursor of this listing"))
+  if (parts.size != 4 || type == null) throw notACursor()
   return Key(type, parts[1], parts[2], parts[3])
 }

@@ -2,8 +2,6 @@
 
 package io.plurex.sdk.provider.valr.client
 
-import io.ktor.client.network.sockets.ConnectTimeoutException
-import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
@@ -11,10 +9,9 @@ import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.OrderSide
+import io.plurex.sdk.provider.lib.http.upstream
 import io.plurex.sdk.provider.lib.json.*
-import java.io.IOException
 import java.math.BigDecimal
-import java.net.SocketTimeoutException
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -501,22 +498,8 @@ internal fun valrError(
             nativeDescription = nativeDescription),
         cause)
 
-/**
- * What sending a request can fail with, as the kit's error: no answer in time is a timeout, and any
- * other failure to exchange the request and its response is an upstream failure.
- */
-internal inline fun <T> valrTransport(send: () -> T): T =
-    try {
-      send()
-    } catch (e: HttpRequestTimeoutException) {
-      throw valrError(ErrorCodes.UPSTREAM_TIMEOUT, "VALR did not answer in time", cause = e)
-    } catch (e: ConnectTimeoutException) {
-      throw valrError(ErrorCodes.UPSTREAM_TIMEOUT, "VALR did not answer in time", cause = e)
-    } catch (e: SocketTimeoutException) {
-      throw valrError(ErrorCodes.UPSTREAM_TIMEOUT, "VALR did not answer in time", cause = e)
-    } catch (e: IOException) {
-      throw valrError(ErrorCodes.UPSTREAM_FAILURE, "VALR could not be reached", cause = e)
-    }
+/** VALR, as a failure to reach it names it. */
+internal const val VALR = "VALR"
 
 private val json = Json {
   ignoreUnknownKeys = true
@@ -528,7 +511,7 @@ internal suspend fun HttpResponse.valrChecked(
     expected: HttpStatusCode = HttpStatusCode.OK,
     notFound: String = ErrorCodes.NOT_FOUND,
 ): String {
-  val text = valrTransport { bodyAsText() }
+  val text = upstream(VALR) { bodyAsText() }
   if (status != expected) throw valrStatusError(status.value, text, notFound)
   return text
 }

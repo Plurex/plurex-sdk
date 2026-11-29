@@ -12,6 +12,7 @@ import io.plurex.sdk.execution.MarketLeverageSetting
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.provider.bybit.BYBIT_ID
 import io.plurex.sdk.provider.bybit.BybitExecutionHost
+import io.plurex.sdk.provider.bybit.FakeBook
 import io.plurex.sdk.provider.bybit.FakeBybitV5Client
 import io.plurex.sdk.provider.bybit.accountInfoFixture
 import io.plurex.sdk.provider.bybit.bybitV5PositionFixture
@@ -100,14 +101,26 @@ class BybitSettingsTest {
         inTurnOf(
             listOf(bybitV5PositionFixture().copy(positionIdx = 1)),
             listOf(bybitV5PositionFixture().copy(positionIdx = 2)),
-            listOf(bybitV5PositionFixture().copy(positionIdx = 0)),
-            emptyList())
+            listOf(bybitV5PositionFixture().copy(positionIdx = 0)))
 
-    val modes = runBlocking { List(4) { testObj.getMarketPositionMode(account, btcPerp) } }
+    val modes = runBlocking { List(3) { testObj.getMarketPositionMode(account, btcPerp) } }
 
     assertThat(modes)
-        .containsExactly(
-            PositionMode.HEDGING, PositionMode.HEDGING, PositionMode.NETTING, PositionMode.NETTING)
+        .containsExactly(PositionMode.HEDGING, PositionMode.HEDGING, PositionMode.NETTING)
+  }
+
+  @Test
+  fun `a market Bybit lists no position for has its one mode, and is not known where it has two`() {
+    client.positions = { _, _, _ -> emptyList() }
+
+    // The USDC and the inverse perpetual are one-way and nothing else.
+    for (oneWay in listOf(btcUsdcPerp, btcPerpInv)) {
+      assertThat(runBlocking { testObj.getMarketPositionMode(account, oneWay) })
+          .isEqualTo(PositionMode.NETTING)
+    }
+    // The USDT perpetual is one-way or hedged, and Bybit has not said which.
+    assertThat(codeOf { testObj.getMarketPositionMode(account, btcPerp) })
+        .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
   }
 
   @Test
@@ -184,7 +197,7 @@ class BybitSettingsTest {
   fun `a setting Bybit refuses is refused with Bybit's own code`() {
     client.before = { call, _ ->
       if (call == "setLeverage")
-          throw bybitRetCodeError(110043, "Set leverage has not been modified")!!
+          throw bybitRetCodeError(110038, "Portfolio margin mode does not support set leverage")!!
     }
 
     val refused =
@@ -192,7 +205,37 @@ class BybitSettingsTest {
             .exceptionOrNull() as ExecutionHostException
 
     assertThat(refused.error.code).isEqualTo(ErrorCodes.REJECTED)
-    assertThat(refused.error.nativeCode).isEqualTo("110043")
+    assertThat(refused.error.nativeCode).isEqualTo("110038")
+  }
+
+  @Test
+  fun `a setting that is the one asked for already is set`() {
+    client.trading(FakeBook(bd("60000"), bd("60001")), mapOf("USDT" to "100"))
+
+    // The contracts start one-way, at 10 times. Bybit answers each of these as not modified, which
+    // its client takes for set.
+    assertThat(runBlocking { testObj.setMarketLeverage(account, btcPerp, bd("10")) })
+        .isEqualTo(MarketLeverageSetting.Enabled(bd("10")))
+    assertThat(
+            runBlocking { testObj.setMarketPositionMode(account, btcPerp, PositionMode.NETTING) })
+        .isEqualTo(PositionMode.NETTING)
+    assertThat(runBlocking { testObj.getMarketLeverage(account, btcPerp) })
+        .isEqualTo(MarketLeverageSetting.Enabled(bd("10")))
+  }
+
+  @Test
+  fun `a kind of instrument Bybit's host has none of has no setting to read or to set`() {
+    val future = Instrument.Future("BTC", "USDT", java.time.LocalDate.of(2026, 12, 25))
+    val calls =
+        listOf<suspend () -> Any?>(
+            { testObj.getMarketLeverage(account, future) },
+            { testObj.setMarketLeverage(account, future, bd("2")) },
+            { testObj.getMarketPositionMode(account, future) },
+            { testObj.setMarketPositionMode(account, future, PositionMode.NETTING) },
+        )
+
+    for (call in calls) assertThat(codeOf(call)).isEqualTo(ErrorCodes.NOT_SUPPORTED)
+    assertThat(client.calls).isEmpty()
   }
 
   /** Answers with each of [answers] in turn, whatever is asked. */

@@ -6,6 +6,7 @@ import io.plurex.sdk.execution.Fill
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.LimitOrderTif
+import io.plurex.sdk.execution.MarketOrderId
 import io.plurex.sdk.execution.MarketOrderTif
 import io.plurex.sdk.execution.Order
 import io.plurex.sdk.execution.OrderSide
@@ -15,7 +16,7 @@ import io.plurex.sdk.execution.TradeRole
 import io.plurex.sdk.execution.Trigger
 import io.plurex.sdk.execution.TriggerCondition
 import io.plurex.sdk.execution.TriggerReferencePrice
-import io.plurex.sdk.execution.instrumentNamed
+import io.plurex.sdk.execution.marketOrderId
 import io.plurex.sdk.execution.name
 import io.plurex.sdk.provider.bybit.client.BybitProductType
 import io.plurex.sdk.provider.bybit.client.BybitSideV5
@@ -31,28 +32,20 @@ import io.plurex.sdk.provider.bybit.client.bybitOrderOrigin
 import java.math.BigDecimal
 import kotlin.time.Instant
 
-private const val ORDER_ID_SEPARATOR = "::"
-
 /**
  * An order's ID as this host gives it: the market's name, then Bybit's own ID, as in
  * `BTC-USDT-PERP::1234`. Bybit finds an order only within a category, so the ID has to say which.
  * Whoever holds the ID treats it as opaque.
  */
 internal fun String.toOrderId(instrument: Instrument): String =
-    "${instrument.name()}$ORDER_ID_SEPARATOR$this"
+    MarketOrderId(instrument, this).toString()
 
 /** What an order ID of this host says: the market the order is in, and Bybit's own ID for it. */
-internal data class BybitOrderId(val instrument: Instrument, val nativeId: String)
+internal typealias BybitOrderId = MarketOrderId
 
 /** What [id] says, or null when it is not an ID this host could have given. */
-internal fun parseOrderId(id: String): BybitOrderId? {
-  val at = id.indexOf(ORDER_ID_SEPARATOR)
-  if (at < 0) return null
-  val instrument = instrumentNamed(id.substring(0, at)) ?: return null
-  val nativeId = id.substring(at + ORDER_ID_SEPARATOR.length)
-  if (nativeId.isEmpty() || instrument.categoryOrNull() == null) return null
-  return BybitOrderId(instrument, nativeId)
-}
+internal fun parseOrderId(id: String): BybitOrderId? =
+    marketOrderId(id)?.takeIf { it.instrument.categoryOrNull() != null }
 
 /** Bybit's category for the instrument, or null for a kind of instrument this host has none of. */
 internal fun Instrument.categoryOrNull(): BybitProductType? =
@@ -133,21 +126,20 @@ internal fun BybitV5Order.toOrder(instrument: Instrument): Order {
         isMarket ->
             Order.Market(bybitMarketSizing(instrument, qty, marketUnit), marketTimeInForce())
         trigger != null ->
-            Order.TriggerLimit(
-                qty, price ?: BigDecimal.ZERO, trigger, limitTimeInForce(), postOnly())
-        else -> Order.Limit(qty, price ?: BigDecimal.ZERO, limitTimeInForce(), postOnly())
+            Order.TriggerLimit(qty, limitPrice(), trigger, limitTimeInForce(), postOnly())
+        else -> Order.Limit(qty, limitPrice(), limitTimeInForce(), postOnly())
       }
   return Order(
       id = orderId.toOrderId(instrument),
-      createdAt = Instant.fromEpochMilliseconds(createdTime.toLongOrNull() ?: 0L),
+      createdAt = Instant.fromEpochMilliseconds(createdAtMillis()),
       side = side,
       instrument = instrument,
       state = orderStatus.toOrderState(),
+      // An order Bybit reports no traded size for has traded nothing.
       sizeTraded = cumExecQty ?: BigDecimal.ZERO,
       averagePrice =
           avgPrice?.takeIf { (cumExecQty ?: BigDecimal.ZERO).signum() > 0 && it.signum() > 0 },
-      totalFees =
-          cumFeeDetail?.map { (asset, amount) -> AssetValue(asset, BigDecimal(amount)) }.orEmpty(),
+      totalFees = cumFeeDetail?.map { (asset, amount) -> AssetValue(asset, fee(amount)) }.orEmpty(),
       // Bybit reports an order placed with no ID of the caller's as one with a blank ID.
       clientOrderId = (orderLinkId ?: order_link_id)?.takeIf { it.isNotEmpty() },
       origin = bybitOrderOrigin(createType),
@@ -156,6 +148,34 @@ internal fun BybitV5Order.toOrder(instrument: Instrument): Order {
       type = type,
   )
 }
+
+/**
+ * A limit order has a price. One Bybit reports without it is an answer that cannot be used, and is
+ * never read as an order at a price of zero.
+ */
+private fun BybitV5Order.limitPrice(): BigDecimal =
+    price
+        ?: throw bybitError(
+            ErrorCodes.UPSTREAM_FAILURE, "Bybit reported the limit order $orderId with no price")
+
+private fun BybitV5Order.fee(amount: String): BigDecimal =
+    amount.toBigDecimalOrNull()
+        ?: throw bybitError(
+            ErrorCodes.UPSTREAM_FAILURE, "Bybit reported order $orderId with the fee '$amount'")
+
+/** When Bybit created the order, in milliseconds. */
+internal fun BybitV5Order.createdAtMillis(): Long = bybitMillis(createdTime, "order $orderId")
+
+/** When the execution happened, in milliseconds. */
+internal fun BybitV5Execution.executedAtMillis(): Long = bybitMillis(execTime, "execution $execId")
+
+/**
+ * A time as Bybit writes one, in milliseconds. One that cannot be read is an answer that cannot be
+ * used: what happened is never given the time of the epoch for want of its own.
+ */
+internal fun bybitMillis(time: String, of: String): Long =
+    time.toLongOrNull()
+        ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "Bybit gave $of the time '$time'")
 
 /**
  * An order on one side of a hedged position opens it or closes it, by the side it trades; an order
@@ -201,7 +221,7 @@ internal fun BybitV5Execution.toFill(instrument: Instrument): Fill {
       orderId = orderId.toOrderId(instrument),
       instrument = instrument,
       side = side.toOrderSide(),
-      executedAt = Instant.fromEpochMilliseconds(execTime.toLong()),
+      executedAt = Instant.fromEpochMilliseconds(executedAtMillis()),
       price = execPrice,
       size = execQty,
       fees = if (execFee.signum() == 0) emptyList() else listOf(AssetValue(feeAsset, execFee)),

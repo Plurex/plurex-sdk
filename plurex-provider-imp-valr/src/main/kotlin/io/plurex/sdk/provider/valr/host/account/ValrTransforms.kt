@@ -17,9 +17,10 @@ internal fun ValrTransactionRecord.pairSymbol(): String? =
 
 /**
  * The postings one of VALR's records makes: what it debits, what it credits and the fee it charges,
- * each a transaction of its own, grouped by the record's ID. A leg of zero is none. [instruments]
- * are by VALR's symbol; a record whose pair is not among them has no instrument, and no order ID,
- * since an order ID says its market.
+ * each a transaction of its own, grouped by the record's ID. A leg of zero is none. A record whose
+ * time cannot be read cannot be used: a posting has a time, and none is made up. [instruments] are
+ * by VALR's symbol; a record whose pair is not among them has no instrument, and no order ID, since
+ * an order ID says its market.
  */
 internal fun ValrTransactionRecord.toTransactions(
     instruments: Map<String, Instrument> = emptyMap()
@@ -27,8 +28,9 @@ internal fun ValrTransactionRecord.toTransactions(
   val effectiveAt =
       try {
         Instant.parse(eventAt)
-      } catch (_: IllegalArgumentException) {
-        Instant.fromEpochMilliseconds(0L)
+      } catch (e: IllegalArgumentException) {
+        throw valrError(
+            ErrorCodes.UPSTREAM_FAILURE, "VALR record $id has the time $eventAt", cause = e)
       }
   val instrument = pairSymbol()?.let { instruments[it] }
   val orderId =

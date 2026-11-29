@@ -3,25 +3,30 @@ package io.plurex.sdk.provider.valr.client
 import io.ktor.client.*
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.*
+import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.NativeFeedSignal
+import io.plurex.sdk.provider.lib.http.HMAC_SHA512
+import io.plurex.sdk.provider.lib.http.hmacHex
+import io.plurex.sdk.provider.lib.http.upstream
+import io.plurex.sdk.provider.lib.ws.privateStream
 import io.plurex.sdk.provider.valr.toInstrument
 import io.plurex.sdk.provider.valr.toValrSymbol
-import java.security.InvalidKeyException
-import java.security.NoSuchAlgorithmException
 import java.time.ZonedDateTime
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -48,6 +53,7 @@ class ValrClient(
           ?: HttpClient(OkHttp) {
             expectSuccess = false
             engine { config { retryOnConnectionFailure(false) } }
+            install(WebSockets)
             install(HttpTimeout) {
               requestTimeoutMillis = timeoutMillis
               connectTimeoutMillis = timeoutMillis
@@ -358,6 +364,17 @@ class ValrClient(
   override suspend fun openFuturesPositions(credential: Credential.ApiKey): List<ValrPosition> =
       send(HttpMethod.Get, "v1", "positions", "open", credential = credential).valrBody()
 
+  /** The request is signed, and the protocol made, each time the stream is collected. */
+  override fun subscribeToAccount(
+      credential: Credential.ApiKey
+  ): Flow<NativeFeedSignal<ValrAccountSubMessage>> = flow {
+    emitAll(
+        client.privateStream(
+            url = "wss://$HOST$ACCOUNT_STREAM_PATH", protocol = ValrAccountStream(json)) {
+              signValrAccountStream(credential)
+            })
+  }
+
   /**
    * Sends one request, signed when [credential] is given. A GET, POST or PUT that VALR rate limits
    * (429, so not acted on) is sent again, signed afresh, after a back-off that doubles, up to
@@ -372,22 +389,23 @@ class ValrClient(
   ): HttpResponse {
     var retries = 0
     while (true) {
-      val response = valrTransport {
-        client.request {
-          this.method = method
-          url {
-            protocol = URLProtocol.HTTPS
-            host = HOST
-            path(*segments)
+      val response =
+          upstream(VALR) {
+            client.request {
+              this.method = method
+              url {
+                protocol = URLProtocol.HTTPS
+                host = HOST
+                path(*segments)
+              }
+              block()
+              if (body != null) {
+                contentType(ContentType.Application.Json)
+                setBody(body)
+              }
+              credential?.let { sign(it, body ?: "") }
+            }
           }
-          block()
-          if (body != null) {
-            contentType(ContentType.Application.Json)
-            setBody(body)
-          }
-          credential?.let { sign(it, body ?: "") }
-        }
-      }
       if (response.status != HttpStatusCode.TooManyRequests ||
           method == HttpMethod.Delete ||
           retries == RATE_LIMIT_RETRIES) {
@@ -432,35 +450,14 @@ class ValrClient(
   )
 
   companion object {
+    /** VALR signs the time, the verb in upper case, the path with its query, and the body. */
     fun signRequest(
         apiKeySecret: String,
         timestamp: Long,
         verb: String,
         path: String,
         body: String
-    ): String {
-      return try {
-        val hmacSHA512 = Mac.getInstance("HmacSHA512")
-        val secretKeySpec = SecretKeySpec(apiKeySecret.toByteArray(), "HmacSHA512")
-        hmacSHA512.init(secretKeySpec)
-        hmacSHA512.update(timestamp.toString().toByteArray())
-        hmacSHA512.update(verb.uppercase().toByteArray())
-        hmacSHA512.update(path.toByteArray())
-        hmacSHA512.update(body.toByteArray())
-        val digest = hmacSHA512.doFinal()
-        toHexString(digest)
-      } catch (e: NoSuchAlgorithmException) {
-        throw RuntimeException("Unable to sign request", e)
-      } catch (e: InvalidKeyException) {
-        throw RuntimeException("Unable to sign request", e)
-      }
-    }
-
-    private fun toHexString(a: ByteArray): String {
-      val sb = StringBuilder(a.size * 2)
-      for (b in a) sb.append(String.format("%02x", b))
-      return sb.toString()
-    }
+    ): String = hmacHex(HMAC_SHA512, apiKeySecret, "$timestamp${verb.uppercase()}$path$body")
   }
 }
 

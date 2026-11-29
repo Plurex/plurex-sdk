@@ -121,17 +121,24 @@ class BybitV5SigningTest {
     val codes =
         mapOf(
             10003 to ErrorCodes.CREDENTIAL_REJECTED,
+            10004 to ErrorCodes.CREDENTIAL_REJECTED,
             33004 to ErrorCodes.CREDENTIAL_REJECTED,
             10005 to ErrorCodes.ACCESS_DENIED,
+            10010 to ErrorCodes.ACCESS_DENIED,
             10006 to ErrorCodes.RATE_LIMITED,
+            10018 to ErrorCodes.RATE_LIMITED,
             10429 to ErrorCodes.RATE_LIMITED,
+            10000 to ErrorCodes.UPSTREAM_TIMEOUT,
+            10016 to ErrorCodes.UPSTREAM_FAILURE,
             110072 to ErrorCodes.DUPLICATE_CLIENT_ORDER_ID,
             170141 to ErrorCodes.DUPLICATE_CLIENT_ORDER_ID,
             110008 to ErrorCodes.ORDER_ALREADY_CLOSED,
             110010 to ErrorCodes.ORDER_ALREADY_CLOSED,
+            170142 to ErrorCodes.ORDER_ALREADY_CLOSED,
             110004 to ErrorCodes.INSUFFICIENT_FUNDS,
             170131 to ErrorCodes.INSUFFICIENT_FUNDS,
             110001 to ErrorCodes.ORDER_NOT_FOUND,
+            170143 to ErrorCodes.ORDER_NOT_FOUND,
             170213 to ErrorCodes.ORDER_NOT_FOUND,
             175007 to ErrorCodes.ORDER_NOT_FOUND,
             10001 to ErrorCodes.REJECTED,
@@ -143,7 +150,9 @@ class BybitV5SigningTest {
       assertThat(error.nativeDescription).isEqualTo("native words")
     }
     assertThat(bybitRetCodeError(0, "OK")).isEqualTo(null)
+    // A setting that is the one asked for already is no refusal.
     assertThat(bybitRetCodeError(110025, "Position mode is not modified")).isEqualTo(null)
+    assertThat(bybitRetCodeError(110043, "Set leverage has not been modified")).isEqualTo(null)
   }
 
   @Test

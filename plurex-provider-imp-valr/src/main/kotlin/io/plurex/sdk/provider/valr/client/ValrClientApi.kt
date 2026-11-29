@@ -4,7 +4,9 @@ import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.NativeFeedSignal
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.Flow
 
 interface ValrClientPublicApi {
 
@@ -149,6 +151,16 @@ interface ValrClientPrivateApi {
   suspend fun openLoans(credential: Credential.ApiKey): List<ValrLoan>
 
   suspend fun openFuturesPositions(credential: Credential.ApiKey): List<ValrPosition>
+
+  /**
+   * The account's order, trade and transaction pushes, over an account stream that is opened when
+   * this is collected: each push after a [NativeFeedSignal.Live], which is sent once VALR has
+   * authenticated the socket. Each collection is a socket of its own. It ends with an error, never
+   * without one, and does not connect again.
+   */
+  fun subscribeToAccount(
+      credential: Credential.ApiKey
+  ): Flow<NativeFeedSignal<ValrAccountSubMessage>>
 }
 
 interface ValrClientApi : ValrClientPrivateApi, ValrClientPublicApi

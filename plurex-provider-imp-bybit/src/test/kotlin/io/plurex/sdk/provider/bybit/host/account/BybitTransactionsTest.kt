@@ -257,14 +257,16 @@ class BybitTransactionsTest {
     assertThat(base.last().id).isEqualTo("tx-base:trade")
     assertThat(quote.map { it.type to it.amount })
         .containsExactly(TransactionType.TRADE to AssetValue("USDT", bd("-500")))
+    // The legs of the fill share its fill ID and a group, and its fee is in the group with them.
     assertThat((base + quote).map { it.fillId }.distinct()).containsExactly("fill-buy")
+    assertThat((base + quote).map { it.groupId }.distinct()).containsExactly("fill-buy")
     // The order ID is the host's, so the legs join the order.
     assertThat((base + quote).map { it.orderId }.distinct())
         .containsExactly("ord-buy".toOrderId(btcSpot))
   }
 
   @Test
-  fun `a trade with a fee below zero is a rebate`() {
+  fun `a trade with a fee below zero is a maker's rebate on the fill, a trading fee above zero`() {
     val entry =
         BybitV5TransactionLogEntry(
             id = "tx-maker-rebate",
@@ -278,7 +280,7 @@ class BybitTransactionsTest {
 
     val tx = entry.single()
 
-    assertThat(tx.type).isEqualTo(TransactionType.REBATE)
+    assertThat(tx.type).isEqualTo(TransactionType.TRADING_FEE)
     assertThat(tx.amount).isEqualTo(AssetValue("USDT", bd("0.10")))
   }
 
@@ -392,7 +394,7 @@ class BybitTransactionsTest {
   }
 
   @Test
-  fun `a row with no ID has one made of what it says, and one with no time is at the epoch`() {
+  fun `a row with no ID has one made of what it says, and one with no time cannot be used`() {
     val row =
         BybitV5TransactionLogEntry(
             symbol = "BTCUSDT",
@@ -407,8 +409,11 @@ class BybitTransactionsTest {
     assertThat(row.copy(tradeId = "").single().id).isEqualTo("TRADE_BTCUSDT_1672128000000_ord-1")
     assertThat(row.copy(tradeId = "", orderId = "").single().id)
         .isEqualTo("TRADE_BTCUSDT_1672128000000_USDT")
-    assertThat(row.copy(transactionTime = "").single().effectiveAt)
-        .isEqualTo(Instant.fromEpochMilliseconds(0))
+    // A posting is never dated at the epoch for want of a time.
+    val undated =
+        runCatching { row.copy(transactionTime = "").single() }.exceptionOrNull()
+            as ExecutionHostException
+    assertThat(undated.error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     // What is blank is absent, and never an empty string.
     val bare = row.copy(tradeId = "", orderId = "", type = "").single()
     assertThat(Triple(bare.orderId, bare.fillId, bare.nativeType))

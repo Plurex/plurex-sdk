@@ -241,9 +241,6 @@ private const val NATIVE_BUFFER = 128
 private fun feedEnded(cause: Throwable? = null) =
     ExecutionHostException(ExecutionError(ErrorCodes.UNAVAILABLE, "The host's feed ended"), cause)
 
-private fun OrderState.isClosed(): Boolean =
-    this == OrderState.FILLED || this == OrderState.CANCELLED || this == OrderState.REJECTED
-
 /** Equal orders are equal whatever the scale of their decimals. */
 private fun Order.canonical(): Order =
     copy(
