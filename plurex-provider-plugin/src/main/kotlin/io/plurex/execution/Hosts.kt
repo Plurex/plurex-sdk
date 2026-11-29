@@ -1,0 +1,92 @@
+package io.plurex.execution
+
+data class GetOrderCapabilities(
+    val supportsByClientOrderId: Boolean,
+    val supportsByClientOrderIdForInstrument: Boolean,
+)
+
+data class GetOrdersCapabilities(
+    val supportsByIds: Boolean,
+    val supportsByClientOrderIds: Boolean,
+    val supportsByClientOrderIdsForInstrument: Boolean,
+)
+
+data class ListOpenOrdersCapabilities(
+    val global: CursorQueryCapability,
+    val byInstrument: CursorQueryCapability,
+)
+
+data class ListClosedOrdersCapabilities(
+    val global: CursorQueryCapability,
+    val byInstrument: CursorQueryCapability,
+    val globalBefore: CursorQueryCapability,
+    val byInstrumentBefore: CursorQueryCapability,
+    val globalAfter: CursorQueryCapability,
+    val byInstrumentAfter: CursorQueryCapability,
+)
+
+data class CancelOrderCapabilities(
+    val supportsByClientOrderId: Boolean,
+    val supportsByClientOrderIdForInstrument: Boolean,
+)
+
+data class CancelOrdersCapabilities(
+    val supportsByIds: Boolean,
+    val supportsByClientOrderIds: Boolean,
+    val supportsByClientOrderIdsForInstrument: Boolean,
+)
+
+data class CancelAllOrdersCapabilities(
+    val supportsGlobal: Boolean,
+    val supportsByInstrument: Boolean,
+)
+
+data class SubmitOrderCapabilities(val supportsClientOrderId: Boolean)
+
+data class ListFillsCapabilities(
+    val byOrderId: CursorQueryCapability,
+    val global: CursorQueryCapability,
+    val byInstrument: CursorQueryCapability,
+)
+
+/**
+ * Everything a host supports, one entry for each call. A call, or a variant of one, that the host
+ * does not support fails with [ErrorCodes.NOT_SUPPORTED]. Reading or cancelling one order by its ID
+ * is always supported.
+ */
+data class HostCapabilities(
+    val getOrder: GetOrderCapabilities,
+    val getOrders: GetOrdersCapabilities,
+    val listOpenOrders: ListOpenOrdersCapabilities,
+    val listClosedOrders: ListClosedOrdersCapabilities,
+    val listFills: ListFillsCapabilities,
+    val listTransactions: CursorQueryCapability,
+    val submitOrder: SubmitOrderCapabilities,
+    val cancelOrder: CancelOrderCapabilities,
+    val cancelOrders: CancelOrdersCapabilities,
+    val cancelAllOrders: CancelAllOrdersCapabilities,
+    val supportsGetMarketLeverage: Boolean,
+    val supportsSetMarketLeverage: Boolean,
+    val supportsGetMarketPositionMode: Boolean,
+    val supportsSetMarketPositionMode: Boolean,
+    val supportsSubscribeToOrders: Boolean,
+    val supportsSubscribeToTransactions: Boolean,
+    val supportedTransactionTypes: List<TransactionType>,
+)
+
+/** What a host is: an exchange, or a simulation of one. */
+sealed interface HostKind {
+  data object Exchange : HostKind
+
+  /** A paper host, which models the exchange whose host is [modelHostId]. */
+  data class Paper(val modelHostId: String) : HostKind
+}
+
+/** An execution host as it describes itself. */
+data class Host(
+    val id: String,
+    val kind: HostKind,
+    val capabilities: HostCapabilities,
+    val supportedInstrumentTypes: List<InstrumentType>,
+    val supportedCredentialTypes: List<CredentialType>,
+)

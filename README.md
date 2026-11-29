@@ -1,43 +1,64 @@
 # plurex-sdk
 
-A strict, unified API over cryptocurrency exchanges, as software you run yourself.
+A strict, unified trading API over exchanges and brokers, as a gateway you run yourself.
 
-Exchanges differ in the orders they accept, how an order is found again, what their streams report and which
-settings can be changed. Plurex does not hide those differences: every exchange declares what it supports, and
-a program reads that and branches on it. One integration then works against every exchange, with no code
-written for any one of them.
+Exchanges and brokers differ in the orders they accept, how an order is found again, what their streams report
+and which settings can be changed. Plurex does not hide those differences: each one declares what it supports,
+and a program reads that and branches on it. One integration then works against all of them, with no code
+written for any one.
+
+## How it fits together
+
+- **The gateway** is one process you run. A program connects to it over gRPC and trades through it, with your
+  own exchange keys, from your own address.
+- **An execution host** is a place orders are executed: an exchange or a broker. The gateway offers every
+  execution host through the same API, and each says what it supports.
+- **A provider plugin** adds an execution host to a gateway. It is a Kotlin jar that puts one exchange or broker
+  behind the interface every execution host has. Anyone can write one.
+- **The conformance suite** is what a provider plugin is held to. It runs against the plugin's exchange or
+  broker and shows that the host does what the unified API says and what the host itself declares.
+- **A client** is generated from the gRPC API, in any language gRPC supports. A program is written against the
+  API and nothing else.
 
 ## What is here
 
 Nothing is released yet.
 
+The gateway:
+
 | Part | What it is | State |
 |---|---|---|
-| [`plurex-api`](plurex-api) | the contract, as `.proto` files: the gRPC API a program is written against, from which a client is generated in any language | in draft |
-| `plurex-gateway` | the gateway: one container, with no store, that serves the API and talks to the exchanges. You run it, with your own exchange keys, from your own address | to come |
-| [`plurex-sdk-kotlin`](plurex-sdk-kotlin) | a Kotlin client of the gateway | a first version over the generated code: the calls, the account's credential on each, and each request checked against the contract's rules |
-| `plurex-provider-<exchange>` | a provider: one exchange's trading behind the API, as a Kotlin jar a gateway loads. Anyone can write one | to come |
-| `plurex-conformance` | the checks a provider runs against its exchange to show that it does what it declares | to come |
+| [`plurex-gateway-api`](plurex-gateway-api) | the gRPC API, as `.proto` files: what a program is written against, and what a client is generated from | in draft |
+| [`plurex-gateway`](plurex-gateway) | the gateway: one container, with no store, that serves the API over the execution hosts its provider plugins add | the conversion between the API and a plugin's model; the server to come |
+| [`plurex-gateway-client-kotlin`](plurex-gateway-client-kotlin) | a Kotlin client, thin over the code generated from the API | the calls, the account's credential on each, and each request checked against the API's rules |
+
+Provider plugins:
+
+| Part | What it is | State |
+|---|---|---|
+| [`plurex-provider-plugin`](plurex-provider-plugin) | what a provider plugin is written against: the API's calls as a Kotlin interface, `ExecutionHost`, with a model of its own | the interface and the model |
+| [`plurex-provider-conformance`](plurex-provider-conformance) | the conformance suite. Whoever runs it gives it a top of book, so that it can price an order to rest or to trade | the run, its report and the first eleven checks |
+| `plurex-provider-<provider>` | a provider plugin for one exchange or broker | to come |
+
+## What the gateway does and does not do
+
+- It places your orders with your own exchange keys, which pass through nobody else's server.
+- It carries no market data: a program that trades has its prices from somewhere already.
+- It makes no decision about an order. You choose the execution host, the account and every parameter.
+- Nobody but you can reach it, configure it, update it or switch it off.
+- It keeps no state and sends no telemetry.
 
 ## Building
 
 Gradle, on JDK 17.
 
 ```
-./gradlew build          # generate from the contract, lint, test, coverage
+./gradlew build          # generate from the API, lint, test, coverage
 ./gradlew ktfmtFormat    # format the Kotlin
-buf lint                 # lint the contract
+buf lint                 # lint the API
 ```
 
 Coverage is written to `<module>/build/reports/jacoco/test/`.
-
-## What the gateway does and does not do
-
-- It places your orders with your own exchange keys, which pass through nobody else's server. It carries no
-  market data: a program that trades has its prices from somewhere already.
-- Nobody but you can reach it, configure it, update it or switch it off.
-- It makes no decision about an order. You choose the exchange, the account and every parameter.
-- It keeps no state and sends no telemetry.
 
 ## Licence
 

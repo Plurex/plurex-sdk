@@ -1,4 +1,4 @@
-# plurex-api
+# plurex-gateway-api
 
 The contract, as `.proto` files under `src/main/proto`. It is the source of truth: a client in any language is
 generated from it, and the Kotlin in this repository is too.

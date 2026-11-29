@@ -1,0 +1,49 @@
+package io.plurex.execution
+
+/**
+ * Why a call was refused or failed. [code] is what a program acts on, one of [ErrorCodes];
+ * [message] is for a person and can change.
+ */
+data class ExecutionError(
+    val code: String,
+    val message: String,
+    /** The host's own code, when the host refused and gave one. */
+    val nativeCode: String? = null,
+    /** The host's own words, when the host refused and gave them. */
+    val nativeDescription: String? = null,
+    /** What is wrong, one entry per fault, on a code that names them. */
+    val issues: List<Issue> = emptyList(),
+) {
+  /** One fault. [path] is the field at fault, null when the fault is not in one field. */
+  data class Issue(val path: String?, val message: String)
+}
+
+/** A call that was refused or failed, with [error] saying why. */
+class ExecutionHostException(val error: ExecutionError, cause: Throwable? = null) :
+    Exception("${error.code}: ${error.message}", cause)
+
+/**
+ * The codes an [ExecutionError] carries, as the contract lists them in `errors.proto`. A code that
+ * is not here was added later: handle it as a failure with no known cause.
+ */
+object ErrorCodes {
+  const val INVALID_REQUEST = "INVALID_REQUEST"
+  const val VALIDATION_FAILED = "VALIDATION_FAILED"
+  const val INVALID_CREDENTIAL = "INVALID_CREDENTIAL"
+  const val NOT_SUPPORTED = "NOT_SUPPORTED"
+  const val CREDENTIAL_REJECTED = "CREDENTIAL_REJECTED"
+  const val ACCESS_DENIED = "ACCESS_DENIED"
+  const val ACCOUNT_SUSPENDED = "ACCOUNT_SUSPENDED"
+  const val NOT_FOUND = "NOT_FOUND"
+  const val ORDER_NOT_FOUND = "ORDER_NOT_FOUND"
+  const val DUPLICATE_CLIENT_ORDER_ID = "DUPLICATE_CLIENT_ORDER_ID"
+  const val ORDER_ALREADY_CLOSED = "ORDER_ALREADY_CLOSED"
+  const val INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS"
+  const val REJECTED = "REJECTED"
+  const val CANCEL_ALL_FAILED = "CANCEL_ALL_FAILED"
+  const val RATE_LIMITED = "RATE_LIMITED"
+  const val UNAVAILABLE = "UNAVAILABLE"
+  const val UPSTREAM_TIMEOUT = "UPSTREAM_TIMEOUT"
+  const val UPSTREAM_FAILURE = "UPSTREAM_FAILURE"
+  const val UNEXPECTED_ERROR = "UNEXPECTED_ERROR"
+}

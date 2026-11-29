@@ -15,7 +15,17 @@ dependencyResolutionManagement {
 plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }
 
 // The contract, as .proto files, and the code generated from it.
-include("plurex-api")
+include("plurex-gateway-api")
+
+// What a provider is written against: the contract's calls in Kotlin, as the interface ExecutionHost and its
+// model, and what a host is built with.
+include("plurex-provider-plugin")
+
+// The checks a provider's host is held to, written against ExecutionHost.
+include("plurex-provider-conformance")
+
+// The gateway: every host from every provider, served as the contract.
+include("plurex-gateway")
 
 // The Kotlin client of a gateway.
-include("plurex-sdk-kotlin")
+include("plurex-gateway-client-kotlin")
