@@ -570,6 +570,9 @@ data class BybitOrderInternal(
     val triggerBy: BybitV5TriggerBy? = null,
     val rejectReason: String? = null,
     val createType: String? = null,
+    val reduceOnly: Boolean? = null,
+    val timeInForce: String? = null,
+    val positionIdx: Int? = null,
 ) {
   fun toBybitV5Order(overrideCategory: BybitProductType? = null): BybitV5Order {
     val finalCategory =
@@ -606,6 +609,9 @@ data class BybitOrderInternal(
         triggerDirection = triggerDirection,
         triggerBy = triggerBy,
         createType = createType,
+        reduceOnly = reduceOnly,
+        timeInForce = timeInForce,
+        positionIdx = positionIdx,
     )
   }
 }

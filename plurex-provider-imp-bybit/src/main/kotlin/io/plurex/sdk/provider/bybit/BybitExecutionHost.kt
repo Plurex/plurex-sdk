@@ -8,6 +8,7 @@ import io.plurex.sdk.execution.ClosedOrdersQuery
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.CredentialType
 import io.plurex.sdk.execution.CursorQueryCapability
+import io.plurex.sdk.execution.CursorResultOrdering
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.ExecutionHostSource
@@ -42,23 +43,37 @@ import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
 import io.plurex.sdk.execution.Wallet
+import io.plurex.sdk.execution.requireCancelAllOrders
+import io.plurex.sdk.execution.requireCancelOrder
+import io.plurex.sdk.execution.requireCancelOrders
+import io.plurex.sdk.execution.requireGetOrder
+import io.plurex.sdk.execution.requireGetOrders
+import io.plurex.sdk.execution.requireListClosedOrders
+import io.plurex.sdk.execution.requireListFills
+import io.plurex.sdk.execution.requireListOpenOrders
+import io.plurex.sdk.execution.requireSubmitOrder
 import io.plurex.sdk.provider.bybit.client.BybitV5Client
 import io.plurex.sdk.provider.bybit.client.BybitV5ClientApi
 import io.plurex.sdk.provider.bybit.client.bybitError
 import io.plurex.sdk.provider.bybit.host.markets.BybitMarkets
+import io.plurex.sdk.provider.bybit.host.orders.BybitOrders
 import io.plurex.sdk.provider.bybit.host.portfolio.BybitPortfolio
 import java.math.BigDecimal
+import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Bybit as an execution host, over its V5 API. So far it serves the markets and an account's
- * portfolio; every other call is refused as not supported, and the description says so.
+ * Bybit as an execution host, over its V5 API. So far it serves the markets, an account's portfolio
+ * and its orders and fills; the settings, the transactions and the streams are refused as not
+ * supported, and the description says so.
  */
 class BybitExecutionHost(
     client: BybitV5ClientApi,
     private val markets: MarketCatalogue = MarketCatalogue(load = BybitMarkets(client)::load),
+    clock: Clock = Clock.System,
 ) : ExecutionHost {
   private val portfolio = BybitPortfolio(client)
+  private val orders = BybitOrders(client, markets, clock)
 
   override val host =
       Host(
@@ -91,29 +106,47 @@ class BybitExecutionHost(
   override suspend fun getMarketState(credential: Credential, instrument: Instrument): MarketState =
       portfolio.marketState(apiKey(credential), instrument)
 
-  override suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order =
-      notSupported("getOrder")
+  override suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order {
+    val account = apiKey(credential)
+    CAPABILITIES.requireGetOrder(order)
+    return this.orders.get(account, order)
+  }
 
-  override suspend fun getOrders(credential: Credential, orders: OrderIdentifiers): List<Order> =
-      notSupported("getOrders")
+  override suspend fun getOrders(credential: Credential, orders: OrderIdentifiers): List<Order> {
+    val account = apiKey(credential)
+    CAPABILITIES.requireGetOrders(orders)
+    return this.orders.getSeveral(account, orders)
+  }
 
   override suspend fun listOpenOrders(
       credential: Credential,
       scope: OrdersScope,
       cursor: String?,
-  ): Page<Order> = notSupported("listOpenOrders")
+  ): Page<Order> {
+    val account = apiKey(credential)
+    CAPABILITIES.requireListOpenOrders(scope)
+    return orders.listOpen(account, scope, cursor)
+  }
 
   override suspend fun listClosedOrders(
       credential: Credential,
       query: ClosedOrdersQuery,
       cursor: String?,
-  ): Page<Order> = notSupported("listClosedOrders")
+  ): Page<Order> {
+    val account = apiKey(credential)
+    CAPABILITIES.requireListClosedOrders(query)
+    return orders.listClosed(account, query, cursor)
+  }
 
   override suspend fun listFills(
       credential: Credential,
       query: FillsQuery,
       cursor: String?,
-  ): Page<Fill> = notSupported("listFills")
+  ): Page<Fill> {
+    val account = apiKey(credential)
+    CAPABILITIES.requireListFills(query)
+    return orders.listFills(account, query, cursor)
+  }
 
   override suspend fun listTransactions(
       credential: Credential,
@@ -130,19 +163,32 @@ class BybitExecutionHost(
       instrument: Instrument,
   ): PositionMode = notSupported("getMarketPositionMode")
 
-  override suspend fun submitOrder(credential: Credential, order: NewOrder): Order =
-      notSupported("submitOrder")
+  override suspend fun submitOrder(credential: Credential, order: NewOrder): Order {
+    val account = apiKey(credential)
+    CAPABILITIES.requireSubmitOrder(order)
+    return orders.submit(account, order)
+  }
 
-  override suspend fun cancelOrder(credential: Credential, order: OrderIdentifier): Unit =
-      notSupported("cancelOrder")
+  override suspend fun cancelOrder(credential: Credential, order: OrderIdentifier) {
+    val account = apiKey(credential)
+    CAPABILITIES.requireCancelOrder(order)
+    orders.cancel(account, order)
+  }
 
   override suspend fun cancelOrders(
       credential: Credential,
       orders: OrderIdentifiers,
-  ): List<CancelResult> = notSupported("cancelOrders")
+  ): List<CancelResult> {
+    val account = apiKey(credential)
+    CAPABILITIES.requireCancelOrders(orders)
+    return this.orders.cancelSeveral(account, orders)
+  }
 
-  override suspend fun cancelAllOrders(credential: Credential, scope: OrdersScope): Unit =
-      notSupported("cancelAllOrders")
+  override suspend fun cancelAllOrders(credential: Credential, scope: OrdersScope) {
+    val account = apiKey(credential)
+    CAPABILITIES.requireCancelAllOrders(scope)
+    orders.cancelAll(account, scope)
+  }
 
   override suspend fun setMarketLeverage(
       credential: Credential,
@@ -171,19 +217,48 @@ class BybitExecutionHost(
   private companion object {
     val NOT = CursorQueryCapability.NOT_SUPPORTED
 
-    /** Only what is implemented is declared: no order, fill, transaction, setting or stream. */
+    /** Bybit lists orders and fills newest first. */
+    val NEWEST_FIRST = CursorQueryCapability(true, CursorResultOrdering.REVERSE_CHRONOLOGICAL)
+
+    /**
+     * Only what is implemented is declared: orders and fills, and no transaction, setting or
+     * stream.
+     */
     val CAPABILITIES =
         HostCapabilities(
-            getOrder = GetOrderCapabilities(false, false),
-            getOrders = GetOrdersCapabilities(false, false, false),
-            listOpenOrders = ListOpenOrdersCapabilities(NOT, NOT),
-            listClosedOrders = ListClosedOrdersCapabilities(NOT, NOT, NOT, NOT, NOT, NOT),
-            listFills = ListFillsCapabilities(NOT, NOT, NOT),
+            getOrder =
+                GetOrderCapabilities(
+                    supportsByClientOrderId = true, supportsByClientOrderIdForInstrument = true),
+            getOrders =
+                GetOrdersCapabilities(
+                    supportsByIds = true,
+                    supportsByClientOrderIds = true,
+                    supportsByClientOrderIdsForInstrument = true),
+            listOpenOrders =
+                ListOpenOrdersCapabilities(global = NEWEST_FIRST, byInstrument = NEWEST_FIRST),
+            listClosedOrders =
+                ListClosedOrdersCapabilities(
+                    global = NEWEST_FIRST,
+                    byInstrument = NEWEST_FIRST,
+                    globalBefore = NEWEST_FIRST,
+                    byInstrumentBefore = NEWEST_FIRST,
+                    globalAfter = NEWEST_FIRST,
+                    byInstrumentAfter = NEWEST_FIRST),
+            listFills =
+                ListFillsCapabilities(
+                    byOrderId = NEWEST_FIRST, global = NEWEST_FIRST, byInstrument = NEWEST_FIRST),
             listTransactions = NOT,
-            submitOrder = SubmitOrderCapabilities(supportsClientOrderId = false),
-            cancelOrder = CancelOrderCapabilities(false, false),
-            cancelOrders = CancelOrdersCapabilities(false, false, false),
-            cancelAllOrders = CancelAllOrdersCapabilities(false, false),
+            submitOrder = SubmitOrderCapabilities(supportsClientOrderId = true),
+            cancelOrder =
+                CancelOrderCapabilities(
+                    supportsByClientOrderId = true, supportsByClientOrderIdForInstrument = true),
+            cancelOrders =
+                CancelOrdersCapabilities(
+                    supportsByIds = true,
+                    supportsByClientOrderIds = true,
+                    supportsByClientOrderIdsForInstrument = true),
+            cancelAllOrders =
+                CancelAllOrdersCapabilities(supportsGlobal = true, supportsByInstrument = true),
             supportsGetMarketLeverage = false,
             supportsSetMarketLeverage = false,
             supportsGetMarketPositionMode = false,

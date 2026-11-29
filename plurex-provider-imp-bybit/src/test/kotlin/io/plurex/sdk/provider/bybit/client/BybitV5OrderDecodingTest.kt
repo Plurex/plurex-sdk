@@ -46,6 +46,26 @@ class BybitV5OrderDecodingTest {
   }
 
   @Test
+  fun `the options an order was placed with survive the copy to the query DTO, and are absent when Bybit sends none`() {
+    val placed =
+        json
+            .decodeFromString<BybitOrderInternal>(
+                payload.replace(
+                    "\"orderId\"",
+                    "\"reduceOnly\":true,\"timeInForce\":\"PostOnly\",\"positionIdx\":2,\"orderId\""))
+            .toBybitV5Order(BybitProductType.linear)
+    val bare =
+        json.decodeFromString<BybitOrderInternal>(payload).toBybitV5Order(BybitProductType.spot)
+
+    assertThat(placed.reduceOnly).isEqualTo(true)
+    assertThat(placed.timeInForce).isEqualTo("PostOnly")
+    assertThat(placed.positionIdx).isEqualTo(2)
+    assertThat(bare.reduceOnly).isEqualTo(null)
+    assertThat(bare.timeInForce).isEqualTo(null)
+    assertThat(bare.positionIdx).isEqualTo(null)
+  }
+
+  @Test
   fun `an empty liqPrice decodes to none`() {
     val position =
         json.decodeFromString<BybitV5Position>(

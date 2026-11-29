@@ -5,7 +5,6 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
-import assertk.assertions.isNotEmpty
 import assertk.assertions.isNull
 import io.plurex.sdk.conformance.CheckContext
 import io.plurex.sdk.conformance.CheckResult
@@ -14,17 +13,27 @@ import io.plurex.sdk.conformance.Conformance
 import io.plurex.sdk.conformance.ConformanceConfig
 import io.plurex.sdk.conformance.TopOfBook
 import io.plurex.sdk.conformance.listEvery
-import io.plurex.sdk.execution.ClosedOrdersQuery
+import io.plurex.sdk.execution.CancelAllOrdersCapabilities
+import io.plurex.sdk.execution.CancelOrderCapabilities
+import io.plurex.sdk.execution.CancelOrdersCapabilities
+import io.plurex.sdk.execution.CancelResult
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.CredentialType
 import io.plurex.sdk.execution.CursorQueryCapability
+import io.plurex.sdk.execution.CursorResultOrdering
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.FillsQuery
+import io.plurex.sdk.execution.GetOrderCapabilities
+import io.plurex.sdk.execution.GetOrdersCapabilities
+import io.plurex.sdk.execution.HostCapabilities
 import io.plurex.sdk.execution.HostKind
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.LimitOrderTif
+import io.plurex.sdk.execution.ListClosedOrdersCapabilities
+import io.plurex.sdk.execution.ListFillsCapabilities
+import io.plurex.sdk.execution.ListOpenOrdersCapabilities
 import io.plurex.sdk.execution.MarketCatalogue
 import io.plurex.sdk.execution.MarketLeverageSetting
 import io.plurex.sdk.execution.MarketState
@@ -33,11 +42,14 @@ import io.plurex.sdk.execution.NewOrder
 import io.plurex.sdk.execution.OrderIdentifier
 import io.plurex.sdk.execution.OrderIdentifiers
 import io.plurex.sdk.execution.OrderSide
+import io.plurex.sdk.execution.OrderState
 import io.plurex.sdk.execution.OrdersScope
 import io.plurex.sdk.execution.PositionMode
+import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.provider.bybit.client.*
 import io.plurex.sdk.provider.bybit.host.markets.BybitMarkets
 import java.math.BigDecimal
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
@@ -47,60 +59,20 @@ class BybitExecutionHostTest {
   private val btcPerp = Instrument.Perp("BTC", "USDT")
   private val btcUsdcPerp = Instrument.Perp("BTC", "USDC")
   private val btcPerpInv = Instrument.PerpInv("BTC", "USD")
+  private val byId = OrderIdentifier.ById("BTC-USDT-SPOT::999")
+  private val limit =
+      NewOrder.Limit(
+          size = BigDecimal("0.001"),
+          price = BigDecimal("60000"),
+          timeInForce = LimitOrderTif.GTC,
+          postOnly = false)
+  private val order =
+      NewOrder(instrument = btcSpot, side = OrderSide.BUY, reduceOnly = false, type = limit)
 
   /** A small Bybit: four markets, a cross margined account, a hedged long in the USDT perp. */
   private val client =
       FakeBybitV5Client().apply {
-        val perp =
-            BybitInstrument(
-                symbol = "BTCUSDT",
-                baseCoin = "BTC",
-                quoteCoin = "USDT",
-                settleCoin = "USDT",
-                status = BybitV5InstrumentStatus.Trading,
-                contractType = BybitContractType.LinearPerpetual,
-                lotSizeFilter =
-                    BybitSizeFilter(
-                        qtyStep = BigDecimal("0.001"),
-                        minOrderQty = BigDecimal("0.001"),
-                        minNotionalValue = BigDecimal("5")),
-                priceFilter = BybitPriceFilter(tickSize = BigDecimal("0.1")),
-                leverageFilter =
-                    BybitV5LeverageFilter(
-                        minLeverage = BigDecimal("1"),
-                        maxLeverage = BigDecimal("100"),
-                        leverageStep = BigDecimal("0.01")))
-        instruments =
-            mapOf(
-                BybitProductType.spot to
-                    listOf(
-                        BybitInstrument(
-                            symbol = "BTCUSDT",
-                            baseCoin = "BTC",
-                            quoteCoin = "USDT",
-                            status = BybitV5InstrumentStatus.Trading,
-                            lotSizeFilter =
-                                BybitSizeFilter(
-                                    basePrecision = BigDecimal("0.000001"),
-                                    quotePrecision = BigDecimal("0.0000001"),
-                                    minOrderQty = BigDecimal("0.000011"),
-                                    minOrderAmt = BigDecimal("5")),
-                            priceFilter = BybitPriceFilter(BigDecimal("0.1")))),
-                BybitProductType.linear to
-                    listOf(
-                        perp,
-                        perp.copy(symbol = "BTCPERP", quoteCoin = "USDC", settleCoin = "USDC")),
-                BybitProductType.inverse to
-                    listOf(
-                        perp.copy(
-                            symbol = "BTCUSD",
-                            quoteCoin = "USD",
-                            settleCoin = "BTC",
-                            contractType = BybitContractType.InversePerpetual)))
-        symbols =
-            mapOf(
-                BybitProductType.linear to mapOf("BTCUSDT" to btcPerp, "BTCPERP" to btcUsdcPerp),
-                BybitProductType.inverse to mapOf("BTCUSD" to btcPerpInv))
+        withMarkets()
         accountInfo = { accountInfoFixture("REGULAR_MARGIN") }
         walletBalances = {
           listOf(unifiedWalletFixture(totalInitialMargin = "12.5", totalMaintenanceMargin = "1.25"))
@@ -137,9 +109,10 @@ class BybitExecutionHostTest {
           ?.code
 
   @Test
-  fun `the host says what it is and declares nothing it does not do yet`() {
+  fun `the host says what it is, and declares its orders and fills and nothing it does not do yet`() {
     val host = testObj.host
     val not = CursorQueryCapability.NOT_SUPPORTED
+    val newestFirst = CursorQueryCapability(true, CursorResultOrdering.REVERSE_CHRONOLOGICAL)
 
     assertThat(host.id).isEqualTo(BYBIT_ID)
     assertThat(host.kind).isEqualTo(HostKind.Exchange)
@@ -149,49 +122,34 @@ class BybitExecutionHostTest {
     // Every instrument type the host lists is one the conversion to Bybit takes.
     host.supportedInstrumentTypes.forEach { it.toBybitProductType() }
 
-    val capabilities = host.capabilities
-    assertThat(
-            listOf(
-                    capabilities.getOrder.supportsByClientOrderId,
-                    capabilities.getOrder.supportsByClientOrderIdForInstrument,
-                    capabilities.getOrders.supportsByIds,
-                    capabilities.getOrders.supportsByClientOrderIds,
-                    capabilities.getOrders.supportsByClientOrderIdsForInstrument,
-                    capabilities.submitOrder.supportsClientOrderId,
-                    capabilities.cancelOrder.supportsByClientOrderId,
-                    capabilities.cancelOrder.supportsByClientOrderIdForInstrument,
-                    capabilities.cancelOrders.supportsByIds,
-                    capabilities.cancelOrders.supportsByClientOrderIds,
-                    capabilities.cancelOrders.supportsByClientOrderIdsForInstrument,
-                    capabilities.cancelAllOrders.supportsGlobal,
-                    capabilities.cancelAllOrders.supportsByInstrument,
-                    capabilities.supportsGetMarketLeverage,
-                    capabilities.supportsSetMarketLeverage,
-                    capabilities.supportsGetMarketPositionMode,
-                    capabilities.supportsSetMarketPositionMode,
-                    capabilities.supportsSubscribeToOrders,
-                    capabilities.supportsSubscribeToTransactions,
-                )
-                .distinct())
-        .containsExactly(false)
-    assertThat(
-            listOf(
-                    capabilities.listOpenOrders.global,
-                    capabilities.listOpenOrders.byInstrument,
-                    capabilities.listClosedOrders.global,
-                    capabilities.listClosedOrders.byInstrument,
-                    capabilities.listClosedOrders.globalBefore,
-                    capabilities.listClosedOrders.byInstrumentBefore,
-                    capabilities.listClosedOrders.globalAfter,
-                    capabilities.listClosedOrders.byInstrumentAfter,
-                    capabilities.listFills.byOrderId,
-                    capabilities.listFills.global,
-                    capabilities.listFills.byInstrument,
-                    capabilities.listTransactions,
-                )
-                .distinct())
-        .containsExactly(not)
-    assertThat(capabilities.supportedTransactionTypes).isEmpty()
+    assertThat(host.capabilities)
+        .isEqualTo(
+            HostCapabilities(
+                getOrder = GetOrderCapabilities(true, true),
+                getOrders = GetOrdersCapabilities(true, true, true),
+                listOpenOrders = ListOpenOrdersCapabilities(newestFirst, newestFirst),
+                listClosedOrders =
+                    ListClosedOrdersCapabilities(
+                        newestFirst,
+                        newestFirst,
+                        newestFirst,
+                        newestFirst,
+                        newestFirst,
+                        newestFirst),
+                listFills = ListFillsCapabilities(newestFirst, newestFirst, newestFirst),
+                listTransactions = not,
+                submitOrder = SubmitOrderCapabilities(supportsClientOrderId = true),
+                cancelOrder = CancelOrderCapabilities(true, true),
+                cancelOrders = CancelOrdersCapabilities(true, true, true),
+                cancelAllOrders = CancelAllOrdersCapabilities(true, true),
+                supportsGetMarketLeverage = false,
+                supportsSetMarketLeverage = false,
+                supportsGetMarketPositionMode = false,
+                supportsSetMarketPositionMode = false,
+                supportsSubscribeToOrders = false,
+                supportsSubscribeToTransactions = false,
+                supportedTransactionTypes = emptyList(),
+            ))
   }
 
   @Test
@@ -266,6 +224,15 @@ class BybitExecutionHostTest {
               { testObj.listMarginStates(credential) },
               { testObj.getMarketState(credential, btcPerp) },
               { testObj.getMarketState(credential, btcSpot) },
+              { testObj.getOrder(credential, byId) },
+              { testObj.getOrders(credential, OrderIdentifiers.ByIds(listOf(byId.orderId))) },
+              { testObj.listOpenOrders(credential) },
+              { testObj.listClosedOrders(credential) },
+              { testObj.listFills(credential) },
+              { testObj.submitOrder(credential, order) },
+              { testObj.cancelOrder(credential, byId) },
+              { testObj.cancelOrders(credential, OrderIdentifiers.ByIds(listOf(byId.orderId))) },
+              { testObj.cancelAllOrders(credential) },
           )
       for (call in calls) assertThat(codeOf(call)).isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
     }
@@ -284,32 +251,11 @@ class BybitExecutionHostTest {
 
   @Test
   fun `every call that is not implemented yet is refused as not supported`() {
-    val byId = OrderIdentifier.ById("1")
-    val order =
-        NewOrder(
-            instrument = btcSpot,
-            side = OrderSide.BUY,
-            reduceOnly = false,
-            type =
-                NewOrder.Limit(
-                    size = BigDecimal.ONE,
-                    price = BigDecimal("60000"),
-                    timeInForce = LimitOrderTif.GTC,
-                    postOnly = false))
     val calls =
         listOf<suspend () -> Any?>(
-            { testObj.getOrder(account, byId) },
-            { testObj.getOrders(account, OrderIdentifiers.ByIds(listOf("1"))) },
-            { testObj.listOpenOrders(account) },
-            { testObj.listClosedOrders(account, ClosedOrdersQuery(OrdersScope.Global)) },
-            { testObj.listFills(account, FillsQuery.Global) },
             { testObj.listTransactions(account) },
             { testObj.getMarketLeverage(account, btcPerp) },
             { testObj.getMarketPositionMode(account, btcPerp) },
-            { testObj.submitOrder(account, order) },
-            { testObj.cancelOrder(account, byId) },
-            { testObj.cancelOrders(account, OrderIdentifiers.ByIds(listOf("1"))) },
-            { testObj.cancelAllOrders(account) },
             { testObj.setMarketLeverage(account, btcPerp, BigDecimal.TEN) },
             { testObj.setMarketPositionMode(account, btcPerp, PositionMode.HEDGING) },
             { testObj.subscribeToOrders(account) },
@@ -321,7 +267,47 @@ class BybitExecutionHostTest {
   }
 
   @Test
-  fun `the host passes the conformance suite's description and portfolio checks`() {
+  fun `an order is submitted, read, listed and cancelled through the host`() {
+    runBlocking {
+      val accepted = testObj.submitOrder(account, order.copy(clientOrderId = "mine"))
+
+      assertThat(accepted.id).isEqualTo("BTC-USDT-SPOT::1")
+      assertThat(accepted.state).isEqualTo(OrderState.PENDING)
+      val read = testObj.getOrder(account, OrderIdentifier.ByClientOrderId("mine"))
+      assertThat(read.id).isEqualTo(accepted.id)
+      assertThat(read.state).isEqualTo(OrderState.LIVE)
+      assertThat(testObj.getOrders(account, OrderIdentifiers.ByIds(listOf(accepted.id, "1"))))
+          .containsExactly(read)
+      assertThat(testObj.listOpenOrders(account).items).containsExactly(read)
+      assertThat(testObj.listOpenOrders(account, OrdersScope.ByInstrument(btcPerp)).items).isEmpty()
+
+      assertThat(testObj.cancelOrders(account, OrderIdentifiers.ByIds(listOf(accepted.id))))
+          .containsExactly(CancelResult.Accepted(accepted.id))
+      testObj.cancelAllOrders(account)
+
+      assertThat(testObj.listOpenOrders(account).items).isEmpty()
+      val closed = testObj.listClosedOrders(account).items.single()
+      assertThat(closed.id).isEqualTo(accepted.id)
+      assertThat(closed.state).isEqualTo(OrderState.CANCELLED)
+      assertThat(testObj.listFills(account, FillsQuery.ByOrderId(accepted.id)).items).isEmpty()
+    }
+    assertThat(codeOf { testObj.cancelOrder(account, OrderIdentifier.ById("BTC-USDT-SPOT::1")) })
+        .isEqualTo(ErrorCodes.ORDER_ALREADY_CLOSED)
+    assertThat(codeOf { testObj.getOrder(account, byId) }).isEqualTo(ErrorCodes.ORDER_NOT_FOUND)
+  }
+
+  @Test
+  fun `an order off its market's rules is refused before Bybit is called`() {
+    val offIncrement = order.copy(type = limit.copy(size = BigDecimal("0.0010005")))
+
+    assertThat(codeOf { testObj.submitOrder(account, offIncrement) })
+        .isEqualTo(ErrorCodes.VALIDATION_FAILED)
+    assertThat(client.placed).isEmpty()
+  }
+
+  @Test
+  fun `the host passes the conformance suite, and leaves no order working`() {
+    client.accountKey = account.key
     runBlocking {
       val markets =
           testObj
@@ -336,20 +322,30 @@ class BybitExecutionHostTest {
               host = testObj,
               credential = account,
               topOfBook = { TopOfBook(BigDecimal("60000"), BigDecimal("60001")) },
-              config = ConformanceConfig(markets = markets),
+              config =
+                  ConformanceConfig(
+                      markets = markets,
+                      badCredential = Credential.ApiKey(BYBIT_ID, "nobody", "nothing"),
+                      missingOrderId = "BTC-USDT-SPOT::999",
+                      patience = 300.milliseconds,
+                  ),
               markets = markets,
           )
-      val checks =
-          Conformance.checks(markets).filter {
-            it.scope == CheckScope.DESCRIPTION || it.scope == CheckScope.PORTFOLIO
-          }
-      assertThat(checks).isNotEmpty()
+      val checks = Conformance.checks(markets)
 
       for (check in checks) {
         assertThat(check.run(context), name = check.name).isInstanceOf(CheckResult.Passed::class)
+        check.rollback(context)
       }
-      // Six checks that take no market, and the account's state in each of the three markets.
-      assertThat(checks.size).isEqualTo(9)
+      assertThat(checks.map { it.scope }.toSet()).isEqualTo(CheckScope.entries.toSet())
+      // Six checks that take no market, three in each of the three markets, and the last two.
+      assertThat(checks.size).isEqualTo(17)
+      // An order rested and was cancelled in each market, and no other was ever accepted.
+      assertThat(client.orders.map { it.orderStatus })
+          .containsExactly(
+              BybitV5OrderStatus.Cancelled,
+              BybitV5OrderStatus.Cancelled,
+              BybitV5OrderStatus.Cancelled)
     }
   }
 }

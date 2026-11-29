@@ -1,12 +1,16 @@
 package io.plurex.sdk.provider.bybit
 
 import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.provider.bybit.client.*
+import java.math.BigDecimal
 
 /**
- * Bybit's client with no Bybit behind it: it answers the reads the markets and the portfolio make
- * with what a test sets, counts the calls it gets, and has no answer for anything else.
+ * Bybit's client with no Bybit behind it. It answers the reads the markets and the portfolio make
+ * with what a test sets, and holds orders as a small Bybit would: an order placed is held, found,
+ * listed and cancelled, and an order it does not hold, or holds closed, is refused with the code
+ * Bybit refuses it with. It counts the calls it gets, and has no answer for anything else.
  */
 class FakeBybitV5Client : BybitV5ClientApi {
   var instruments: Map<BybitProductType, List<BybitInstrument>> = emptyMap()
@@ -14,6 +18,9 @@ class FakeBybitV5Client : BybitV5ClientApi {
   /** The cached symbols of each category, and what a reload of them gives. */
   var symbols: Map<BybitProductType, Map<String, Instrument>> = emptyMap()
   var refreshedSymbols: Map<BybitProductType, Map<String, Instrument>>? = null
+
+  /** What Bybit still describes of the markets it no longer lists. */
+  var delisted: Map<Pair<BybitProductType, String>, Instrument> = emptyMap()
 
   var accountInfo: () -> BybitV5AccountInfo = { error("No account info was set") }
   var walletBalances: () -> List<BybitV5WalletBalance> = { emptyList() }
@@ -23,9 +30,46 @@ class FakeBybitV5Client : BybitV5ClientApi {
         emptyList()
       }
 
+  /** The key of the one account there is; any other is rejected. Null takes every key. */
+  var accountKey: String? = null
+
+  /** The orders held, each under the category it is listed in. A test may put orders here. */
+  val orders = mutableListOf<BybitV5Order>()
+
+  /** The executions held, by category. */
+  var executions: Map<BybitProductType, List<BybitV5Execution>> = emptyMap()
+
+  /** The most open orders a page holds. */
+  var openOrderPageSize = 50
+
+  /** The time an order placed here is created at. */
+  var now: () -> Long = System::currentTimeMillis
+
+  /** Called with each order call's name and request before it is answered, to fail it. */
+  var before: (call: String, request: Any?) -> Unit = { _, _ -> }
+
   /** Every call made, by name. */
   val calls = mutableListOf<String>()
   val refreshes = mutableListOf<BybitProductType>()
+
+  /** What was asked of each order command, whether or not it was then refused. */
+  val placed = mutableListOf<BybitV5NewOrder>()
+  val cancels = mutableListOf<BybitV5CancelOrder>()
+  val batchCancels = mutableListOf<BybitV5BatchCancelOrderRequest>()
+  val cancelAlls = mutableListOf<BybitV5CancelAllOrders>()
+
+  /** The windows the histories were asked for, as category, start and end. */
+  val historyWindows = mutableListOf<Triple<BybitProductType, Long?, Long?>>()
+
+  /** The orders held that are still working. */
+  fun working(): List<BybitV5Order> = orders.filter { it.isOpen() }
+
+  private fun called(call: String, credentials: Credential.ApiKey, request: Any? = null) {
+    calls += call
+    if (accountKey != null && credentials.key != accountKey)
+        throw bybitRetCodeError(10003, "API key is invalid.")!!
+    before(call, request)
+  }
 
   override suspend fun getInstruments(category: BybitProductType): List<BybitInstrument> {
     calls += "getInstruments"
@@ -47,11 +91,11 @@ class FakeBybitV5Client : BybitV5ClientApi {
 
   override suspend fun delistedInstrument(category: BybitProductType, symbol: String): Instrument? {
     calls += "delistedInstrument"
-    return null
+    return delisted[category to symbol]
   }
 
   override suspend fun getAccountInfo(credentials: Credential.ApiKey): BybitV5AccountInfo {
-    calls += "getAccountInfo"
+    called("getAccountInfo", credentials)
     return accountInfo()
   }
 
@@ -59,7 +103,7 @@ class FakeBybitV5Client : BybitV5ClientApi {
       credentials: Credential.ApiKey,
       accountType: BybitV5AccountType,
   ): List<BybitV5WalletBalance> {
-    calls += "getWalletBalances"
+    called("getWalletBalances", credentials)
     check(accountType == BybitV5AccountType.UNIFIED) { "Only the unified account is read" }
     return walletBalances()
   }
@@ -72,37 +116,138 @@ class FakeBybitV5Client : BybitV5ClientApi {
       settleCoin: String?,
       limit: Int,
   ): List<BybitV5Position> {
-    calls += "getPositions"
+    called("getPositions", credentials)
     return positions(category, symbol, settleCoin)
   }
 
-  private fun unused(call: String): Nothing = error("$call is not faked")
+  /** An order rests when it is a limit order or waits on a trigger; a market order fills. */
+  override suspend fun placeOrder(
+      credentials: Credential.ApiKey,
+      order: BybitV5NewOrder,
+  ): BybitV5OrderResponse {
+    placed += order
+    called("placeOrder", credentials, order)
+    val held =
+        BybitV5Order(
+            category = order.category,
+            marketUnit = order.marketUnit?.name,
+            orderLinkId = order.orderLinkId.orEmpty(),
+            createdTime = now().toString(),
+            orderStatus =
+                when {
+                  order.triggerPrice != null -> BybitV5OrderStatus.Untriggered
+                  order.orderType == BybitV5OrderType.Market -> BybitV5OrderStatus.Filled
+                  else -> BybitV5OrderStatus.New
+                },
+            orderId = "${orders.size + 1}",
+            symbol = order.symbol,
+            qty = order.qty,
+            side = order.side,
+            price = order.price,
+            cumExecQty = BigDecimal.ZERO,
+            orderType = order.orderType,
+            triggerPrice = order.triggerPrice,
+            triggerDirection = order.triggerDirection,
+            triggerBy = order.triggerBy,
+            createType = "CreateByUser".takeIf { order.category != BybitProductType.spot },
+            reduceOnly = order.reduce_only ?: false,
+            timeInForce = order.timeInForce?.name,
+            positionIdx = order.positionIdx ?: 0,
+        )
+    orders += held
+    return BybitV5OrderResponse(held.orderId, held.orderLinkId)
+  }
 
-  override suspend fun setPositionMode(credentials: Credential.ApiKey, set: PositionModeSet) =
-      unused("setPositionMode")
+  /** As Bybit answers a cancel of an order it does not hold, and of one it holds closed. */
+  private fun noSuchOrder(category: BybitProductType): ExecutionHostException =
+      if (category == BybitProductType.spot) bybitRetCodeError(170213, "Order does not exist.")!!
+      else bybitRetCodeError(110001, "order not exists or too late to cancel")!!
 
-  override suspend fun setLeverage(credentials: Credential.ApiKey, set: BybitLeverageSet) =
-      unused("setLeverage")
+  private fun cancelHeld(
+      category: BybitProductType,
+      symbol: String,
+      orderId: String?,
+      orderLinkId: String?,
+  ): ExecutionHostException? {
+    val at =
+        orders.indexOfFirst {
+          it.category == category &&
+              it.symbol == symbol &&
+              (if (orderId != null) it.orderId == orderId else it.orderLinkId == orderLinkId) &&
+              it.isOpen()
+        }
+    if (at < 0) return noSuchOrder(category)
+    orders[at] = orders[at].copy(orderStatus = BybitV5OrderStatus.Cancelled)
+    return null
+  }
 
-  override suspend fun getApiKeyInformation(credentials: Credential.ApiKey) =
-      unused("getApiKeyInformation")
-
-  override suspend fun placeOrder(credentials: Credential.ApiKey, order: BybitV5NewOrder) =
-      unused("placeOrder")
-
-  override suspend fun cancelOrder(credentials: Credential.ApiKey, cancel: BybitV5CancelOrder) =
-      unused("cancelOrder")
+  override suspend fun cancelOrder(credentials: Credential.ApiKey, cancel: BybitV5CancelOrder) {
+    cancels += cancel
+    called("cancelOrder", credentials, cancel)
+    cancelHeld(cancel.category, cancel.symbol, cancel.orderId, cancel.orderLinkId)?.let { throw it }
+  }
 
   override suspend fun cancelBatchOrders(
       credentials: Credential.ApiKey,
       request: BybitV5BatchCancelOrderRequest,
-  ) = unused("cancelBatchOrders")
+  ): BybitV5BatchCancelResult {
+    batchCancels += request
+    called("cancelBatchOrders", credentials, request)
+    val refusals =
+        request.request.map { cancelHeld(request.category, it.symbol, it.orderId, it.orderLinkId) }
+    return BybitV5BatchCancelResult(
+        list =
+            request.request.map {
+              BybitV5BatchCancelResultItem(request.category, it.symbol, it.orderId, it.orderLinkId)
+            },
+        extInfo =
+            refusals.map { refusal ->
+              BybitV5BatchRetExtInfoItem(
+                  code = refusal?.error?.nativeCode?.toInt() ?: 0,
+                  msg = refusal?.error?.nativeDescription ?: "OK")
+            })
+  }
 
   override suspend fun cancelAllOrders(
       credentials: Credential.ApiKey,
       cancelAll: BybitV5CancelAllOrders,
-  ) = unused("cancelAllOrders")
+  ) {
+    cancelAlls += cancelAll
+    called("cancelAllOrders", credentials, cancelAll)
+    val stops = cancelAll.orderFilter == BybitV5OrderFilter.StopOrder
+    orders.replaceAll {
+      val inScope =
+          it.category == cancelAll.category &&
+              (cancelAll.symbol == null || it.symbol == cancelAll.symbol) &&
+              (cancelAll.settleCoin == null || it.settlesIn(cancelAll.settleCoin)) &&
+              (cancelAll.category != BybitProductType.spot ||
+                  cancelAll.orderFilter != BybitV5OrderFilter.tpslOrder &&
+                      (it.triggerPrice != null) == stops)
+      if (inScope && it.isOpen()) it.copy(orderStatus = BybitV5OrderStatus.Cancelled) else it
+    }
+  }
 
+  /**
+   * The orders [category] is asked for. A lookup by the caller's ID in either category of
+   * derivatives is answered with the orders of both, whatever symbol is asked for, as Bybit does.
+   */
+  private fun held(
+      category: BybitProductType,
+      symbol: String?,
+      orderId: String?,
+      orderLinkId: String?,
+  ): List<BybitV5Order> =
+      if (orderLinkId != null && category != BybitProductType.spot)
+          orders.filter { it.category != BybitProductType.spot && it.orderLinkId == orderLinkId }
+      else
+          orders.filter {
+            it.category == category &&
+                (symbol == null || it.symbol == symbol) &&
+                (orderId == null || it.orderId == orderId) &&
+                (orderLinkId == null || it.orderLinkId == orderLinkId)
+          }
+
+  /** The working orders only: one that has closed is in the history. */
   override suspend fun getOrders(
       credentials: Credential.ApiKey,
       category: BybitProductType,
@@ -113,7 +258,10 @@ class FakeBybitV5Client : BybitV5ClientApi {
       orderLinkId: String?,
       orderFilter: BybitV5OrderFilter?,
       limit: Int,
-  ) = unused("getOrders")
+  ): List<BybitV5Order> {
+    called("getOrders", credentials, category)
+    return held(category, symbol, orderId, orderLinkId).filter { it.isOpen() }.take(limit)
+  }
 
   override suspend fun getOrdersPage(
       credentials: Credential.ApiKey,
@@ -123,8 +271,20 @@ class FakeBybitV5Client : BybitV5ClientApi {
       settleCoin: String?,
       cursor: String?,
       limit: Int,
-  ) = unused("getOrdersPage")
+  ): BybitListResult<BybitV5Order> {
+    called("getOrdersPage", credentials, category)
+    val open =
+        held(category, symbol, null, null)
+            .filter { it.isOpen() && (settleCoin == null || it.settlesIn(settleCoin)) }
+            .sortedByDescending { it.createdTime.toLong() }
+    val from = cursor?.toInt() ?: 0
+    val size = minOf(limit, openOrderPageSize)
+    val page = open.drop(from).take(size)
+    // Bybit gives a cursor with every page that has an order, and a blank one with a page of none.
+    return BybitListResult(page, if (page.isEmpty()) "" else "${from + page.size}")
+  }
 
+  /** Every order held, working or not, newest created first, within the times asked for. */
   override suspend fun getOrdersHistory(
       credentials: Credential.ApiKey,
       category: BybitProductType,
@@ -138,8 +298,21 @@ class FakeBybitV5Client : BybitV5ClientApi {
       cursor: String?,
       startTime: Long?,
       endTime: Long?,
-  ) = unused("getOrdersHistory")
+  ): BybitCategoryListResult<BybitV5Order> {
+    called("getOrdersHistory", credentials, category)
+    if (startTime != null || endTime != null) historyWindows += Triple(category, startTime, endTime)
+    val history =
+        held(category, symbol, orderId, orderLinkId)
+            .filter {
+              val created = it.createdTime.toLong()
+              (startTime == null || created >= startTime) && (endTime == null || created <= endTime)
+            }
+            .sortedByDescending { it.createdTime.toLong() }
+            .take(limit)
+    return BybitCategoryListResult(category, history)
+  }
 
+  /** Newest first, a page at a time by a cursor that counts what came before. */
   override suspend fun getExecutions(
       credentials: Credential.ApiKey,
       category: BybitProductType,
@@ -153,7 +326,38 @@ class FakeBybitV5Client : BybitV5ClientApi {
       execType: String?,
       limit: Int,
       cursor: String?,
-  ) = unused("getExecutions")
+  ): BybitCategoryListResult<BybitV5Execution> {
+    called("getExecutions", credentials, category)
+    check(execType == "Trade") { "Only trades are fills" }
+    if (startTime != null || endTime != null) historyWindows += Triple(category, startTime, endTime)
+    val from = cursor?.toInt() ?: 0
+    val page =
+        executions[category]
+            .orEmpty()
+            .filter {
+              val at = it.execTime.toLong()
+              (symbol == null || it.symbol == symbol) &&
+                  (orderId == null || it.orderId == orderId) &&
+                  (startTime == null || at >= startTime) &&
+                  (endTime == null || at <= endTime)
+            }
+            .sortedByDescending { it.execTime.toLong() }
+            .drop(from)
+            .take(limit)
+    return BybitCategoryListResult(
+        category, page, "${from + page.size}".takeIf { page.isNotEmpty() })
+  }
+
+  private fun unused(call: String): Nothing = error("$call is not faked")
+
+  override suspend fun setPositionMode(credentials: Credential.ApiKey, set: PositionModeSet) =
+      unused("setPositionMode")
+
+  override suspend fun setLeverage(credentials: Credential.ApiKey, set: BybitLeverageSet) =
+      unused("setLeverage")
+
+  override suspend fun getApiKeyInformation(credentials: Credential.ApiKey) =
+      unused("getApiKeyInformation")
 
   override suspend fun getTransactionLog(
       credentials: Credential.ApiKey,
@@ -181,6 +385,21 @@ class FakeBybitV5Client : BybitV5ClientApi {
       currency: String?
   ) = unused("getCurrencyCollateralInfo")
 }
+
+private val OPEN =
+    setOf(
+        BybitV5OrderStatus.Created,
+        BybitV5OrderStatus.New,
+        BybitV5OrderStatus.PartiallyFilled,
+        BybitV5OrderStatus.Untriggered,
+    )
+
+private fun BybitV5Order.isOpen() = orderStatus in OPEN
+
+/** A linear contract settles in USDC when its symbol says so, and in USDT otherwise. */
+private fun BybitV5Order.settlesIn(coin: String): Boolean =
+    category != BybitProductType.linear ||
+        (if (symbol.endsWith("PERP") || symbol.endsWith("USDC")) "USDC" else "USDT") == coin
 
 /** Answers with each of [answers] in turn, and with the last of them from then on. */
 fun <T> inTurn(vararg answers: T): () -> T {

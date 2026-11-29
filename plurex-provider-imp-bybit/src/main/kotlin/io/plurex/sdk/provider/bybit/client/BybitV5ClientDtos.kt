@@ -418,6 +418,12 @@ data class BybitV5Order(
     val triggerBy: BybitV5TriggerBy? = null,
     /** What created the order, absent on spot. Text, because Bybit adds values. */
     val createType: String? = null,
+    /** As the order was placed. */
+    val reduceOnly: Boolean? = null,
+    /** A [BybitV5TimeInForce] as the order was placed. Text, because Bybit adds values. */
+    val timeInForce: String? = null,
+    /** The position the order is for: 0 one-way, 1 the hedged long, 2 the hedged short. */
+    val positionIdx: Int? = null,
 )
 
 enum class BybitV5MarginMode {

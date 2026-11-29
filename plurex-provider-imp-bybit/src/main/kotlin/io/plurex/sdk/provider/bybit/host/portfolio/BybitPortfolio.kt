@@ -239,13 +239,16 @@ private fun List<BybitV5Position>.toMarketPosition(instrument: Instrument): Mark
 private fun Instrument.settlementAsset(): String =
     if (type == InstrumentType.PERP_INV) base else quote
 
-/** One side of a position, or null when it has no size. Bybit gives a position side no ID. */
+/**
+ * One side of a position, or null when it has no size. Bybit gives a position side no ID, and an
+ * entry price that is blank or zero is none.
+ */
 private fun BybitV5Position.toPosition(instrument: Instrument): Position? =
     if (size.signum() == 0) null
     else
         Position(
             size = size,
-            entryPrice = avgPrice ?: BigDecimal.ZERO,
+            entryPrice = avgPrice?.takeIf { it.signum() > 0 },
             markPrice = markPrice,
             unrealizedPnl = unrealisedPnl?.let { AssetValue(instrument.settlementAsset(), it) },
             liquidationPrice = liqPrice,

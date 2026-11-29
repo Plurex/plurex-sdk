@@ -40,7 +40,7 @@ class MarketCatalogue(
   /**
    * One page of the markets [query] selects. A base or a quote is matched exactly; types select a
    * market of any of them, and none selects every type; a search is split on whitespace, and a
-   * market is selected when every word is in its `BASE-QUOTE-TYPE` name, whatever the case.
+   * market is selected when every word is in its [Instrument.name], whatever the case.
    */
   suspend fun list(query: MarketsQuery = MarketsQuery(), cursor: String? = null): Page<Market> {
     val after = cursor?.let { cursorKey(it) }
@@ -54,7 +54,7 @@ class MarketCatalogue(
               (query.base == null || instrument.base == query.base) &&
                   (query.quote == null || instrument.quote == query.quote) &&
                   (query.types.isEmpty() || instrument.type in query.types) &&
-                  words.all { instrument.searchName().contains(it, ignoreCase = true) }
+                  words.all { instrument.name().contains(it, ignoreCase = true) }
             }
             .filter { after == null || ORDER.compare(it.instrument.key(), after) > 0 }
             .take(pageSize + 1)
@@ -98,22 +98,6 @@ private val WHITESPACE = Regex("\\s+")
 private const val CURSOR_DELIMITER = "\n"
 
 private fun Instrument.key() = Key(type.ordinal, base, quote, typeName())
-
-/** The name a search is matched against: `BTC-USDT-PERP`, `BTC-USD-FUTINV_20261225`. */
-private fun Instrument.searchName() = "$base-$quote-${typeName()}"
-
-private fun Instrument.typeName(): String =
-    when (this) {
-      is Instrument.Spot -> "SPOT"
-      is Instrument.Perp -> "PERP"
-      is Instrument.PerpInv -> "PERPINV"
-      is Instrument.Future -> "FUT_${expiry.compact()}"
-      is Instrument.FutureInv -> "FUTINV_${expiry.compact()}"
-      is Instrument.Option ->
-          "OPT_${expiry.compact()}_${strike.stripTrailingZeros().toPlainString()}_$right"
-    }
-
-private fun java.time.LocalDate.compact() = toString().replace("-", "")
 
 /** The cursor is the key of the last market of the page, and the next page is what follows it. */
 private fun Key.toCursor(): String =

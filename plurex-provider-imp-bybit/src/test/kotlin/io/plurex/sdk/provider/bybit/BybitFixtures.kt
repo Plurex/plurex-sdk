@@ -1,5 +1,6 @@
 package io.plurex.sdk.provider.bybit
 
+import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.provider.bybit.client.*
 import java.math.BigDecimal
 import java.time.Instant
@@ -7,6 +8,68 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.UUID
 import kotlin.random.Random
+
+/**
+ * Four markets as Bybit lists them, and the symbols they go by: BTC against USDT on spot, the USDT
+ * and the USDC perpetual, and the inverse perpetual, which is sized in whole dollars and has no
+ * least value.
+ */
+fun FakeBybitV5Client.withMarkets() {
+  val perp =
+      BybitInstrument(
+          symbol = "BTCUSDT",
+          baseCoin = "BTC",
+          quoteCoin = "USDT",
+          settleCoin = "USDT",
+          status = BybitV5InstrumentStatus.Trading,
+          contractType = BybitContractType.LinearPerpetual,
+          lotSizeFilter =
+              BybitSizeFilter(
+                  qtyStep = BigDecimal("0.001"),
+                  minOrderQty = BigDecimal("0.001"),
+                  minNotionalValue = BigDecimal("5")),
+          priceFilter = BybitPriceFilter(tickSize = BigDecimal("0.1")),
+          leverageFilter =
+              BybitV5LeverageFilter(
+                  minLeverage = BigDecimal("1"),
+                  maxLeverage = BigDecimal("100"),
+                  leverageStep = BigDecimal("0.01")))
+  instruments =
+      mapOf(
+          BybitProductType.spot to
+              listOf(
+                  BybitInstrument(
+                      symbol = "BTCUSDT",
+                      baseCoin = "BTC",
+                      quoteCoin = "USDT",
+                      status = BybitV5InstrumentStatus.Trading,
+                      lotSizeFilter =
+                          BybitSizeFilter(
+                              basePrecision = BigDecimal("0.000001"),
+                              quotePrecision = BigDecimal("0.0000001"),
+                              minOrderQty = BigDecimal("0.000011"),
+                              minOrderAmt = BigDecimal("5")),
+                      priceFilter = BybitPriceFilter(BigDecimal("0.1")))),
+          BybitProductType.linear to
+              listOf(perp, perp.copy(symbol = "BTCPERP", quoteCoin = "USDC", settleCoin = "USDC")),
+          BybitProductType.inverse to
+              listOf(
+                  perp.copy(
+                      symbol = "BTCUSD",
+                      quoteCoin = "USD",
+                      settleCoin = "BTC",
+                      contractType = BybitContractType.InversePerpetual,
+                      lotSizeFilter =
+                          BybitSizeFilter(qtyStep = BigDecimal.ONE, minOrderQty = BigDecimal.ONE))))
+  symbols =
+      mapOf(
+          BybitProductType.spot to mapOf("BTCUSDT" to Instrument.Spot("BTC", "USDT")),
+          BybitProductType.linear to
+              mapOf(
+                  "BTCUSDT" to Instrument.Perp("BTC", "USDT"),
+                  "BTCPERP" to Instrument.Perp("BTC", "USDC")),
+          BybitProductType.inverse to mapOf("BTCUSD" to Instrument.PerpInv("BTC", "USD")))
+}
 
 fun bybitV5MarketOrderFixture() =
     BybitV5Order(

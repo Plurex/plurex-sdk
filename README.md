@@ -36,10 +36,10 @@ Provider plugins:
 
 | Part | What it is | State |
 |---|---|---|
-| [`plurex-provider`](plurex-provider) | what a provider plugin is written against: the API's calls as a Kotlin interface, `ExecutionHost`, with a model of its own, and what a host is built with | the interface, the model and the market catalogue |
+| [`plurex-provider`](plurex-provider) | what a provider plugin is written against: the API's calls as a Kotlin interface, `ExecutionHost`, with a model of its own, and what a host is built with | the interface, the model, the market catalogue, and the checks a host makes of an order and of a call before its exchange is called |
 | [`plurex-provider-conformance`](plurex-provider-conformance) | the conformance suite. Whoever runs it gives it a top of book, so that it can price an order to rest or to trade | the run, its report and the first eleven checks |
 | `plurex-provider-lib-<what>` | what provider plugins share that brings a library with it, so that a plugin takes only what it uses | [`-json`](plurex-provider-lib-json): the serializers an exchange's decimals need |
-| [`plurex-provider-imp-bybit`](plurex-provider-imp-bybit) | the provider plugin for Bybit | its V5 REST client, its markets and the portfolio's reads; orders, settings and streams to come |
+| [`plurex-provider-imp-bybit`](plurex-provider-imp-bybit) | the provider plugin for Bybit | its V5 REST client, its markets, the portfolio's reads, and orders and fills; settings, transactions and streams to come |
 | [`plurex-provider-imp-valr`](plurex-provider-imp-valr) | the provider plugin for VALR | its REST client; the execution host to come |
 
 ## What the gateway does and does not do

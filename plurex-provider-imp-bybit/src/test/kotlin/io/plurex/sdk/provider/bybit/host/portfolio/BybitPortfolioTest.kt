@@ -145,6 +145,24 @@ class BybitPortfolioTest {
   }
 
   @Test
+  fun `a position side Bybit reports no entry price for has none, and never a price of zero`() {
+    val unpriced = inTurn<BigDecimal?>(null, bd(0))
+    client.positions = { category, _, settleCoin ->
+      if (category == BybitProductType.linear && settleCoin == "USDT")
+          listOf(open("BTCUSDT").copy(avgPrice = unpriced()))
+      else emptyList()
+    }
+    client.symbols = mapOf(BybitProductType.linear to mapOf("BTCUSDT" to btcPerp))
+
+    repeat(2) {
+      val position = runBlocking { testObj.openPositions(arbitraryCredentials) }.single()
+
+      assertThat(position.longSide!!.size).isEqualTo(bd(1))
+      assertThat(position.longSide!!.entryPrice).isNull()
+    }
+  }
+
+  @Test
   fun `a market whose position has no size on either side is not an open position`() {
     client.positions = { category, _, settleCoin ->
       if (category == BybitProductType.linear && settleCoin == "USDT")
