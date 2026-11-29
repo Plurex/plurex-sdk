@@ -9,6 +9,7 @@ dependencies {
   implementation(libs.ktor.client.core)
   implementation(libs.ktor.client.okhttp.jvm)
 
+  testImplementation(project(":plurex-provider-conformance"))
   testImplementation(libs.assertk)
   testImplementation(libs.junit.jupiter.api)
   testImplementation(libs.ktor.client.mock)
