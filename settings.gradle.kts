@@ -30,6 +30,9 @@ include("plurex-provider-lib-json")
 // The provider for Bybit, from its V5 REST client up.
 include("plurex-provider-imp-bybit")
 
+// The provider for VALR, from its REST client up.
+include("plurex-provider-imp-valr")
+
 // The gateway: every host from every provider, served as the contract.
 include("plurex-gateway")
 

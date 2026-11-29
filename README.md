@@ -40,7 +40,7 @@ Provider plugins:
 | [`plurex-provider-conformance`](plurex-provider-conformance) | the conformance suite. Whoever runs it gives it a top of book, so that it can price an order to rest or to trade | the run, its report and the first eleven checks |
 | `plurex-provider-lib-<what>` | what provider plugins share that brings a library with it, so that a plugin takes only what it uses | [`-json`](plurex-provider-lib-json): the serializers an exchange's decimals need |
 | [`plurex-provider-imp-bybit`](plurex-provider-imp-bybit) | the provider plugin for Bybit | its V5 REST client, its markets and the portfolio's reads; orders, settings and streams to come |
-| `plurex-provider-imp-<provider>` | a provider plugin for one exchange or broker | VALR to come |
+| [`plurex-provider-imp-valr`](plurex-provider-imp-valr) | the provider plugin for VALR | its REST client; the execution host to come |
 
 ## What the gateway does and does not do
 
