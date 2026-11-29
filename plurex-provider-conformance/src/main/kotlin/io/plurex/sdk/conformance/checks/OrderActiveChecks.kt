@@ -4,6 +4,7 @@ import io.plurex.sdk.conformance.*
 import io.plurex.sdk.execution.*
 import java.math.BigDecimal
 import java.math.RoundingMode
+import kotlin.time.Duration.Companion.minutes
 
 private const val TRADING_OFF =
     "The run may not let an order trade (config.allowOrdersToTrade is off)"
@@ -162,11 +163,22 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
     if (!host.host.capabilities.listClosedOrders.byInstrument.supported) return
     val query = ClosedOrdersQuery(OrdersScope.ByInstrument(market.instrument))
     val what = "The closed orders of ${market.instrument}"
+    // A listing that runs back in time has passed the order once it reaches one created well
+    // before it; a history a moment behind the fill is seen by reading again, not by reading on.
+    val newestFirst =
+        host.host.capabilities.listClosedOrders.byInstrument.defaultOrdering ==
+            CursorResultOrdering.REVERSE_CHRONOLOGICAL
+    val passed = order.createdAt - 1.minutes
     val listed =
         await({ it != null }) {
-          follow(what, { orders: List<Order> -> orders.any { it.id == order.id } }) {
-                host.listClosedOrders(credential, query, it)
-              }
+          follow(
+                  what,
+                  { orders: List<Order> ->
+                    orders.any { it.id == order.id } ||
+                        (newestFirst && orders.any { it.createdAt < passed })
+                  }) {
+                    host.listClosedOrders(credential, query, it)
+                  }
               .find { it.id == order.id }
         }
     ensure(listed?.state == order.state) {

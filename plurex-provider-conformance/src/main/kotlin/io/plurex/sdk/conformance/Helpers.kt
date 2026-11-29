@@ -186,14 +186,16 @@ internal suspend fun CheckContext.touch(market: Market, side: OrderSide): BigDec
 }
 
 /**
- * A limit price that trades: half a percent through the touch, so that a book that moves between
- * the read and the submit is still crossed. The limit is a cap, so the fill is at the touch.
+ * A limit price that trades: a tenth of a percent through the touch, so that a book that moves a
+ * little between the read and the submit is still crossed. It is no further, because an exchange
+ * refuses a limit too far through its last price: Bybit's spot band was under half a percent on
+ * 2026-11-29. The limit is a cap, so the fill is at the touch.
  */
 internal fun Market.crossingLimitPrice(touch: BigDecimal, side: OrderSide): BigDecimal {
   val increment = orderTypes.limit.price.increment
   return if (side == OrderSide.BUY)
-      touch.multiply(BigDecimal("1.005")).roundTo(increment, RoundingMode.UP)
-  else touch.multiply(BigDecimal("0.995")).roundTo(increment, RoundingMode.DOWN)
+      touch.multiply(BigDecimal("1.001")).roundTo(increment, RoundingMode.UP)
+  else touch.multiply(BigDecimal("0.999")).roundTo(increment, RoundingMode.DOWN)
 }
 
 /**
