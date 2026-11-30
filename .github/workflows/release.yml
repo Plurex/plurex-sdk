@@ -1,0 +1,126 @@
+# A release is made by running this workflow on main and choosing which part of the version to bump. It builds
+# the gateway's image and every module's jars at the next version, pushes them to Artifact Registry, and only
+# then pushes the tag <major>.<minor>.<patch> and creates the GitHub release, with each provider's plugin jar
+# attached. The tag is the record of a release, not its trigger: pushing a tag by hand publishes nothing.
+#
+# The job signs in to Google with GitHub's OIDC token, so there is no stored credential. Google accepts that
+# token only from the `release` environment, and GitHub lets that environment run only from main, so a run
+# from any other branch stops at the sign-in.
+#
+# Both registries hold a version once: the image's tag and a jar's version cannot be written again.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version part to bump from the latest release tag
+        type: choice
+        options: [patch, minor, major]
+        default: minor
+        required: true
+
+# Each release computes its version from the tags earlier releases pushed, so they never overlap.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write # push the version tag and create the GitHub release
+      id-token: write # sign in to Google
+      actions: read # read the Check run of the commit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the next version is computed from the existing tags
+          persist-credentials: false
+
+      # First, so that a run Google does not accept stops here before building anything.
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_PUBLISHER }}
+          token_format: access_token
+
+      # The Check workflow runs on every push to main, so a release reads its result instead of running it
+      # again.
+      - name: The commit passed Check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow check.yml --commit "$GITHUB_SHA" \
+            --event push --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')
+          if [ "$result" != "completed success" ]; then
+            echo "::error::Check on $GITHUB_SHA is '${result:-not found}', not a completed success"
+            exit 1
+          fi
+
+      # The tag stays local until the registries hold the release, so a run that fails before publishing tags
+      # nothing and can be run again. The build takes its version from this tag (git describe).
+      - name: Tag the next version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          if git tag --points-at HEAD | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::$(git rev-parse --short HEAD) is already released as $(git tag --points-at HEAD)"
+            exit 1
+          fi
+          latest=$(git tag --list --sort=-v:refname | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+          IFS=. read -r major minor patch <<< "${latest:-0.0.0}"
+          case "$BUMP" in
+            major) next="$((major + 1)).0.0" ;;
+            minor) next="$major.$((minor + 1)).0" ;;
+            patch) next="$major.$minor.$((patch + 1))" ;;
+          esac
+          git tag "$next"
+          echo "Releasing $next (previous: ${latest:-none})"
+          echo "VERSION=$next" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      # Everything is built before anything is pushed, so a build failure publishes nothing.
+      - name: Build the jars and the gateway's image
+        env:
+          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+        run: |
+          ./gradlew assemble :plurex-gateway:installDist
+          docker build -t "$IMAGE_REGISTRY/plurex-gateway:$VERSION" plurex-gateway
+
+      # The jars first: the image is what a user runs, and it is not offered before what it loads is there.
+      - name: Publish the jars
+        env:
+          PLUREX_SDK_MAVEN_URL: ${{ vars.MAVEN_REGISTRY }}
+          PLUREX_SDK_MAVEN_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          ./gradlew publishAllPublicationsToReleaseRepository
+          echo "- jars of group \`io.plurex.sdk\` at \`$VERSION\` in \`$PLUREX_SDK_MAVEN_URL\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push the gateway's image
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+        run: |
+          echo "$TOKEN" | docker login "${IMAGE_REGISTRY%%/*}" --username oauth2accesstoken --password-stdin
+          docker push "$IMAGE_REGISTRY/plurex-gateway:$VERSION"
+          echo "- \`$IMAGE_REGISTRY/plurex-gateway:$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push the tag and create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" --silent
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$VERSION" \
+            plurex-provider-imp-*/build/libs/*-"$VERSION"-plugin.jar
