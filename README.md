@@ -22,7 +22,8 @@ written for any one.
 
 ## What is here
 
-Nothing is released yet. [Releasing](#releasing) says what a release publishes.
+Released at 0.1.0, to registries that are private until the kit is opened. [Releasing](#releasing) says what a
+release publishes.
 
 The gateway:
 
@@ -36,7 +37,7 @@ Provider plugins:
 
 | Part | What it is | State |
 |---|---|---|
-| [`plurex-provider`](plurex-provider) | what a provider plugin is written against: the API's calls as a Kotlin interface, `ExecutionHost`, with a model of its own, and what a host is built with | the interface, the model, the market catalogue, the checks a host makes of an order and of a call before its exchange is called, and what a host names its orders and pages its listings with |
+| [`plurex-provider`](plurex-provider) | what a provider plugin is written against: the API's calls as a Kotlin interface, `ExecutionHost`, with a model of its own, and what a host is built with | the interface, the model, the market catalogue, which can be started from markets its caller kept and tells it each load, the checks a host makes of an order and of a call before its exchange is called, and what a host names its orders and pages its listings with |
 | [`plurex-provider-conformance`](plurex-provider-conformance) | the conformance suite. Whoever runs it gives it a top of book, so that it can price an order to rest or to trade | the run, with its fixtures, the markets it picks and its report, and the checks of every call, stream, capability and error code: a host's description, the portfolio, the settings, orders that rest, are refused and trade, the streams, the transactions and the credentials; its test fixtures hold an exchange in memory that the suite, and the gateway's tests, are run against |
 | `plurex-provider-lib-<what>` | what provider plugins share that brings a library with it, so that a plugin takes only what it uses | [`-json`](plurex-provider-lib-json): the serializers an exchange's decimals need; [`-ws`](plurex-provider-lib-ws): an exchange's private stream over a websocket; [`-http`](plurex-provider-lib-http): a request's signature, and what sending one fails with; [`-grpc`](plurex-provider-lib-grpc): the API's messages to and from a plugin's model, an error as a gRPC status, and a host reached over the API, which the gateway serves with and a plugin for hosts served elsewhere is made of |
 | [`plurex-provider-imp-bybit`](plurex-provider-imp-bybit) | the provider plugin for Bybit | its V5 client, its markets, the portfolio's reads, orders and fills, leverage and position mode, transactions, and the order stream; Bybit has no transaction stream; built as a plugin jar, `-plugin.jar`, that a gateway loads |

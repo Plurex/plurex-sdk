@@ -233,6 +233,61 @@ class MarketCatalogueTest {
   }
 
   @Test
+  fun `markets a catalogue starts with are held while its exchange is away, and replaced by a load`() {
+    var loads = 0
+    val catalogue =
+        MarketCatalogue(startWith = listOf(btcPerp, btcSpot)) {
+          loads++
+          if (loads == 1) throw IllegalStateException("The exchange is away") else listOf(ethSpot)
+        }
+
+    runBlocking {
+      assertThat(catalogue.list().items).containsExactly(btcSpot, btcPerp)
+      assertThat(loads).isEqualTo(1)
+      assertThat(catalogue.list().items).containsExactly(ethSpot)
+      assertThat(catalogue.get(ethSpot.instrument)).isEqualTo(ethSpot)
+      assertThat(loads).isEqualTo(2)
+    }
+  }
+
+  @Test
+  fun `markets a catalogue starts with are never taken as fresh - the first use loads`() {
+    var loads = 0
+    val catalogue =
+        MarketCatalogue(startWith = listOf(btcSpot)) {
+          loads++
+          listOf(btcPerp)
+        }
+
+    runBlocking { assertThat(catalogue.list().items).containsExactly(btcPerp) }
+    assertThat(loads).isEqualTo(1)
+  }
+
+  @Test
+  fun `a caller is told each load's markets as listed, and what it throws holds nothing up`() {
+    val time = TestTimeSource()
+    val told = mutableListOf<List<Market>>()
+    val catalogue =
+        MarketCatalogue(
+            refreshInterval = 1.hours,
+            timeSource = time,
+            onLoaded = {
+              told += it
+              throw IllegalStateException("The caller's store is away")
+            }) {
+              listOf(btcPerp, btcSpot)
+            }
+
+    runBlocking {
+      assertThat(catalogue.list().items).containsExactly(btcSpot, btcPerp)
+      assertThat(catalogue.list().items).containsExactly(btcSpot, btcPerp)
+      time += 1.hours
+      catalogue.list()
+    }
+    assertThat(told).containsExactly(listOf(btcSpot, btcPerp), listOf(btcSpot, btcPerp))
+  }
+
+  @Test
   fun `a first load that fails throws what the loader threw, and the next call loads again`() {
     var loads = 0
     val refused = ExecutionHostException(ExecutionError(ErrorCodes.UPSTREAM_FAILURE, "Away"))

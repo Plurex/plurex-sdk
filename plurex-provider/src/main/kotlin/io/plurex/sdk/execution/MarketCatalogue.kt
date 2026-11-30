@@ -17,6 +17,12 @@ import kotlinx.coroutines.sync.withLock
  * [refreshInterval] has passed. A reload that fails leaves the markets already held in place, and
  * the next call tries again; a first load that fails throws what the loader threw.
  *
+ * A catalogue can be given markets to start with, such as those its caller kept from an earlier
+ * run. It then has markets before any load succeeds, so a host started while its exchange cannot be
+ * reached still lists and finds them, and a first load that fails throws nothing. They are never
+ * taken as fresh: the first use still loads, and what it loads replaces them. [onLoaded] is told
+ * each load's markets as the catalogue takes them, for a caller to keep.
+ *
  * Markets are listed by kind of instrument, spot first, then by base, by quote and by what else
  * tells two instruments apart. Two markets with one instrument are held as the last of them.
  */
@@ -24,18 +30,26 @@ class MarketCatalogue(
     private val refreshInterval: Duration = 1.hours,
     private val pageSize: Int = 100,
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    /** The markets to hold until the first load that succeeds. Empty is none. */
+    startWith: List<Market> = emptyList(),
+    /**
+     * Told the markets of each load that succeeds, in the order they are listed in. Keeping them is
+     * its caller's own business: what it throws is not the load's failure, and is not passed on.
+     */
+    private val onLoaded: suspend (List<Market>) -> Unit = {},
     private val load: suspend () -> List<Market>,
 ) {
   init {
     require(pageSize > 0) { "A page holds at least one market" }
   }
 
-  private class Held(val markets: List<Market>, val loadedAt: TimeMark) {
+  /** [loadedAt] is null for the markets a catalogue started with, which no load of its own gave. */
+  private class Held(val markets: List<Market>, val loadedAt: TimeMark?) {
     val byInstrument = markets.associateBy { it.instrument }
   }
 
   private val mutex = Mutex()
-  private var held: Held? = null
+  private var held: Held? = startWith.takeIf { it.isNotEmpty() }?.let { Held(listed(it), null) }
 
   /**
    * One page of the markets [query] selects. A base or a quote is matched exactly; types select a
@@ -72,7 +86,7 @@ class MarketCatalogue(
   private suspend fun current(): Held =
       mutex.withLock {
         val now = held
-        if (now != null && now.loadedAt.elapsedNow() < refreshInterval) return now
+        if (now?.loadedAt != null && now.loadedAt.elapsedNow() < refreshInterval) return now
         val loaded =
             try {
               load()
@@ -81,10 +95,20 @@ class MarketCatalogue(
             } catch (e: Exception) {
               return now ?: throw e
             }
-        // Sorted and made distinct by key: the key says everything an instrument is.
-        val markets = loaded.associateBy { it.instrument.key() }.toSortedMap(ORDER).values.toList()
-        Held(markets, timeSource.markNow()).also { held = it }
+        val taken = Held(listed(loaded), timeSource.markNow()).also { held = it }
+        try {
+          onLoaded(taken.markets)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          // The markets are held whatever became of the caller's copy of them.
+        }
+        taken
       }
+
+  /** Sorted and made distinct by key: the key says everything an instrument is. */
+  private fun listed(markets: List<Market>): List<Market> =
+      markets.associateBy { it.instrument.key() }.toSortedMap(ORDER).values.toList()
 }
 
 /** Where a market stands in the listing: its type, its base, its quote, and the rest of it. */
