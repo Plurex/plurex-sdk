@@ -1,0 +1,289 @@
+package io.plurex.sdk.conformance.checks
+
+import io.plurex.sdk.conformance.*
+import io.plurex.sdk.execution.*
+import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
+
+/**
+ * A check of an order the host must refuse. The order is priced to rest, so that a host that takes
+ * it has only an order to cancel, which the rollback does.
+ */
+abstract class RefusedOrderCheck(name: String) : OrderPlacingCheck(name) {
+  /** A limit order to rest in [market], of [size] at [price], with nothing else to it. */
+  protected fun limit(
+      market: Market,
+      side: OrderSide,
+      size: BigDecimal,
+      price: BigDecimal,
+      reduceOnly: Boolean = false,
+      positionEffect: PositionEffect? = null,
+      clientOrderId: String? = null,
+  ) =
+      NewOrder(
+          instrument = market.instrument,
+          side = side,
+          clientOrderId = clientOrderId,
+          reduceOnly = reduceOnly,
+          positionEffect = positionEffect,
+          type = NewOrder.Limit(size, price, LimitOrderTif.GTC, postOnly = false),
+      )
+
+  /** Submits what must be refused; the answer, when there is one, is what the check fails with. */
+  protected suspend fun CheckContext.taken(order: NewOrder): String =
+      submit(order).let { "order ${it.id}, ${it.state}" }
+
+  protected fun requireResting(market: Market) {
+    if (LimitOrderTif.GTC !in market.orderTypes.limit.options.supportedTimeInForce)
+        skip("${market.instrument} does not declare limit orders that rest until cancelled (GTC)")
+  }
+}
+
+/** A size under the market's least is refused as a fault of the request. */
+class OrderLeastSizeCheck(private val market: Market) :
+    RefusedOrderCheck("A size under the least is refused in ${market.instrument}") {
+  override suspend fun perform(context: CheckContext): String {
+    requireResting(market)
+    val sizes = market.orderTypes.limit.size
+    val least = sizes.min ?: skip("${market.instrument} publishes no least size")
+    val size = (least - sizes.increment).roundTo(sizes.increment, RoundingMode.DOWN)
+    if (size.signum() <= 0)
+        skip("The least size of ${market.instrument} is its size increment: nothing is under it")
+    val side = context.fundedSide(market)
+    val price = context.restingLimitPrice(market, side)
+    expectValidationFailure("A limit order of $size, under a least of $least", inOneField = true) {
+      with(context) { taken(limit(market, side, size, price)) }
+    }
+    return "$size refused"
+  }
+}
+
+/** A size off the market's increment is refused as a fault of the request, and no order is left. */
+class OrderSizeIncrementCheck(private val market: Market) :
+    RefusedOrderCheck("A size off the increment is refused in ${market.instrument}") {
+  override suspend fun perform(context: CheckContext): String {
+    requireResting(market)
+    val side = context.fundedSide(market)
+    val price = context.restingLimitPrice(market, side)
+    val increment = market.orderTypes.limit.size.increment
+    val size = market.smallestLimitSize(price) + increment.divide(BigDecimal(2))
+    expectValidationFailure(
+        "A limit order of $size, off an increment of $increment", inOneField = true) {
+          with(context) { taken(limit(market, side, size, price)) }
+        }
+    return "$size refused"
+  }
+}
+
+/** A price off the market's increment is refused as a fault of the request. */
+class OrderPriceIncrementCheck(private val market: Market) :
+    RefusedOrderCheck("A price off the increment is refused in ${market.instrument}") {
+  override suspend fun perform(context: CheckContext): String {
+    requireResting(market)
+    val side = context.fundedSide(market)
+    val onIncrement = context.restingLimitPrice(market, side)
+    val increment = market.orderTypes.limit.price.increment
+    // Half an increment further from the market, so that the order would still rest.
+    val half = increment.divide(BigDecimal(2))
+    val price = if (side == OrderSide.BUY) onIncrement - half else onIncrement + half
+    if (price.signum() <= 0) skip("No price off the increment is above zero")
+    val size = market.smallestLimitSize(onIncrement).multiply(BigDecimal(2))
+    expectValidationFailure(
+        "A limit order at $price, off an increment of $increment", inOneField = true) {
+          with(context) { taken(limit(market, side, size, price)) }
+        }
+    return "$price refused"
+  }
+}
+
+/**
+ * An order whose size and price each keep their rule, and whose value is under the market's least,
+ * is refused as a fault of the request.
+ */
+class OrderLeastValueCheck(private val market: Market) :
+    RefusedOrderCheck("A value under the least is refused in ${market.instrument}") {
+  override suspend fun perform(context: CheckContext): String {
+    requireResting(market)
+    val instrument = market.instrument
+    val spec = market.orderTypes.limit
+    val least = spec.value.min ?: skip("$instrument publishes no least value")
+    val size = spec.size.min?.roundTo(spec.size.increment, RoundingMode.UP) ?: spec.size.increment
+    val resting = context.restingLimitPrice(market, OrderSide.BUY)
+    fun value(price: BigDecimal) = market.contractDetails.quoteValue(instrument, price, size)
+    val atResting =
+        value(resting)
+            ?: skip("The value of an order in $instrument cannot be worked out from its contract")
+    // A buy rests at any price under the market, so the price is lowered until the value is short.
+    val price =
+        if (atResting < least) resting
+        else {
+          val half =
+              least.divide(BigDecimal(2)).multiply(resting).divide(atResting, MathContext.DECIMAL64)
+          half.roundTo(spec.price.increment, RoundingMode.DOWN)
+        }
+    val short = if (price.signum() > 0) value(price) else null
+    if (short == null || short >= least)
+        skip("No order within the size and price rules of $instrument is worth under $least")
+    expectValidationFailure(
+        "A limit order of $size at $price, worth $short and under a least of $least",
+        inOneField = false) {
+          with(context) { taken(limit(market, OrderSide.BUY, size, price)) }
+        }
+    return "$size at $price, worth $short, refused"
+  }
+}
+
+/**
+ * An order whose options contradict each other or the market is refused as a fault of the request:
+ * one that opens a position and may only reduce one, a position effect where the market takes none,
+ * and reduce only where the market does not support it.
+ */
+class OrderPositionEffectCheck(private val market: Market) :
+    RefusedOrderCheck(
+        "A position effect or reduce only the market does not take is refused in " +
+            "${market.instrument}") {
+  override suspend fun perform(context: CheckContext): String {
+    requireResting(market)
+    val options = market.orderTypes.limit.options
+    val side = context.fundedSide(market)
+    val price = context.restingLimitPrice(market, side)
+    val size = market.smallestLimitSize(price)
+    val refused = mutableListOf<String>()
+    if (options.supportsPositionEffect) {
+      expectValidationFailure("An order to open a position that is reduce only", false) {
+        with(context) {
+          taken(limit(market, side, size, price, reduceOnly = true, PositionEffect.OPEN))
+        }
+      }
+      refused += "open with reduce only"
+    } else {
+      expectValidationFailure(
+          "An order with a position effect, which the market does not declare", true) {
+            with(context) {
+              taken(limit(market, side, size, price, positionEffect = PositionEffect.OPEN))
+            }
+          }
+      refused += "a position effect"
+    }
+    if (!options.supportsReduceOnly) {
+      expectValidationFailure("A reduce only order, which the market does not declare", true) {
+        with(context) { taken(limit(market, side, size, price, reduceOnly = true)) }
+      }
+      refused += "reduce only"
+    }
+    return "${refused.joinToString()} refused"
+  }
+}
+
+/**
+ * A buy that rests, of twice the value the account can fund, is refused for insufficient funds. A
+ * host that accepts before its exchange has decided may instead report the order rejected.
+ */
+class InsufficientFundsCheck(private val market: Market) :
+    RefusedOrderCheck("An order the account cannot fund is refused in ${market.instrument}") {
+  override suspend fun perform(context: CheckContext): String {
+    requireResting(market)
+    val instrument = market.instrument
+    val price = context.restingLimitPrice(market, OrderSide.BUY)
+    val funds = buyingPower(context, price)
+    val beyond = funds.max(BigDecimal.ONE).multiply(BigDecimal(2))
+    val sizes = market.orderTypes.limit.size
+    val size =
+        (market.sizeWorth(beyond, price)
+                ?: skip("The value of an order in $instrument cannot be worked out"))
+            .max(market.smallestLimitSize(price))
+            .roundTo(sizes.increment, RoundingMode.UP)
+    val order = limit(market, OrderSide.BUY, size, price)
+    val accepted =
+        try {
+          with(context) { submit(order) }
+        } catch (e: ExecutionHostException) {
+          ensure(e.error.code == ErrorCodes.INSUFFICIENT_FUNDS) {
+            "A buy of $size at $price, with $funds ${instrument.quote} to buy with: expected " +
+                "INSUFFICIENT_FUNDS and the host answered ${e.error.code}: ${e.error.message}"
+          }
+          return "$size at $price refused, with $funds ${instrument.quote} to buy with"
+        }
+    val settled = context.awaitOrder(accepted.id, "be rejected") { it.state != OrderState.PENDING }
+    ensure(settled.state == OrderState.REJECTED) {
+      "A buy of $size at $price, with $funds ${instrument.quote} to buy with, was accepted and " +
+          "is ${settled.state}"
+    }
+    working -= accepted.id
+    return "$size at $price accepted and then rejected, with $funds ${instrument.quote} to buy with"
+  }
+
+  /** What the account can buy with in this market, in the quote asset, at its leverage. */
+  private suspend fun buyingPower(context: CheckContext, price: BigDecimal): BigDecimal {
+    val instrument = market.instrument
+    val (collateral, setting) =
+        when (val state = context.host.getMarketState(context.credential, instrument)) {
+          is MarketState.Spot -> return state.quote.available
+          is MarketState.SpotMargin -> state.collateral to state.leverageSetting
+          is MarketState.Derivative -> state.collateral to state.leverageSetting
+        }
+    val leverage =
+        when (setting) {
+          is MarketLeverageSetting.Enabled -> setting.leverage
+          null,
+          MarketLeverageSetting.Disabled -> BigDecimal.ONE
+          is MarketLeverageSetting.Unknown ->
+              skip("The leverage of $instrument is not known, so nor is what the account can fund")
+        }
+    val inQuote =
+        when {
+          collateral.valueAsset == instrument.quote -> collateral.available
+          collateral.valueAsset == instrument.base -> collateral.available.multiply(price)
+          collateral.valueAsset in USD_ASSETS && instrument.quote in USD_ASSETS ->
+              collateral.available
+          else ->
+              skip(
+                  "The collateral of $instrument is valued in ${collateral.valueAsset}, which " +
+                      "cannot be measured against an order's value")
+        }
+    return inQuote.multiply(leverage)
+  }
+
+  private companion object {
+    val USD_ASSETS = setOf("USD", "USDT", "USDC")
+  }
+}
+
+/** While an order is open, another with its client order ID is refused as a duplicate. */
+class DuplicateClientOrderIdCheck(private val market: Market) :
+    RefusedOrderCheck("A client order ID is taken once in ${market.instrument}") {
+  override suspend fun perform(context: CheckContext): String {
+    if (!context.host.host.capabilities.submitOrder.supportsClientOrderId)
+        skip("The host does not declare a client order ID on an order")
+    val first = with(context) { rest(market) }
+    context.awaitResting(first.id)
+    expectError(
+        ErrorCodes.DUPLICATE_CLIENT_ORDER_ID,
+        "A second order with the client order ID ${first.clientOrderId}") {
+          with(context) { taken(first.submitted) }
+        }
+    with(context) { cancelRested(first) }
+    return "${first.clientOrderId} taken once"
+  }
+}
+
+/** An order in a market the host does not list is refused as a market that is not found. */
+class UnknownMarketOrderCheck :
+    RefusedOrderCheck("An order in a market that does not exist is refused") {
+  override suspend fun perform(context: CheckContext): String {
+    val unknown =
+        context.host.host.unknownInstrument()
+            ?: skip("The host lists no kind of instrument the check has an unknown one of")
+    val order =
+        NewOrder(
+            instrument = unknown,
+            side = OrderSide.BUY,
+            reduceOnly = false,
+            type =
+                NewOrder.Limit(BigDecimal.ONE, BigDecimal.ONE, LimitOrderTif.GTC, postOnly = false),
+        )
+    expectError(ErrorCodes.NOT_FOUND, "An order in $unknown") { with(context) { taken(order) } }
+    return "$unknown not found"
+  }
+}

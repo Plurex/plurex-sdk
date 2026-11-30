@@ -1,0 +1,227 @@
+package io.plurex.sdk.conformance.checks
+
+import io.plurex.sdk.conformance.*
+import io.plurex.sdk.execution.*
+import kotlin.time.Instant
+import kotlinx.coroutines.coroutineScope
+
+/** What a host says of itself holds together. */
+class HostDescriptionCheck : Check("The host's description is coherent", CheckScope.DESCRIPTION) {
+  override suspend fun perform(context: CheckContext): String {
+    val host = context.host.host
+    ensure(host.id.isNotBlank()) { "The host has no ID" }
+    ensure(host.supportedCredentialTypes.isNotEmpty()) { "The host takes no kind of credential" }
+    ensure(context.credential.type in host.supportedCredentialTypes) {
+      "The host does not take a ${context.credential.type}, the kind this run was given"
+    }
+    ensure(context.credential.hostId == host.id) {
+      "The credential is for ${context.credential.hostId} and the host is ${host.id}"
+    }
+    ensure(host.supportedInstrumentTypes.toSet().size == host.supportedInstrumentTypes.size) {
+      "The host lists a kind of instrument twice"
+    }
+    val types = host.capabilities.supportedTransactionTypes
+    ensure(types.toSet().size == types.size) { "The host lists a type of transaction twice" }
+    return "${host.id} takes ${host.supportedCredentialTypes} and lists ${host.supportedInstrumentTypes}"
+  }
+}
+
+/** The market listing ends, every market is of a kind the host says it lists, and reads back. */
+class MarketsListingCheck : Check("The markets are listed and read back", CheckScope.DESCRIPTION) {
+  override suspend fun perform(context: CheckContext): String {
+    val host = context.host
+    val markets = host.listEvery { cursor -> host.listMarkets(cursor = cursor) }
+    ensure(markets.isNotEmpty()) { "The host lists no markets" }
+    ensure(markets.map { it.instrument }.toSet().size == markets.size) {
+      "The host lists a market twice"
+    }
+    for (market in markets) {
+      ensure(market.instrument.type in host.host.supportedInstrumentTypes) {
+        "${market.instrument} is of a kind the host does not say it lists"
+      }
+      incoherence(host.host.capabilities, market)?.let { fail("${market.instrument}: $it") }
+    }
+    for (market in context.markets) {
+      val read = host.getMarket(market.instrument)
+      ensure(read == market) { "${market.instrument} is not read back as it is listed" }
+    }
+    return "${markets.size} markets, ${context.markets.size} read back"
+  }
+
+  /** What in a market's rules contradicts itself or the host's description, or null. */
+  private fun incoherence(capabilities: HostCapabilities, market: Market): String? {
+    val types = market.orderTypes
+    val sizings =
+        listOfNotNull(
+            types.market?.let { Triple("market", it.sizingSupport, it.size to it.notional) },
+            types.triggerMarket?.let {
+              Triple("trigger market", it.sizingSupport, it.size to it.notional)
+            },
+        )
+    for ((name, support, constraints) in sizings) {
+      val offered = (support.buy + support.sell).toSet()
+      val (size, notional) = constraints
+      if ((MarketOrderSizingType.SIZE in offered) != (size != null))
+          return "a $name order's size rules are present exactly when it can be sized by size"
+      if ((MarketOrderSizingType.NOTIONAL in offered) != (notional != null))
+          return "a $name order's notional rules are present exactly when it can be sized by it"
+    }
+    if (types.limit.price.increment.signum() <= 0) return "the price increment is not above zero"
+    if (types.limit.size.increment.signum() <= 0) return "the size increment is not above zero"
+    val timesInForce =
+        listOfNotNull(
+            types.limit.options.supportedTimeInForce,
+            types.triggerLimit?.options?.supportedTimeInForce,
+            types.market?.options?.supportedTimeInForce,
+            types.triggerMarket?.options?.supportedTimeInForce)
+    if (timesInForce.any { it.isEmpty() }) return "a type of order has no time in force"
+    if (market.instrument.type == InstrumentType.SPOT &&
+        market.contractDetails.settlementAsset != null)
+        return "a spot market has a settlement asset"
+    if (market.contractDetails.contractSize.signum() <= 0)
+        return "the contract size is not above zero"
+    val settings = market.settingSpecs
+    settings.leverage?.let { leverage ->
+      if (leverage.min > leverage.max) return "the least leverage is above the most"
+      if (leverage.min < leverage.max && leverage.step.signum() <= 0)
+          return "the leverage step is not above zero"
+      if (leverage.supportsGet && !capabilities.supportsGetMarketLeverage)
+          return "its leverage can be read and the host has no call that reads it"
+      if (leverage.setEffectScope != null && !capabilities.supportsSetMarketLeverage)
+          return "its leverage can be set and the host has no call that sets it"
+    }
+    settings.positionMode?.let { mode ->
+      if (mode.supportedModes.isEmpty()) return "it has a position mode and offers none"
+      if (mode.supportsGet && !capabilities.supportsGetMarketPositionMode)
+          return "its position mode can be read and the host has no call that reads it"
+      if (mode.setEffectScope != null && !capabilities.supportsSetMarketPositionMode)
+          return "its position mode can be set and the host has no call that sets it"
+    }
+    return null
+  }
+}
+
+/**
+ * A read the host says it does not support is refused with NOT_SUPPORTED: each variant of a read
+ * the host does not declare, each setting a market does not have, and each stream the host does not
+ * have. Only reads are tried: a command a host wrongly took would change the account.
+ */
+class UnsupportedReadsCheck :
+    Check("A read that is not supported is refused as such", CheckScope.DESCRIPTION) {
+  override suspend fun perform(context: CheckContext): String {
+    val host = context.host
+    val credential = context.credential
+    val capabilities = host.host.capabilities
+    val instrument = context.markets.firstOrNull()?.instrument
+    val time = Instant.fromEpochSeconds(1_700_000_000)
+    val reads =
+        buildList<Pair<String, suspend () -> Any?>> {
+          fun unless(supported: Boolean, what: String, read: suspend () -> Any?) {
+            if (!supported) add(what to read)
+          }
+          val global = OrdersScope.Global
+          unless(capabilities.getOrder.supportsByClientOrderId, "getOrder by client order ID") {
+            host.getOrder(credential, OrderIdentifier.ByClientOrderId("conformance"))
+          }
+          unless(capabilities.getOrders.supportsByIds, "getOrders by IDs") {
+            host.getOrders(credential, OrderIdentifiers.ByIds(listOf("1")))
+          }
+          unless(capabilities.getOrders.supportsByClientOrderIds, "getOrders by client order IDs") {
+            host.getOrders(credential, OrderIdentifiers.ByClientOrderIds(listOf("conformance")))
+          }
+          unless(capabilities.listOpenOrders.global.supported, "listOpenOrders, every market") {
+            host.listOpenOrders(credential, global)
+          }
+          val closed = capabilities.listClosedOrders
+          unless(closed.global.supported, "listClosedOrders, every market") {
+            host.listClosedOrders(credential, ClosedOrdersQuery(global))
+          }
+          unless(closed.globalBefore.supported, "listClosedOrders, every market, before") {
+            host.listClosedOrders(credential, ClosedOrdersQuery(global, TimeBound.Before(time)))
+          }
+          unless(closed.globalAfter.supported, "listClosedOrders, every market, after") {
+            host.listClosedOrders(credential, ClosedOrdersQuery(global, TimeBound.After(time)))
+          }
+          unless(capabilities.listFills.global.supported, "listFills, every market") {
+            host.listFills(credential, FillsQuery.Global)
+          }
+          unless(capabilities.listFills.byOrderId.supported, "listFills, one order") {
+            host.listFills(credential, FillsQuery.ByOrderId("1"))
+          }
+          unless(capabilities.listTransactions.supported, "listTransactions") {
+            host.listTransactions(credential)
+          }
+          unless(capabilities.supportsSubscribeToOrders, "subscribeToOrders") {
+            firstOf(context) { host.subscribeToOrders(credential) }
+          }
+          unless(capabilities.supportsSubscribeToTransactions, "subscribeToTransactions") {
+            firstOf(context) { host.subscribeToTransactions(credential) }
+          }
+          if (instrument != null) {
+            val market = OrdersScope.ByInstrument(instrument)
+            unless(
+                capabilities.getOrder.supportsByClientOrderIdForInstrument,
+                "getOrder by client order ID in one market") {
+                  host.getOrder(
+                      credential,
+                      OrderIdentifier.ByClientOrderIdForInstrument(instrument, "conformance"))
+                }
+            unless(
+                capabilities.getOrders.supportsByClientOrderIdsForInstrument,
+                "getOrders by client order IDs in one market") {
+                  host.getOrders(
+                      credential,
+                      OrderIdentifiers.ByClientOrderIdsForInstrument(
+                          instrument, listOf("conformance")))
+                }
+            unless(
+                capabilities.listOpenOrders.byInstrument.supported, "listOpenOrders, one market") {
+                  host.listOpenOrders(credential, market)
+                }
+            unless(closed.byInstrument.supported, "listClosedOrders, one market") {
+              host.listClosedOrders(credential, ClosedOrdersQuery(market))
+            }
+            unless(closed.byInstrumentBefore.supported, "listClosedOrders, one market, before") {
+              host.listClosedOrders(credential, ClosedOrdersQuery(market, TimeBound.Before(time)))
+            }
+            unless(closed.byInstrumentAfter.supported, "listClosedOrders, one market, after") {
+              host.listClosedOrders(credential, ClosedOrdersQuery(market, TimeBound.After(time)))
+            }
+            unless(capabilities.listFills.byInstrument.supported, "listFills, one market") {
+              host.listFills(credential, FillsQuery.ByInstrument(instrument))
+            }
+          }
+          for (market in context.markets) {
+            unless(host.host.readsLeverage(market), "getMarketLeverage in ${market.instrument}") {
+              host.getMarketLeverage(credential, market.instrument)
+            }
+            unless(
+                host.host.readsPositionMode(market),
+                "getMarketPositionMode in ${market.instrument}") {
+                  host.getMarketPositionMode(credential, market.instrument)
+                }
+          }
+        }
+    for ((what, read) in reads) expectError(ErrorCodes.NOT_SUPPORTED, what, read)
+    return "${reads.size} unsupported reads refused"
+  }
+
+  /**
+   * What a stream that should not open does: it is refused when it is asked for, or it fails once
+   * it is followed, and either is thrown here. One that opens is answered with what it sent.
+   */
+  private suspend fun <T> firstOf(
+      context: CheckContext,
+      open: () -> kotlinx.coroutines.flow.Flow<T>
+  ): Any? = coroutineScope {
+    val stream = StreamObserver(open)
+    stream.start(this)
+    try {
+      stream.await(context.config.patience) { it.isNotEmpty() }
+      stream.failure?.let { throw it }
+      if (stream.ended) "a stream that ended" else "a stream that sent ${stream.messages}"
+    } finally {
+      stream.stop()
+    }
+  }
+}

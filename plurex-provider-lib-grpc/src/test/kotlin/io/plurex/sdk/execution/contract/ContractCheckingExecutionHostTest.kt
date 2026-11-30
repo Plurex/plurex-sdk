@@ -1,0 +1,301 @@
+package io.plurex.sdk.execution.contract
+
+import assertk.assertThat
+import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
+import assertk.assertions.isNotNull
+import assertk.assertions.isSameAs
+import io.plurex.sdk.conformance.CheckResult
+import io.plurex.sdk.conformance.Conformance
+import io.plurex.sdk.conformance.ConformanceConfig
+import io.plurex.sdk.conformance.FakeExecutionHost
+import io.plurex.sdk.conformance.TopOfBook
+import io.plurex.sdk.execution.AssetValue
+import io.plurex.sdk.execution.CancelResult
+import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionError
+import io.plurex.sdk.execution.ExecutionHost
+import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.Host
+import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.LimitOrderTif
+import io.plurex.sdk.execution.Market
+import io.plurex.sdk.execution.NewOrder
+import io.plurex.sdk.execution.Order
+import io.plurex.sdk.execution.OrderChange
+import io.plurex.sdk.execution.OrderIdentifier
+import io.plurex.sdk.execution.OrderIdentifiers
+import io.plurex.sdk.execution.OrderSide
+import io.plurex.sdk.execution.OrderState
+import io.plurex.sdk.execution.OrderStreamMessage
+import io.plurex.sdk.execution.Page
+import io.plurex.sdk.execution.Transaction
+import io.plurex.sdk.execution.TransactionStreamMessage
+import io.plurex.sdk.execution.TransactionType
+import io.plurex.sdk.execution.Wallet
+import java.math.BigDecimal
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Test
+
+/**
+ * The host that holds another's answers to the contract's rules: an answer that breaks one is
+ * caught, on a call and on a stream, named by its call, its path and the rule; one that keeps them
+ * all is passed on as it was given, and so is what the host throws.
+ */
+class ContractCheckingExecutionHostTest {
+  /** The exchange in memory, answering what a test tells it to in place of its own answer. */
+  private class Scripted(val fake: FakeExecutionHost = FakeExecutionHost()) :
+      ExecutionHost by fake {
+    var described: Host = fake.host
+    var order: (() -> Order)? = null
+    var orders: List<Order>? = null
+    var wallets: Page<Wallet>? = null
+    var market: Market? = null
+    var orderStream: Flow<OrderStreamMessage>? = null
+    var transactionStream: Flow<TransactionStreamMessage>? = null
+
+    override val host: Host
+      get() = described
+
+    override suspend fun getMarket(instrument: Instrument): Market =
+        market ?: fake.getMarket(instrument)
+
+    override suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order =
+        this.order?.invoke() ?: fake.getOrder(credential, order)
+
+    override suspend fun getOrders(credential: Credential, orders: OrderIdentifiers): List<Order> =
+        this.orders ?: fake.getOrders(credential, orders)
+
+    override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> =
+        wallets ?: fake.listWallets(credential, cursor)
+
+    override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> =
+        orderStream ?: fake.subscribeToOrders(credential)
+
+    override fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage> =
+        transactionStream ?: fake.subscribeToTransactions(credential)
+  }
+
+  private val scripted = Scripted()
+  private val account = scripted.fake.account
+  private val testObj = ContractCheckingExecutionHost(scripted)
+
+  private val spot = FakeExecutionHost.SPOT
+  private val byAnyId = OrderIdentifier.ById("1")
+  private val restingBid =
+      NewOrder(
+          instrument = spot,
+          side = OrderSide.BUY,
+          reduceOnly = false,
+          type = NewOrder.Limit(BigDecimal("0.001"), BigDecimal("50000"), LimitOrderTif.GTC, false))
+
+  private fun order(id: String = "7", clientOrderId: String? = null) =
+      Order(
+          id = id,
+          createdAt = Instant.fromEpochSeconds(1_700_000_000),
+          side = OrderSide.BUY,
+          instrument = spot,
+          state = OrderState.LIVE,
+          sizeTraded = BigDecimal.ZERO,
+          clientOrderId = clientOrderId,
+          type = Order.Limit(BigDecimal.ONE, BigDecimal.TEN))
+
+  private fun thrownBy(call: suspend () -> Any?): Throwable? =
+      runCatching { runBlocking { call() } }.exceptionOrNull()
+
+  /** What the call was caught breaking: the call, and each rule as its path and its ID. */
+  private fun caught(call: suspend () -> Any?): Pair<String, List<String>>? =
+      (thrownBy(call) as? AnswerBreaksContract)?.let { breach ->
+        breach.call to breach.broken.map { "${it.path}: ${it.ruleId}" }
+      }
+
+  @Test
+  fun `an answer that keeps the rules is passed on as the host gave it`() = runBlocking {
+    val fake = scripted.fake
+
+    assertThat(testObj.host).isSameAs(fake.host)
+    assertThat(testObj.listMarkets()).isEqualTo(fake.listMarkets())
+    assertThat(testObj.getMarket(spot)).isSameAs(fake.getMarket(spot))
+    assertThat(testObj.listWallets(account)).isEqualTo(fake.listWallets(account))
+    assertThat(testObj.listOpenPositions(account)).isEqualTo(fake.listOpenPositions(account))
+    assertThat(testObj.listMarginStates(account)).isEqualTo(fake.listMarginStates(account))
+    assertThat(testObj.getMarketState(account, spot)).isEqualTo(fake.getMarketState(account, spot))
+    assertThat(testObj.listTransactions(account)).isEqualTo(fake.listTransactions(account))
+    assertThat(testObj.listFills(account)).isEqualTo(fake.listFills(account))
+    assertThat(testObj.listClosedOrders(account)).isEqualTo(fake.listClosedOrders(account))
+
+    val accepted = testObj.submitOrder(account, restingBid)
+    val byId = OrderIdentifier.ById(accepted.id)
+    assertThat(accepted).isEqualTo(fake.getOrder(account, byId))
+    assertThat(testObj.getOrder(account, byId)).isEqualTo(accepted)
+    assertThat(testObj.getOrders(account, OrderIdentifiers.ByIds(listOf(accepted.id))))
+        .containsExactly(accepted)
+    assertThat(testObj.listOpenOrders(account).items).containsExactly(accepted)
+    assertThat(testObj.subscribeToOrders(account).first())
+        .isEqualTo(OrderStreamMessage.Reset(listOf(accepted)))
+    assertThat(testObj.subscribeToTransactions(account).first())
+        .isEqualTo(TransactionStreamMessage.Opened)
+    assertThat(testObj.cancelOrders(account, OrderIdentifiers.ByIds(listOf(accepted.id))))
+        .containsExactly(CancelResult.Accepted(accepted.id))
+    val another = testObj.submitOrder(account, restingBid)
+    testObj.cancelOrder(account, OrderIdentifier.ById(another.id))
+    testObj.submitOrder(account, restingBid)
+    testObj.cancelAllOrders(account)
+    assertThat(fake.working()).isEqualTo(emptyList())
+  }
+
+  @Test
+  fun `what the host throws is thrown as it was, from a call and from a stream`() {
+    val refusal = ExecutionHostException(ExecutionError(ErrorCodes.RATE_LIMITED, "No more"))
+    val bug = IllegalStateException("not the contract's")
+    scripted.order = { throw refusal }
+    scripted.orderStream = flow {
+      emit(OrderStreamMessage.Reset(emptyList()))
+      throw refusal
+    }
+    scripted.transactionStream = flow { throw bug }
+
+    assertThat(thrownBy { testObj.getOrder(account, byAnyId) }).isSameAs(refusal)
+    val received = mutableListOf<OrderStreamMessage>()
+    assertThat(thrownBy { testObj.subscribeToOrders(account).collect { received += it } })
+        .isSameAs(refusal)
+    assertThat(received).containsExactly(OrderStreamMessage.Reset(emptyList()))
+    assertThat(thrownBy { testObj.subscribeToTransactions(account).toList() }).isSameAs(bug)
+    // The fake's own refusal, of an order it does not hold.
+    scripted.order = null
+    val notFound = thrownBy { testObj.getOrder(account, OrderIdentifier.ById("999")) }
+    assertThat((notFound as ExecutionHostException).error.code)
+        .isEqualTo(ErrorCodes.ORDER_NOT_FOUND)
+  }
+
+  @Test
+  fun `an answer to a call that breaks a rule is caught, with its call, its path and the rule`() {
+    // A field that must be set, left blank.
+    scripted.order = { order(id = "") }
+    assertThat(caught { testObj.getOrder(account, byAnyId) })
+        .isEqualTo("GetOrder" to listOf("order.id: required"))
+
+    // A field that may be absent, and may not be empty; in a list, the item is named.
+    scripted.orders = listOf(order(), order(clientOrderId = ""))
+    assertThat(caught { testObj.getOrders(account, OrderIdentifiers.ByIds(listOf("7"))) })
+        .isEqualTo("GetOrders" to listOf("orders[1].client_order_id: string.min_len"))
+
+    // A string that is not written as the contract says.
+    scripted.order = { order().copy(instrument = Instrument.Spot("btc", "USDT")) }
+    assertThat(caught { testObj.getOrder(account, byAnyId) })
+        .isEqualTo("GetOrder" to listOf("order.instrument.base: string.pattern"))
+
+    // Two faults in one answer are both named: an asset left blank, and a cursor that is none.
+    scripted.wallets =
+        Page(
+            listOf(Wallet(asset = "", total = BigDecimal.ONE, available = BigDecimal.ONE)),
+            nextCursor = "")
+    assertThat(caught { testObj.listWallets(account) })
+        .isEqualTo(
+            "ListWallets" to listOf("items[0].asset: required", "next_cursor: string.min_len"))
+
+    // A rule of a whole message: a market order sized by size has its size constraints.
+    val spotMarket = FakeExecutionHost.SPOT_MARKET
+    scripted.market =
+        spotMarket.copy(
+            orderTypes =
+                spotMarket.orderTypes.copy(
+                    market = spotMarket.orderTypes.market!!.copy(size = null)))
+    assertThat(caught { testObj.getMarket(spot) })
+        .isEqualTo(
+            "GetMarket" to listOf("market.order_types.market: market_order.size_constraints"))
+  }
+
+  @Test
+  fun `a description that breaks a rule is caught, and one that keeps them is checked once`() {
+    scripted.described = scripted.fake.host.copy(id = "")
+
+    val breach = thrownBy { testObj.host } as AnswerBreaksContract
+    assertThat(breach.call).isEqualTo("host")
+    assertThat(breach.broken.map { "${it.path}: ${it.ruleId}" }).containsExactly("id: required")
+    // It is caught each time it is read, not only the first.
+    assertThat(thrownBy { testObj.host }).isNotNull()
+
+    scripted.described = scripted.fake.host
+    assertThat(testObj.host).isSameAs(scripted.fake.host)
+    assertThat(testObj.host).isSameAs(scripted.fake.host)
+  }
+
+  @Test
+  fun `a stream message that breaks a rule is caught, after those before it were passed on`() {
+    val reset = OrderStreamMessage.Reset(listOf(order()))
+    scripted.orderStream =
+        flowOf(
+            reset,
+            OrderStreamMessage.Update(OrderChange.Rejected(nativeDescription = ""), order(id = "")),
+            OrderStreamMessage.Update(OrderChange.Opened, order()))
+    val posted =
+        Transaction(
+            id = "",
+            effectiveAt = Instant.fromEpochSeconds(1_700_000_000),
+            amount = AssetValue("USDT", BigDecimal.ONE),
+            type = TransactionType.DEPOSIT)
+    scripted.transactionStream =
+        flowOf(TransactionStreamMessage.Opened, TransactionStreamMessage.Posted(posted))
+
+    val orders = mutableListOf<OrderStreamMessage>()
+    assertThat(caught { testObj.subscribeToOrders(account).collect { orders += it } })
+        .isEqualTo(
+            "SubscribeToOrders" to
+                listOf(
+                    "update.change.rejected.native_description: string.min_len",
+                    "update.order.id: required"))
+    assertThat(orders).containsExactly(reset)
+
+    val transactions = mutableListOf<TransactionStreamMessage>()
+    assertThat(caught { testObj.subscribeToTransactions(account).collect { transactions += it } })
+        .isEqualTo("SubscribeToTransactions" to listOf("transaction.id: required"))
+    assertThat(transactions).containsExactly(TransactionStreamMessage.Opened)
+  }
+
+  @Test
+  fun `in a conformance run a broken answer is a failed check that says what broke, not a failed run`() {
+    // Every order read several at once comes back with a client order ID that is empty.
+    val host =
+        object : ExecutionHost by scripted.fake {
+          override suspend fun getOrders(
+              credential: Credential,
+              orders: OrderIdentifiers,
+          ): List<Order> =
+              scripted.fake.getOrders(credential, orders).map { it.copy(clientOrderId = "") }
+        }
+
+    val report = runBlocking {
+      Conformance.assess(
+          ContractCheckingExecutionHost(host),
+          account,
+          { TopOfBook(BigDecimal("60000"), BigDecimal("60001")) },
+          ConformanceConfig(patience = 300.milliseconds, streamPatience = 300.milliseconds))
+    }
+
+    assertThat(report.fixtures.filter { it.failed }, name = report.format()).isEmpty()
+    assertThat(report.failed.map { it.check.name }, name = report.format())
+        .containsExactly(
+            "Several orders are read at once in ${FakeExecutionHost.SPOT}",
+            "Several orders are read at once in ${FakeExecutionHost.PERP}",
+            "Several orders are read at once in ${FakeExecutionHost.INVERSE}")
+    for (record in report.failed) {
+      val breach = (record.result as CheckResult.Failed).cause as AnswerBreaksContract
+      assertThat(breach.call).isEqualTo("GetOrders")
+      // Whichever of the orders it read: each has the one fault.
+      assertThat(
+              breach.broken.map { it.path.replace(Regex("\\[\\d+]"), "[n]") to it.ruleId }.toSet())
+          .isEqualTo(setOf("orders[n].client_order_id" to "string.min_len"))
+    }
+    assertThat(scripted.fake.working()).isEmpty()
+  }
+}

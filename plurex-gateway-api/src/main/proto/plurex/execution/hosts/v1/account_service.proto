@@ -1,0 +1,483 @@
+syntax = "proto3";
+
+package plurex.execution.hosts.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "plurex/execution/hosts/v1/common.proto";
+import "plurex/execution/hosts/v1/markets.proto";
+import "plurex/execution/hosts/v1/orders.proto";
+import "plurex/execution/hosts/v1/portfolio.proto";
+import "plurex/execution/hosts/v1/rules.proto";
+import "plurex/execution/hosts/v1/transactions.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.sdk.execution.hosts.v1";
+
+// Reading and trading one account on its host.
+//
+// Every call is made with a Credential, which names the account's host and holds the key to the account, and
+// with nothing else: no request here has a host ID or an account ID. The credential travels in the call's
+// metadata, serialized, under the key `plurex-credential-bin`, and never in a message. A paper account and a
+// live account are called in the same way, so a program moves from one to the other by changing its
+// credential.
+//
+// A command may change state; every other call never does and is safe to repeat. No request carries a field
+// for repeating a command safely.
+//
+// A listing is paged: follow next_cursor until it is absent. An empty page with a cursor is not the end, and
+// the pages are live reads, not one snapshot.
+//
+// A stream that stops ends with a gRPC status that carries an ErrorDetail: read the current state and open
+// the stream again.
+service AccountService {
+  // Reads one order.
+  rpc GetOrder(GetOrderRequest) returns (GetOrderResponse);
+  // Reads the orders named, which a host may answer in one call. An identifier the host does not know is left
+  // out, so an answer shorter than the request is not an error.
+  rpc GetOrders(GetOrdersRequest) returns (GetOrdersResponse);
+  // Lists the account's open orders.
+  rpc ListOpenOrders(ListOpenOrdersRequest) returns (ListOpenOrdersResponse);
+  // Lists the account's closed orders: filled, cancelled and rejected. Where a variant is bounded by a time,
+  // the time is whichever the host keeps for an order and the boundary is approximate: orders near it can be
+  // missing or repeated, so remove duplicates by order ID.
+  rpc ListClosedOrders(ListClosedOrdersRequest) returns (ListClosedOrdersResponse);
+  // Lists the account's executions.
+  rpc ListFills(ListFillsRequest) returns (ListFillsResponse);
+  // Lists the postings to the account's balances.
+  rpc ListTransactions(ListTransactionsRequest) returns (ListTransactionsResponse);
+  // Lists the account's balances.
+  rpc ListWallets(ListWalletsRequest) returns (ListWalletsResponse);
+  // Lists the account's open positions.
+  rpc ListOpenPositions(ListOpenPositionsRequest) returns (ListOpenPositionsResponse);
+  // Lists the totals of each of the account's margin groups. Refused with NOT_SUPPORTED where the account's
+  // margin mode is one the host does not support.
+  rpc ListMarginStates(ListMarginStatesRequest) returns (ListMarginStatesResponse);
+  // Reads the account's state in one market.
+  rpc GetMarketState(GetMarketStateRequest) returns (GetMarketStateResponse);
+  // Reads the account's leverage in one market.
+  rpc GetMarketLeverage(GetMarketLeverageRequest) returns (GetMarketLeverageResponse);
+  // Reads the account's position mode in one market.
+  rpc GetMarketPositionMode(GetMarketPositionModeRequest) returns (GetMarketPositionModeResponse);
+
+  // Submits an order, and answers once the host has accepted or refused it. A refusal is an error. An
+  // acceptance is the order as accepted, which is PENDING until the host has reported it working.
+  rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
+  // Cancels one order. An answer means the host accepted the cancel; the order may still fill, and its final
+  // state comes from the order stream or GetOrder.
+  rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
+  // Cancels the orders named, with an outcome for each. Some may fail while others succeed, so a failed
+  // cancel is in the response and is not an error of the call.
+  rpc CancelOrders(CancelOrdersRequest) returns (CancelOrdersResponse);
+  // Cancels every open order in scope. An answer means the host accepted a cancel for every order that was
+  // open in scope; one may still fill, and one placed meanwhile is not covered. Refused with CANCEL_ALL_FAILED
+  // when a cancel failed: reconcile with ListOpenOrders.
+  rpc CancelAllOrders(CancelAllOrdersRequest) returns (CancelAllOrdersResponse);
+  // Sets the account's leverage in one market.
+  rpc SetMarketLeverage(SetMarketLeverageRequest) returns (SetMarketLeverageResponse);
+  // Sets the account's position mode in one market.
+  rpc SetMarketPositionMode(SetMarketPositionModeRequest) returns (SetMarketPositionModeResponse);
+
+  // Follows the account's orders: a reset with the open orders, then an update for each change.
+  rpc SubscribeToOrders(SubscribeToOrdersRequest) returns (stream SubscribeToOrdersResponse);
+  // Follows the postings to the account's balances: opened, then each posting. There is no reset: read what
+  // came before with ListTransactions.
+  rpc SubscribeToTransactions(SubscribeToTransactionsRequest) returns (stream SubscribeToTransactionsResponse);
+}
+
+message GetOrderRequest {
+  oneof query {
+    option (buf.validate.oneof).required = true;
+
+    ById by_id = 1;
+    ByClientOrderId by_client_order_id = 2;
+    ByClientOrderIdForInstrument by_client_order_id_for_instrument = 3;
+  }
+
+  // The order with the host's ID.
+  message ById {
+    string order_id = 1 [(buf.validate.field).required = true];
+  }
+
+  // The order with the caller's ID.
+  message ByClientOrderId {
+    string client_order_id = 1 [(buf.validate.field).required = true];
+  }
+
+  // The order with the caller's ID in one market.
+  message ByClientOrderIdForInstrument {
+    Instrument instrument = 1 [(buf.validate.field).required = true];
+    string client_order_id = 2 [(buf.validate.field).required = true];
+  }
+}
+
+message GetOrderResponse {
+  Order order = 1 [(buf.validate.field).required = true];
+}
+
+message GetOrdersRequest {
+  oneof query {
+    option (buf.validate.oneof).required = true;
+
+    ByIds by_ids = 1;
+    ByClientOrderIds by_client_order_ids = 2;
+    ByClientOrderIdsForInstrument by_client_order_ids_for_instrument = 3;
+  }
+
+  // The orders with the host's IDs.
+  message ByIds {
+    repeated string order_ids = 1 [
+      (buf.validate.field).repeated.min_items = 1,
+      (buf.validate.field).repeated.items.string.min_len = 1
+    ];
+  }
+
+  // The orders with the caller's IDs.
+  message ByClientOrderIds {
+    repeated string client_order_ids = 1 [
+      (buf.validate.field).repeated.min_items = 1,
+      (buf.validate.field).repeated.items.string.min_len = 1
+    ];
+  }
+
+  // The orders with the caller's IDs in one market.
+  message ByClientOrderIdsForInstrument {
+    Instrument instrument = 1 [(buf.validate.field).required = true];
+    repeated string client_order_ids = 2 [
+      (buf.validate.field).repeated.min_items = 1,
+      (buf.validate.field).repeated.items.string.min_len = 1
+    ];
+  }
+}
+
+message GetOrdersResponse {
+  repeated Order orders = 1;
+}
+
+message ListOpenOrdersRequest {
+  oneof query {
+    option (buf.validate.oneof).required = true;
+
+    Global global = 1;
+    ByInstrument by_instrument = 2;
+  }
+
+  // next_cursor of the previous page, valid only with the same request; absent for the first page.
+  optional string cursor = 3 [(buf.validate.field).string.min_len = 1];
+
+  // Every open order of the account.
+  message Global {}
+
+  // The open orders in one market.
+  message ByInstrument {
+    Instrument instrument = 1 [(buf.validate.field).required = true];
+  }
+}
+
+message ListOpenOrdersResponse {
+  repeated Order items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListClosedOrdersRequest {
+  oneof query {
+    option (buf.validate.oneof).required = true;
+
+    Global global = 1;
+    ByInstrument by_instrument = 2;
+    GlobalBefore global_before = 3;
+    ByInstrumentBefore by_instrument_before = 4;
+    GlobalAfter global_after = 5;
+    ByInstrumentAfter by_instrument_after = 6;
+  }
+
+  // next_cursor of the previous page, valid only with the same request; absent for the first page.
+  optional string cursor = 7 [(buf.validate.field).string.min_len = 1];
+
+  // Every closed order of the account.
+  message Global {}
+
+  // The closed orders in one market.
+  message ByInstrument {
+    Instrument instrument = 1 [(buf.validate.field).required = true];
+  }
+
+  // The closed orders before a time.
+  message GlobalBefore {
+    google.protobuf.Timestamp before = 1 [(buf.validate.field).required = true];
+  }
+
+  // The closed orders in one market before a time.
+  message ByInstrumentBefore {
+    Instrument instrument = 1 [(buf.validate.field).required = true];
+    google.protobuf.Timestamp before = 2 [(buf.validate.field).required = true];
+  }
+
+  // The closed orders after a time.
+  message GlobalAfter {
+    google.protobuf.Timestamp after = 1 [(buf.validate.field).required = true];
+  }
+
+  // The closed orders in one market after a time.
+  message ByInstrumentAfter {
+    Instrument instrument = 1 [(buf.validate.field).required = true];
+    google.protobuf.Timestamp after = 2 [(buf.validate.field).required = true];
+  }
+}
+
+message ListClosedOrdersResponse {
+  repeated Order items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListFillsRequest {
+  oneof query {
+    option (buf.validate.oneof).required = true;
+
+    ByOrderId by_order_id = 1;
+    Global global = 2;
+    ByInstrument by_instrument = 3;
+  }
+
+  // next_cursor of the previous page, valid only with the same request; absent for the first page.
+  optional string cursor = 4 [(buf.validate.field).string.min_len = 1];
+
+  // The executions of one order.
+  message ByOrderId {
+    string order_id = 1 [(buf.validate.field).required = true];
+  }
+
+  // Every execution of the account.
+  message Global {}
+
+  // The executions in one market.
+  message ByInstrument {
+    Instrument instrument = 1 [(buf.validate.field).required = true];
+  }
+}
+
+message ListFillsResponse {
+  repeated Fill items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListTransactionsRequest {
+  // next_cursor of the previous page; absent for the first page.
+  optional string cursor = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListTransactionsResponse {
+  repeated Transaction items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListWalletsRequest {
+  // next_cursor of the previous page; absent for the first page.
+  optional string cursor = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListWalletsResponse {
+  repeated Wallet items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListOpenPositionsRequest {
+  // next_cursor of the previous page; absent for the first page.
+  optional string cursor = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListOpenPositionsResponse {
+  repeated MarketPosition items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListMarginStatesRequest {
+  // next_cursor of the previous page; absent for the first page.
+  optional string cursor = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListMarginStatesResponse {
+  repeated MarginState items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message GetMarketStateRequest {
+  Instrument instrument = 1 [(buf.validate.field).required = true];
+}
+
+message GetMarketStateResponse {
+  MarketState state = 1 [(buf.validate.field).required = true];
+}
+
+message GetMarketLeverageRequest {
+  Instrument instrument = 1 [(buf.validate.field).required = true];
+}
+
+message GetMarketLeverageResponse {
+  MarketLeverageSetting leverage_setting = 1 [(buf.validate.field).required = true];
+}
+
+message GetMarketPositionModeRequest {
+  Instrument instrument = 1 [(buf.validate.field).required = true];
+}
+
+message GetMarketPositionModeResponse {
+  PositionMode mode = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+}
+
+message SubmitOrderRequest {
+  NewOrder order = 1 [(buf.validate.field).required = true];
+}
+
+message SubmitOrderResponse {
+  Order order = 1 [(buf.validate.field).required = true];
+}
+
+message CancelOrderRequest {
+  oneof command {
+    option (buf.validate.oneof).required = true;
+
+    ById by_id = 1;
+    ByClientOrderId by_client_order_id = 2;
+    ByClientOrderIdForInstrument by_client_order_id_for_instrument = 3;
+  }
+
+  // The order with the host's ID.
+  message ById {
+    string order_id = 1 [(buf.validate.field).required = true];
+  }
+
+  // The order with the caller's ID.
+  message ByClientOrderId {
+    string client_order_id = 1 [(buf.validate.field).required = true];
+  }
+
+  // The order with the caller's ID in one market.
+  message ByClientOrderIdForInstrument {
+    Instrument instrument = 1 [(buf.validate.field).required = true];
+    string client_order_id = 2 [(buf.validate.field).required = true];
+  }
+}
+
+message CancelOrderResponse {}
+
+message CancelOrdersRequest {
+  oneof command {
+    option (buf.validate.oneof).required = true;
+
+    ByIds by_ids = 1;
+    ByClientOrderIds by_client_order_ids = 2;
+    ByClientOrderIdsForInstrument by_client_order_ids_for_instrument = 3;
+  }
+
+  // The orders with the host's IDs.
+  message ByIds {
+    repeated string order_ids = 1 [
+      (buf.validate.field).repeated.min_items = 1,
+      (buf.validate.field).repeated.items.string.min_len = 1
+    ];
+  }
+
+  // The orders with the caller's IDs.
+  message ByClientOrderIds {
+    repeated string client_order_ids = 1 [
+      (buf.validate.field).repeated.min_items = 1,
+      (buf.validate.field).repeated.items.string.min_len = 1
+    ];
+  }
+
+  // The orders with the caller's IDs in one market.
+  message ByClientOrderIdsForInstrument {
+    Instrument instrument = 1 [(buf.validate.field).required = true];
+    repeated string client_order_ids = 2 [
+      (buf.validate.field).repeated.min_items = 1,
+      (buf.validate.field).repeated.items.string.min_len = 1
+    ];
+  }
+}
+
+message CancelOrdersResponse {
+  // One result for each identifier sent.
+  repeated CancelResult results = 1;
+}
+
+message CancelAllOrdersRequest {
+  oneof command {
+    option (buf.validate.oneof).required = true;
+
+    Global global = 1;
+    ByInstrument by_instrument = 2;
+  }
+
+  // Every open order of the account.
+  message Global {}
+
+  // The open orders in one market.
+  message ByInstrument {
+    Instrument instrument = 1 [(buf.validate.field).required = true];
+  }
+}
+
+message CancelAllOrdersResponse {}
+
+message SetMarketLeverageRequest {
+  Instrument instrument = 1 [(buf.validate.field).required = true];
+  string leverage = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+}
+
+message SetMarketLeverageResponse {
+  MarketLeverageSetting leverage_setting = 1 [(buf.validate.field).required = true];
+}
+
+message SetMarketPositionModeRequest {
+  Instrument instrument = 1 [(buf.validate.field).required = true];
+  PositionMode mode = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+}
+
+message SetMarketPositionModeResponse {
+  PositionMode mode = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+}
+
+message SubscribeToOrdersRequest {}
+
+message SubscribeToOrdersResponse {
+  oneof message {
+    option (buf.validate.oneof).required = true;
+
+    OpenOrders reset = 1;
+    OrderUpdate update = 2;
+  }
+}
+
+message SubscribeToTransactionsRequest {}
+
+message SubscribeToTransactionsResponse {
+  oneof message {
+    option (buf.validate.oneof).required = true;
+
+    Opened opened = 1;
+    Transaction transaction = 2;
+  }
+
+  // The host's own feed is open: every posting from here on is sent.
+  message Opened {}
+}

@@ -1,0 +1,138 @@
+syntax = "proto3";
+
+package plurex.execution.hosts.v1;
+
+import "buf/validate/validate.proto";
+import "plurex/execution/hosts/v1/common.proto";
+import "plurex/execution/hosts/v1/credentials.proto";
+import "plurex/execution/hosts/v1/transactions.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.sdk.execution.hosts.v1";
+
+// The ways of naming the order in GetOrder that a host supports, beside its own ID, which every host does.
+message GetOrderCapabilities {
+  bool supports_by_client_order_id = 1;
+  bool supports_by_client_order_id_for_instrument = 2;
+}
+
+// The variants of GetOrders a host supports.
+message GetOrdersCapabilities {
+  bool supports_by_ids = 1;
+  bool supports_by_client_order_ids = 2;
+  bool supports_by_client_order_ids_for_instrument = 3;
+}
+
+// The variants of ListOpenOrders a host supports.
+message ListOpenOrdersCapabilities {
+  CursorQueryCapability global = 1 [(buf.validate.field).required = true];
+  CursorQueryCapability by_instrument = 2 [(buf.validate.field).required = true];
+}
+
+// The variants of ListClosedOrders a host supports.
+message ListClosedOrdersCapabilities {
+  CursorQueryCapability global = 1 [(buf.validate.field).required = true];
+  CursorQueryCapability by_instrument = 2 [(buf.validate.field).required = true];
+  CursorQueryCapability global_before = 3 [(buf.validate.field).required = true];
+  CursorQueryCapability by_instrument_before = 4 [(buf.validate.field).required = true];
+  CursorQueryCapability global_after = 5 [(buf.validate.field).required = true];
+  CursorQueryCapability by_instrument_after = 6 [(buf.validate.field).required = true];
+}
+
+// The ways of naming the order in CancelOrder that a host supports, beside its own ID, which every host does.
+message CancelOrderCapabilities {
+  bool supports_by_client_order_id = 1;
+  bool supports_by_client_order_id_for_instrument = 2;
+}
+
+// The variants of CancelOrders a host supports.
+message CancelOrdersCapabilities {
+  bool supports_by_ids = 1;
+  bool supports_by_client_order_ids = 2;
+  bool supports_by_client_order_ids_for_instrument = 3;
+}
+
+// The variants of CancelAllOrders a host supports.
+message CancelAllOrdersCapabilities {
+  bool supports_global = 1;
+  bool supports_by_instrument = 2;
+}
+
+// What a host accepts on SubmitOrder beyond what each market's order rules say.
+message SubmitOrderCapabilities {
+  bool supports_client_order_id = 1;
+}
+
+// The variants of ListFills a host supports.
+message ListFillsCapabilities {
+  CursorQueryCapability by_order_id = 1 [(buf.validate.field).required = true];
+  CursorQueryCapability global = 2 [(buf.validate.field).required = true];
+  CursorQueryCapability by_instrument = 3 [(buf.validate.field).required = true];
+}
+
+// What a host supports, so that a program decides what to call from this alone. There is one field for each
+// call a host may not support. A call with no field here is one every host supports.
+//
+// A call with variants has a field named as the call, whose message says which variants the host supports.
+// A call without has a bool, supports_ and the call's name. Every bool that says whether a thing is supported
+// starts supports_, here and on a market, and every list of what is accepted starts supported_.
+message HostCapabilities {
+  GetOrderCapabilities get_order = 1 [(buf.validate.field).required = true];
+  GetOrdersCapabilities get_orders = 2 [(buf.validate.field).required = true];
+  ListOpenOrdersCapabilities list_open_orders = 3 [(buf.validate.field).required = true];
+  ListClosedOrdersCapabilities list_closed_orders = 4 [(buf.validate.field).required = true];
+  ListFillsCapabilities list_fills = 5 [(buf.validate.field).required = true];
+  CursorQueryCapability list_transactions = 6 [(buf.validate.field).required = true];
+  SubmitOrderCapabilities submit_order = 7 [(buf.validate.field).required = true];
+  CancelOrderCapabilities cancel_order = 8 [(buf.validate.field).required = true];
+  CancelOrdersCapabilities cancel_orders = 9 [(buf.validate.field).required = true];
+  CancelAllOrdersCapabilities cancel_all_orders = 10 [(buf.validate.field).required = true];
+  // The four calls on a market's settings. True means the host has the call, and each market's own settings
+  // say whether that market supports it.
+  bool supports_get_market_leverage = 11;
+  bool supports_set_market_leverage = 12;
+  bool supports_get_market_position_mode = 13;
+  bool supports_set_market_position_mode = 14;
+  bool supports_subscribe_to_orders = 15;
+  bool supports_subscribe_to_transactions = 16;
+  // The types of transaction the host reports, in ListTransactions and on the stream alike.
+  repeated TransactionType supported_transaction_types = 17 [
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+}
+
+// Something accounts trade on: an exchange, or a paper simulation of one.
+message Host {
+  // What a credential names the host by, and ListMarkets.
+  string id = 1 [(buf.validate.field).required = true];
+
+  oneof kind {
+    option (buf.validate.oneof).required = true;
+
+    Exchange exchange = 2;
+    Paper paper = 3;
+  }
+
+  HostCapabilities capabilities = 4 [(buf.validate.field).required = true];
+  // The instrument types the host lists markets of.
+  repeated InstrumentType supported_instrument_types = 5 [
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+  // The kinds of credential an account on the host is called with.
+  repeated CredentialType supported_credential_types = 6 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+
+  // An exchange, where orders trade for real.
+  message Exchange {}
+
+  // A simulation of an exchange, where nothing trades for real.
+  message Paper {
+    // The exchange's host that this one simulates.
+    string model_host_id = 1 [(buf.validate.field).required = true];
+  }
+}

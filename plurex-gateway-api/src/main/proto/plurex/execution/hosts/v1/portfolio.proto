@@ -1,0 +1,147 @@
+syntax = "proto3";
+
+package plurex.execution.hosts.v1;
+
+import "buf/validate/validate.proto";
+import "plurex/execution/hosts/v1/common.proto";
+import "plurex/execution/hosts/v1/markets.proto";
+import "plurex/execution/hosts/v1/rules.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.sdk.execution.hosts.v1";
+
+// One side of a market position. A side that is empty is not reported.
+message Position {
+  // More than zero, in native contracts (see ContractDetails); the side gives the direction.
+  string size = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  // Absent when the host does not report it.
+  optional string entry_price = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  // The mark price the position is valued at; absent when the host does not report it.
+  optional string mark_price = 3 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  // The profit or loss if the position closed at mark_price, in the settlement asset; absent when the host
+  // does not report it.
+  optional AssetValue unrealized_pnl = 4;
+  // The estimated mark price at which the position is liquidated; absent when the host does not report it or
+  // no price would liquidate it.
+  optional string liquidation_price = 5 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  // The host's ID for this side's position, the one a transaction's position_id names; absent when the host
+  // does not report it.
+  optional string id = 6 [(buf.validate.field).string.min_len = 1];
+}
+
+// The account's position in one market, as a long side and a short side. A side is absent when it is empty.
+// Netting reports at most one side, hedging can report both.
+message MarketPosition {
+  Instrument instrument = 1 [(buf.validate.field).required = true];
+  optional Position long_side = 2;
+  optional Position short_side = 3;
+  // Absent when the host does not report it.
+  optional PositionMode mode = 4 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+}
+
+// The balance of one asset available to trade.
+message AssetBalance {
+  string available = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+}
+
+// One margin group's totals, valued in value_asset. A margin group is a set of positions and debts and the
+// collateral they are measured against together. An account can have any number of them, groups can overlap,
+// and their totals do not add up.
+message MarginState {
+  // Identifies this group within the account while it exists; opaque.
+  string margin_group_id = 1 [(buf.validate.field).required = true];
+  // The asset every amount here is valued in; it need not be held.
+  string value_asset = 2 [(buf.validate.field).required = true];
+  // The value the host tests this group's margin against: collateral at the host's valuation plus unrealized
+  // profit and loss.
+  string collateral_value = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  // The margin in use by the group's positions and open orders.
+  string initial_margin = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  // The equity below which the host may start closing the group's positions; absent when the host does not
+  // report it.
+  optional string maintenance_margin = 5 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  // The maintenance requirement as a fraction of equity, 1 or more when the host may start closing positions;
+  // absent when the host does not report it.
+  optional string maintenance_margin_usage = 6 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+}
+
+// The collateral a new order in a market draws on, valued in value_asset. Other markets can draw on the same
+// collateral, so totals do not add up across markets.
+message MarketCollateral {
+  string value_asset = 1 [(buf.validate.field).required = true];
+  string total = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  string available = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+}
+
+// The account's state in one market, shaped by the kind of market.
+message MarketState {
+  Instrument instrument = 1 [(buf.validate.field).required = true];
+
+  oneof state {
+    option (buf.validate.oneof).required = true;
+
+    Derivative derivative = 2;
+    Spot spot = 3;
+    SpotMargin spot_margin = 4;
+  }
+
+  // The account's state in a derivative market: a perpetual, a future or an option.
+  message Derivative {
+    // The account's current leverage; absent when the market has no leverage.
+    optional MarketLeverageSetting leverage_setting = 1;
+    MarketCollateral collateral = 2 [(buf.validate.field).required = true];
+    MarketPosition position = 3 [(buf.validate.field).required = true];
+  }
+
+  // The account's state in a spot market: its base and quote asset balances.
+  message Spot {
+    AssetBalance base = 1 [(buf.validate.field).required = true];
+    AssetBalance quote = 2 [(buf.validate.field).required = true];
+  }
+
+  // The account's state in a spot market with a market-level leverage setting.
+  message SpotMargin {
+    MarketLeverageSetting leverage_setting = 1 [(buf.validate.field).required = true];
+    MarketCollateral collateral = 2 [(buf.validate.field).required = true];
+    AssetBalance base = 3 [(buf.validate.field).required = true];
+    AssetBalance quote = 4 [(buf.validate.field).required = true];
+  }
+}
+
+// The account's balance of one asset in one host wallet.
+message Wallet {
+  // The host's wallet identifier; absent when the host has one unnamed wallet per asset.
+  optional string id = 1 [(buf.validate.field).string.min_len = 1];
+  // The host's wallet name; absent when the host does not name wallets.
+  optional string name = 2 [(buf.validate.field).string.min_len = 1];
+  string asset = 3 [(buf.validate.field).required = true];
+  string total = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  string available = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+}

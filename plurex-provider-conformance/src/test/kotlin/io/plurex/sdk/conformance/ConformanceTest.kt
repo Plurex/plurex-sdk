@@ -1,0 +1,622 @@
+package io.plurex.sdk.conformance
+
+import assertk.assertThat
+import assertk.assertions.contains
+import assertk.assertions.containsExactly
+import assertk.assertions.containsExactlyInAnyOrder
+import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNotEmpty
+import assertk.assertions.isNull
+import assertk.assertions.isTrue
+import io.plurex.sdk.conformance.checks.HostDescriptionCheck
+import io.plurex.sdk.conformance.checks.MarginStatesCheck
+import io.plurex.sdk.conformance.checks.MarketStateCheck
+import io.plurex.sdk.conformance.checks.OpenPositionsCheck
+import io.plurex.sdk.conformance.checks.WalletsCheck
+import io.plurex.sdk.execution.*
+import java.math.BigDecimal
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Test
+
+private const val SPOT = "Spot(base=BTC, quote=USDT)"
+private const val PERP = "Perp(base=BTC, quote=USDT)"
+private const val INVERSE = "PerpInv(base=BTC, quote=USD)"
+
+class ConformanceTest {
+  private val book = TopOfBookSource { TopOfBook(BigDecimal("60000"), BigDecimal("60001")) }
+  private val config =
+      ConformanceConfig(
+          allowOrdersToTrade = true,
+          badCredential = Credential.ApiKey(FakeExecutionHost.ID, "nobody", "nothing"),
+          missingOrderId = "999",
+          patience = 300.milliseconds,
+          streamPatience = 300.milliseconds,
+      )
+
+  private fun assess(
+      host: FakeExecutionHost,
+      topOfBook: TopOfBookSource = book,
+      config: ConformanceConfig = this.config,
+  ): ConformanceReport = runBlocking { Conformance.assess(host, host.account, topOfBook, config) }
+
+  private fun namesOf(records: List<CheckRecord>) = records.map { it.check.name }
+
+  private fun reasons(report: ConformanceReport): Map<String, String> =
+      report.skipped.associate { it.check.name to (it.result as CheckResult.Skipped).reason }
+
+  /** The account is as it was before the run: no order, no position, no setting changed. */
+  private fun assertNothingLeft(host: FakeExecutionHost, what: String = "") {
+    assertThat(host.working(), name = "$what orders left working").isEmpty()
+    assertThat(host.positions(), name = "$what positions left open").isEmpty()
+    assertThat(host.streams(), name = "$what streams still followed").isEqualTo(0)
+    for (market in listOf(FakeExecutionHost.PERP_MARKET, FakeExecutionHost.INVERSE_MARKET)) {
+      assertThat(host.leverageOf(market), name = "$what leverage").isEqualTo(BigDecimal.TEN)
+      assertThat(host.positionModeOf(market), name = "$what mode").isEqualTo(PositionMode.NETTING)
+    }
+  }
+
+  /** What a host that declares everything is skipped for: what one of its markets does not have. */
+  private val skippedOfEverything =
+      listOf(
+          "The leverage of $SPOT is read and set",
+          "A leverage $SPOT does not accept is refused",
+          "The position mode of $SPOT is read and set",
+          "A position mode $SPOT does not offer is refused",
+          "A position mode $PERP does not offer is refused",
+          "A trigger limit order rests and is cancelled in $SPOT",
+          "Limit orders open both sides of a hedged $SPOT",
+          "A hedged $SPOT holds a long and a short at once",
+          "A trigger limit order rests and is cancelled in $INVERSE",
+          "Limit orders open both sides of a hedged $INVERSE",
+          "A size under the least is refused in $INVERSE",
+          "A market order trades and is traded back in $INVERSE",
+          "A hedged $INVERSE holds a long and a short at once",
+      )
+
+  @Test
+  fun `a host that does what it declares conforms, with nothing left on the account`() {
+    val host = FakeExecutionHost()
+
+    val report = assess(host)
+
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(report.fixtures.filter { it.failed }, name = report.format()).isEmpty()
+    assertThat(report.conforms).isTrue()
+    assertThat(report.notes).isEmpty()
+    // The markets were picked, one of each kind, by what the account holds.
+    assertThat(report.markets).isEqualTo(FakeExecutionHost.MARKETS)
+    assertThat(namesOf(report.skipped))
+        .containsExactlyInAnyOrder(*skippedOfEverything.toTypedArray())
+    assertThat(report.records.size).isEqualTo(Conformance.checks(report.markets).size)
+    assertThat(report.records.map { it.check.scope }.toSet()).isEqualTo(CheckScope.entries.toSet())
+    assertNothingLeft(host)
+    // Orders traded, and what they traded was traded back, for the fees alone.
+    assertThat(host.accepted().count { it.sizeTraded.signum() > 0 }).isEqualTo(14)
+    assertThat(host.balanceOf("BTC").setScale(4, java.math.RoundingMode.HALF_UP))
+        .isEqualTo(BigDecimal("0.0100"))
+  }
+
+  @Test
+  fun `a host that accepts before its reads show it conforms as well`() {
+    val host = FakeExecutionHost(slow = true)
+
+    val report = assess(host)
+
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(report.conforms).isTrue()
+    assertThat(namesOf(report.skipped))
+        .containsExactlyInAnyOrder(*skippedOfEverything.toTypedArray())
+    assertNothingLeft(host)
+  }
+
+  @Test
+  fun `a host that does not report which way a trigger fires conforms`() {
+    val host = FakeExecutionHost(reportsTriggerCondition = false)
+
+    val report = assess(host)
+
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(report.conforms).isTrue()
+    assertThat(namesOf(report.skipped))
+        .containsExactlyInAnyOrder(*skippedOfEverything.toTypedArray())
+    // The trigger order was placed with a condition, and read back with none.
+    val triggers = { type: Any? ->
+      when (type) {
+        is NewOrder.TriggerLimit -> type.trigger
+        is Order.TriggerLimit -> type.trigger
+        else -> null
+      }
+    }
+    assertThat(host.submitted.mapNotNull { triggers(it.type) }.map { it.condition != null })
+        .containsExactly(true)
+    assertThat(host.accepted().mapNotNull { triggers(it.type) }.map { it.condition })
+        .containsExactly(null)
+    assertNothingLeft(host)
+  }
+
+  @Test
+  fun `a host that cannot describe itself has a report that says so, and no check is run`() {
+    val fake = FakeExecutionHost()
+    val host =
+        object : ExecutionHost by fake {
+          override val host: Host
+            get() = error("No description")
+        }
+
+    val report = runBlocking { Conformance.assess(host, fake.account, book, config) }
+
+    assertThat(report.conforms).isFalse()
+    assertThat(report.hostId).isEqualTo(Conformance.UNDESCRIBED)
+    assertThat(report.records).isEmpty()
+    assertThat(report.fixtures.map { it.name to it.failed })
+        .containsExactly("The host's description" to true)
+    assertThat(fake.submitted).isEmpty()
+  }
+
+  private val caught =
+      mapOf(
+          Fault.LISTS_AN_UNDECLARED_INSTRUMENT_TYPE to "The markets are listed and read back",
+          Fault.ANSWERS_AN_UNSUPPORTED_READ to "A read that is not supported is refused as such",
+          Fault.OVERSTATES_A_MARKET_BALANCE to
+              "The balances of the wallets and of the markets agree",
+          Fault.ANSWERS_FOR_AN_UNKNOWN_MARKET to "A market that does not exist is not found",
+          Fault.IGNORES_THE_KINDS_OF_MARKET_ASKED_FOR to "The leverage of several markets is read",
+          Fault.FORGETS_A_LEVERAGE_IT_WAS_SET to "The leverage of $PERP is read and set",
+          Fault.TAKES_ANY_LEVERAGE to "A leverage $PERP does not accept is refused",
+          Fault.ANSWERS_ANOTHER_POSITION_MODE to "The position mode of $PERP is read and set",
+          Fault.TAKES_ANY_POSITION_MODE to "A position mode $INVERSE does not offer is refused",
+          Fault.KEEPS_A_CANCELLED_ORDER_OPEN to "A limit order rests and is cancelled in $SPOT",
+          Fault.CANCELS_A_CLOSED_ORDER_AGAIN to "A limit order rests and is cancelled in $SPOT",
+          Fault.BOUNDED_CLOSED_ORDERS_MISS_THE_NEWEST to
+              "A cancelled order is among the closed orders of $SPOT",
+          Fault.GET_ORDERS_FAILS_ON_AN_UNKNOWN_ORDER to "Several orders are read at once in $SPOT",
+          Fault.REPORTS_ANOTHER_TRIGGER to "A trigger limit order rests and is cancelled in $PERP",
+          Fault.REPORTS_ANOTHER_TRIGGER_CONDITION to
+              "A trigger limit order rests and is cancelled in $PERP",
+          Fault.REPORTS_ANOTHER_POSITION_EFFECT to "Limit orders open both sides of a hedged $PERP",
+          Fault.ACCEPTS_THE_CANCEL_OF_AN_UNKNOWN_ORDER to
+              "Several orders are cancelled by ID in $SPOT",
+          Fault.ECHOES_ORDER_IDS_FOR_CLIENT_ORDER_IDS to
+              "Several orders are cancelled by client order ID in $SPOT",
+          Fault.FINDS_NO_CLIENT_ORDER_ID_IN_ONE_MARKET to
+              "Several orders are cancelled by client order ID in one market in $SPOT",
+          Fault.CANCEL_BY_CLIENT_ORDER_ID_CANCELS_NOTHING to
+              "An order is cancelled by its client order ID in $SPOT",
+          Fault.CANCEL_ALL_IN_ONE_MARKET_CANCELS_EVERYWHERE to
+              "Every open order in $SPOT is cancelled at once",
+          Fault.CANCEL_ALL_LEAVES_A_MARKET to "Every open order is cancelled at once",
+          Fault.REJECTS_A_MISSING_ORDER to "An order that does not exist is not found",
+          Fault.TAKES_A_SIZE_UNDER_THE_LEAST to "A size under the least is refused in $SPOT",
+          Fault.TAKES_ANY_SIZE to "A size off the increment is refused in $SPOT",
+          Fault.TAKES_ANY_PRICE to "A price off the increment is refused in $SPOT",
+          Fault.TAKES_A_VALUE_UNDER_THE_LEAST to "A value under the least is refused in $SPOT",
+          Fault.TAKES_A_POSITION_EFFECT_IT_DOES_NOT_DECLARE to
+              "A position effect or reduce only the market does not take is refused in $SPOT",
+          Fault.FUNDS_ANY_ORDER to "An order the account cannot fund is refused in $SPOT",
+          Fault.TAKES_A_CLIENT_ORDER_ID_TWICE to "A client order ID is taken once in $SPOT",
+          Fault.REJECTS_AN_ORDER_IN_AN_UNKNOWN_MARKET to
+              "An order in a market that does not exist is refused",
+          Fault.REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_MARKET_ORDER to
+              "A market order trades and is traded back in $SPOT",
+          Fault.FILLS_A_LIMIT_ORDER_BEYOND_ITS_PRICE to
+              "A limit order priced to trade fills in $SPOT",
+          Fault.NETS_A_HEDGED_POSITION to "A hedged $PERP holds a long and a short at once",
+          Fault.LISTS_HALF_A_FILL to "The fills of what traded in $SPOT are listed",
+          Fault.RESET_MISSES_AN_OPEN_ORDER to
+              "The order stream resets, then reports an order opened and cancelled in $SPOT",
+          Fault.STREAM_SAYS_NOTHING_OF_A_TRIGGER_ORDER to
+              "The order stream reported the orders of the run",
+          Fault.TRANSACTION_STREAM_DOES_NOT_SAY_IT_IS_OPEN to "The transaction stream opens",
+          Fault.STREAMS_A_POSTING_NOT_LISTED to
+              "The transaction stream reported the postings of the run",
+          Fault.LISTS_A_TRANSACTION_TWICE to "The transactions are listed to their end",
+          Fault.LISTS_AN_UNDECLARED_TRANSACTION_TYPE to "The transactions are listed to their end",
+          Fault.POSTS_ANOTHER_POSITION to "The transactions are listed to their end",
+          Fault.TRANSACTIONS_STOP_AT_A_DAY to "The histories reach an order older than a week",
+          Fault.TAKES_ANY_CREDENTIAL to "A credential no account holds is rejected",
+          Fault.TAKES_ANY_CREDENTIAL_ON_AN_ORDER to "A credential no account holds places no order",
+          Fault.ENDS_THE_STREAM_OF_NO_ACCOUNT to "A credential no account holds follows no stream",
+          Fault.REJECTS_A_CREDENTIAL_IT_CANNOT_TAKE to
+              "A credential the host does not take is refused",
+      )
+
+  @Test
+  fun `each thing a host gets wrong fails the check that is there for it, and no other`() {
+    assertThat(caught.keys).isEqualTo(Fault.entries.toSet())
+
+    for ((fault, check) in caught) {
+      val host = FakeExecutionHost(setOf(fault))
+
+      val report = assess(host)
+
+      assertThat(namesOf(report.failed), name = "$fault\n${report.format()}").containsExactly(check)
+      assertThat(report.fixtures.filter { it.failed }, name = "$fault\n${report.format()}")
+          .isEmpty()
+      assertThat(report.conforms).isFalse()
+      // What a failed check left behind, its rollback undid.
+      assertNothingLeft(host, "$fault:")
+    }
+  }
+
+  @Test
+  fun `every check has a fault that fails it alone, bar five of the first that only read`() {
+    val checks = Conformance.checks(FakeExecutionHost.MARKETS)
+    val failedByAFault =
+        caught.values.map { name -> checks.first { it.name == name }::class }.toSet()
+
+    assertThat(checks.map { it::class }.toSet() - failedByAFault)
+        .containsExactlyInAnyOrder(
+            HostDescriptionCheck::class,
+            WalletsCheck::class,
+            OpenPositionsCheck::class,
+            MarginStatesCheck::class,
+            MarketStateCheck::class)
+  }
+
+  @Test
+  fun `a host that declares nothing it need not is skipped for what it lacks, and not failed`() {
+    val host =
+        FakeExecutionHost(
+            capabilities = FakeExecutionHost.MINIMAL,
+            markets = listOf(FakeExecutionHost.PLAIN_SPOT_MARKET))
+
+    val report = assess(host)
+
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(report.conforms).isTrue()
+    assertThat(host.working()).isEmpty()
+    // What every host has is still held to: orders rest, are read and cancelled by ID, and trade.
+    assertThat(namesOf(report.records.filter { it.passed }))
+        .containsExactlyInAnyOrder(
+            "The host's description is coherent",
+            "The markets are listed and read back",
+            "A read that is not supported is refused as such",
+            "The wallets are listed",
+            "The open positions are listed",
+            "The margin states are listed",
+            "The account's state in $SPOT is read",
+            "The balances of the wallets and of the markets agree",
+            "A market that does not exist is not found",
+            "A limit order rests and is cancelled in $SPOT",
+            "A size under the least is refused in $SPOT",
+            "A size off the increment is refused in $SPOT",
+            "A price off the increment is refused in $SPOT",
+            "A value under the least is refused in $SPOT",
+            "A position effect or reduce only the market does not take is refused in $SPOT",
+            "An order the account cannot fund is refused in $SPOT",
+            "A limit order priced to trade fills in $SPOT",
+            "An order in a market that does not exist is refused",
+            "An order that does not exist is not found",
+            "A credential no account holds is rejected",
+            "A credential no account holds places no order",
+            "A credential the host does not take is refused",
+        )
+    // Each skip names what the host, or the market, does not declare.
+    val reasons = reasons(report)
+    assertThat(reasons.getValue("Several orders are read at once in $SPOT"))
+        .isEqualTo("The host does not declare reading several orders at once (getOrders)")
+    assertThat(reasons.getValue("A market order trades and is traded back in $SPOT"))
+        .isEqualTo("$SPOT does not declare market orders")
+    assertThat(reasons.getValue("Every open order is cancelled at once"))
+        .isEqualTo("The host does not declare cancelling every order of the account")
+    assertThat(reasons.getValue("The order stream reported the orders of the run"))
+        .isEqualTo("The host does not declare an order stream (supportsSubscribeToOrders)")
+    assertThat(reasons.getValue("The transactions are listed to their end"))
+        .isEqualTo("The host does not declare a listing of transactions (listTransactions)")
+    assertThat(reasons.getValue("A client order ID is taken once in $SPOT"))
+        .isEqualTo("The host does not declare a client order ID on an order")
+    // Every read it does not declare was tried, and refused as not supported.
+    val unsupported = report.records.first { it.check.name.startsWith("A read that is not") }
+    assertThat((unsupported.result as CheckResult.Passed).message)
+        .isEqualTo("21 unsupported reads refused")
+  }
+
+  @Test
+  fun `a run that may not let an order trade places nothing that can`() {
+    val host = FakeExecutionHost()
+
+    val report = assess(host, config = config.copy(allowOrdersToTrade = false))
+
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(report.conforms).isTrue()
+    assertThat(host.accepted().filter { it.sizeTraded.signum() != 0 }).isEmpty()
+    assertThat(host.submitted).isNotEmpty()
+    // No market order was sent, and every limit price is on the side of the book that rests.
+    for (order in host.submitted) {
+      val price =
+          when (val type = order.type) {
+            is NewOrder.Limit -> type.price
+            is NewOrder.TriggerLimit -> type.price
+            else -> null
+          }
+      assertThat(price != null, name = "$order is a limit order").isTrue()
+      val rests =
+          if (order.side == OrderSide.BUY) price!! < BigDecimal("60000")
+          else price!! > BigDecimal("60001")
+      assertThat(rests, name = "$order rests").isTrue()
+    }
+    val off = "The run may not let an order trade (config.allowOrdersToTrade is off)"
+    val skippedForTrading = reasons(report).filterValues { it == off }.keys
+    assertThat(skippedForTrading)
+        .containsExactlyInAnyOrder(
+            *listOf(SPOT, PERP, INVERSE)
+                .flatMap {
+                  listOf(
+                      "A market order trades and is traded back in $it",
+                      "A limit order priced to trade fills in $it",
+                      "A hedged $it holds a long and a short at once",
+                      "The fills of what traded in $it are listed")
+                }
+                .toTypedArray())
+    assertNothingLeft(host)
+  }
+
+  @Test
+  fun `with no price to go by, the checks that place an order are skipped and nothing fails`() {
+    val host = FakeExecutionHost()
+
+    val report = assess(host, topOfBook = { TopOfBook(bid = null, ask = null) })
+
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(report.conforms).isTrue()
+    assertThat(host.accepted()).isEmpty()
+    assertThat(reasons(report).getValue("A limit order rests and is cancelled in $SPOT"))
+        .isEqualTo("The top of book for $SPOT has no price")
+  }
+
+  @Test
+  fun `an account with nothing on it has no market checked, and the report says so`() {
+    val host = FakeExecutionHost(usdt = BigDecimal.ZERO, btc = BigDecimal.ZERO)
+
+    val report = assess(host)
+
+    assertThat(report.markets).isEmpty()
+    assertThat(report.notes)
+        .containsExactly(
+            "SPOT: no market is checked, as the account has no balance available",
+            "PERP: no market is checked, as the account has no balance available",
+            "PERP_INV: no market is checked, as the account has no balance available")
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(host.submitted.map { it.instrument })
+        .containsExactly(Instrument.Spot("NONEXISTENT", "UNKNOWN"))
+  }
+
+  @Test
+  fun `the markets given are the markets checked`() {
+    val host = FakeExecutionHost()
+
+    val report = assess(host, config = config.copy(markets = listOf(FakeExecutionHost.PERP_MARKET)))
+
+    assertThat(report.markets).containsExactly(FakeExecutionHost.PERP_MARKET)
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(host.submitted.map { it.instrument }.toSet())
+        .isEqualTo(setOf(FakeExecutionHost.PERP, Instrument.Spot("NONEXISTENT", "UNKNOWN")))
+    assertNothingLeft(host)
+  }
+
+  @Test
+  fun `a run can leave checks out, and still makes the account ready and puts it back`() {
+    val host = FakeExecutionHost()
+
+    val report = runBlocking {
+      Conformance.assess(host, host.account, book, config) { it.scope == CheckScope.SETTINGS }
+    }
+
+    assertThat(report.records.map { it.check.scope }.toSet()).isEqualTo(setOf(CheckScope.SETTINGS))
+    assertThat(report.records.size).isEqualTo(12)
+    assertThat(report.fixtures.map { it.name })
+        .containsExactly("A clean account", "Leverage that funds the least order")
+    assertThat(report.conforms).isTrue()
+    assertNothingLeft(host)
+  }
+
+  @Test
+  fun `a market is picked by what the account can trade in it`() {
+    fun spot(base: String, quote: String) =
+        FakeExecutionHost.SPOT_MARKET.copy(instrument = Instrument.Spot(base, quote))
+    val markets =
+        listOf(spot("PEPE", "USDT"), spot("ETH", "USDT"), spot("BTC", "ZAR"), spot("BTC", "USDT"))
+    fun picked(vararg balances: Pair<String, String>) =
+        MarketSelector.pick(
+                InstrumentType.SPOT, markets, balances.toMap().mapValues { BigDecimal(it.value) })
+            ?.instrument
+
+    // The most traded pair the account can pay for, not the first listed.
+    assertThat(picked("USDT" to "100")).isEqualTo(Instrument.Spot("BTC", "USDT"))
+    assertThat(picked("ZAR" to "100")).isEqualTo(Instrument.Spot("BTC", "ZAR"))
+    assertThat(picked("ETH" to "1")).isEqualTo(Instrument.Spot("ETH", "USDT"))
+    assertThat(picked("USDT" to "1")).isNull()
+    assertThat(picked("PEPE" to "1000000")).isNull()
+
+    val perp = FakeExecutionHost.PERP_MARKET
+    val usdc = perp.copy(instrument = Instrument.Perp("BTC", "USDC"))
+    fun perpFor(asset: String) =
+        MarketSelector.pick(InstrumentType.PERP, listOf(usdc, perp), mapOf(asset to BigDecimal.TEN))
+    assertThat(perpFor("USDT")).isEqualTo(perp)
+    assertThat(perpFor("BTC")).isNull()
+  }
+
+  @Test
+  fun `the leverage that funds the least order is the least the market accepts that does`() {
+    val spec = FakeExecutionHost.INVERSE_MARKET.settingSpecs.leverage!!
+    fun least(required: String?) =
+        MarketSelector.minimumSupportedLeverage(spec, required?.let { BigDecimal(it) })
+
+    assertThat(least("7.01")).isEqualTo(BigDecimal("7.5"))
+    assertThat(least("0.2")).isEqualTo(BigDecimal("1.0"))
+    assertThat(least("10.01")).isNull()
+    assertThat(least(null)).isNull()
+  }
+
+  @Test
+  fun `an account short of collateral is traded at a higher leverage, which is put back`() {
+    val host = FakeExecutionHost(usdt = BigDecimal("8"))
+
+    val report = assess(host, config = config.copy(markets = listOf(FakeExecutionHost.PERP_MARKET)))
+
+    // Two contracts at 60001 are 120 USDT: with a fifth to spare, 8 USDT funds them at 19 times.
+    assertThat(host.leverageSets.first()).isEqualTo(FakeExecutionHost.PERP to BigDecimal(19))
+    assertThat(host.leverageSets.last()).isEqualTo(FakeExecutionHost.PERP to BigDecimal.TEN)
+    assertThat(host.leverageOf(FakeExecutionHost.PERP_MARKET)).isEqualTo(BigDecimal.TEN)
+    val fixture = report.fixtures.first { it.name == "Leverage that funds the least order" }
+    assertThat(fixture.failed).isFalse()
+    assertThat(fixture.outcome).isEqualTo("$PERP at 19; put back $PERP to 10")
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+  }
+
+  private fun FakeExecutionHost.place(market: Market, type: NewOrder.Type): Order = runBlocking {
+    submitOrder(
+        account, NewOrder(market.instrument, OrderSide.BUY, reduceOnly = false, type = type))
+  }
+
+  @Test
+  fun `a run does not start on an account that holds a position, unless it is allowed to`() {
+    val market = FakeExecutionHost.PERP_MARKET
+    val buyTwo = NewOrder.Market(MarketSizing.Size(BigDecimal(2)), MarketOrderTif.IOC)
+    val refused = FakeExecutionHost().also { it.place(market, buyTwo) }
+
+    val report = assess(refused)
+
+    assertThat(report.conforms).isFalse()
+    assertThat(report.records).isEmpty()
+    assertThat(report.fixtures.map { it.failed to it.outcome })
+        .containsExactly(
+            true to
+                "The account holds positions in [$PERP]: the run starts on one only when " +
+                    "allowOpenPositions is set")
+    assertThat(refused.accepted().size).isEqualTo(1)
+
+    val allowed = FakeExecutionHost().also { it.place(market, buyTwo) }
+
+    val ran = assess(allowed, config = config.copy(allowOpenPositions = true))
+
+    assertThat(ran.records).isNotEmpty()
+    assertThat(ran.fixtures.filter { it.failed }, name = ran.format()).isEmpty()
+    // The position is the account's own, and is as it was.
+    assertThat(allowed.positions()).isEqualTo(mapOf("BTC-USDT-PERP long" to BigDecimal(2)))
+    assertThat(allowed.working()).isEmpty()
+  }
+
+  @Test
+  fun `an account that is the run's alone is cleared of orders, and one that is not is left be`() {
+    val market = FakeExecutionHost.SPOT_MARKET
+    val resting =
+        NewOrder.Limit(
+            BigDecimal("0.001"), BigDecimal("40000"), LimitOrderTif.GTC, postOnly = false)
+    val alone = FakeExecutionHost()
+    val found = alone.place(market, resting)
+
+    val cleared = assess(alone)
+
+    assertThat(namesOf(cleared.failed), name = cleared.format()).isEmpty()
+    assertThat(alone.accepted().first { it.id == found.id }.state).isEqualTo(OrderState.CANCELLED)
+    assertThat(cleared.fixtures.first().outcome)
+        .isEqualTo(
+            "1 open orders were cancelled; 0 orders were left to cancel, and the positions are " +
+                "as they were")
+
+    val shared = FakeExecutionHost()
+    val anothers = shared.place(market, resting)
+
+    val left = assess(shared, config = config.copy(exclusiveAccount = false))
+
+    assertThat(namesOf(left.failed), name = left.format()).isEmpty()
+    assertThat(left.conforms).isTrue()
+    assertThat(shared.working().map { it.id }).containsExactly(anothers.id)
+    val notAlone = "The account is not the run's alone (config.exclusiveAccount is off)"
+    assertThat(reasons(left).filterValues { it == notAlone }.keys)
+        .containsExactlyInAnyOrder(
+            "Every open order in $SPOT is cancelled at once",
+            "Every open order in $PERP is cancelled at once",
+            "Every open order in $INVERSE is cancelled at once",
+            "Every open order is cancelled at once")
+  }
+
+  @Test
+  fun `the least size of an order is worked out as a host works out its value`() {
+    val price = BigDecimal("48000")
+    // Sized in the base asset, an order is worth its size at its price.
+    assertThat(FakeExecutionHost.SPOT_MARKET.smallestLimitSize(BigDecimal("4000")))
+        .isEqualTo(BigDecimal("0.0013"))
+    assertThat(FakeExecutionHost.PERP_MARKET.smallestLimitSize(BigDecimal("1000")))
+        .isEqualTo(BigDecimal(5))
+    // Sized in the quote asset, it is worth its size whatever its price.
+    val inverse = FakeExecutionHost.INVERSE_MARKET
+    assertThat(inverse.smallestLimitSize(price)).isEqualTo(BigDecimal(5))
+    assertThat(inverse.smallestLimitSize(BigDecimal.ONE)).isEqualTo(BigDecimal(5))
+    for (market in FakeExecutionHost.MARKETS) {
+      val order =
+          NewOrder(
+              market.instrument,
+              OrderSide.BUY,
+              reduceOnly = false,
+              type =
+                  NewOrder.Limit(
+                      market.smallestLimitSize(price), price, LimitOrderTif.GTC, postOnly = false))
+      assertThat(market.issuesWith(order), name = "${market.instrument}").isEmpty()
+    }
+    // Sized in neither, its value cannot be worked out, and no least value is applied.
+    val quanto =
+        inverse.copy(
+            contractDetails = ContractDetails(ContractType.QUANTO, "USDT", BigDecimal.ONE, "ETH"))
+    assertThat(quanto.smallestLimitSize(price)).isEqualTo(BigDecimal.ONE)
+  }
+
+  @Test
+  fun `an order the host does not show is waited for, and only for as long as the run has`() {
+    val host = FakeExecutionHost(slow = true)
+    val context = CheckContext(host, host.account, book, config, FakeExecutionHost.MARKETS)
+    val resting =
+        NewOrder.Limit(
+            BigDecimal("0.001"), BigDecimal("40000"), LimitOrderTif.GTC, postOnly = false)
+    val accepted = host.place(FakeExecutionHost.SPOT_MARKET, resting)
+    assertThat(accepted.state).isEqualTo(OrderState.PENDING)
+
+    // Not found, then pending, then resting: the wait goes through both to the order as it is.
+    assertThat(runBlocking { context.awaitResting(accepted.id) }.state).isEqualTo(OrderState.LIVE)
+
+    val never = runCatching { runBlocking { context.awaitSettled("999") } }.exceptionOrNull()
+    assertThat(never is CheckFailed).isTrue()
+    assertThat(never!!.message)
+        .isEqualTo("Order 999 did not leave PENDING within 300ms: it reads ORDER_NOT_FOUND")
+  }
+
+  @Test
+  fun `the report says each outcome, of the fixtures and of the checks`() {
+    val conforming = assess(FakeExecutionHost(), config = ConformanceConfig()).format()
+
+    assertThat(conforming).contains("fake: 68 passed, 0 failed, 26 skipped\n")
+    assertThat(conforming).contains("markets: $SPOT, $PERP, $INVERSE\n")
+    assertThat(conforming)
+        .contains(
+            "[FIXTURE] passed   A clean account: 0 open orders were cancelled; 0 orders were " +
+                "left to cancel, and the positions are as they were\n")
+    assertThat(conforming)
+        .contains("[ORDERS] skipped  An order that does not exist is not found: No missing order")
+    assertThat(conforming).contains("[PORTFOLIO] passed   The wallets are listed: 2 wallets\n")
+
+    val failing = assess(FakeExecutionHost(setOf(Fault.TAKES_ANY_SIZE))).format()
+
+    assertThat(failing).contains(", 1 failed, ")
+    assertThat(failing)
+        .contains(
+            "[ORDERS] FAILED   A size off the increment is refused in $SPOT: A limit order of " +
+                "0.00105, off an increment of 0.0001: expected VALIDATION_FAILED and the host " +
+                "answered with order ")
+
+    val unprepared =
+        assess(
+                FakeExecutionHost().also {
+                  it.place(
+                      FakeExecutionHost.PERP_MARKET,
+                      NewOrder.Market(MarketSizing.Size(BigDecimal(2)), MarketOrderTif.IOC))
+                })
+            .format()
+
+    assertThat(unprepared).contains("fake: 0 passed, 0 failed, 0 skipped\n")
+    assertThat(unprepared).contains("[FIXTURE] FAILED   A clean account: The account holds")
+  }
+}

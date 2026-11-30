@@ -1,0 +1,305 @@
+syntax = "proto3";
+
+package plurex.execution.hosts.v1;
+
+import "buf/validate/validate.proto";
+import "plurex/execution/hosts/v1/common.proto";
+import "plurex/execution/hosts/v1/orders.proto";
+import "plurex/execution/hosts/v1/rules.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.sdk.execution.hosts.v1";
+
+// Rules for a price input: an order's price, or a trigger's.
+message PriceConstraints {
+  // A valid price is a whole multiple of this, in quote per base.
+  string increment = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+}
+
+// Rules for the size input, in native contracts; see ContractDetails.
+message SizeConstraints {
+  // A valid size is a whole multiple of this.
+  string increment = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  // The smallest accepted size, inclusive; absent when the host publishes none.
+  optional string min = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+}
+
+// Rules for the notional input, in quote. The size received is the notional divided by the fill price, and can
+// fall below the market's minimum size.
+message NotionalConstraints {
+  // A valid notional is a whole multiple of this; absent when the host publishes none.
+  optional string increment = 1 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  // The smallest accepted notional, inclusive; absent when the host publishes none.
+  optional string min = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+}
+
+// Rules for an order's value, in quote, computed from its price and size per ContractDetails. Never sent.
+message ValueConstraints {
+  // The smallest accepted value, inclusive; absent when the host publishes none.
+  optional string min = 1 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+}
+
+// The unit a market order's amount is given in.
+enum MarketOrderSizingType {
+  MARKET_ORDER_SIZING_TYPE_UNSPECIFIED = 0;
+  MARKET_ORDER_SIZING_TYPE_SIZE = 1;
+  MARKET_ORDER_SIZING_TYPE_NOTIONAL = 2;
+}
+
+// The options supported for limit orders on a market.
+message LimitOrderOptionSupport {
+  bool supports_reduce_only = 1;
+  // Never empty.
+  repeated LimitOrderTif supported_time_in_force = 2 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+  bool supports_post_only = 3;
+  bool supports_position_effect = 4;
+}
+
+// The options supported for market orders on a market.
+message MarketOrderOptionSupport {
+  bool supports_reduce_only = 1;
+  // Never empty.
+  repeated MarketOrderTif supported_time_in_force = 2 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+  bool supports_position_effect = 3;
+}
+
+// The sizing types supported for buy and for sell market orders.
+message MarketOrderSizingSupport {
+  repeated MarketOrderSizingType buy = 1 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+  repeated MarketOrderSizingType sell = 2 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+}
+
+// Whether a trigger order chooses its reference price or the host fixes it.
+message TriggerReferencePricePolicy {
+  oneof policy {
+    option (buf.validate.oneof).required = true;
+
+    UserSelectable user_selectable = 1;
+    HostSelected host_selected = 2;
+  }
+
+  // Each trigger order must set a reference from prices.
+  message UserSelectable {
+    repeated TriggerReferencePrice prices = 1 [
+      (buf.validate.field).repeated.min_items = 1,
+      (buf.validate.field).repeated.items.enum.defined_only = true,
+      (buf.validate.field).repeated.items.enum.not_in = 0
+    ];
+  }
+
+  // The host fixes the reference price triggers watch on this market; orders must not send a reference.
+  message HostSelected {
+    // The reference price the host uses; absent when the host does not disclose it.
+    optional TriggerReferencePrice price = 1 [
+      (buf.validate.field).enum.defined_only = true,
+      (buf.validate.field).enum.not_in = 0
+    ];
+  }
+}
+
+// The trigger rules for trigger orders on a market.
+message TriggerOrderSupport {
+  PriceConstraints price = 1 [(buf.validate.field).required = true];
+  TriggerReferencePricePolicy reference_price = 2 [(buf.validate.field).required = true];
+  repeated TriggerCondition sell_conditions = 3 [
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+  repeated TriggerCondition buy_conditions = 4 [
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+}
+
+// The rules for limit orders on a market.
+message LimitOrderSpec {
+  PriceConstraints price = 1 [(buf.validate.field).required = true];
+  SizeConstraints size = 2 [(buf.validate.field).required = true];
+  ValueConstraints value = 3 [(buf.validate.field).required = true];
+  LimitOrderOptionSupport options = 4 [(buf.validate.field).required = true];
+}
+
+// The rules for market orders on a market: the sizing types per side, the constraints for each and the
+// supported options.
+message MarketOrderSpec {
+  option (buf.validate.message).cel = {
+    id: "market_order.size_constraints"
+    message: "size is present exactly when size is a sizing type of either side"
+    expression: "has(this.size) == (1 in this.sizing_support.buy || 1 in this.sizing_support.sell)"
+  };
+  option (buf.validate.message).cel = {
+    id: "market_order.notional_constraints"
+    message: "notional is present exactly when notional is a sizing type of either side"
+    expression: "has(this.notional) == (2 in this.sizing_support.buy || 2 in this.sizing_support.sell)"
+  };
+
+  MarketOrderSizingSupport sizing_support = 1 [(buf.validate.field).required = true];
+  // Present exactly when size is a sizing type of either side.
+  optional SizeConstraints size = 2;
+  // Present exactly when notional is a sizing type of either side.
+  optional NotionalConstraints notional = 3;
+  MarketOrderOptionSupport options = 4 [(buf.validate.field).required = true];
+}
+
+// The rules for trigger limit orders on a market.
+message TriggerLimitOrderSpec {
+  PriceConstraints price = 1 [(buf.validate.field).required = true];
+  SizeConstraints size = 2 [(buf.validate.field).required = true];
+  ValueConstraints value = 3 [(buf.validate.field).required = true];
+  LimitOrderOptionSupport options = 4 [(buf.validate.field).required = true];
+  TriggerOrderSupport trigger = 5 [(buf.validate.field).required = true];
+}
+
+// The rules for trigger market orders on a market.
+message TriggerMarketOrderSpec {
+  option (buf.validate.message).cel = {
+    id: "trigger_market_order.size_constraints"
+    message: "size is present exactly when size is a sizing type of either side"
+    expression: "has(this.size) == (1 in this.sizing_support.buy || 1 in this.sizing_support.sell)"
+  };
+  option (buf.validate.message).cel = {
+    id: "trigger_market_order.notional_constraints"
+    message: "notional is present exactly when notional is a sizing type of either side"
+    expression: "has(this.notional) == (2 in this.sizing_support.buy || 2 in this.sizing_support.sell)"
+  };
+
+  MarketOrderSizingSupport sizing_support = 1 [(buf.validate.field).required = true];
+  // Present exactly when size is a sizing type of either side.
+  optional SizeConstraints size = 2;
+  // Present exactly when notional is a sizing type of either side.
+  optional NotionalConstraints notional = 3;
+  MarketOrderOptionSupport options = 4 [(buf.validate.field).required = true];
+  TriggerOrderSupport trigger = 5 [(buf.validate.field).required = true];
+}
+
+// The order types a market accepts, each with its rules. An absent type is not accepted.
+message OrderTypes {
+  LimitOrderSpec limit = 1 [(buf.validate.field).required = true];
+  optional MarketOrderSpec market = 2;
+  optional TriggerLimitOrderSpec trigger_limit = 3;
+  optional TriggerMarketOrderSpec trigger_market = 4;
+}
+
+// How an account's positions in a market are kept: a long and a short side at once, or one net side.
+enum PositionMode {
+  POSITION_MODE_UNSPECIFIED = 0;
+  POSITION_MODE_HEDGING = 1;
+  POSITION_MODE_NETTING = 2;
+}
+
+// What changing a market setting affects: only this market, a host-defined group of markets, or the whole
+// account.
+enum MarketSettingEffectScope {
+  MARKET_SETTING_EFFECT_SCOPE_UNSPECIFIED = 0;
+  MARKET_SETTING_EFFECT_SCOPE_MARKET = 1;
+  MARKET_SETTING_EFFECT_SCOPE_MARKET_GROUP = 2;
+  MARKET_SETTING_EFFECT_SCOPE_ACCOUNT = 3;
+}
+
+// The leverage a market accepts: inclusive min and max, where a valid value is min plus a whole number of
+// steps.
+message MarketLeverageSpec {
+  string min = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  string max = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  // Positive. Irrelevant when min equals max.
+  string step = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  // Whether GetMarketLeverage is supported on this market.
+  bool supports_get = 4;
+  // What a SetMarketLeverage affects; absent means leverage cannot be set here.
+  optional MarketSettingEffectScope set_effect_scope = 5 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+}
+
+// The position modes a market offers, and whether the account's mode can be read and set here.
+message MarketPositionModeSpec {
+  repeated PositionMode supported_modes = 1 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+  // Whether GetMarketPositionMode is supported on this market.
+  bool supports_get = 2;
+  // What a SetMarketPositionMode affects; absent means the mode cannot be set here.
+  optional MarketSettingEffectScope set_effect_scope = 3 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+}
+
+// What a market accepts for each setting an account has in it. An absent setting is one the market does not
+// have.
+message MarketSettingSpecs {
+  optional MarketLeverageSpec leverage = 1;
+  optional MarketPositionModeSpec position_mode = 2;
+}
+
+// The account's current leverage in a market.
+message MarketLeverageSetting {
+  oneof setting {
+    option (buf.validate.oneof).required = true;
+
+    Enabled enabled = 1;
+    Disabled disabled = 2;
+    Unknown unknown = 3;
+  }
+
+  // Leverage is on, at this multiple.
+  message Enabled {
+    string leverage = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    ];
+  }
+
+  // The market offers leverage, and it is off for this account.
+  message Disabled {}
+
+  // The host cannot report it.
+  message Unknown {
+    // The host's own words for why; absent when it gives none.
+    optional string native_description = 1 [(buf.validate.field).string.min_len = 1];
+  }
+}
+
+// A market a host can trade, with its contract details, order rules and account settings.
+message Market {
+  Instrument instrument = 1 [(buf.validate.field).required = true];
+  // The canonical symbol of the instrument, for a person to read and for ListMarkets to search.
+  string symbol = 2 [(buf.validate.field).required = true];
+  ContractDetails contract_details = 3 [(buf.validate.field).required = true];
+  OrderTypes order_types = 4 [(buf.validate.field).required = true];
+  MarketSettingSpecs setting_specs = 5 [(buf.validate.field).required = true];
+}

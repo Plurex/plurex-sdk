@@ -1,0 +1,98 @@
+# plurex-gateway-api
+
+The contract, as `.proto` files under `src/main/proto`. It is the source of truth: a client in any language is
+generated from it, and the Kotlin in this repository is too.
+
+## `plurex.execution.hosts.v1`
+
+Trading on execution hosts: the places an order is executed, an exchange or a paper one. It is what a gateway
+serves to the programs that use it. It mirrors the public REST API of the Plurex platform,
+operation for operation and model for model, so that what is learned on one holds on the other.
+
+| Service | Is | Credential |
+|---|---|---|
+| `HostService` | the hosts a gateway trades on, and each one's markets and order rules | none |
+| `AccountService` | reading and trading one account on its host | that account's credential |
+
+Where it differs from the REST API, and why:
+
+- **An account is called with its own credential, which you keep.** There is no connection to Plurex that is
+  granted access to accounts. A `Credential` is the host the account is on and the key to it. It travels in the
+  call's metadata, serialized, under `plurex-credential-bin`, and never in a message. No request has a host ID
+  or an account ID, and a call goes to the host its credential names, by that alone.
+- **A paper key is a kind of its own.** A paper host has an ID of its own (`bybit-paper` beside `bybit`), and
+  takes a `PaperApiKey` where an exchange's host takes an `ApiKey`. Both are a key and a secret, an exchange's
+  with a passphrase where it has one, and a paper key starts `plxp_`. So a program moves from paper to live by
+  changing its credential, and an exchange's key is not sent to a paper host by mistake: a gateway refuses a
+  credential of a kind its host does not take, before it sends anything anywhere.
+- **No account administration.** Connecting, creating, funding, renaming and deleting accounts are not here.
+  A host says which kinds of credential it takes.
+- **A stream is a server stream.** It has no `Ended` message: a stream that stops ends with a gRPC status. It
+  needs no keepalive message either.
+- **An error is a gRPC status** with an `ErrorDetail` in its details: a `code`, a `message` for a person, the
+  host's own code and words where it gave them, and a list of `issues` where the error can name each fault. A
+  code is a string, one of those listed in `errors.proto` with the gRPC status each comes with.
+- **No envelopes.** Every call has its own request and response message, which can gain fields.
+
+Still to come: what only a gateway has, such as its providers.
+
+## How the contract is written
+
+- `buf lint` with the standard rules, and `buf format`. A change that breaks a client of what `main` publishes
+  fails the build: adding a field, an enum value, a `oneof` member or a call is not one; removing or renaming
+  any of them is.
+- **`optional` means the value can be absent**, and the field's comment says when. A field without it is always
+  set. That holds for messages too, where proto3 does not need the word.
+- **What must be so is written as a rule**, in [protovalidate](https://protovalidate.com)'s annotations, beside
+  the field it binds. See [The rules](#the-rules).
+- **An enum's zero value is never sent.** A client treats it, and any value added after it was built, as one
+  it does not know.
+- **A type with variants is one message with a `oneof`.** Each variant is a nested message, empty if it carries
+  nothing, so that it can gain fields. What every variant shares sits beside the `oneof`. A `oneof` that is not
+  set is a variant the client does not know, which it skips.
+- **A request's variants** are a `oneof` named `query`, or `command` on a call that may change state.
+- **A decimal is a string**, exact, so that no precision is lost in a float. It is a
+  plain `string` field that carries the contract's own `decimal` rule. A time is a `google.protobuf.Timestamp`.
+- **`supports_` and `supported_`.** A bool that says whether a thing is supported starts `supports_`, and a
+  list of what is accepted starts `supported_`, on a host and on a market alike.
+- **A listing is paged** with `cursor` and `next_cursor`, and has no limit: the page size is the host's.
+- A comment says what a thing is, its unit or sign, and when an optional value is absent. One sentence is the
+  norm.
+
+## The rules
+
+Proto3 has no way to say that a field must be set: one left out arrives as an empty string, a zero or `false`,
+and nothing fails. So the contract says it itself, as protovalidate rules, and whoever receives a message
+can hold it to them with protovalidate's library for their language.
+
+| Rule | On | Means |
+|---|---|---|
+| `required` | every field that is not `optional`, bar the cases below | set, and not empty or zero |
+| `(buf.validate.oneof).required` | every `oneof` | one variant is set |
+| `enum.defined_only`, and never zero | every enum | a value this version of the contract names |
+| `string.decimal`, the contract's own | every price, size, amount, leverage and ratio | an exact decimal number |
+| `string.pattern` | an asset ID, an expiry date, an option's strike | the written form the comment gives |
+| `string.min_len = 1` | an `optional` or repeated string | absent, or something; never empty |
+| `repeated.min_items = 1` | a list of IDs in a request, a list of what a market supports | not empty |
+
+What the rules do not say, and why:
+
+- **A `bool` or a number is not `required`**, because for those the rule means "not `false`" and "not zero",
+  which are answers. A flag that must be stated is `optional` and `required` together: the field then tells
+  absent from `false`, and absent is refused. An order to submit states everything this way and nothing in it
+  has a default: `reduce_only`, a limit's `post_only`, and its time in force.
+- **A trigger's `condition` is `optional`, and an order to submit states it.** `Trigger` is one message for an
+  order submitted and an order read back. Read back, its condition is absent when the host does not report it;
+  submitted, a rule on the order's type refuses a trigger without one.
+- **A `message` string** may be empty.
+- **Nothing about a number's value**: that a size is positive, or a price sits on its market's tick, is the
+  host's to refuse, with an error code.
+
+The rules bind whoever sends. A gateway checks each request it receives. It does not check what a host
+answers: a host's answers are held to the rules by its tests and by the conformance run, where every answer
+and every stream message is converted to the contract and validated, and nothing is refused for it while
+serving. A client checks its requests and does not check what it is answered, so an enum value or a variant
+added after it was built reaches it as one it does not know, and is not refused.
+
+A test in this module evaluates every rule in the contract, so one that cannot be compiled fails the build.
+`buf lint` checks them too.

@@ -1,0 +1,446 @@
+syntax = "proto3";
+
+package plurex.execution.hosts.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "plurex/execution/hosts/v1/common.proto";
+import "plurex/execution/hosts/v1/errors.proto";
+import "plurex/execution/hosts/v1/rules.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.sdk.execution.hosts.v1";
+
+// How long a limit order stays working: GTC (until cancelled), IOC (fill what it can now, cancel the rest) or
+// FOK (fill entirely now or cancel).
+enum LimitOrderTif {
+  LIMIT_ORDER_TIF_UNSPECIFIED = 0;
+  LIMIT_ORDER_TIF_GTC = 1;
+  LIMIT_ORDER_TIF_FOK = 2;
+  LIMIT_ORDER_TIF_IOC = 3;
+}
+
+// How a market order handles what it cannot fill now: IOC cancels the rest, FOK cancels the whole order unless
+// it fills entirely.
+enum MarketOrderTif {
+  MARKET_ORDER_TIF_UNSPECIFIED = 0;
+  MARKET_ORDER_TIF_IOC = 1;
+  MARKET_ORDER_TIF_FOK = 2;
+}
+
+// Where an order is in its life: PENDING (accepted, not yet reported working, so nothing traded is reported),
+// LIVE (working), or the final states FILLED, CANCELLED and REJECTED. PENDING comes only before LIVE, and an
+// order need not pass through it.
+enum OrderState {
+  ORDER_STATE_UNSPECIFIED = 0;
+  ORDER_STATE_PENDING = 1;
+  ORDER_STATE_LIVE = 2;
+  ORDER_STATE_FILLED = 3;
+  ORDER_STATE_CANCELLED = 4;
+  ORDER_STATE_REJECTED = 5;
+}
+
+// Who placed an order.
+message OrderOrigin {
+  oneof origin {
+    option (buf.validate.oneof).required = true;
+
+    User user = 1;
+    Liquidation liquidation = 2;
+    Other other = 3;
+  }
+
+  // The account placed the order.
+  message User {}
+
+  // The host placed the order, closing a position past its margin.
+  message Liquidation {}
+
+  // The host placed the order for a reason of its own that is not liquidation: a deleveraging, a forced close,
+  // a delivery, or the close of a paper position whose tenant could no longer pay for paper trading.
+  message Other {
+    // The host's own name for its reason. It is for a person to read, and no program should decide by it.
+    string native_description = 1 [(buf.validate.field).required = true];
+  }
+}
+
+// The market price a trigger watches.
+enum TriggerReferencePrice {
+  TRIGGER_REFERENCE_PRICE_UNSPECIFIED = 0;
+  TRIGGER_REFERENCE_PRICE_MARK = 1;
+  TRIGGER_REFERENCE_PRICE_INDEX = 2;
+  TRIGGER_REFERENCE_PRICE_LAST_TRADE = 3;
+  TRIGGER_REFERENCE_PRICE_BEST_BID = 4;
+  TRIGGER_REFERENCE_PRICE_BEST_ASK = 5;
+}
+
+// The direction that activates a trigger: REF_PRICE_GTE when the reference price rises to or above the
+// trigger's price, REF_PRICE_LTE when it falls to or below.
+enum TriggerCondition {
+  TRIGGER_CONDITION_UNSPECIFIED = 0;
+  TRIGGER_CONDITION_REF_PRICE_GTE = 1;
+  TRIGGER_CONDITION_REF_PRICE_LTE = 2;
+}
+
+// Whether an execution added liquidity or took it.
+enum TradeRole {
+  TRADE_ROLE_UNSPECIFIED = 0;
+  TRADE_ROLE_MAKER = 1;
+  TRADE_ROLE_TAKER = 2;
+}
+
+// Whether an order opens or adds to a position (OPEN) or reduces or closes one (CLOSE).
+enum PositionEffect {
+  POSITION_EFFECT_UNSPECIFIED = 0;
+  POSITION_EFFECT_OPEN = 1;
+  POSITION_EFFECT_CLOSE = 2;
+}
+
+// The amount of a market order: a size in native contracts, or a notional amount of the quote asset.
+message MarketSizing {
+  oneof sizing {
+    option (buf.validate.oneof).required = true;
+
+    string size = 1 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+    string notional = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  }
+}
+
+// The condition that places a trigger order: the reference price crossing price in the given direction.
+message Trigger {
+  string price = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  // The direction that fires the trigger. Always stated on an order submitted. Absent on an order read back
+  // when the host does not report it: a host never works it out from the order's side.
+  optional TriggerCondition condition = 2 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+  // The price the trigger watches. Required where the market's reference price policy is user selectable.
+  // Where the host selects it, leave it absent: any value is rejected, even a matching one.
+  optional TriggerReferencePrice reference = 3 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+}
+
+// An order on the account as the host reports it. The options it was submitted with (reduce only, position
+// effect, time in force, post only) are here where the host reports them, and absent where it does not: they
+// are never filled in from what was sent. A trigger's condition is absent in the same way, where the host
+// does not report which way the trigger fires.
+message Order {
+  string id = 1 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp created_at = 2 [(buf.validate.field).required = true];
+  OrderSide side = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+  Instrument instrument = 4 [(buf.validate.field).required = true];
+  OrderState state = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+  // In native contracts; see ContractDetails.
+  string size_traded = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  // The average execution price; absent when the host does not report it.
+  optional string average_price = 7 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  // Absent when the host does not report it.
+  optional AssetValue realized_pnl = 8;
+  repeated AssetValue total_fees = 9;
+  // Absent when none was submitted or the host does not report it.
+  optional string client_order_id = 10 [(buf.validate.field).string.min_len = 1];
+  // Absent when the host does not report it.
+  optional OrderOrigin origin = 11;
+  // Whether the order may only reduce a position, as it was submitted; absent when the host does not report
+  // it.
+  optional bool reduce_only = 16;
+  // As it was submitted; absent when none was or the host does not report it.
+  optional PositionEffect position_effect = 17 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+
+  oneof type {
+    option (buf.validate.oneof).required = true;
+
+    Limit limit = 12;
+    TriggerLimit trigger_limit = 13;
+    Market market = 14;
+    TriggerMarket trigger_market = 15;
+  }
+
+  // A limit order's own terms.
+  message Limit {
+    // In native contracts; see ContractDetails.
+    string size = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    ];
+    string price = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    ];
+    // As it was submitted; absent when the host does not report it.
+    optional LimitOrderTif time_in_force = 3 [
+      (buf.validate.field).enum.defined_only = true,
+      (buf.validate.field).enum.not_in = 0
+    ];
+    // As it was submitted; absent when the host does not report it.
+    optional bool post_only = 4;
+  }
+
+  // A trigger limit order's own terms.
+  message TriggerLimit {
+    // In native contracts; see ContractDetails.
+    string size = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    ];
+    string price = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    ];
+    // Its condition is absent when the host does not report it.
+    Trigger trigger = 3 [(buf.validate.field).required = true];
+    // As it was submitted; absent when the host does not report it.
+    optional LimitOrderTif time_in_force = 4 [
+      (buf.validate.field).enum.defined_only = true,
+      (buf.validate.field).enum.not_in = 0
+    ];
+    // As it was submitted; absent when the host does not report it.
+    optional bool post_only = 5;
+  }
+
+  // A market order's own terms.
+  message Market {
+    // The requested amount and its unit as the host accepted them; absent unless the host reports both.
+    optional MarketSizing sizing = 1;
+    // As it was submitted; absent when the host does not report it.
+    optional MarketOrderTif time_in_force = 2 [
+      (buf.validate.field).enum.defined_only = true,
+      (buf.validate.field).enum.not_in = 0
+    ];
+  }
+
+  // A trigger market order's own terms.
+  message TriggerMarket {
+    // The requested amount and its unit as the host accepted them; absent unless the host reports both.
+    optional MarketSizing sizing = 1;
+    // Its condition is absent when the host does not report it.
+    Trigger trigger = 2 [(buf.validate.field).required = true];
+    // As it was submitted; absent when the host does not report it.
+    optional MarketOrderTif time_in_force = 3 [
+      (buf.validate.field).enum.defined_only = true,
+      (buf.validate.field).enum.not_in = 0
+    ];
+  }
+}
+
+// An order to submit. It states everything about itself and nothing has a default: an order that leaves out
+// reduce_only, its time in force, for a limit, post_only or, for a trigger, its condition is refused, never
+// read as one value or another.
+message NewOrder {
+  Instrument instrument = 1 [(buf.validate.field).required = true];
+  OrderSide side = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+  // The caller's own ID for the order, accepted where the host's submit_order.client_order_id is supported.
+  // It correlates an order whose submit had no clear outcome; it is not a key for repeating a call.
+  optional string client_order_id = 3 [(buf.validate.field).string.min_len = 1];
+  // Whether the order may only reduce a position.
+  optional bool reduce_only = 4 [(buf.validate.field).required = true];
+  // Accepted where the market's supports_position_effect is true; absent lets the host decide.
+  optional PositionEffect position_effect = 5 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+
+  oneof type {
+    option (buf.validate.oneof).required = true;
+
+    Limit limit = 6;
+    Market market = 7;
+    TriggerLimit trigger_limit = 8;
+    TriggerMarket trigger_market = 9;
+  }
+
+  // A limit order: buy or sell size at price or better.
+  message Limit {
+    // In native contracts; see ContractDetails.
+    string size = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    ];
+    string price = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    ];
+    LimitOrderTif time_in_force = 3 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).enum.defined_only = true
+    ];
+    // Whether the order may only add liquidity, and is refused if it would trade at once. Stated, as
+    // reduce_only is.
+    optional bool post_only = 4 [(buf.validate.field).required = true];
+  }
+
+  // A market order: buy or sell immediately at the best available prices.
+  message Market {
+    MarketSizing sizing = 1 [(buf.validate.field).required = true];
+    MarketOrderTif time_in_force = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).enum.defined_only = true
+    ];
+  }
+
+  // A limit order placed when its trigger fires.
+  message TriggerLimit {
+    option (buf.validate.message).cel = {
+      id: "trigger_limit.trigger_condition"
+      message: "an order to submit states its trigger's condition"
+      expression: "!has(this.trigger) || has(this.trigger.condition)"
+    };
+
+    // In native contracts; see ContractDetails.
+    string size = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    ];
+    string price = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    ];
+    LimitOrderTif time_in_force = 3 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).enum.defined_only = true
+    ];
+    optional bool post_only = 4 [(buf.validate.field).required = true];
+    // Its condition is stated: see the rule above.
+    Trigger trigger = 5 [(buf.validate.field).required = true];
+  }
+
+  // A market order placed when its trigger fires.
+  message TriggerMarket {
+    option (buf.validate.message).cel = {
+      id: "trigger_market.trigger_condition"
+      message: "an order to submit states its trigger's condition"
+      expression: "!has(this.trigger) || has(this.trigger.condition)"
+    };
+
+    MarketSizing sizing = 1 [(buf.validate.field).required = true];
+    MarketOrderTif time_in_force = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).enum.defined_only = true
+    ];
+    // Its condition is stated: see the rule above.
+    Trigger trigger = 3 [(buf.validate.field).required = true];
+  }
+}
+
+// One execution of an account's order.
+message Fill {
+  // The host's execution ID; absent when the host does not report it.
+  optional string id = 1 [(buf.validate.field).string.min_len = 1];
+  // The ID of the order this execution belongs to.
+  string order_id = 2 [(buf.validate.field).required = true];
+  Instrument instrument = 3 [(buf.validate.field).required = true];
+  // The account's side, which is its order's side, not the taker's.
+  OrderSide side = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+  google.protobuf.Timestamp executed_at = 5 [(buf.validate.field).required = true];
+  string price = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  // In native contracts; see ContractDetails.
+  string size = 7 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+  ];
+  repeated AssetValue fees = 8;
+  // Absent when the host does not report it.
+  optional AssetValue realized_pnl = 9;
+  // Absent when the host does not report it.
+  optional TradeRole role = 10 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+}
+
+// The cancel outcome for one requested identifier, which is echoed exactly as it was sent.
+message CancelResult {
+  string identifier = 1 [(buf.validate.field).required = true];
+
+  oneof result {
+    option (buf.validate.oneof).required = true;
+
+    Accepted accepted = 2;
+    Failed failed = 3;
+  }
+
+  // The host accepted the cancel. The order may still fill: its final state comes from the order stream or
+  // GetOrder.
+  message Accepted {}
+
+  // The cancel failed, with the error a single cancel of this identifier would have failed with.
+  message Failed {
+    ErrorDetail error = 1 [(buf.validate.field).required = true];
+  }
+}
+
+// What changed on an order. One update is sent per change, so a push that fills and cancels sends filled and
+// then cancelled with the same order. Handle a change that is not known as other.
+message OrderChange {
+  oneof change {
+    option (buf.validate.oneof).required = true;
+
+    Opened opened = 1;
+    Filled filled = 2;
+    Cancelled cancelled = 3;
+    Rejected rejected = 4;
+    Other other = 5;
+  }
+
+  // The order was first seen past PENDING, at most once per order; one first seen already traded is followed
+  // by filled. Live orders in the reset get no opened, and an order first seen rejected gets only rejected.
+  message Opened {}
+
+  // The order traded more, or reached FILLED; the order's state says which. Executions are in ListFills.
+  message Filled {}
+
+  // The order was cancelled.
+  message Cancelled {}
+
+  // The host rejected the order.
+  message Rejected {
+    // The host's own words for why; absent when the host gives none.
+    optional string native_description = 1 [(buf.validate.field).string.min_len = 1];
+    // The host's own code; absent when the host gives none.
+    optional string native_code = 2 [(buf.validate.field).string.min_len = 1];
+  }
+
+  // A change that nothing else names, such as an amended price or size.
+  message Other {
+    // The host's own status for the change; absent when the host gives none.
+    optional string native_type = 1 [(buf.validate.field).string.min_len = 1];
+  }
+}
+
+// The account's open orders when the order stream opens.
+message OpenOrders {
+  repeated Order orders = 1;
+}
+
+// One change to one of the account's orders, with the complete order after it.
+message OrderUpdate {
+  OrderChange change = 1 [(buf.validate.field).required = true];
+  Order order = 2 [(buf.validate.field).required = true];
+}
