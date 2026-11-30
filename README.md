@@ -22,7 +22,7 @@ written for any one.
 
 ## What is here
 
-Nothing is released yet.
+Nothing is released yet. [Releasing](#releasing) says what a release publishes.
 
 The gateway:
 
@@ -61,6 +61,19 @@ buf lint                 # lint the API
 ```
 
 Coverage is written to `<module>/build/reports/jacoco/test/`.
+
+## Releasing
+
+A release is a run of the Release workflow, started by hand on `main` with a choice of patch, minor or major.
+It publishes, at the next version, and then pushes the tag:
+
+- every module but the gateway as a jar of group `io.plurex.sdk`, with its sources, its test fixtures where it
+  has them, and for a provider its plugin jar, `-plugin.jar`;
+- the gateway as the image `plurex-gateway`;
+- each provider's plugin jar, attached to the GitHub release.
+
+A version is published once. `./gradlew publishToMavenLocal` puts the jars in the local Maven repository, at a
+version no release can have.
 
 ## Licence
 
