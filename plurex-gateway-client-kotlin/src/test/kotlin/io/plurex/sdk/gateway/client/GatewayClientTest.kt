@@ -66,6 +66,21 @@ class GatewayClientTest {
             .directExecutor()
             .addService(Accounts(submitted))
             .addService(Hosts())
+            .addService(
+                object :
+                    io.plurex.sdk.paper.v1.PaperAccountServiceGrpcKt.PaperAccountServiceCoroutineImplBase() {
+                  override suspend fun deposit(
+                      request: io.plurex.sdk.paper.v1.DepositRequest
+                  ): io.plurex.sdk.paper.v1.DepositResponse =
+                      io.plurex.sdk.paper.v1.depositResponse {
+                        wallet =
+                            io.plurex.sdk.execution.hosts.v1.wallet {
+                              asset = request.amount.asset
+                              total = request.amount.value
+                              available = request.amount.value
+                            }
+                      }
+                })
             .intercept(
                 object : ServerInterceptor {
                   override fun <Q, R> interceptCall(
@@ -101,6 +116,33 @@ class GatewayClientTest {
     assertThat(sent.paperApiKey.key).isEqualTo("plxp_abc")
     assertThat(sent.paperApiKey.secret).isEqualTo("paper-secret")
   }
+
+  @Test
+  fun `a paper account is funded with its own key, and a request that breaks a rule is refused`() =
+      runBlocking {
+        val funded =
+            client
+                .paperAccount(paper)
+                .deposit(
+                    io.plurex.sdk.paper.v1.depositRequest {
+                      amount =
+                          io.plurex.sdk.execution.hosts.v1.assetValue {
+                            asset = "USDT"
+                            value = "1000"
+                          }
+                    })
+
+        assertThat(funded.wallet.total).isEqualTo("1000")
+        assertThat(credentials.getValue("Deposit")!!.paperApiKey.key).isEqualTo("plxp_abc")
+
+        val refused =
+            runCatching {
+                  client.paperAccount(paper).deposit(io.plurex.sdk.paper.v1.depositRequest {})
+                }
+                .exceptionOrNull() as StatusException
+
+        assertThat(refused.status.code).isEqualTo(Status.Code.INVALID_ARGUMENT)
+      }
 
   @Test
   fun `each account is called with its own credential`() = runBlocking {

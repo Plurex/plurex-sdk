@@ -111,7 +111,9 @@ subprojects {
     classDirectories.setFrom(
         files(
             classDirectories.files.map {
-              fileTree(it) { exclude("io/plurex/sdk/execution/hosts/v1/**") }
+              fileTree(it) {
+                exclude("io/plurex/sdk/execution/hosts/v1/**", "io/plurex/sdk/paper/v1/**")
+              }
             }
         )
     )

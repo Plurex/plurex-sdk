@@ -273,6 +273,44 @@ class ContractRulesTest {
   }
 
   @Test
+  fun `a deposit names an asset and an amount, and a fee tier is named by its id`() {
+    val deposit =
+        io.plurex.sdk.paper.v1.depositRequest {
+          amount =
+              io.plurex.sdk.execution.hosts.v1.assetValue {
+                asset = "USDT"
+                value = "1000"
+              }
+        }
+
+    assertThat(broken(deposit)).isEmpty()
+    assertThat(broken(io.plurex.sdk.paper.v1.depositRequest {})).containsExactly("amount: required")
+    assertThat(
+            broken(
+                deposit.toBuilder().setAmount(deposit.amount.toBuilder().setValue("lots")).build()))
+        .containsExactly("amount.value: string.decimal")
+    assertThat(broken(io.plurex.sdk.paper.v1.setFeeTierRequest {}))
+        .containsExactly("tier: required")
+    assertThat(broken(io.plurex.sdk.paper.v1.setFeeTierRequest { tier = 2 })).isEmpty()
+  }
+
+  @Test
+  fun `a tier's rates are decimals, and its rounding is absent or thirty places at most`() {
+    val rates =
+        io.plurex.sdk.paper.v1.feeRates {
+          makerPercent = "-0.005"
+          takerPercent = "0.05"
+        }
+
+    assertThat(broken(rates)).isEmpty()
+    assertThat(broken(rates.toBuilder().setFractionDigits(8).build())).isEmpty()
+    assertThat(broken(rates.toBuilder().setFractionDigits(31).build()))
+        .containsExactly("fraction_digits: uint32.lte")
+    assertThat(broken(rates.toBuilder().setTakerPercent("5%").build()))
+        .containsExactly("taker_percent: string.decimal")
+  }
+
+  @Test
   fun `every rule in the contract can be evaluated`() {
     val files = mutableSetOf<FileDescriptor>()
     fun collect(file: FileDescriptor) {
@@ -283,6 +321,7 @@ class ContractRulesTest {
     listOf(
             SubscribeToOrdersResponse.getDescriptor(),
             io.plurex.sdk.execution.hosts.v1.ListMarketsResponse.getDescriptor(),
+            io.plurex.sdk.paper.v1.DepositRequest.getDescriptor(),
         )
         .forEach { collect(it.file) }
     fun all(message: Descriptor): List<Descriptor> =
@@ -295,6 +334,7 @@ class ContractRulesTest {
         .containsExactly(
             "plurex/execution/hosts/v1/account_service.proto",
             "plurex/execution/hosts/v1/host_service.proto",
+            "plurex/paper/v1/paper_account_service.proto",
         )
     assertThat(messages).isNotEmpty()
   }
