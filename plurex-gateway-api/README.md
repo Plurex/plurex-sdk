@@ -25,8 +25,8 @@ Where it differs from the REST API, and why:
   with a passphrase where it has one, and a paper key starts `plxp_`. So a program moves from paper to live by
   changing its credential, and an exchange's key is not sent to a paper host by mistake: a gateway refuses a
   credential of a kind its host does not take, before it sends anything anywhere.
-- **No account administration.** Connecting, creating, funding, renaming and deleting accounts are not here.
-  A host says which kinds of credential it takes.
+- **No account administration.** Connecting, creating, renaming and deleting accounts are not here. Funding
+  a paper account is in a contract of its own, below. A host says which kinds of credential it takes.
 - **A stream is a server stream.** It has no `Ended` message: a stream that stops ends with a gRPC status. It
   needs no keepalive message either.
 - **An error is a gRPC status** with an `ErrorDetail` in its details: a `code`, a `message` for a person, the
@@ -35,6 +35,25 @@ Where it differs from the REST API, and why:
 - **No envelopes.** Every call has its own request and response message, which can gain fields.
 
 Still to come: what only a gateway has, such as its providers.
+
+## `plurex.paper.v1`
+
+What a paper account has that an exchange's account does not. It is a contract of its own, so that
+`plurex.execution.hosts.v1` stays what every host does and what the conformance suite holds a host to.
+
+| Service | Is | Credential |
+|---|---|---|
+| `PaperAccountService` | a paper account's simulated funds put in and taken out, and the fees it is charged | that account's `PaperApiKey` |
+
+- **It is called as `AccountService` is**: with the account's credential in the call's metadata, and no host
+  ID or account ID in a request. It uses that contract's `Instrument`, `AssetValue`, `Wallet` and error codes.
+- **It is served where paper hosts are**: by the Plurex cloud, and by a gateway for the paper hosts it offers.
+  A call with an exchange's `ApiKey` is refused with `INVALID_CREDENTIAL`.
+- **A deposit and a withdrawal answer with the wallet as they left it**, and appear in the account's
+  transactions as `DEPOSIT` and `WITHDRAWAL`.
+- **Fees are tiers**: a host offers a list, each with default rates and rates for the markets a pattern
+  matches, and an account is on one. A rate is a percentage of the value traded.
+- **Making and deleting a paper account are not here.** A key is issued for an account that exists.
 
 ## How the contract is written
 
