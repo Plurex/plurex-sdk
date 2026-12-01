@@ -99,6 +99,50 @@ internal object SentCredential : ServerInterceptor {
   }
 }
 
+/** A call that has been admitted: the host its credential names, and the credential. */
+internal class Account(val host: ExecutionHost, val credential: Credential)
+
+/**
+ * Admits the call by the credential it sent. A call with none, with one that cannot be read, or
+ * with one of a kind its host does not take is refused with `INVALID_CREDENTIAL`, and one that
+ * names a host this gateway does not offer with `NOT_FOUND`: no host is called. Nothing of the
+ * credential is in what a refusal says.
+ */
+internal fun admit(hosts: GatewayHosts, rules: ContractRules): Account {
+  val sent = SentCredential.KEY.get()
+  if (sent == null) throw refusal(ErrorCodes.INVALID_CREDENTIAL, "The call carries no credential")
+  if (sent.size != 1)
+      throw refusal(ErrorCodes.INVALID_CREDENTIAL, "The call carries more than one credential")
+  val unreadable = { refusal(ErrorCodes.INVALID_CREDENTIAL, "The credential cannot be read") }
+  val parsed =
+      try {
+        CredentialP.parseFrom(sent.single())
+      } catch (e: InvalidProtocolBufferException) {
+        throw unreadable()
+      }
+  val faults = rules.broken(parsed)
+  if (faults.isNotEmpty())
+      throw refusal(
+          ErrorCodes.INVALID_CREDENTIAL,
+          "The credential breaks the contract at " +
+              faults.joinToString { it.path ?: "the message" })
+  val host =
+      hosts[parsed.hostId]
+          ?: throw refusal(
+              ErrorCodes.NOT_FOUND, "The credential names a host this gateway does not offer")
+  val credential =
+      try {
+        parsed.toModel()
+      } catch (e: IllegalArgumentException) {
+        throw unreadable()
+      }
+  if (credential.type !in host.described.supportedCredentialTypes)
+      throw refusal(
+          ErrorCodes.INVALID_CREDENTIAL,
+          "The host ${host.described.id} takes no credential of this kind")
+  return Account(host.execution, credential)
+}
+
 /**
  * `AccountService`: each call goes to the host its credential names, with that credential, and to
  * no other. The credential is held for the length of the call and kept nowhere.
@@ -109,50 +153,6 @@ internal class AccountServer(
     private val log: (String) -> Unit,
     context: CoroutineContext,
 ) : AccountServiceCoroutineImplBase(context) {
-
-  /** A call that has been admitted: the host its credential names, and the credential. */
-  private class Account(val host: ExecutionHost, val credential: Credential)
-
-  /**
-   * Admits the call by the credential it sent. A call with none, with one that cannot be read, or
-   * with one of a kind its host does not take is refused with `INVALID_CREDENTIAL`, and one that
-   * names a host this gateway does not offer with `NOT_FOUND`: no host is called. Nothing of the
-   * credential is in what a refusal says.
-   */
-  private fun admit(): Account {
-    val sent = SentCredential.KEY.get()
-    if (sent == null) throw refusal(ErrorCodes.INVALID_CREDENTIAL, "The call carries no credential")
-    if (sent.size != 1)
-        throw refusal(ErrorCodes.INVALID_CREDENTIAL, "The call carries more than one credential")
-    val unreadable = { refusal(ErrorCodes.INVALID_CREDENTIAL, "The credential cannot be read") }
-    val parsed =
-        try {
-          CredentialP.parseFrom(sent.single())
-        } catch (e: InvalidProtocolBufferException) {
-          throw unreadable()
-        }
-    val faults = rules.broken(parsed)
-    if (faults.isNotEmpty())
-        throw refusal(
-            ErrorCodes.INVALID_CREDENTIAL,
-            "The credential breaks the contract at " +
-                faults.joinToString { it.path ?: "the message" })
-    val host =
-        hosts[parsed.hostId]
-            ?: throw refusal(
-                ErrorCodes.NOT_FOUND, "The credential names a host this gateway does not offer")
-    val credential =
-        try {
-          parsed.toModel()
-        } catch (e: IllegalArgumentException) {
-          throw unreadable()
-        }
-    if (credential.type !in host.described.supportedCredentialTypes)
-        throw refusal(
-            ErrorCodes.INVALID_CREDENTIAL,
-            "The host ${host.described.id} takes no credential of this kind")
-    return Account(host.execution, credential)
-  }
 
   /**
    * One call on an account: the request's rules, the credential, the host. The host's answer is
@@ -165,7 +165,7 @@ internal class AccountServer(
   ): R =
       serving(call, log) {
         rules.request(request)
-        val account = admit()
+        val account = admit(hosts, rules)
         try {
           account.ask()
         } catch (e: ExecutionHostException) {
@@ -186,7 +186,7 @@ internal class AccountServer(
   ): Flow<R> = flow {
     serving(call, log) {
       rules.request(request)
-      val account = admit()
+      val account = admit(hosts, rules)
       try {
         account.follow().collect { emit(convert(it)) }
       } catch (e: ExecutionHostException) {
@@ -379,7 +379,7 @@ internal class AccountServer(
  * The refusal with the credential's secret and passphrase struck from what it says. A host is not
  * to put either in an error; if one does, neither leaves the gateway.
  */
-private fun ExecutionHostException.without(credential: Credential): ExecutionHostException {
+internal fun ExecutionHostException.without(credential: Credential): ExecutionHostException {
   val secrets = listOfNotNull(credential.secret, (credential as? Credential.ApiKey)?.passphrase)
   fun String.struck(): String = secrets.fold(this) { text, secret -> text.replace(secret, "***") }
   val struck =

@@ -1,6 +1,7 @@
 package io.plurex.sdk.execution.contract
 
 import io.grpc.Channel
+import io.grpc.ClientInterceptor
 import io.grpc.Metadata
 import io.grpc.StatusException
 import io.grpc.stub.MetadataUtils
@@ -21,6 +22,12 @@ import io.plurex.sdk.execution.hosts.v1.SetMarketPositionModeRequest
 import io.plurex.sdk.execution.hosts.v1.SubmitOrderRequest
 import io.plurex.sdk.execution.hosts.v1.SubscribeToOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.SubscribeToTransactionsRequest
+import io.plurex.sdk.paper.v1.DepositRequest
+import io.plurex.sdk.paper.v1.GetFeeRatesRequest
+import io.plurex.sdk.paper.v1.GetFeeSettingsRequest
+import io.plurex.sdk.paper.v1.PaperAccountServiceGrpcKt.PaperAccountServiceCoroutineStub
+import io.plurex.sdk.paper.v1.SetFeeTierRequest
+import io.plurex.sdk.paper.v1.WithdrawRequest
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -43,17 +50,8 @@ class RemoteExecutionHost(channel: Channel, override val host: Host) : Execution
   private val hosts = HostServiceCoroutineStub(channel)
   private val accounts = AccountServiceCoroutineStub(channel)
 
-  private fun account(credential: Credential): AccountServiceCoroutineStub {
-    if (credential.hostId != host.id || credential.type !in host.supportedCredentialTypes)
-        throw ExecutionHostException(
-            ExecutionError(
-                ErrorCodes.INVALID_CREDENTIAL,
-                "The host ${host.id} takes a credential issued for ${host.id}, of a kind among " +
-                    "${host.supportedCredentialTypes}"))
-    val headers = Metadata()
-    headers.put(CREDENTIAL_METADATA, credential.toContract().toByteArray())
-    return accounts.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
-  }
+  private fun account(credential: Credential): AccountServiceCoroutineStub =
+      accounts.withInterceptors(host.carrying(credential))
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> = call {
     val page = hosts.listMarkets(query.toListMarketsRequest(host.id, cursor))
@@ -249,6 +247,75 @@ class RemoteExecutionHost(channel: Channel, override val host: Host) : Execution
       }
 }
 
+/**
+ * What puts [credential] in the metadata of each call on a stub. One that names another host than
+ * this, or is of a kind this does not take, throws with [ErrorCodes.INVALID_CREDENTIAL] here, and
+ * is sent nowhere.
+ */
+internal fun Host.carrying(credential: Credential): ClientInterceptor {
+  if (credential.hostId != id || credential.type !in supportedCredentialTypes)
+      throw ExecutionHostException(
+          ExecutionError(
+              ErrorCodes.INVALID_CREDENTIAL,
+              "The host $id takes a credential issued for $id, of a kind among " +
+                  "$supportedCredentialTypes"))
+  val headers = Metadata()
+  headers.put(CREDENTIAL_METADATA, credential.toContract().toByteArray())
+  return MetadataUtils.newAttachHeadersInterceptor(headers)
+}
+
+/**
+ * A paper host that is somewhere else: a [RemoteExecutionHost], and what a paper account has of its
+ * own, reached over the contract `plurex.paper.v1` on the same channel, with the same credential.
+ */
+class RemotePaperExecutionHost
+private constructor(private val remote: RemoteExecutionHost, channel: Channel) :
+    ExecutionHost by remote, PaperAccountHost {
+  constructor(channel: Channel, host: Host) : this(RemoteExecutionHost(channel, host), channel)
+
+  private val paper = PaperAccountServiceCoroutineStub(channel)
+
+  private fun paper(credential: Credential): PaperAccountServiceCoroutineStub =
+      paper.withInterceptors(host.carrying(credential))
+
+  override suspend fun getFeeSettings(credential: Credential): FeeSettings = call {
+    paper(credential)
+        .getFeeSettings(GetFeeSettingsRequest.getDefaultInstance())
+        .feeSettings
+        .toModel()
+  }
+
+  override suspend fun getFeeRates(credential: Credential, instrument: Instrument): FeeRates =
+      call {
+        paper(credential)
+            .getFeeRates(
+                GetFeeRatesRequest.newBuilder().setInstrument(instrument.toContract()).build())
+            .rates
+            .toModel()
+      }
+
+  override suspend fun setFeeTier(credential: Credential, tier: Int): FeeSettings = call {
+    paper(credential)
+        .setFeeTier(SetFeeTierRequest.newBuilder().setTier(tier).build())
+        .feeSettings
+        .toModel()
+  }
+
+  override suspend fun deposit(credential: Credential, amount: AssetValue): Wallet = call {
+    paper(credential)
+        .deposit(DepositRequest.newBuilder().setAmount(amount.toContract()).build())
+        .wallet
+        .toModel()
+  }
+
+  override suspend fun withdraw(credential: Credential, amount: AssetValue): Wallet = call {
+    paper(credential)
+        .withdraw(WithdrawRequest.newBuilder().setAmount(amount.toContract()).build())
+        .wallet
+        .toModel()
+  }
+}
+
 /** A failed call's status as what a host throws. A cancelled call stays cancelled. */
 private inline fun <T> call(make: () -> T): T =
     try {
@@ -259,7 +326,8 @@ private inline fun <T> call(make: () -> T): T =
 
 /**
  * The hosts a server of the contract offers, each reached over [channel], which the caller owns and
- * closes. This is what a provider is made of when its hosts are served somewhere else.
+ * closes. This is what a provider is made of when its hosts are served somewhere else. A paper host
+ * comes with what a paper account has of its own, as a [RemotePaperExecutionHost].
  */
 class RemoteExecutionHostSource(private val channel: Channel) : ExecutionHostSource {
   override suspend fun hosts(): List<ExecutionHost> {
@@ -270,6 +338,9 @@ class RemoteExecutionHostSource(private val channel: Channel) : ExecutionHostSou
       val page = call { stub.listHosts(request.build()) }
       Page(page.itemsList.map { it.toModel() }, page.nextCursor.takeIf { page.hasNextCursor() })
     }
-    return described.map { RemoteExecutionHost(channel, it) }
+    return described.map {
+      if (it.kind is HostKind.Paper) RemotePaperExecutionHost(channel, it)
+      else RemoteExecutionHost(channel, it)
+    }
   }
 }

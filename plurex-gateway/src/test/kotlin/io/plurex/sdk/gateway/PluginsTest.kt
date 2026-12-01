@@ -50,7 +50,7 @@ class PluginsTest {
       System.getProperty("plurex.test.plugins")
           .split(File.pathSeparator)
           .map(Path::of)
-          .associateBy { jar -> listOf("bybit", "valr").single { it in jar.name } }
+          .associateBy { jar -> listOf("bybit", "valr", "paper").single { it in jar.name } }
 
   private fun mount(provider: String, at: Path = directory.resolve("$provider.jar")): Path =
       built.getValue(provider).copyTo(at)
@@ -65,8 +65,30 @@ class PluginsTest {
 
   @Test
   fun `the build made a plugin jar for each provider`() {
-    assertThat(built.keys).isEqualTo(setOf("bybit", "valr"))
+    assertThat(built.keys).isEqualTo(setOf("bybit", "valr", "paper"))
     for (jar in built.values) assertThat(jar.name).contains("-plugin.jar")
+  }
+
+  @Test
+  fun `the paper plugin is the provider alone, and is found without the cloud being called`() {
+    val jar = mount("paper")
+    val classes =
+        java.util.zip.ZipFile(jar.toFile()).use { zip ->
+          zip.entries().toList().map { it.name }.filter { it.endsWith(".class") }
+        }
+    assertThat(classes.all { it.startsWith("io/plurex/sdk/provider/paper/") }, name = "$classes")
+        .isEqualTo(true)
+
+    // Everything else it is made of is the gateway's: it is loaded here under the gateway's own
+    // classes, as a gateway loads it, and made. Its hosts are not asked for, which would call out.
+    val plugins = Plugin.find(directory)
+    try {
+      val paper = plugins.single { it.name == "paper.jar" }
+      assertThat(paper.sources.map { it::class.java.name })
+          .isEqualTo(listOf("io.plurex.sdk.provider.paper.PaperProvider"))
+    } finally {
+      plugins.forEach { it.close() }
+    }
   }
 
   @Test
@@ -144,7 +166,8 @@ class PluginsTest {
 
   @Test
   fun `a plugin jar does not hold what the gateway provides`() {
-    for (jar in built.values) {
+    // The paper plugin brings no library of its own: the next test holds it to that.
+    for (jar in (built - "paper").values) {
       java.util.jar.JarFile(jar.toFile()).use { file ->
         val entries = file.entries().toList().map { it.name }
         assertThat(entries.filter { it.startsWith("io/plurex/sdk/execution/") }, name = jar.name)

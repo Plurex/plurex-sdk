@@ -30,18 +30,19 @@ The gateway:
 | Part | What it is | State |
 |---|---|---|
 | [`plurex-gateway-api`](plurex-gateway-api) | the gRPC API, as `.proto` files: what a program is written against, and what a client is generated from | in draft |
-| [`plurex-gateway`](plurex-gateway) | the gateway: one container, with no store, that serves the API over the execution hosts its provider plugins add | the server: both services over the hosts of the plugin jars in its plugins directory, each call's credential, each request held to the API's rules, errors as gRPC statuses, health, TLS when given a certificate, and a `Dockerfile`; a plugin takes no configuration yet |
+| [`plurex-gateway`](plurex-gateway) | the gateway: one container, with no store, that serves the API over the execution hosts its provider plugins add | the server: the host and account services over the hosts of the plugin jars in its plugins directory, the paper service for those of them that are paper hosts, each call's credential, each request held to the API's rules, errors as gRPC statuses, health, TLS when given a certificate, and a `Dockerfile`; a plugin takes no configuration yet |
 | [`plurex-gateway-client-kotlin`](plurex-gateway-client-kotlin) | a Kotlin client, thin over the code generated from the API | the calls, the account's credential on each, and each request checked against the API's rules |
 
 Provider plugins:
 
 | Part | What it is | State |
 |---|---|---|
-| [`plurex-provider`](plurex-provider) | what a provider plugin is written against: the API's calls as a Kotlin interface, `ExecutionHost`, with a model of its own, and what a host is built with | the interface, the model, the market catalogue, which can be started from markets its caller kept and tells it each load, the checks a host makes of an order and of a call before its exchange is called, and what a host names its orders and pages its listings with |
+| [`plurex-provider`](plurex-provider) | what a provider plugin is written against: the API's calls as a Kotlin interface, `ExecutionHost`, and `PaperAccountHost` for what a paper host has of its own, with a model of its own, and what a host is built with | the interface, the model, the market catalogue, which can be started from markets its caller kept and tells it each load, the checks a host makes of an order and of a call before its exchange is called, and what a host names its orders and pages its listings with |
 | [`plurex-provider-conformance`](plurex-provider-conformance) | the conformance suite. Whoever runs it gives it a top of book, so that it can price an order to rest or to trade | the run, with its fixtures, the markets it picks and its report, and the checks of every call, stream, capability and error code: a host's description, the portfolio, the settings, orders that rest, are refused and trade, the streams, the transactions and the credentials; its test fixtures hold an exchange in memory that the suite, and the gateway's tests, are run against |
 | `plurex-provider-lib-<what>` | what provider plugins share that brings a library with it, so that a plugin takes only what it uses | [`-json`](plurex-provider-lib-json): the serializers an exchange's decimals need; [`-ws`](plurex-provider-lib-ws): an exchange's private stream over a websocket; [`-http`](plurex-provider-lib-http): a request's signature, and what sending one fails with; [`-grpc`](plurex-provider-lib-grpc): the API's messages to and from a plugin's model, an error as a gRPC status, and a host reached over the API, which the gateway serves with and a plugin for hosts served elsewhere is made of |
 | [`plurex-provider-imp-bybit`](plurex-provider-imp-bybit) | the provider plugin for Bybit | its V5 client, its markets, the portfolio's reads, orders and fills, leverage and position mode, transactions, and the order stream; Bybit has no transaction stream; built as a plugin jar, `-plugin.jar`, that a gateway loads |
 | [`plurex-provider-imp-valr`](plurex-provider-imp-valr) | the provider plugin for VALR | its REST client, its markets, the portfolio's reads, orders and fills, leverage, transactions, and the order and transaction streams; VALR has no position mode; built as a plugin jar, `-plugin.jar`, that a gateway loads |
+| [`plurex-provider-imp-paper`](plurex-provider-imp-paper) | the provider plugin for paper: the Plurex cloud's paper hosts | each paper host the cloud lists, reached over the API at `app.plurex.io` with the credential a call carried, with a paper account's funds and fees; nothing is simulated in the gateway; built as a plugin jar, `-plugin.jar`, that holds the provider alone; the cloud does not serve the API at that address yet |
 
 ## What the gateway does and does not do
 
@@ -50,6 +51,9 @@ Provider plugins:
 - It makes no decision about an order. You choose the execution host, the account and every parameter.
 - Nobody but you can reach it, configure it, update it or switch it off.
 - It keeps no state and sends no telemetry.
+- It reaches Plurex for paper alone, and only with the paper plugin mounted: a call on a paper host is passed on
+  to the Plurex cloud with the paper key it carried. An exchange's key is never sent there: a paper host takes
+  a paper key and no other, and the gateway refuses the mix before anything leaves it.
 
 ## Building
 

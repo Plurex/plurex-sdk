@@ -19,6 +19,7 @@ dependencies {
 
   testPlugins(project(path = ":plurex-provider-imp-bybit", configuration = "shadowRuntimeElements"))
   testPlugins(project(path = ":plurex-provider-imp-valr", configuration = "shadowRuntimeElements"))
+  testPlugins(project(path = ":plurex-provider-imp-paper", configuration = "shadowRuntimeElements"))
 
   testImplementation(project(":plurex-gateway-client-kotlin"))
   testImplementation(project(":plurex-provider-conformance"))

@@ -212,7 +212,9 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
  * its own under the gateway's, and asked for its hosts. The gateway does not start when a plugin
  * cannot be loaded, names no source or cannot list its hosts, when two hosts have one ID, or when
  * there is no host at all; it says which plugin is at fault and exits with status 1. A plugin takes
- * no configuration: each provider trades on its exchange's production.
+ * no configuration: each provider trades on its exchange's production, and the paper provider
+ * reaches the Plurex cloud's. So a gateway with the paper plugin does not start while the cloud
+ * cannot be asked for its paper hosts; one without it never calls the cloud.
  *
  * **Health.** The standard gRPC health service answers `SERVING` once the hosts are gathered, for
  * the server as a whole and for each service by name. Run with the one argument `health`, this

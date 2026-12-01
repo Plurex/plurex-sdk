@@ -107,8 +107,13 @@ class FakeExecutionHost(
     btc: BigDecimal = BigDecimal("0.01"),
     private val slow: Boolean = false,
     private val reportsTriggerCondition: Boolean = true,
+    /**
+     * The key of its one account. The host is the one the key names, and takes that kind of key: a
+     * paper account's key makes it a paper host, a simulation of [ID].
+     */
+    val account: Credential = Credential.ApiKey(ID, "key", "secret"),
 ) : ExecutionHost {
-  val account = Credential.ApiKey(ID, "key", "secret")
+  private val id = account.hostId
 
   private val balances = mutableMapOf("USDT" to usdt, "BTC" to btc)
   private val orders = linkedMapOf<String, Order>()
@@ -137,8 +142,8 @@ class FakeExecutionHost(
 
   override val host =
       Host(
-          id = ID,
-          kind = HostKind.Exchange,
+          id = id,
+          kind = if (account is Credential.PaperApiKey) HostKind.Paper(ID) else HostKind.Exchange,
           capabilities = capabilities,
           supportedInstrumentTypes =
               markets
@@ -148,7 +153,7 @@ class FakeExecutionHost(
                     it != InstrumentType.PERP_INV ||
                         Fault.LISTS_AN_UNDECLARED_INSTRUMENT_TYPE !in faults
                   },
-          supportedCredentialTypes = listOf(CredentialType.API_KEY),
+          supportedCredentialTypes = listOf(account.type),
       )
 
   private val capabilities
@@ -191,11 +196,11 @@ class FakeExecutionHost(
       throw ExecutionHostException(ExecutionError(code, message))
 
   private fun known(credential: Credential, taking: Fault? = Fault.TAKES_ANY_CREDENTIAL) {
-    if (credential.hostId != ID || credential.type != CredentialType.API_KEY)
+    if (credential.hostId != id || credential.type != account.type)
         refuse(
             if (Fault.REJECTS_A_CREDENTIAL_IT_CANNOT_TAKE in faults) ErrorCodes.CREDENTIAL_REJECTED
             else ErrorCodes.INVALID_CREDENTIAL,
-            "Not an API key for $ID")
+            "Not a key of the kind $id takes, issued for $id")
     if (credential != account && taking !in faults)
         refuse(ErrorCodes.CREDENTIAL_REJECTED, "No account holds this key")
   }
@@ -205,6 +210,22 @@ class FakeExecutionHost(
           ?: refuse(ErrorCodes.NOT_FOUND, "No market $instrument")
 
   private fun balance(asset: String) = balances[asset] ?: BigDecimal.ZERO
+
+  /**
+   * Puts [amount] on the account, or takes it off when it is below zero, as a paper host's funding
+   * does, and answers with the wallet as that left it. More than there is to take is refused.
+   */
+  fun fund(credential: Credential, amount: AssetValue): Wallet {
+    known(credential)
+    val held = balance(amount.asset) + amount.value
+    if (held.signum() < 0)
+        refuse(ErrorCodes.INSUFFICIENT_FUNDS, "The account has less ${amount.asset} than that")
+    balances[amount.asset] = held
+    return Wallet(asset = amount.asset, total = held, available = held)
+  }
+
+  /** Refuses [credential] as any call on the account would. */
+  fun requireKnown(credential: Credential) = known(credential)
 
   private fun <T> page(items: List<T>, cursor: String?, size: Int = 1): Page<T> {
     val at =
@@ -917,7 +938,7 @@ class FakeExecutionHost(
 
   override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> {
     if (credential != account &&
-        credential.hostId == ID &&
+        credential.hostId == id &&
         Fault.ENDS_THE_STREAM_OF_NO_ACCOUNT in faults)
         return emptyFlow()
     known(credential, taking = null)
