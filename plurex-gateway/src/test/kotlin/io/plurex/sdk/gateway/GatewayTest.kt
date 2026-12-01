@@ -592,7 +592,9 @@ class GatewayTest {
     val named = Gateway.SERVICES.filter { it.isNotEmpty() }
     assertThat(named)
         .containsExactly(
-            "plurex.execution.hosts.v1.HostService", "plurex.execution.hosts.v1.AccountService")
+            "plurex.execution.hosts.v1.HostService",
+            "plurex.execution.hosts.v1.AccountService",
+            "plurex.paper.v1.PaperAccountService")
     for (service in named) {
       val unknown = runCatching { statusOf(service) }.exceptionOrNull() as StatusRuntimeException
       assertThat(unknown.status.code).isEqualTo(Status.Code.NOT_FOUND)

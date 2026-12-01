@@ -1,0 +1,83 @@
+package io.plurex.sdk.provider.paper
+
+import io.grpc.Channel
+import io.grpc.ManagedChannel
+import io.grpc.ManagedChannelBuilder
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionError
+import io.plurex.sdk.execution.ExecutionHost
+import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.ExecutionHostSource
+import io.plurex.sdk.execution.contract.RemoteExecutionHostSource
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+
+/** Where the Plurex cloud serves the contract for its paper hosts. */
+const val PLUREX_CLOUD_HOST = "app.plurex.io"
+const val PLUREX_CLOUD_PORT = 443
+
+/**
+ * The provider for paper: the paper hosts of the Plurex cloud, each a simulation of an exchange
+ * that takes a paper account's API key where the exchange takes its own. A gateway offers them
+ * beside its exchanges' hosts, so a program moves between paper and live by changing its
+ * credential, at one address.
+ *
+ * Each host is the cloud's, reached over the contract: a call is passed on as it was made, with the
+ * credential it carried, and the cloud's answer is passed back. Nothing is simulated here and no
+ * credential is kept. What a paper account has of its own, its funds put in and taken out and its
+ * fees, is passed on the same way.
+ *
+ * A gateway finds it by its name in `META-INF/services` and makes it with no argument: it then
+ * reaches the cloud at [PLUREX_CLOUD_HOST], over TLS, with a channel of its own that it closes when
+ * it is closed. Making it calls nobody. Given a channel, it leaves that channel to whoever made it.
+ *
+ * The cloud is asked for its hosts once, when the gateway starts. A cloud that does not answer
+ * within [patience] has no hosts to offer, which the gateway does not start on: whoever mounted
+ * this expects paper.
+ */
+class PaperProvider
+private constructor(
+    channel: Channel,
+    private val owned: ManagedChannel?,
+    private val patience: Duration,
+) : ExecutionHostSource, AutoCloseable {
+  constructor() : this(cloud())
+
+  constructor(channel: Channel, patience: Duration = PATIENCE) : this(channel, null, patience)
+
+  private constructor(owned: ManagedChannel) : this(owned, owned, PATIENCE)
+
+  private val source = RemoteExecutionHostSource(channel)
+
+  override suspend fun hosts(): List<ExecutionHost> =
+      try {
+        withTimeout(patience) { source.hosts() }
+      } catch (e: TimeoutCancellationException) {
+        throw ExecutionHostException(
+            ExecutionError(
+                ErrorCodes.UNAVAILABLE,
+                "The Plurex cloud did not list its paper hosts within $patience"))
+      }
+
+  override fun close() {
+    owned?.shutdownNow()
+  }
+
+  private companion object {
+    val PATIENCE = 30.seconds
+
+    /**
+     * A channel to the cloud. It connects when it is first called. It tells the cloud it is there
+     * every half a minute, so that an account's stream on which nothing has happened is not taken
+     * for an idle connection by whatever stands between.
+     */
+    fun cloud(): ManagedChannel =
+        ManagedChannelBuilder.forAddress(PLUREX_CLOUD_HOST, PLUREX_CLOUD_PORT)
+            .useTransportSecurity()
+            .keepAliveTime(30, TimeUnit.SECONDS)
+            .build()
+  }
+}
