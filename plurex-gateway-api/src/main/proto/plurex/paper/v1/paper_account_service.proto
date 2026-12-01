@@ -20,6 +20,10 @@ option java_package = "io.plurex.sdk.paper.v1";
 // It is served for paper hosts alone. Whoever serves an exchange's host does not serve it for that host: a
 // call with an exchange's API key is refused with INVALID_CREDENTIAL.
 //
+// A key is made with what it does beyond reading its account, and every key reads. Deposit and Withdraw need
+// a key made for funding, and SetFeeTier one made for settings; a key made without is refused with
+// ACCESS_DENIED, as a key made without trading is where it submits an order.
+//
 // A command may change state; every other call never does and is safe to repeat. No request carries a field
 // for repeating a command safely: where the outcome of a deposit or a withdrawal is unclear, read
 // ListTransactions before sending it again.
