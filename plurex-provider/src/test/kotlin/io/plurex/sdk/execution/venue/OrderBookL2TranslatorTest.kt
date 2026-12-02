@@ -169,7 +169,7 @@ class OrderBookL2TranslatorTest {
         .isEqualTo(update(bids = listOf(level("101.5", "1")), asks = listOf(level("101", "0"))))
   }
 
-  // A book that can no longer be the exchange's.
+  // A change with no book to change.
 
   @Test
   fun `a delta before any book loses the stream its place`() {
@@ -181,64 +181,94 @@ class OrderBookL2TranslatorTest {
     assertThat(absolute?.error?.message.orEmpty()).contains("BTC-USDT-PERP")
   }
 
+  // A crossed book is healed: the level a change gives is newer than the levels it meets.
+
   @Test
-  fun `a bid at or above an ask that was not removed loses the stream its place`() {
+  fun `a bid at or above asks that were not removed removes them, and says so`() {
     val above = translator().also { it.snapshot(threeEachSide) }
     val level = translator().also { it.snapshot(threeEachSide) }
 
-    val crossed = lost { above.absoluteDeltas(book(bids = listOf(level("101.5", "1")))) }
-    val locked = lost { level.absoluteDeltas(book(bids = listOf(level("101", "1")))) }
+    val crossed = above.absoluteDeltas(book(bids = listOf(level("102.5", "1"))))
+    val locked = level.absoluteDeltas(book(bids = listOf(level("101", "1"))))
 
-    assertThat(crossed?.error?.code).isEqualTo(ErrorCodes.UNAVAILABLE)
-    assertThat(locked?.error?.code).isEqualTo(ErrorCodes.UNAVAILABLE)
+    assertThat(crossed)
+        .isEqualTo(
+            update(
+                bids = listOf(level("102.5", "1")),
+                asks = listOf(level("101", "0"), level("102", "0"))))
+    assertThat(locked)
+        .isEqualTo(update(bids = listOf(level("101", "1")), asks = listOf(level("101", "0"))))
   }
 
   @Test
-  fun `an ask at or below a bid that was not removed loses the stream its place`() {
+  fun `an ask at or below bids that were not removed removes them, and says so`() {
     val translator = translator()
     translator.snapshot(threeEachSide)
 
-    val crossed = lost { translator.absoluteDeltas(book(asks = listOf(level("99.5", "1")))) }
+    val crossed = translator.absoluteDeltas(book(asks = listOf(level("99", "1"))))
 
-    assertThat(crossed?.error?.code).isEqualTo(ErrorCodes.UNAVAILABLE)
+    assertThat(crossed)
+        .isEqualTo(
+            update(
+                bids = listOf(level("100", "0"), level("99", "0")),
+                asks = listOf(level("99", "1"))))
   }
 
   @Test
-  fun `a bid and an ask that cross each other in one delta lose the stream its place`() {
+  fun `a bid and an ask that cross each other in one delta are both removed`() {
     val translator = translator()
     translator.snapshot(book(bids = listOf(level("100", "1")), asks = listOf(level("105", "1"))))
 
-    val crossed = lost {
-      translator.absoluteDeltas(
-          book(bids = listOf(level("103", "1")), asks = listOf(level("102", "1"))))
-    }
+    val crossed =
+        translator.absoluteDeltas(
+            book(bids = listOf(level("103", "1")), asks = listOf(level("102", "1"))))
+    val after = translator.absoluteDeltas(book(bids = listOf(level("100", "2"))))
 
-    assertThat(crossed?.error?.code).isEqualTo(ErrorCodes.UNAVAILABLE)
+    // The old bid at 100 is at or below the new ask at 102 only in price order: it does not meet
+    // it, and stays, as the old ask at 105 does.
+    assertThat(crossed).isNull()
+    assertThat(after).isEqualTo(update(bids = listOf(level("100", "2"))))
   }
 
   @Test
-  fun `relative deltas that cross lose the stream its place`() {
+  fun `relative deltas that cross remove what they meet`() {
     val translator = translator()
     translator.snapshot(threeEachSide)
 
-    val crossed = lost { translator.relative(bids = listOf(by("102", "1"))) }
+    val crossed = translator.relative(bids = listOf(by("102", "1")))
 
-    assertThat(crossed?.error?.code).isEqualTo(ErrorCodes.UNAVAILABLE)
+    assertThat(crossed)
+        .isEqualTo(
+            update(
+                bids = listOf(level("102", "1")),
+                asks = listOf(level("101", "0"), level("102", "0"))))
   }
 
   @Test
-  fun `a translator that lost its place takes no delta until it is given a book`() {
+  fun `a healed book takes the changes that follow`() {
     val translator = translator()
     translator.snapshot(threeEachSide)
-    lost { translator.absoluteDeltas(book(bids = listOf(level("101.5", "1")))) }
+    translator.absoluteDeltas(book(bids = listOf(level("101.5", "1"))))
 
-    val still = lost { translator.absoluteDeltas(book(bids = listOf(level("101.5", "0")))) }
-    val again = translator.snapshot(threeEachSide)
-    val after = translator.absoluteDeltas(book(bids = listOf(level("100", "3"))))
+    val after = translator.absoluteDeltas(book(asks = listOf(level("102", "3"))))
+    val whole = translator.snapshot(threeEachSide)
 
-    assertThat(still?.error?.code).isEqualTo(ErrorCodes.UNAVAILABLE)
-    assertThat(again.value.bids.first()).isEqualTo(level("100", "1"))
-    assertThat(after).isEqualTo(update(bids = listOf(level("100", "3"))))
+    assertThat(after).isEqualTo(update(asks = listOf(level("102", "3"))))
+    assertThat(whole.value.asks.first()).isEqualTo(level("101", "1"))
+  }
+
+  @Test
+  fun `within a depth, healing tells the levels that come into it`() {
+    val translator = translator(depth = 2)
+    translator.snapshot(threeEachSide)
+
+    val crossed = translator.absoluteDeltas(book(bids = listOf(level("101", "1"))))
+
+    assertThat(crossed)
+        .isEqualTo(
+            update(
+                bids = listOf(level("101", "1"), level("99", "0")),
+                asks = listOf(level("101", "0"), level("103", "1"))))
   }
 
   // Relative deltas.

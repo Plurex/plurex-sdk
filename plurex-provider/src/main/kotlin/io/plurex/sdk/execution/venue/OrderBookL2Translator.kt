@@ -46,11 +46,15 @@ fun lostPlace(instrument: Instrument, why: String): ExecutionHostException =
  * that changed, and when a level arrives within the depth, the one it pushes out is told as
  * removed. Without one, the book told is every level held.
  *
+ * A change that leaves a bid at or above an ask says that the removal of a level was missed, and
+ * the book is healed and not ended: the level the change gave is the newer word, so the levels of
+ * the other side that it meets or passes are removed, and are told as removed in the same update.
+ * Where a bid and an ask given in one change meet each other, neither is the newer, and both are
+ * removed. A book told by [wholeBook] is the exchange's own each time and is not healed.
+ *
  * [absoluteDeltas] and [relativeDeltas] throw [lostPlace] where the exchange sent a change before
- * any book, and where a change leaves the best bid at or above the best ask: a level was missed,
- * and the book held is no longer the exchange's. Nothing is guessed to mend it. After that only a
- * [snapshot] or a [wholeBook] puts the translator right, and a provider that has neither to come
- * lets the exception end the stream.
+ * any book, since there is nothing for it to change. A provider that sees a break in the exchange's
+ * own numbering throws it too.
  */
 class OrderBookL2Translator(private val instrument: Instrument, private val depth: Int? = null) {
   init {
@@ -78,9 +82,17 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
    */
   fun absoluteDeltas(levels: OrderBookL2): VenueStreamMessage.Update<OrderBookL2>? {
     requireTold()
-    val changedBids = bids.changed(levels.bids.map { it.price }) { bids.set(levels.bids) }
-    val changedAsks = asks.changed(levels.asks.map { it.price }) { asks.set(levels.asks) }
-    return update(changedBids, changedAsks, levels.observedAt, levels.receivedAt)
+    val bidsWatched = bids.watch(levels.bids.map { it.price })
+    val asksWatched = asks.watch(levels.asks.map { it.price })
+    bids.set(levels.bids)
+    asks.set(levels.asks)
+    heal(
+        bidsWatched,
+        asksWatched,
+        levels.bids.filter { it.size.signum() > 0 }.map { it.price },
+        levels.asks.filter { it.size.signum() > 0 }.map { it.price },
+    )
+    return update(bidsWatched, asksWatched, levels.observedAt, levels.receivedAt)
   }
 
   /**
@@ -94,9 +106,17 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
       receivedAt: Instant,
   ): VenueStreamMessage.Update<OrderBookL2>? {
     requireTold()
-    val changedBids = this.bids.changed(bids.map { it.price }) { this.bids.add(bids) }
-    val changedAsks = this.asks.changed(asks.map { it.price }) { this.asks.add(asks) }
-    return update(changedBids, changedAsks, observedAt, receivedAt)
+    val bidsWatched = this.bids.watch(bids.map { it.price })
+    val asksWatched = this.asks.watch(asks.map { it.price })
+    this.bids.add(bids)
+    this.asks.add(asks)
+    heal(
+        bidsWatched,
+        asksWatched,
+        bids.filter { it.change.signum() > 0 }.map { it.price },
+        asks.filter { it.change.signum() > 0 }.map { it.price },
+    )
+    return update(bidsWatched, asksWatched, observedAt, receivedAt)
   }
 
   /**
@@ -105,32 +125,54 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
    */
   fun wholeBook(book: OrderBookL2): VenueStreamMessage<OrderBookL2>? {
     if (!told) return snapshot(book)
-    val changedBids = bids.changed { bids.replace(book.bids) }
-    val changedAsks = asks.changed { asks.replace(book.asks) }
-    if (changedBids.isEmpty() && changedAsks.isEmpty()) return null
-    return VenueStreamMessage.Update(
-        instrument, OrderBookL2(changedBids, changedAsks, book.observedAt, book.receivedAt))
+    val bidsWatched = bids.watch(null)
+    val asksWatched = asks.watch(null)
+    bids.replace(book.bids)
+    asks.replace(book.asks)
+    return update(bidsWatched, asksWatched, book.observedAt, book.receivedAt)
   }
 
   private fun requireTold() {
     if (!told) throw lostPlace(instrument, "a change to the book arrived before the book")
   }
 
+  /**
+   * Uncrosses the book after a change that gave [givenBids] and [givenAsks] a size. A level the
+   * change gave is newer than one it did not, so first the older levels of each side that a given
+   * level of the other meets or passes are removed. If the book is still crossed, levels the one
+   * change gave meet each other, and those are removed from both sides.
+   */
+  private fun heal(
+      bidsWatched: Side.Watch,
+      asksWatched: Side.Watch,
+      givenBids: List<BigDecimal>,
+      givenAsks: List<BigDecimal>,
+  ) {
+    val newBids = givenBids.filter { bids.holds(it) }
+    val newAsks = givenAsks.filter { asks.holds(it) }
+    newBids.maxOrNull()?.let { highest ->
+      asksWatched.remove(
+          asks.through(highest).filter { ask -> newAsks.none { it.compareTo(ask) == 0 } })
+    }
+    newAsks.minOrNull()?.let { lowest ->
+      bidsWatched.remove(
+          bids.through(lowest).filter { bid -> newBids.none { it.compareTo(bid) == 0 } })
+    }
+    val bid = bids.best() ?: return
+    val ask = asks.best() ?: return
+    if (bid < ask) return
+    bidsWatched.remove(newBids.filter { it >= ask })
+    asksWatched.remove(newAsks.filter { it <= bid })
+  }
+
   private fun update(
-      changedBids: List<OrderBookLevel>,
-      changedAsks: List<OrderBookLevel>,
+      bidsWatched: Side.Watch,
+      asksWatched: Side.Watch,
       observedAt: Instant?,
       receivedAt: Instant,
   ): VenueStreamMessage.Update<OrderBookL2>? {
-    val bid = bids.best()
-    val ask = asks.best()
-    if (bid != null && ask != null && bid >= ask) {
-      told = false
-      throw lostPlace(
-          instrument,
-          "a change left the best bid, ${bid.toPlainString()}, at or above the best ask, " +
-              ask.toPlainString())
-    }
+    val changedBids = bidsWatched.changes()
+    val changedAsks = asksWatched.changes()
     if (changedBids.isEmpty() && changedAsks.isEmpty()) return null
     return VenueStreamMessage.Update(
         instrument, OrderBookL2(changedBids, changedAsks, observedAt, receivedAt))
@@ -166,20 +208,42 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
       }
     }
 
+    fun holds(price: BigDecimal): Boolean = price in levels
+
+    /** The prices held from the best to [price], [price] included. */
+    fun through(price: BigDecimal): List<BigDecimal> = levels.headMap(price, true).keys.toList()
+
     /**
-     * What [change] changes of the told levels, best price first. [prices] are the only prices it
-     * touches where that is known, which spares reading a whole side that has no depth.
+     * A watch on this side as it is now, to say later what changed of the told levels. [prices] are
+     * the only prices a change is to touch where that is known, which spares reading a whole side
+     * that has no depth.
      */
-    fun changed(prices: List<BigDecimal>? = null, change: () -> Unit): List<OrderBookLevel> {
-      if (depth != null || prices == null) {
-        val before = told()
-        change()
-        return differences(before, told())
+    fun watch(prices: List<BigDecimal>?): Watch = Watch(prices)
+
+    inner class Watch(prices: List<BigDecimal>?) {
+      private val toldBefore = if (depth != null || prices == null) told() else null
+      private val before = TreeMap<BigDecimal, OrderBookLevel?>(order)
+
+      init {
+        if (toldBefore == null) for (price in prices.orEmpty()) note(price)
       }
-      val before = TreeMap<BigDecimal, OrderBookLevel?>(order)
-      for (price in prices) if (price !in before) before[price] = levels[price]
-      change()
-      return before.entries.mapNotNull { (price, was) -> difference(was, levels[price]) }
+
+      private fun note(price: BigDecimal) {
+        if (price !in before) before[price] = levels[price]
+      }
+
+      /** Removes levels the change did not name, which are then among what changed. */
+      fun remove(prices: List<BigDecimal>) {
+        for (price in prices) {
+          if (toldBefore == null) note(price)
+          levels.remove(price)
+        }
+      }
+
+      /** What changed of the told levels since the watch began, best price first. */
+      fun changes(): List<OrderBookLevel> =
+          if (toldBefore != null) differences(toldBefore, told())
+          else before.entries.mapNotNull { (price, was) -> difference(was, levels[price]) }
     }
 
     /** The levels that differ between two tellings of this side, each best price first. */
