@@ -1,0 +1,117 @@
+package io.plurex.sdk.conformance.checks
+
+import io.plurex.sdk.conformance.*
+import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.CredentialType
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.name
+import io.plurex.sdk.execution.venue.PriceKind
+import io.plurex.sdk.execution.venue.VenueCall
+
+/** One call of the venue, to be made with whatever credential a check is about. */
+private class Asked(val what: String, val with: suspend (Credential?) -> Any?)
+
+/** A read one of the markets checked in has, or null when they have none. */
+private fun VenueCheckContext.aRead(): Asked? =
+    markets.firstNotNullOfOrNull { market ->
+      val instrument = market.instrument
+      fun has(call: VenueCall, kind: PriceKind? = null) = described.offers(market, call, kind)
+      val kind = PriceKind.entries.firstOrNull { has(VenueCall.GET_PRICE, it) }
+      val read: (suspend (Credential?) -> Any?)? =
+          when {
+            has(VenueCall.GET_ORDER_BOOK_L1) -> { c -> venue.getOrderBookL1(instrument, c) }
+            has(VenueCall.GET_ORDER_BOOK_L2) -> { c -> venue.getOrderBookL2(instrument, c) }
+            kind != null -> { c -> venue.getPrice(instrument, kind, c) }
+            has(VenueCall.GET_RECENT_TRADES) -> { c -> venue.getRecentTrades(instrument, c) }
+            has(VenueCall.GET_MARKET_STATISTICS) -> { c ->
+                  venue.getMarketStatistics(instrument, c)
+                }
+            has(VenueCall.GET_OPEN_INTEREST) -> { c -> venue.getOpenInterest(instrument, c) }
+            has(VenueCall.GET_INDICATIVE_FUNDING) -> { c ->
+                  venue.getIndicativeFunding(instrument, c)
+                }
+            else -> null
+          }
+      read?.let { Asked("A read of ${instrument.name()}", it) }
+    }
+
+/** A stream one of the markets checked in has, as what becomes of opening it; or null. */
+private fun VenueCheckContext.aStream(): Asked? =
+    markets.firstNotNullOfOrNull { market ->
+      streamKindsOf(described, market).firstOrNull()?.let { kind ->
+        Asked("The ${kind.name} stream of ${market.instrument.name()}") { credential ->
+          outcomeOf { kind.open(venue, listOf(market.instrument), credential) }
+        }
+      }
+    }
+
+/**
+ * A venue that requires a credential refuses a call that carries none with INVALID_CREDENTIAL,
+ * before anything is sent: a read, and a stream.
+ */
+class RequiredVenueCredentialCheck :
+    VenueCheck(
+        "A call without the credential the venue requires is refused",
+        VenueCheckScope.CREDENTIALS) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    if (context.described.credential?.required != true)
+        skip("The venue does not require a credential")
+    val asked = listOfNotNull(context.aRead(), context.aStream())
+    if (asked.isEmpty()) skip("No market checked in has a read or a stream to ask with")
+    for (call in asked) {
+      refused(ErrorCodes.INVALID_CREDENTIAL, "${call.what}, with no credential") { call.with(null) }
+    }
+    return "${asked.joinToString { it.what }} refused"
+  }
+}
+
+/**
+ * A venue that takes a credential refuses one it cannot take with INVALID_CREDENTIAL, before
+ * anything is sent: one of another provider, and one of a kind the venue does not take.
+ */
+class WrongVenueCredentialCheck :
+    VenueCheck("A credential the venue does not take is refused", VenueCheckScope.CREDENTIALS) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val taken = context.described.credential ?: skip("The venue takes no credential")
+    val provider = taken.providerId
+    val wrong = buildList {
+      add("A key of another provider" to context.described.credentialOfAnother())
+      if (CredentialType.API_KEY !in taken.supportedCredentialTypes)
+          add("An API key" to Credential.ApiKey(provider, "conformance", "conformance"))
+      if (CredentialType.PAPER_API_KEY !in taken.supportedCredentialTypes)
+          add(
+              "A paper API key" to
+                  Credential.PaperApiKey(
+                      provider, "${Credential.PaperApiKey.PREFIX}conformance", "conformance"))
+    }
+    val asked = listOfNotNull(context.aRead(), context.aStream())
+    if (asked.isEmpty()) skip("No market checked in has a read or a stream to ask with")
+    for ((which, credential) in wrong) {
+      for (call in asked) {
+        refused(ErrorCodes.INVALID_CREDENTIAL, "${call.what}, with ${which.lowercase()}") {
+          call.with(credential)
+        }
+      }
+    }
+    return "${wrong.joinToString { it.first }} refused"
+  }
+}
+
+/**
+ * A venue that does not require a credential answers a call that carries none; and one that takes
+ * none answers a call that carries one all the same, since it ignores it.
+ */
+class UnrequiredVenueCredentialCheck :
+    VenueCheck(
+        "A venue that requires no credential answers with one or without",
+        VenueCheckScope.CREDENTIALS) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val taken = context.described.credential
+    if (taken?.required == true) skip("The venue requires a credential")
+    val read = context.aRead() ?: skip("No market checked in has a read to ask with")
+    read.with(null)
+    if (taken != null) return "${read.what} is answered with no credential"
+    read.with(context.described.credentialOfAnother())
+    return "${read.what} is answered with no credential, and with one, which is ignored"
+  }
+}
