@@ -24,6 +24,9 @@ import io.plurex.sdk.execution.contract.errorDetail
 import io.plurex.sdk.execution.contract.toContract
 import io.plurex.sdk.execution.hosts.v1.AccountServiceGrpcKt.AccountServiceCoroutineStub
 import io.plurex.sdk.execution.hosts.v1.HostServiceGrpcKt.HostServiceCoroutineStub
+import io.plurex.sdk.execution.venue.ExecutionVenue
+import io.plurex.sdk.execution.venue.ExecutionVenueSource
+import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutineStub
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -37,23 +40,37 @@ class FixedSource(private val hosts: List<ExecutionHost>) : ExecutionHostSource 
   override suspend fun hosts(): List<ExecutionHost> = hosts
 }
 
+/** A source of the venues it is given. */
+class FixedVenueSource(private val venues: List<ExecutionVenue>) : ExecutionVenueSource {
+  override suspend fun venues(): List<ExecutionVenue> = venues
+}
+
 /**
- * A gateway over [hosts], served in this process. Every call runs on one thread, so that a host
- * made for one thread, as the fake is, is called from one.
+ * A gateway over [hosts] and [venues], served in this process. Every call runs on one thread, so
+ * that a host made for one thread, as the fake is, is called from one.
  */
-class InProcessGateway(vararg hosts: ExecutionHost, hostsPageSize: Int = 100) : AutoCloseable {
+class InProcessGateway(
+    vararg hosts: ExecutionHost,
+    venues: List<ExecutionVenue> = emptyList(),
+    hostsPageSize: Int = 100,
+    venuesPageSize: Int = 100,
+    venueStreamBuffer: Int = Gateway.VENUE_STREAM_BUFFER,
+) : AutoCloseable {
   /** What the gateway logged of failures nobody expected. */
   val logged = CopyOnWriteArrayList<String>()
   private val thread = Executors.newSingleThreadExecutor()
   val dispatcher = thread.asCoroutineDispatcher()
+  private val plugins =
+      listOf(Plugin("test", listOf(FixedSource(hosts.toList())), listOf(FixedVenueSource(venues))))
   val gateway =
       Gateway(
-          runBlocking {
-            GatewayHosts.gather(listOf(Plugin("test", listOf(FixedSource(hosts.toList())))))
-          },
+          runBlocking { GatewayHosts.gather(plugins) },
+          runBlocking { GatewayVenues.gather(plugins) },
           dispatcher,
           logged::add,
-          hostsPageSize)
+          hostsPageSize,
+          venuesPageSize,
+          venueStreamBuffer)
   private val name = InProcessServerBuilder.generateName()
   private val server: Server = gateway.serveOn(InProcessServerBuilder.forName(name)).build().start()
   val channel: ManagedChannel = InProcessChannelBuilder.forName(name).build()
@@ -72,6 +89,19 @@ class InProcessGateway(vararg hosts: ExecutionHost, hostsPageSize: Int = 100) : 
     val headers = Metadata()
     credentials.forEach { headers.put(CREDENTIAL_METADATA, it) }
     return anonymous.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
+  }
+
+  /** The venue stub with no credential on its calls. */
+  val venues = VenueServiceCoroutineStub(channel)
+
+  fun venues(credential: Credential): VenueServiceCoroutineStub =
+      venuesSending(credential.toContract().toByteArray())
+
+  /** The venue stub sending each of [credentials] as it is, whatever it is. */
+  fun venuesSending(vararg credentials: ByteArray): VenueServiceCoroutineStub {
+    val headers = Metadata()
+    credentials.forEach { headers.put(CREDENTIAL_METADATA, it) }
+    return venues.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
   }
 
   /** Runs [read] where the hosts are called from. */

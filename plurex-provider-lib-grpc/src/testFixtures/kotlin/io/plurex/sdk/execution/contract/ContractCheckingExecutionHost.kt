@@ -57,15 +57,49 @@ data class BrokenRule(val path: String, val ruleId: String, val message: String)
 }
 
 /**
- * An answer of a host that breaks the contract's rules: the [call] it answered, by the contract's
- * name for it, and each rule [broken], with the path of its field in the call's response.
+ * An answer of a host or a venue that breaks the contract's rules: the [call] it answered, by the
+ * contract's name for it, and each rule [broken], with the path of its field in the call's
+ * response.
  *
  * It is no [io.plurex.sdk.execution.ExecutionHostException], so nothing takes it for a refusal by
- * the host: a conformance run reports it as a failed check, with what it says.
+ * whoever answered: a conformance run reports it as a failed check, with what it says.
  */
-class AnswerBreaksContract(val call: String, val broken: List<BrokenRule>) :
+class AnswerBreaksContract(
+    val call: String,
+    val broken: List<BrokenRule>,
+    answerer: String = "host",
+) :
     RuntimeException(
-        "The host's answer to $call breaks the contract: ${broken.joinToString("; ")}")
+        "The $answerer's answer to $call breaks the contract: ${broken.joinToString("; ")}")
+
+/**
+ * Holds [answer], the response to [call] as a gateway would send it, to the contract's rules.
+ * Throws [AnswerBreaksContract] for the [answerer], a host or a venue, when it breaks one.
+ */
+internal fun Validator.hold(answerer: String, call: String, answer: Message) {
+  val broken =
+      validate(answer).violations.map { violation ->
+        val proto = violation.toProto()
+        BrokenRule(
+            proto.field.elementsList.joinToString(".") { it.written() },
+            proto.ruleId,
+            proto.message)
+      }
+  if (broken.isNotEmpty()) throw AnswerBreaksContract(call, broken, answerer)
+}
+
+/** A step of a path as it is written: the field, and which of its items or entries. */
+private fun FieldPathElement.written(): String =
+    fieldName +
+        when (subscriptCase) {
+          FieldPathElement.SubscriptCase.INDEX -> "[$index]"
+          FieldPathElement.SubscriptCase.STRING_KEY -> "[\"$stringKey\"]"
+          FieldPathElement.SubscriptCase.INT_KEY -> "[$intKey]"
+          FieldPathElement.SubscriptCase.UINT_KEY -> "[$uintKey]"
+          FieldPathElement.SubscriptCase.BOOL_KEY -> "[$boolKey]"
+          FieldPathElement.SubscriptCase.SUBSCRIPT_NOT_SET,
+          null -> ""
+        }
 
 /**
  * A host that holds every answer of [wrapped] to the contract's rules, for a test: each answer and
@@ -94,30 +128,7 @@ class ContractCheckingExecutionHost(
       return answer
     }
 
-  private fun check(call: String, answer: Message) {
-    val broken =
-        validator.validate(answer).violations.map { violation ->
-          val proto = violation.toProto()
-          BrokenRule(
-              proto.field.elementsList.joinToString(".") { it.written() },
-              proto.ruleId,
-              proto.message)
-        }
-    if (broken.isNotEmpty()) throw AnswerBreaksContract(call, broken)
-  }
-
-  /** A step of a path as it is written: the field, and which of its items or entries. */
-  private fun FieldPathElement.written(): String =
-      fieldName +
-          when (subscriptCase) {
-            FieldPathElement.SubscriptCase.INDEX -> "[$index]"
-            FieldPathElement.SubscriptCase.STRING_KEY -> "[\"$stringKey\"]"
-            FieldPathElement.SubscriptCase.INT_KEY -> "[$intKey]"
-            FieldPathElement.SubscriptCase.UINT_KEY -> "[$uintKey]"
-            FieldPathElement.SubscriptCase.BOOL_KEY -> "[$boolKey]"
-            FieldPathElement.SubscriptCase.SUBSCRIPT_NOT_SET,
-            null -> ""
-          }
+  private fun check(call: String, answer: Message) = validator.hold("host", call, answer)
 
   /** The answer, once the response a gateway would send it as keeps the rules. */
   private inline fun <T> T.checked(call: String, response: (T) -> Message): T {

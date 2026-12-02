@@ -21,6 +21,11 @@ import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.ExecutionHostSource
 import io.plurex.sdk.execution.HostKind
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
+import io.plurex.sdk.execution.venue.ExecutionVenue
+import io.plurex.sdk.execution.venue.ExecutionVenueSource
+import io.plurex.sdk.execution.venue.VenueCredential
+import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutineStub
+import io.plurex.sdk.execution.venues.v1.listVenuesRequest
 import io.plurex.sdk.gateway.client.GatewayClient
 import java.io.File
 import java.nio.file.Files
@@ -267,8 +272,106 @@ class PluginsTest {
     assertThat(failure.message!!).contains("takes-nothing")
   }
 
+  // A plugin's venues.
+
+  /** The jar of a plugin that names a source of venues and none of hosts. */
+  private val venuePlugin: Path = Path.of(System.getProperty("plurex.test.venuePlugin"))
+
   @Test
-  fun `a gateway with no host does not start`() {
+  fun `a plugin that names venues and no hosts adds its venue, which a gateway serves`() {
+    venuePlugin.copyTo(directory.resolve("feed.jar"))
+    val said = mutableListOf<String>()
+
+    val running = startGateway(GatewaySettings(port = 0, plugins = directory), said::add, {})
+    try {
+      val plugged = running.venues.all.single()
+      assertThat(plugged.described.id).isEqualTo("plugged")
+      assertThat(plugged.plugin).isEqualTo("feed.jar")
+      assertThat(plugged.execution).isInstanceOf(ExecutionVenue::class)
+      assertThat(plugged.execution.javaClass.classLoader).isNotSameAs(javaClass.classLoader)
+      assertThat(running.hosts.all).isEmpty()
+      assertThat(said)
+          .containsExactly(
+              "Venues from feed.jar: plugged",
+              "The gateway serves 0 host(s) and 1 venue(s) on 127.0.0.1:${running.port}, " +
+                  "in plaintext")
+
+      val channel = NettyChannelBuilder.forAddress("127.0.0.1", running.port).usePlaintext().build()
+      try {
+        val listed = runBlocking {
+          VenueServiceCoroutineStub(channel).listVenues(listVenuesRequest {})
+        }
+        assertThat(listed.itemsList.map { it.id }).containsExactly("plugged")
+      } finally {
+        channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS)
+      }
+    } finally {
+      running.close(1, TimeUnit.SECONDS)
+    }
+  }
+
+  @Test
+  fun `a plugin of hosts and a plugin of venues add both`() {
+    mount("bybit")
+    venuePlugin.copyTo(directory.resolve("feed.jar"))
+
+    val plugins = Plugin.find(directory)
+    try {
+      val hosts = runBlocking { GatewayHosts.gather(plugins) }
+      val venues = runBlocking { GatewayVenues.gather(plugins) }
+      assertThat(hosts.all.map { it.plugin to it.described.id })
+          .containsExactly("bybit.jar" to "bybit")
+      assertThat(venues.all.map { it.plugin to it.described.id })
+          .containsExactly("feed.jar" to "plugged")
+    } finally {
+      plugins.forEach { it.close() }
+    }
+  }
+
+  @Test
+  fun `two venues with one ID stop the gateway, which names both plugins`() {
+    venuePlugin.copyTo(directory.resolve("first.jar"))
+    venuePlugin.copyTo(directory.resolve("second.jar"))
+
+    val failure = failureOf { startGateway(GatewaySettings(port = 0, plugins = directory), {}, {}) }
+
+    assertThat(failure.message!!).contains("first.jar")
+    assertThat(failure.message!!).contains("second.jar")
+    assertThat(failure.message!!).contains("plugged")
+  }
+
+  @Test
+  fun `a plugin that cannot list its venues stops the gateway, which names it`() {
+    val failing =
+        object : ExecutionVenueSource {
+          override suspend fun venues(): List<ExecutionVenue> = error("The exchange is away")
+        }
+
+    val failure = failureOf {
+      runBlocking { GatewayVenues.gather(listOf(Plugin("bad.jar", emptyList(), listOf(failing)))) }
+    }
+
+    assertThat(failure.message!!).contains("bad.jar")
+    assertThat(failure.cause).isNotNull().isInstanceOf(IllegalStateException::class)
+  }
+
+  @Test
+  fun `a venue described as the contract cannot carry it stops the gateway, named`() {
+    val takesNoKind = StubVenue("odd", VenueCredential("odd", emptyList(), required = true))
+
+    val failure = failureOf {
+      runBlocking {
+        GatewayVenues.gather(
+            listOf(Plugin("odd.jar", emptyList(), listOf(FixedVenueSource(listOf(takesNoKind))))))
+      }
+    }
+
+    assertThat(failure.message!!).contains("odd.jar")
+    assertThat(failure.message!!).contains("credential.supported_credential_types")
+  }
+
+  @Test
+  fun `a gateway with no host and no venue does not start`() {
     val missing = directory.resolve("not-there")
     assertThat(Plugin.find(missing).map { it.name }).containsExactly(Plugin.OWN)
 
@@ -308,7 +411,8 @@ class PluginsTest {
           .containsExactly(
               "Hosts from bybit.jar: bybit",
               "Hosts from valr.jar: valr",
-              "The gateway serves 2 host(s) on 127.0.0.1:${running.port}, in plaintext")
+              "The gateway serves 2 host(s) and 0 venue(s) on 127.0.0.1:${running.port}, " +
+                  "in plaintext")
       assertThat(warned).isEmpty()
     } finally {
       running.close(1, TimeUnit.SECONDS)

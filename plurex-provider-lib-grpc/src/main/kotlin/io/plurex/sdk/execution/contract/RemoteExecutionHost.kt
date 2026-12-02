@@ -317,7 +317,7 @@ private constructor(private val remote: RemoteExecutionHost, channel: Channel) :
 }
 
 /** A failed call's status as what a host throws. A cancelled call stays cancelled. */
-private inline fun <T> call(make: () -> T): T =
+internal inline fun <T> call(make: () -> T): T =
     try {
       make()
     } catch (e: StatusException) {

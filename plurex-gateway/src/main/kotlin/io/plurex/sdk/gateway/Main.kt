@@ -74,6 +74,9 @@ internal constructor(
   val hosts: GatewayHosts
     get() = gateway.hosts
 
+  val venues: GatewayVenues
+    get() = gateway.venues
+
   private var closed = false
 
   /**
@@ -104,7 +107,7 @@ internal constructor(
 }
 
 /**
- * Starts a gateway: finds its plugins, gathers their hosts, and serves. Throws
+ * Starts a gateway: finds its plugins, gathers their hosts and venues, and serves. Throws
  * [GatewayStartException], with nothing left running, when a plugin or a setting is at fault. [say]
  * is given what a gateway reports of itself as it starts and stops.
  */
@@ -116,17 +119,22 @@ fun startGateway(
   val plugins = Plugin.find(settings.plugins)
   try {
     val hosts = runBlocking { GatewayHosts.gather(plugins) }
-    if (hosts.all.isEmpty())
+    val venues = runBlocking { GatewayVenues.gather(plugins) }
+    if (hosts.all.isEmpty() && venues.all.isEmpty())
         throw GatewayStartException(
-            "No execution host was found: put a provider plugin in ${settings.plugins}")
+            "No execution host and no execution venue was found: put a provider plugin in " +
+                "${settings.plugins}")
     for (plugin in plugins) {
       val offered = hosts.all.filter { it.plugin == plugin.name }.map { it.described.id }
-      if (plugin.name != Plugin.OWN || offered.isNotEmpty())
+      if (plugin.sources.isNotEmpty() && (plugin.name != Plugin.OWN || offered.isNotEmpty()))
           say("Hosts from ${plugin.name}: ${offered.joinToString().ifEmpty { "none" }}")
+      val read = venues.all.filter { it.plugin == plugin.name }.map { it.described.id }
+      if (plugin.venueSources.isNotEmpty() && (plugin.name != Plugin.OWN || read.isNotEmpty()))
+          say("Venues from ${plugin.name}: ${read.joinToString().ifEmpty { "none" }}")
     }
 
     val address = InetAddress.getByName(settings.address)
-    val gateway = Gateway(hosts, log = warn)
+    val gateway = Gateway(hosts, venues, log = warn)
     val builder =
         gateway.serveOn(NettyServerBuilder.forAddress(InetSocketAddress(address, settings.port)))
     if (settings.tlsCertChain != null && settings.tlsPrivateKey != null)
@@ -148,7 +156,8 @@ fun startGateway(
     gateway.serving()
     val running = RunningGateway(gateway, server, plugins, say)
     say(
-        "The gateway serves ${hosts.all.size} host(s) on ${settings.address}:${running.port}, " +
+        "The gateway serves ${hosts.all.size} host(s) and ${venues.all.size} venue(s) on " +
+            "${settings.address}:${running.port}, " +
             if (settings.tls) "over TLS" else "in plaintext")
     return running
   } catch (e: Throwable) {
@@ -184,9 +193,10 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
 }
 
 /**
- * Runs a gateway: one process that serves the contract `plurex.execution.hosts.v1` over gRPC, with
- * the hosts its provider plugins add. It keeps no state and no store, holds no credential beyond
- * the call that carries it, decides nothing about an order, carries no market data and sends no
+ * Runs a gateway: one process that serves the contracts `plurex.execution.hosts.v1` and
+ * `plurex.execution.venues.v1` over gRPC, with the hosts and the venues its provider plugins add.
+ * It keeps no state and no store, holds no credential beyond the call that carries it, decides
+ * nothing about an order, keeps no market data beyond the stream that carries it and sends no
  * telemetry.
  *
  * It is set by environment variables alone:
@@ -207,24 +217,30 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
  * with the port published to the host's loopback alone.
  *
  * **Plugins.** A provider plugin is a jar in the plugins directory that names its
- * `ExecutionHostSource` in `META-INF/services/io.plurex.sdk.execution.ExecutionHostSource`, or a
- * directory of jars there, one of which does. Each is loaded once, at start, in a class loader of
- * its own under the gateway's, and asked for its hosts. The gateway does not start when a plugin
- * cannot be loaded, names no source or cannot list its hosts, when two hosts have one ID, or when
- * there is no host at all; it says which plugin is at fault and exits with status 1. A plugin takes
- * no configuration: each provider trades on its exchange's production, and the paper provider
- * reaches the Plurex cloud's. So a gateway with the paper plugin does not start while the cloud
- * cannot be asked for its paper hosts; one without it never calls the cloud.
+ * `ExecutionHostSource` in `META-INF/services/io.plurex.sdk.execution.ExecutionHostSource`, its
+ * `ExecutionVenueSource` in `META-INF/services/io.plurex.sdk.execution.venue.ExecutionVenueSource`,
+ * or both; or a directory of jars there, one of which does. Each is loaded once, at start, in a
+ * class loader of its own under the gateway's, and asked for its hosts and its venues. The gateway
+ * does not start when a plugin cannot be loaded, names no source or cannot list what it offers,
+ * when two hosts or two venues have one ID, or when there is no host and no venue at all; it says
+ * which plugin is at fault and exits with status 1. A plugin takes no configuration: each provider
+ * trades on its exchange's production, and the paper provider reaches the Plurex cloud's. So a
+ * gateway with the paper plugin does not start while the cloud cannot be asked for its paper hosts;
+ * one without it never calls the cloud.
  *
- * **Health.** The standard gRPC health service answers `SERVING` once the hosts are gathered, for
- * the server as a whole and for each service by name. Run with the one argument `health`, this
- * program asks a gateway with the same settings and exits with status 0 if it is serving and 1 if
- * not, which is what a container's health check runs.
+ * **Venue streams.** A stream of a venue holds up to 1024 messages for a program that is not
+ * keeping up. One that falls further behind has its stream ended with `SLOW_CONSUMER`, and opens
+ * another: no message is ever left out of a stream that goes on.
  *
- * **Output.** At start it prints the hosts found, by plugin, and the address it serves on, to
- * standard output; what goes wrong goes to standard error. No credential is ever printed. On
- * `SIGTERM` or `SIGINT` it stops taking calls, gives those under way ten seconds, closes its
- * plugins and exits.
+ * **Health.** The standard gRPC health service answers `SERVING` once the hosts and the venues are
+ * gathered, for the server as a whole and for each service by name. Run with the one argument
+ * `health`, this program asks a gateway with the same settings and exits with status 0 if it is
+ * serving and 1 if not, which is what a container's health check runs.
+ *
+ * **Output.** At start it prints the hosts and the venues found, by plugin, and the address it
+ * serves on, to standard output; what goes wrong goes to standard error. No credential is ever
+ * printed. On `SIGTERM` or `SIGINT` it stops taking calls, gives those under way ten seconds,
+ * closes its plugins and exits.
  */
 fun main(args: Array<String>) {
   val settings =

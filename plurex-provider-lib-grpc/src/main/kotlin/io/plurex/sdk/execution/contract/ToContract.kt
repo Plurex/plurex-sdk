@@ -91,7 +91,7 @@ import kotlin.time.Instant
 
 internal fun BigDecimal.text(): String = toPlainString()
 
-internal fun Instant.toContract(): Timestamp =
+fun Instant.toContract(): Timestamp =
     Timestamp.newBuilder().setSeconds(epochSeconds).setNanos(nanosecondsOfSecond).build()
 
 /** A model enum as the contract's, whose constants carry [prefix]. */
