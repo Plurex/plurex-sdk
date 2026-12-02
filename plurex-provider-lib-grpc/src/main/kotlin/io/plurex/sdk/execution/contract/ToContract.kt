@@ -53,6 +53,7 @@ import io.plurex.sdk.execution.hosts.v1.MarketSettingEffectScope as MarketSettin
 import io.plurex.sdk.execution.hosts.v1.MarketSettingSpecs as MarketSettingSpecsP
 import io.plurex.sdk.execution.hosts.v1.MarketSizing as MarketSizingP
 import io.plurex.sdk.execution.hosts.v1.MarketState as MarketStateP
+import io.plurex.sdk.execution.hosts.v1.MarketStatus as MarketStatusP
 import io.plurex.sdk.execution.hosts.v1.NewOrder as NewOrderP
 import io.plurex.sdk.execution.hosts.v1.NotionalConstraints as NotionalConstraintsP
 import io.plurex.sdk.execution.hosts.v1.OpenOrders as OpenOrdersP
@@ -270,6 +271,7 @@ fun Host.toContract(): HostP {
           .setCapabilities(capabilities.toContract())
           .addAllSupportedInstrumentTypes(supportedInstrumentTypes.map { it.toContract() })
           .addAllSupportedCredentialTypes(supportedCredentialTypes.map { it.toContract() })
+          .addAllVenueIds(venueIds)
   when (val kind = kind) {
     HostKind.Exchange -> b.setExchange(HostP.Exchange.getDefaultInstance())
     is HostKind.Paper -> b.setPaper(HostP.Paper.newBuilder().setModelHostId(kind.modelHostId))
@@ -430,6 +432,18 @@ fun MarketLeverageSetting.toContract(): MarketLeverageSettingP {
   return b.build()
 }
 
+fun MarketStatus.toContract(): MarketStatusP {
+  val b = MarketStatusP.newBuilder()
+  when (this) {
+    MarketStatus.Open -> b.setOpen(MarketStatusP.Open.getDefaultInstance())
+    MarketStatus.ClosingOnly -> b.setClosingOnly(MarketStatusP.ClosingOnly.getDefaultInstance())
+    MarketStatus.Closed -> b.setClosed(MarketStatusP.Closed.getDefaultInstance())
+    is MarketStatus.Other ->
+        b.setOther(MarketStatusP.Other.newBuilder().setNativeDescription(nativeDescription))
+  }
+  return b.build()
+}
+
 fun Market.toContract(): MarketP =
     MarketP.newBuilder()
         .setInstrument(instrument.toContract())
@@ -437,6 +451,8 @@ fun Market.toContract(): MarketP =
         .setContractDetails(contractDetails.toContract())
         .setOrderTypes(orderTypes.toContract())
         .setSettingSpecs(settingSpecs.toContract())
+        .setVenueId(venueId)
+        .setStatus(status.toContract())
         .build()
 
 fun MarketsQuery.toListMarketsRequest(hostId: String, cursor: String?): ListMarketsRequestP =

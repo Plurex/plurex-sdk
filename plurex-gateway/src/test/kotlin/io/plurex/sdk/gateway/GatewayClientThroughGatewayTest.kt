@@ -9,6 +9,7 @@ import assertk.assertions.isTrue
 import io.grpc.Status
 import io.grpc.StatusException
 import io.plurex.sdk.conformance.FakeExecutionHost
+import io.plurex.sdk.conformance.FakeExecutionVenue
 import io.plurex.sdk.execution.contract.toContract
 import io.plurex.sdk.execution.hosts.v1.CancelOrderRequestKt
 import io.plurex.sdk.execution.hosts.v1.GetOrderRequestKt
@@ -18,6 +19,7 @@ import io.plurex.sdk.execution.hosts.v1.InstrumentType
 import io.plurex.sdk.execution.hosts.v1.LimitOrderTif
 import io.plurex.sdk.execution.hosts.v1.ListOpenOrdersRequestKt
 import io.plurex.sdk.execution.hosts.v1.Market
+import io.plurex.sdk.execution.hosts.v1.MarketStatus
 import io.plurex.sdk.execution.hosts.v1.NewOrderKt
 import io.plurex.sdk.execution.hosts.v1.OrderSide
 import io.plurex.sdk.execution.hosts.v1.OrderState
@@ -33,6 +35,9 @@ import io.plurex.sdk.execution.hosts.v1.listWalletsRequest
 import io.plurex.sdk.execution.hosts.v1.newOrder
 import io.plurex.sdk.execution.hosts.v1.submitOrderRequest
 import io.plurex.sdk.execution.hosts.v1.subscribeToOrdersRequest
+import io.plurex.sdk.execution.venues.v1.MarketStatus as VenueMarketStatus
+import io.plurex.sdk.execution.venues.v1.getMarketRequest as getVenueMarketRequest
+import io.plurex.sdk.execution.venues.v1.listVenuesRequest
 import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.ErrorCodes
 import io.plurex.sdk.gateway.client.GatewayClient
@@ -106,6 +111,48 @@ class GatewayClientThroughGatewayTest {
               instrument = btcSpot
             })
     assertThat(one.market.orderTypes.limit.price.increment).isEqualTo("0.01")
+  }
+
+  @Test
+  fun `a host's market names its venue, whose market of the same instrument is found where the venue is mounted`() {
+    runBlocking {
+      suspend fun GatewayClient.hostMarket(): Market =
+          hosts
+              .getMarket(
+                  getMarketRequest {
+                    hostId = FakeExecutionHost.ID
+                    instrument = btcSpot
+                  })
+              .market
+      suspend fun GatewayClient.venueIds(): List<String> =
+          venues.listVenues(listVenuesRequest {}).itemsList.map { it.id }
+
+      // A gateway with the host's plugin alone lists no venue, and the market still names its own.
+      val alone = client.hostMarket()
+      assertThat(client.hosts.listHosts(listHostsRequest {}).itemsList.single().venueIdsList)
+          .containsExactly(FakeExecutionVenue.ID)
+      assertThat(alone.venueId).isEqualTo(FakeExecutionVenue.ID)
+      assertThat(alone.status.statusCase).isEqualTo(MarketStatus.StatusCase.OPEN)
+      assertThat(client.venueIds()).isEmpty()
+
+      InProcessGateway(FakeExecutionHost(), venues = listOf(FakeExecutionVenue())).use { both ->
+        val beside = GatewayClient(both.channel)
+        val hostMarket = beside.hostMarket()
+        assertThat(beside.venueIds()).containsExactly(hostMarket.venueId)
+
+        val venueMarket =
+            beside.venues
+                .getMarket(
+                    getVenueMarketRequest {
+                      venueId = hostMarket.venueId
+                      instrument = hostMarket.instrument
+                    })
+                .market
+
+        assertThat(venueMarket.instrument).isEqualTo(hostMarket.instrument)
+        assertThat(venueMarket.status.statusCase).isEqualTo(VenueMarketStatus.StatusCase.TRADING)
+      }
+    }
   }
 
   @Test

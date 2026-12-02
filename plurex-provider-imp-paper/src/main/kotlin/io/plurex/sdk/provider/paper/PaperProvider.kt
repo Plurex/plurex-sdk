@@ -27,8 +27,10 @@ const val PLUREX_CLOUD_PORT = 443
  *
  * Each host is the cloud's, reached over the contract: a call is passed on as it was made, with the
  * credential it carried, and the cloud's answer is passed back. Nothing is simulated here and no
- * credential is kept. What a paper account has of its own, its funds put in and taken out and its
- * fees, is passed on the same way.
+ * credential is kept. The venues a host's markets trade on, and each market's venue and status, are
+ * the cloud's to say: a host or a market it sends without them is `UPSTREAM_FAILURE`, which names
+ * what is missing, and nothing is put in their place. What a paper account has of its own, its
+ * funds put in and taken out and its fees, is passed on the same way.
  *
  * A gateway finds it by its name in `META-INF/services` and makes it with no argument: it then
  * reaches the cloud at [PLUREX_CLOUD_HOST], over TLS, with a channel of its own that it closes when

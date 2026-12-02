@@ -4,6 +4,8 @@ import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -50,6 +52,8 @@ class MarketCatalogueTest {
                               ),
                       )),
           settingSpecs = MarketSettingSpecs(),
+          venueId = "an-exchange",
+          status = MarketStatus.Open,
       )
 
   private fun catalogue(pageSize: Int = 100) =
@@ -61,6 +65,14 @@ class MarketCatalogueTest {
       (runCatching { runBlocking { call() } }.exceptionOrNull() as? ExecutionHostException)
           ?.error
           ?.code
+
+  @Test
+  fun `a market names the venue it trades on`() {
+    assertThat(btcSpot.venueId).isEqualTo("an-exchange")
+    assertThat(runCatching { btcSpot.copy(venueId = " ") }.exceptionOrNull())
+        .isNotNull()
+        .isInstanceOf(IllegalArgumentException::class)
+  }
 
   @Test
   fun `with nothing asked for, every market is listed, by type then base then quote`() {

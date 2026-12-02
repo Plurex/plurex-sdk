@@ -17,6 +17,7 @@ import io.plurex.sdk.execution.hosts.v1.ListMarginStatesRequest
 import io.plurex.sdk.execution.hosts.v1.ListOpenPositionsRequest
 import io.plurex.sdk.execution.hosts.v1.ListTransactionsRequest
 import io.plurex.sdk.execution.hosts.v1.ListWalletsRequest
+import io.plurex.sdk.execution.hosts.v1.Market as MarketP
 import io.plurex.sdk.execution.hosts.v1.SetMarketLeverageRequest
 import io.plurex.sdk.execution.hosts.v1.SetMarketPositionModeRequest
 import io.plurex.sdk.execution.hosts.v1.SubmitOrderRequest
@@ -44,7 +45,8 @@ val CREDENTIAL_METADATA: Metadata.Key<ByteArray> =
  * The credential of a call travels in its metadata and in no message. One of another provider than
  * [host]'s, or of a kind [host] does not take, is refused here with [ErrorCodes.INVALID_CREDENTIAL]
  * and sent nowhere. A call that fails throws [ExecutionHostException] with the error its status
- * carried.
+ * carried. A market that is sent without what every market has, the venue it trades on and its
+ * status among them, is [ErrorCodes.UPSTREAM_FAILURE], and says what it lacks.
  */
 class RemoteExecutionHost(channel: Channel, override val host: Host) : ExecutionHost {
   private val hosts = HostServiceCoroutineStub(channel)
@@ -55,7 +57,7 @@ class RemoteExecutionHost(channel: Channel, override val host: Host) : Execution
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> = call {
     val page = hosts.listMarkets(query.toListMarketsRequest(host.id, cursor))
-    Page(page.itemsList.map { it.toModel() }, page.nextCursor.takeIf { page.hasNextCursor() })
+    Page(page.itemsList.map { read(it) }, page.nextCursor.takeIf { page.hasNextCursor() })
   }
 
   override suspend fun getMarket(instrument: Instrument): Market = call {
@@ -66,8 +68,11 @@ class RemoteExecutionHost(channel: Channel, override val host: Host) : Execution
                 .setInstrument(instrument.toContract())
                 .build())
         .market
-        .toModel()
+        .let { read(it) }
   }
+
+  private fun read(market: MarketP): Market =
+      answered("A market that the host ${host.id} lists") { market.toModel() }
 
   override suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order = call {
     account(credential).getOrder(order.toGetOrderRequest()).order.toModel()
@@ -325,9 +330,23 @@ internal inline fun <T> call(make: () -> T): T =
     }
 
 /**
+ * What a server sent, read into the model. [what] that cannot be read, as it lacks what the
+ * contract requires of it, is [ErrorCodes.UPSTREAM_FAILURE], and says what is wrong with it.
+ */
+internal inline fun <T> answered(what: String, read: () -> T): T =
+    try {
+      read()
+    } catch (e: IllegalArgumentException) {
+      throw ExecutionHostException(
+          ExecutionError(ErrorCodes.UPSTREAM_FAILURE, "$what cannot be used: ${e.message}"), e)
+    }
+
+/**
  * The hosts a server of the contract offers, each reached over [channel], which the caller owns and
  * closes. This is what a provider is made of when its hosts are served somewhere else. A paper host
- * comes with what a paper account has of its own, as a [RemotePaperExecutionHost].
+ * comes with what a paper account has of its own, as a [RemotePaperExecutionHost]. A host that is
+ * listed without what every host has, the venues its markets trade on among them, is
+ * [ErrorCodes.UPSTREAM_FAILURE], and no host is offered.
  */
 class RemoteExecutionHostSource(private val channel: Channel) : ExecutionHostSource {
   override suspend fun hosts(): List<ExecutionHost> {
@@ -336,7 +355,9 @@ class RemoteExecutionHostSource(private val channel: Channel) : ExecutionHostSou
       val request = ListHostsRequest.newBuilder()
       cursor?.let { request.setCursor(it) }
       val page = call { stub.listHosts(request.build()) }
-      Page(page.itemsList.map { it.toModel() }, page.nextCursor.takeIf { page.hasNextCursor() })
+      Page(
+          page.itemsList.map { answered("The host ${it.id} as it is listed") { it.toModel() } },
+          page.nextCursor.takeIf { page.hasNextCursor() })
     }
     return described.map {
       if (it.kind is HostKind.Paper) RemotePaperExecutionHost(channel, it)

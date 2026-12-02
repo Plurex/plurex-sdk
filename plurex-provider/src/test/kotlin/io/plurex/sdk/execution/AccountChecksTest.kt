@@ -42,6 +42,8 @@ class AccountChecksTest {
                           ValueConstraints(),
                           LimitOrderOptionSupport(false, listOf(LimitOrderTif.GTC), false, false))),
           settingSpecs = specs,
+          venueId = "an-exchange",
+          status = MarketStatus.Open,
       )
 
   private fun capabilities(every: Boolean) =

@@ -4,6 +4,8 @@ import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
+import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import java.math.BigDecimal
@@ -137,6 +139,30 @@ class OrderNamingTest {
   }
 
   @Test
+  fun `a host names at least one venue its markets trade on, each by an ID and once`() {
+    fun naming(vararg venueIds: String) =
+        runCatching {
+              Host(
+                  "an-exchange",
+                  "a-provider",
+                  HostKind.Exchange,
+                  HostCapabilitiesFixture.none(),
+                  emptyList(),
+                  CredentialType.entries,
+                  venueIds.toList())
+            }
+            .exceptionOrNull()
+
+    assertThat(naming("an-exchange")).isNull()
+    assertThat(naming("an-exchange", "another")).isNull()
+    assertThat(naming()).isNotNull().isInstanceOf(IllegalArgumentException::class)
+    assertThat(naming("an-exchange", " ")).isNotNull().isInstanceOf(IllegalArgumentException::class)
+    assertThat(naming("an-exchange", "an-exchange"))
+        .isNotNull()
+        .isInstanceOf(IllegalArgumentException::class)
+  }
+
+  @Test
   fun `a host takes an API key of its provider, and no other credential`() {
     val capabilities = HostCapabilitiesFixture.none()
     val host =
@@ -146,7 +172,8 @@ class OrderNamingTest {
             HostKind.Exchange,
             capabilities,
             emptyList(),
-            CredentialType.entries)
+            CredentialType.entries,
+            listOf("an-exchange"))
     val own = Credential.ApiKey("a-provider", "key", "secret")
 
     assertThat(host.requireApiKey(own) === own).isTrue()

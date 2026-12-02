@@ -154,6 +154,43 @@ class ConformanceTest {
   }
 
   @Test
+  fun `a market the host takes no orders on is listed and held to, and no order is placed in it`() {
+    val eth = Instrument.Spot("ETH", "USDT")
+    val closed =
+        FakeExecutionHost.SPOT_MARKET.copy(
+            instrument = eth, symbol = "ETHUSDT", status = MarketStatus.Closed)
+    val preMarket =
+        FakeExecutionHost.PERP_MARKET.copy(
+            instrument = Instrument.Perp("ETH", "USDT"),
+            symbol = "ETHUSDT-PERP",
+            status = MarketStatus.Other("PreLaunch"))
+    // Only what is not open is of the inverse kind, so no market of that kind is checked in.
+    val closingOnly = FakeExecutionHost.INVERSE_MARKET.copy(status = MarketStatus.ClosingOnly)
+    val host =
+        FakeExecutionHost(
+            markets =
+                listOf(
+                    closed,
+                    preMarket,
+                    FakeExecutionHost.SPOT_MARKET,
+                    FakeExecutionHost.PERP_MARKET,
+                    closingOnly))
+
+    val report = assess(host)
+
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(report.conforms).isTrue()
+    assertThat(report.markets.map { "${it.instrument}" }).containsExactly(SPOT, PERP)
+    assertThat(report.notes)
+        .containsExactly(
+            "PERP_INV: no market is checked, as the host takes orders on none of them now")
+    val notOpen = setOf(closed, preMarket, closingOnly).map { it.instrument }
+    assertThat(host.submitted.filter { it.instrument in notOpen }).isEmpty()
+    val listing = report.records.single { it.check.name == "The markets are listed and read back" }
+    assertThat((listing.result as CheckResult.Passed).message).isEqualTo("5 markets, 2 read back")
+  }
+
+  @Test
   fun `a host that declares another provider than the one whose keys it takes fails its description`() {
     val fake = FakeExecutionHost()
     val host =
@@ -189,6 +226,8 @@ class ConformanceTest {
   private val caught =
       mapOf(
           Fault.LISTS_AN_UNDECLARED_INSTRUMENT_TYPE to "The markets are listed and read back",
+          Fault.LISTS_A_MARKET_ON_AN_UNDECLARED_VENUE to "The markets are listed and read back",
+          Fault.LISTS_A_STATUS_WITH_NO_WORD to "The markets are listed and read back",
           Fault.ANSWERS_AN_UNSUPPORTED_READ to "A read that is not supported is refused as such",
           Fault.OVERSTATES_A_MARKET_BALANCE to
               "The balances of the wallets and of the markets agree",

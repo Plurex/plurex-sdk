@@ -123,8 +123,9 @@ class RoundTripTest {
 
   /**
    * A message of [type] with every field set to a value of its own. [pick] chooses the case of each
-   * union and varies the enums and flags; [sparse] leaves out whatever may be absent. [submitted]
-   * says the message is part of an order to submit, which states what an order read back may lack.
+   * union and varies the enums and flags; [sparse] leaves out whatever may be absent, which the
+   * venues of a host may not: the model takes no host without one. [submitted] says the message is
+   * part of an order to submit, which states what an order read back may lack.
    */
   private fun fill(
       type: Descriptor,
@@ -143,7 +144,8 @@ class RoundTripTest {
       val inUnion = field.realContainingOneof != null
       if (inUnion && field !in chosen) continue
       val mayBeAbsent = field.toProto().proto3Optional && !statedAnyway(field, submitted)
-      if (sparse && !inUnion && (mayBeAbsent || field.isRepeated)) continue
+      val mayBeEmpty = field.isRepeated && field.fullName != "$PACKAGE.Host.venue_ids"
+      if (sparse && !inUnion && (mayBeAbsent || mayBeEmpty)) continue
       fun value(index: Int): Any =
           when (field.javaType) {
             FieldDescriptor.JavaType.STRING -> text(field, index)

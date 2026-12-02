@@ -12,10 +12,13 @@ import com.google.protobuf.DynamicMessage
 import com.google.protobuf.Message
 import io.plurex.sdk.execution.hosts.v1.CancelOrdersRequestKt
 import io.plurex.sdk.execution.hosts.v1.CredentialKt
+import io.plurex.sdk.execution.hosts.v1.Host
 import io.plurex.sdk.execution.hosts.v1.InstrumentKt
 import io.plurex.sdk.execution.hosts.v1.LimitOrderTif
+import io.plurex.sdk.execution.hosts.v1.Market
 import io.plurex.sdk.execution.hosts.v1.MarketOrderSizingType
 import io.plurex.sdk.execution.hosts.v1.MarketOrderTif
+import io.plurex.sdk.execution.hosts.v1.MarketStatusKt
 import io.plurex.sdk.execution.hosts.v1.NewOrderKt
 import io.plurex.sdk.execution.hosts.v1.NewOrderKt.Dsl as NewOrderDsl
 import io.plurex.sdk.execution.hosts.v1.Order
@@ -32,6 +35,7 @@ import io.plurex.sdk.execution.hosts.v1.marketOrderOptionSupport
 import io.plurex.sdk.execution.hosts.v1.marketOrderSizingSupport
 import io.plurex.sdk.execution.hosts.v1.marketOrderSpec
 import io.plurex.sdk.execution.hosts.v1.marketSizing
+import io.plurex.sdk.execution.hosts.v1.marketStatus
 import io.plurex.sdk.execution.hosts.v1.newOrder
 import io.plurex.sdk.execution.hosts.v1.notionalConstraints
 import io.plurex.sdk.execution.hosts.v1.order
@@ -359,6 +363,47 @@ class ContractRulesTest {
         .containsExactly("message: required")
     assertThat(broken(removed.toBuilder().clearInstrument().build()))
         .containsExactly("instrument: required")
+  }
+
+  @Test
+  fun `a host's market names its venue, and its status is one of the host's set or the host's own word`() {
+    fun about(change: Market.Builder.() -> Unit): List<String> =
+        broken(Market.newBuilder().apply(change).build()).filter {
+          it.startsWith("venue_id") || it.startsWith("status")
+        }
+    val open = marketStatus { open = MarketStatusKt.open {} }
+
+    assertThat(about {}).containsExactly("venue_id: required", "status: required")
+    assertThat(
+            about {
+              venueId = "bybit"
+              status = open
+            })
+        .isEmpty()
+    assertThat(broken(marketStatus {})).containsExactly("status: required")
+    assertThat(broken(open)).isEmpty()
+    assertThat(broken(marketStatus { closingOnly = MarketStatusKt.closingOnly {} })).isEmpty()
+    assertThat(broken(marketStatus { closed = MarketStatusKt.closed {} })).isEmpty()
+    assertThat(broken(marketStatus { other = MarketStatusKt.other {} }))
+        .containsExactly("other.native_description: required")
+    assertThat(
+            broken(
+                marketStatus { other = MarketStatusKt.other { nativeDescription = "PreLaunch" } }))
+        .isEmpty()
+  }
+
+  @Test
+  fun `a host names the venues its markets trade on, at least one, each by an ID and once`() {
+    fun about(vararg venueIds: String): List<String> =
+        broken(Host.newBuilder().addAllVenueIds(venueIds.toList()).build()).filter {
+          it.startsWith("venue_ids")
+        }
+
+    assertThat(about("bybit")).isEmpty()
+    assertThat(about("bybit", "another-venue")).isEmpty()
+    assertThat(about()).containsExactly("venue_ids: repeated.min_items")
+    assertThat(about("bybit", "")).containsExactly("venue_ids: string.min_len")
+    assertThat(about("bybit", "bybit")).containsExactly("venue_ids: repeated.unique")
   }
 
   @Test

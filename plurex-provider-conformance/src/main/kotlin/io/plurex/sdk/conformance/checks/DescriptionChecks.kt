@@ -23,11 +23,14 @@ class HostDescriptionCheck : Check("The host's description is coherent", CheckSc
     }
     val types = host.capabilities.supportedTransactionTypes
     ensure(types.toSet().size == types.size) { "The host lists a type of transaction twice" }
-    return "${host.id} takes ${host.supportedCredentialTypes} of ${host.providerId} and lists ${host.supportedInstrumentTypes}"
+    return "${host.id} takes ${host.supportedCredentialTypes} of ${host.providerId} and lists ${host.supportedInstrumentTypes} on ${host.venueIds}"
   }
 }
 
-/** The market listing ends, every market is of a kind the host says it lists, and reads back. */
+/**
+ * The market listing ends, every market is of a kind the host says it lists, trades on a venue the
+ * host names and has a status that says something, and a market reads back as it is listed.
+ */
 class MarketsListingCheck : Check("The markets are listed and read back", CheckScope.DESCRIPTION) {
   override suspend fun perform(context: CheckContext): String {
     val host = context.host
@@ -40,6 +43,10 @@ class MarketsListingCheck : Check("The markets are listed and read back", CheckS
       ensure(market.instrument.type in host.host.supportedInstrumentTypes) {
         "${market.instrument} is of a kind the host does not say it lists"
       }
+      ensure(market.venueId in host.host.venueIds) {
+        "${market.instrument} trades on ${market.venueId}, which is none of the host's venues " +
+            "${host.host.venueIds}"
+      }
       incoherence(host.host.capabilities, market)?.let { fail("${market.instrument}: $it") }
     }
     for (market in context.markets) {
@@ -51,6 +58,9 @@ class MarketsListingCheck : Check("The markets are listed and read back", CheckS
 
   /** What in a market's rules contradicts itself or the host's description, or null. */
   private fun incoherence(capabilities: HostCapabilities, market: Market): String? {
+    val status = market.status
+    if (status is MarketStatus.Other && status.nativeDescription.isBlank())
+        return "its status is none of the set and has no word of the host's for it"
     val types = market.orderTypes
     val sizings =
         listOfNotNull(

@@ -130,6 +130,15 @@ message Host {
   // host that names its credential's provider here. No two hosts of a gateway name the same one. A venue that
   // takes the same keys names it too.
   string provider_id = 7 [(buf.validate.field).required = true];
+  // The venues the host's markets trade on, by their IDs: every market of the host names one of them in its
+  // venue_id. An exchange's host names the exchange's own venue, a paper host its model's, and a broker's can
+  // name several, some of them another provider's. Never empty. A venue named here is one the gateway lists
+  // only where that venue's plugin is mounted.
+  repeated string venue_ids = 8 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.unique = true,
+    (buf.validate.field).repeated.items.string.min_len = 1
+  ];
 
   // An exchange, where orders trade for real.
   message Exchange {}

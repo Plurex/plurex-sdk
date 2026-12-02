@@ -294,7 +294,36 @@ message MarketLeverageSetting {
   }
 }
 
-// A market a host can trade, with its contract details, order rules and account settings.
+// Whether a host takes orders on a market. It is the host's word, for the accounts it holds: whether the
+// market is trading on its venue is that venue's to say.
+message MarketStatus {
+  oneof status {
+    option (buf.validate.oneof).required = true;
+
+    Open open = 1;
+    ClosingOnly closing_only = 2;
+    Closed closed = 3;
+    Other other = 4;
+  }
+
+  // The host takes orders.
+  message Open {}
+
+  // The host takes only an order that closes or reduces a position.
+  message ClosingOnly {}
+
+  // The host takes no order.
+  message Closed {}
+
+  // A state that is none of the others. It is never to be read as open.
+  message Other {
+    // The host's own word for it.
+    string native_description = 1 [(buf.validate.field).required = true];
+  }
+}
+
+// A market a host lists, with its contract details, order rules and account settings. A market is listed
+// whether or not the host takes orders on it now, which its status says.
 message Market {
   Instrument instrument = 1 [(buf.validate.field).required = true];
   // The canonical symbol of the instrument, for a person to read and for ListMarkets to search.
@@ -302,4 +331,13 @@ message Market {
   ContractDetails contract_details = 3 [(buf.validate.field).required = true];
   OrderTypes order_types = 4 [(buf.validate.field).required = true];
   MarketSettingSpecs setting_specs = 5 [(buf.validate.field).required = true];
+  // The venue this market trades on, by the venue's ID, and one of the host's venue_ids. That venue's market
+  // of the same instrument is where this market's data is read: its book is the one an order here joins. It
+  // is stated, and never to be inferred from a host and a venue having one name. The gateway lists that venue
+  // only where its plugin is mounted, and the ID says where the market trades either way.
+  //
+  // It does not say what an account is marked at or what it pays in funding. Those are the host's to say,
+  // whatever the venue reports.
+  string venue_id = 6 [(buf.validate.field).required = true];
+  MarketStatus status = 7 [(buf.validate.field).required = true];
 }
