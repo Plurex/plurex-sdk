@@ -338,7 +338,7 @@ class PluginsTest {
       assertThat(hosts.all.map { it.plugin to it.described.id })
           .containsExactly("bybit.jar" to "bybit")
       assertThat(venues.all.map { it.plugin to it.described.id })
-          .containsExactly("feed.jar" to "plugged")
+          .containsExactly("bybit.jar" to "bybit", "feed.jar" to "plugged")
     } finally {
       plugins.forEach { it.close() }
     }
