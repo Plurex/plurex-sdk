@@ -37,8 +37,8 @@ class VenueDescriptionCheck :
         "The venue takes a credential, and of no kind"
       }
       context.credential?.let { given ->
-        ensure(given.hostId == taken.providerId) {
-          "The credential is of ${given.hostId} and the venue takes one of ${taken.providerId}"
+        ensure(given.providerId == taken.providerId) {
+          "The credential is of ${given.providerId} and the venue takes one of ${taken.providerId}"
         }
         ensure(given.type in taken.supportedCredentialTypes) {
           "The venue does not take a ${given.type}, the kind this run was given"

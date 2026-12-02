@@ -133,8 +133,10 @@ class ScriptedHost(
     takes: List<CredentialType> = listOf(CredentialType.API_KEY),
     kind: HostKind = HostKind.Exchange,
     private val fake: FakeExecutionHost = FakeExecutionHost(),
+    provider: String = id,
 ) : ExecutionHost by fake {
-  override val host: Host = fake.host.copy(id = id, kind = kind, supportedCredentialTypes = takes)
+  override val host: Host =
+      fake.host.copy(id = id, providerId = provider, kind = kind, supportedCredentialTypes = takes)
 
   /** The credential of every call that reached the host. */
   val reached = CopyOnWriteArrayList<Credential>()

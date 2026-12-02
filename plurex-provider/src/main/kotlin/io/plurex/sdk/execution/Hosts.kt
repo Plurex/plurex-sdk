@@ -82,9 +82,14 @@ sealed interface HostKind {
   data class Paper(val modelHostId: String) : HostKind
 }
 
-/** An execution host as it describes itself. */
+/**
+ * An execution host as it describes itself. [providerId] is the provider whose credentials an
+ * account on the host is called with: a credential names it, and so does a venue that takes the
+ * same keys. A provider has at most one host.
+ */
 data class Host(
     val id: String,
+    val providerId: String,
     val kind: HostKind,
     val capabilities: HostCapabilities,
     val supportedInstrumentTypes: List<InstrumentType>,
@@ -93,12 +98,11 @@ data class Host(
 
 /**
  * [credential] as the exchange's API key this host is called with. Throws with
- * [ErrorCodes.INVALID_CREDENTIAL] when it is of another kind or was issued for another host: a host
- * checks this before anything else, so that nothing is sent anywhere on a credential it cannot
- * take.
+ * [ErrorCodes.INVALID_CREDENTIAL] when it is of another kind or of another provider: a host checks
+ * this before anything else, so that nothing is sent anywhere on a credential it cannot take.
  */
 fun Host.requireApiKey(credential: Credential): Credential.ApiKey =
-    (credential as? Credential.ApiKey)?.takeIf { it.hostId == id }
+    (credential as? Credential.ApiKey)?.takeIf { it.providerId == providerId }
         ?: throw ExecutionHostException(
             ExecutionError(
-                ErrorCodes.INVALID_CREDENTIAL, "The host $id takes an API key issued for $id"))
+                ErrorCodes.INVALID_CREDENTIAL, "The host $id takes an API key of $providerId"))

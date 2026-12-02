@@ -108,12 +108,14 @@ class FakeExecutionHost(
     private val slow: Boolean = false,
     private val reportsTriggerCondition: Boolean = true,
     /**
-     * The key of its one account. The host is the one the key names, and takes that kind of key: a
-     * paper account's key makes it a paper host, a simulation of [ID].
+     * The key of its one account. The host takes the credentials of the provider the key names, and
+     * that kind of key: a paper account's key makes it a paper host, a simulation of [ID].
      */
     val account: Credential = Credential.ApiKey(ID, "key", "secret"),
+    /** The host's ID, which is its provider's unless another is given. */
+    private val id: String = account.providerId,
 ) : ExecutionHost {
-  private val id = account.hostId
+  private val providerId = account.providerId
 
   private val balances = mutableMapOf("USDT" to usdt, "BTC" to btc)
   private val orders = linkedMapOf<String, Order>()
@@ -143,6 +145,7 @@ class FakeExecutionHost(
   override val host =
       Host(
           id = id,
+          providerId = providerId,
           kind = if (account is Credential.PaperApiKey) HostKind.Paper(ID) else HostKind.Exchange,
           capabilities = capabilities,
           supportedInstrumentTypes =
@@ -196,11 +199,11 @@ class FakeExecutionHost(
       throw ExecutionHostException(ExecutionError(code, message))
 
   private fun known(credential: Credential, taking: Fault? = Fault.TAKES_ANY_CREDENTIAL) {
-    if (credential.hostId != id || credential.type != account.type)
+    if (credential.providerId != providerId || credential.type != account.type)
         refuse(
             if (Fault.REJECTS_A_CREDENTIAL_IT_CANNOT_TAKE in faults) ErrorCodes.CREDENTIAL_REJECTED
             else ErrorCodes.INVALID_CREDENTIAL,
-            "Not a key of the kind $id takes, issued for $id")
+            "Not a key of the kind $id takes, of $providerId")
     if (credential != account && taking !in faults)
         refuse(ErrorCodes.CREDENTIAL_REJECTED, "No account holds this key")
   }
@@ -938,7 +941,7 @@ class FakeExecutionHost(
 
   override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> {
     if (credential != account &&
-        credential.hostId == id &&
+        credential.providerId == providerId &&
         Fault.ENDS_THE_STREAM_OF_NO_ACCOUNT in faults)
         return emptyFlow()
     known(credential, taking = null)

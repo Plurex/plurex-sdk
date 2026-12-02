@@ -215,6 +215,22 @@ class PluginsTest {
   }
 
   @Test
+  fun `two hosts that take one provider's credentials stop the gateway, which names both`() {
+    val spot = ScriptedHost("exchange-spot", provider = "exchange")
+    val futures = ScriptedHost("exchange-futures", provider = "exchange")
+    val plugins =
+        listOf(
+            Plugin("spot.jar", listOf(FixedSource(listOf(spot)))),
+            Plugin("futures.jar", listOf(FixedSource(listOf(futures)))))
+
+    val failure = failureOf { runBlocking { GatewayHosts.gather(plugins) } }
+
+    assertThat(failure.message!!).contains("the provider exchange:")
+    assertThat(failure.message!!).contains("exchange-spot from spot.jar")
+    assertThat(failure.message!!).contains("exchange-futures from futures.jar")
+  }
+
+  @Test
   fun `a jar that names no source stops the gateway, which names it`() {
     mount("bybit")
     JarOutputStream(directory.resolve("empty.jar").outputStream()).close()

@@ -174,7 +174,7 @@ fun CursorQueryCapability.toContract(): CursorQueryCapabilityP =
         .build()
 
 fun Credential.toContract(): CredentialP {
-  val b = CredentialP.newBuilder().setHostId(hostId)
+  val b = CredentialP.newBuilder().setProviderId(providerId)
   when (this) {
     is Credential.ApiKey ->
         b.setApiKey(
@@ -266,6 +266,7 @@ fun Host.toContract(): HostP {
   val b =
       HostP.newBuilder()
           .setId(id)
+          .setProviderId(providerId)
           .setCapabilities(capabilities.toContract())
           .addAllSupportedInstrumentTypes(supportedInstrumentTypes.map { it.toContract() })
           .addAllSupportedCredentialTypes(supportedCredentialTypes.map { it.toContract() })

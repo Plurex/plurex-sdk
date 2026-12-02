@@ -137,19 +137,26 @@ class OrderNamingTest {
   }
 
   @Test
-  fun `a host takes an API key issued for it, and no other credential`() {
+  fun `a host takes an API key of its provider, and no other credential`() {
     val capabilities = HostCapabilitiesFixture.none()
     val host =
-        Host("an-exchange", HostKind.Exchange, capabilities, emptyList(), CredentialType.entries)
-    val own = Credential.ApiKey("an-exchange", "key", "secret")
+        Host(
+            "an-exchange",
+            "a-provider",
+            HostKind.Exchange,
+            capabilities,
+            emptyList(),
+            CredentialType.entries)
+    val own = Credential.ApiKey("a-provider", "key", "secret")
 
     assertThat(host.requireApiKey(own) === own).isTrue()
     assertThat(codeOf { host.requireApiKey(Credential.ApiKey("another", "key", "secret")) })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
+    // The host's own ID is not what a credential names.
+    assertThat(codeOf { host.requireApiKey(Credential.ApiKey("an-exchange", "key", "secret")) })
+        .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
     assertThat(
-            codeOf {
-              host.requireApiKey(Credential.PaperApiKey("an-exchange", "plxp_k", "secret"))
-            })
+            codeOf { host.requireApiKey(Credential.PaperApiKey("a-provider", "plxp_k", "secret")) })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
     assertThat(OrderState.LIVE.isClosed()).isFalse()
   }

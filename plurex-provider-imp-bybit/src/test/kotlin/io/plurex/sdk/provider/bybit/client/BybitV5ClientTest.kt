@@ -107,7 +107,7 @@ class BybitV5ClientTest {
 
   private fun normalCredentials() =
       Credential.ApiKey(
-          hostId = BYBIT_ID,
+          providerId = BYBIT_ID,
           key = System.getenv("BYBIT_KEY") ?: "",
           secret = System.getenv("BYBIT_SECRET") ?: "",
       )

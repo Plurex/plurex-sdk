@@ -17,15 +17,17 @@ option java_package = "io.plurex.sdk.execution.hosts.v1";
 //                                                   issued. Nothing was sent to the host.
 //   VALIDATION_FAILED          INVALID_ARGUMENT     One or more values break a rule of the request or of the
 //                                                   market; issues names each. Nothing was sent to the host.
-//   INVALID_CREDENTIAL         UNAUTHENTICATED      The credential is missing, cannot be read, or is of a kind
-//                                                   the host does not take. Nothing was sent to the host.
+//   INVALID_CREDENTIAL         UNAUTHENTICATED      The credential is missing, cannot be read, or is not one
+//                                                   the host or the venue takes: of another provider, or of
+//                                                   a kind it does not take. Nothing was sent to the host.
 //   NOT_SUPPORTED              UNIMPLEMENTED        The host does not support this operation, variant or
 //                                                   instrument. Nothing was sent to the host.
 //   CREDENTIAL_REJECTED        UNAUTHENTICATED      The host rejected the credential: invalid, expired or
 //                                                   revoked.
 //   ACCESS_DENIED              PERMISSION_DENIED    The host says the credential lacks the access needed.
 //   ACCOUNT_SUSPENDED          PERMISSION_DENIED    The host has suspended the account.
-//   NOT_FOUND                  NOT_FOUND            Unknown host or market.
+//   NOT_FOUND                  NOT_FOUND            Unknown host or market, or a credential of a provider
+//                                                   that has no host here.
 //   ORDER_NOT_FOUND            NOT_FOUND            The order identifier does not exist on the account.
 //   DUPLICATE_CLIENT_ORDER_ID  ALREADY_EXISTS       The host holds another order with this client order ID.
 //   ORDER_ALREADY_CLOSED       FAILED_PRECONDITION  The order is filled, cancelled or rejected.

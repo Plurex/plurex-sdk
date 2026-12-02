@@ -138,6 +138,36 @@ class ConformanceTest {
   }
 
   @Test
+  fun `a host whose provider has another ID than its own conforms, called with the provider's key`() {
+    val host =
+        FakeExecutionHost(
+            account = Credential.ApiKey("a-provider", "key", "secret"), id = "an-exchange")
+    val nobodys = Credential.ApiKey("a-provider", "nobody", "nothing")
+
+    val report = assess(host, config = config.copy(badCredential = nobodys))
+
+    assertThat(host.host.id).isEqualTo("an-exchange")
+    assertThat(host.host.providerId).isEqualTo("a-provider")
+    assertThat(report.hostId).isEqualTo("an-exchange")
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(report.conforms).isTrue()
+  }
+
+  @Test
+  fun `a host that declares another provider than the one whose keys it takes fails its description`() {
+    val fake = FakeExecutionHost()
+    val host =
+        object : ExecutionHost by fake {
+          override val host: Host = fake.host.copy(providerId = "another")
+        }
+
+    val report = runBlocking { Conformance.assess(host, fake.account, book, config) }
+
+    assertThat(namesOf(report.failed), name = report.format())
+        .containsExactly("The host's description is coherent")
+  }
+
+  @Test
   fun `a host that cannot describe itself has a report that says so, and no check is run`() {
     val fake = FakeExecutionHost()
     val host =
