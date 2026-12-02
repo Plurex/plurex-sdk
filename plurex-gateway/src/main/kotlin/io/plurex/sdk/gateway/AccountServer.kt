@@ -103,6 +103,32 @@ internal object SentCredential : ServerInterceptor {
 internal class Account(val host: ExecutionHost, val credential: Credential)
 
 /**
+ * The one credential a call sent, as the contract carries it. More than one, one that cannot be
+ * parsed and one that breaks the contract's rules are refused with `INVALID_CREDENTIAL`. Nothing of
+ * the credential is in what a refusal says.
+ */
+internal fun sentCredential(sent: List<ByteArray>, rules: ContractRules): CredentialP {
+  if (sent.size != 1)
+      throw refusal(ErrorCodes.INVALID_CREDENTIAL, "The call carries more than one credential")
+  val parsed =
+      try {
+        CredentialP.parseFrom(sent.single())
+      } catch (e: InvalidProtocolBufferException) {
+        throw unreadableCredential()
+      }
+  val faults = rules.broken(parsed)
+  if (faults.isNotEmpty())
+      throw refusal(
+          ErrorCodes.INVALID_CREDENTIAL,
+          "The credential breaks the contract at " +
+              faults.joinToString { it.path ?: "the message" })
+  return parsed
+}
+
+internal fun unreadableCredential() =
+    refusal(ErrorCodes.INVALID_CREDENTIAL, "The credential cannot be read")
+
+/**
  * Admits the call by the credential it sent. A call with none, with one that cannot be read, or
  * with one of a kind its host does not take is refused with `INVALID_CREDENTIAL`, and one that
  * names a host this gateway does not offer with `NOT_FOUND`: no host is called. Nothing of the
@@ -111,21 +137,7 @@ internal class Account(val host: ExecutionHost, val credential: Credential)
 internal fun admit(hosts: GatewayHosts, rules: ContractRules): Account {
   val sent = SentCredential.KEY.get()
   if (sent == null) throw refusal(ErrorCodes.INVALID_CREDENTIAL, "The call carries no credential")
-  if (sent.size != 1)
-      throw refusal(ErrorCodes.INVALID_CREDENTIAL, "The call carries more than one credential")
-  val unreadable = { refusal(ErrorCodes.INVALID_CREDENTIAL, "The credential cannot be read") }
-  val parsed =
-      try {
-        CredentialP.parseFrom(sent.single())
-      } catch (e: InvalidProtocolBufferException) {
-        throw unreadable()
-      }
-  val faults = rules.broken(parsed)
-  if (faults.isNotEmpty())
-      throw refusal(
-          ErrorCodes.INVALID_CREDENTIAL,
-          "The credential breaks the contract at " +
-              faults.joinToString { it.path ?: "the message" })
+  val parsed = sentCredential(sent, rules)
   val host =
       hosts[parsed.hostId]
           ?: throw refusal(
@@ -134,7 +146,7 @@ internal fun admit(hosts: GatewayHosts, rules: ContractRules): Account {
       try {
         parsed.toModel()
       } catch (e: IllegalArgumentException) {
-        throw unreadable()
+        throw unreadableCredential()
       }
   if (credential.type !in host.described.supportedCredentialTypes)
       throw refusal(

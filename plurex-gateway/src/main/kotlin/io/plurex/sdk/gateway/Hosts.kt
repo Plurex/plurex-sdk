@@ -5,6 +5,7 @@ import io.plurex.sdk.execution.ExecutionHostSource
 import io.plurex.sdk.execution.Host
 import io.plurex.sdk.execution.contract.toContract
 import io.plurex.sdk.execution.hosts.v1.Host as HostP
+import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
@@ -19,17 +20,21 @@ class GatewayStartException(message: String, cause: Throwable? = null) :
     RuntimeException(message, cause)
 
 /**
- * What adds hosts to a gateway: a provider plugin as it was found, with the sources it names in
- * `META-INF/services/io.plurex.sdk.execution.ExecutionHostSource`. Closing it closes each source
- * that is [AutoCloseable], and the plugin's class loader.
+ * What adds hosts and venues to a gateway: a provider plugin as it was found, with the sources it
+ * names in `META-INF/services`: [sources] under `io.plurex.sdk.execution.ExecutionHostSource`, and
+ * [venueSources] under `io.plurex.sdk.execution.venue.ExecutionVenueSource`. A plugin names either
+ * or both. Closing it closes each source that is [AutoCloseable], and the plugin's class loader.
  */
 class Plugin(
     val name: String,
     val sources: List<ExecutionHostSource>,
+    val venueSources: List<ExecutionVenueSource> = emptyList(),
     private val loader: URLClassLoader? = null,
 ) : AutoCloseable {
   override fun close() {
-    sources.filterIsInstance<AutoCloseable>().forEach { runCatching { it.close() } }
+    (sources + venueSources).filterIsInstance<AutoCloseable>().forEach {
+      runCatching { it.close() }
+    }
     runCatching { loader?.close() }
   }
 
@@ -42,17 +47,22 @@ class Plugin(
      * their names. A jar is a plugin. So is a directory of jars, for a provider that is not built
      * as one file. Anything else there, and a name that starts with a dot, is not looked at.
      *
-     * Each plugin has a class loader of its own whose parent is [own]. So `ExecutionHost` and the
-     * model are the gateway's classes, as is whatever else the gateway has, and what only the
-     * plugin brings is the plugin's and no other plugin sees it.
+     * Each plugin has a class loader of its own whose parent is [own]. So `ExecutionHost`,
+     * `ExecutionVenue` and the model are the gateway's classes, as is whatever else the gateway
+     * has, and what only the plugin brings is the plugin's and no other plugin sees it.
      *
      * A directory that does not exist holds no plugin. A plugin that cannot be loaded, or that
-     * names no source, stops the gateway: whoever mounted it expects its hosts.
+     * names no source of hosts and none of venues, stops the gateway: whoever mounted it expects
+     * what it offers.
      */
     fun find(directory: Path?, own: ClassLoader = Plugin::class.java.classLoader): List<Plugin> {
       val found = mutableListOf<Plugin>()
       try {
-        found += Plugin(OWN, sourcesOf(OWN, own, ownOnly = false))
+        found +=
+            Plugin(
+                OWN,
+                sourcesOf<ExecutionHostSource>(OWN, own, ownOnly = false),
+                sourcesOf<ExecutionVenueSource>(OWN, own, ownOnly = false))
         if (directory == null || !directory.isDirectory()) return found
         val entries =
             Files.list(directory).use { it.toList() }.filterNot { it.name.startsWith(".") }
@@ -66,17 +76,22 @@ class Plugin(
               }
           if (jars.isEmpty()) throw GatewayStartException("The plugin ${entry.name} holds no jar")
           val loader = URLClassLoader(jars.map { it.toUri().toURL() }.toTypedArray(), own)
-          val sources =
+          val plugin =
               try {
-                sourcesOf(entry.name, loader, ownOnly = true)
+                Plugin(
+                    entry.name,
+                    sourcesOf<ExecutionHostSource>(entry.name, loader, ownOnly = true),
+                    sourcesOf<ExecutionVenueSource>(entry.name, loader, ownOnly = true),
+                    loader)
               } catch (e: Throwable) {
                 loader.close()
                 throw e
               }
-          found += Plugin(entry.name, sources, loader)
-          if (sources.isEmpty())
+          found += plugin
+          if (plugin.sources.isEmpty() && plugin.venueSources.isEmpty())
               throw GatewayStartException(
-                  "The plugin ${entry.name} names no ExecutionHostSource in META-INF/services")
+                  "The plugin ${entry.name} names no ExecutionHostSource and no " +
+                      "ExecutionVenueSource in META-INF/services")
         }
         return found
       } catch (e: Throwable) {
@@ -87,13 +102,13 @@ class Plugin(
 
     private fun Path.isJar() = isRegularFile() && name.endsWith(".jar")
 
-    private fun sourcesOf(
+    private inline fun <reified S : Any> sourcesOf(
         plugin: String,
         loader: ClassLoader,
-        ownOnly: Boolean
-    ): List<ExecutionHostSource> =
+        ownOnly: Boolean,
+    ): List<S> =
         try {
-          ServiceLoader.load(ExecutionHostSource::class.java, loader)
+          ServiceLoader.load(S::class.java, loader)
               .stream()
               // A plugin's loader also finds what its parent, the gateway, names.
               .filter { !ownOnly || it.type().classLoader === loader }
