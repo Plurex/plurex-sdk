@@ -153,7 +153,8 @@ private fun BybitInstrument.toMarket(productType: BybitProductType): Market {
   )
 }
 
-private fun BybitInstrument.contractDetails(productType: BybitProductType): ContractDetails =
+/** What one contract of the instrument is, which a host's market and a venue's say alike. */
+internal fun BybitInstrument.contractDetails(productType: BybitProductType): ContractDetails =
     when (productType) {
       BybitProductType.spot ->
           ContractDetails(

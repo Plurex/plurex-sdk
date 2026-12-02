@@ -18,7 +18,9 @@ import io.plurex.sdk.provider.lib.http.HMAC_SHA256
 import io.plurex.sdk.provider.lib.http.hmacHex
 import io.plurex.sdk.provider.lib.http.upstream
 import io.plurex.sdk.provider.lib.json.*
+import io.plurex.sdk.provider.lib.ws.StreamProtocol
 import io.plurex.sdk.provider.lib.ws.privateStream
+import io.plurex.sdk.provider.lib.ws.publicStream
 import java.math.BigDecimal
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.minutes
@@ -48,7 +50,7 @@ class BybitV5Client(
     private val env: BybitEnv = BybitEnv.Prod,
     private val timeoutMillis: Long = 30_000,
     httpClient: HttpClient? = null,
-) : BybitV5ClientApi {
+) : BybitV5ClientApi, BybitV5MarketDataApi {
   private val json = Json {
     ignoreUnknownKeys = true
     explicitNulls = false
@@ -94,16 +96,100 @@ class BybitV5Client(
         .check()
   }
 
-  override suspend fun getInstruments(category: BybitProductType): List<BybitInstrument> {
+  override suspend fun getInstruments(category: BybitProductType): List<BybitInstrument> =
+      getInstruments(category, status = null)
+
+  override suspend fun getInstruments(
+      category: BybitProductType,
+      status: String?,
+  ): List<BybitInstrument> {
     val instruments = mutableListOf<BybitInstrument>()
     var cursor: String? = null
     do {
-      val page = instrumentsPage(category, cursor = cursor)
+      val page = instrumentsPage(category, status = status, cursor = cursor)
       instruments.addAll(page.list)
       cursor = page.nextPageCursor?.takeIf { it.isNotBlank() }
     } while (cursor != null)
     return instruments
   }
+
+  override suspend fun getOrderBook(
+      category: BybitProductType,
+      symbol: String,
+      limit: Int,
+  ): BybitV5Book =
+      publicGet("orderbook") {
+            parameter("category", category.name)
+            parameter("symbol", symbol)
+            parameter("limit", limit)
+          }
+          .bybitV5ResponseBody<BybitV5Book>()
+          .check()
+
+  override suspend fun getRecentTrades(
+      category: BybitProductType,
+      symbol: String,
+      limit: Int,
+  ): List<BybitV5PublicTrade> =
+      publicGet("recent-trade") {
+            parameter("category", category.name)
+            parameter("symbol", symbol)
+            parameter("limit", limit)
+          }
+          .bybitV5ResponseBody<BybitCategoryListResult<BybitV5PublicTrade>>()
+          .check()
+          .list
+
+  override suspend fun getTicker(category: BybitProductType, symbol: String): BybitV5TickerAnswer {
+    val response =
+        publicGet("tickers") {
+              parameter("category", category.name)
+              parameter("symbol", symbol)
+            }
+            .bybitV5ResponseBody<BybitCategoryListResult<BybitV5Ticker>>()
+    return BybitV5TickerAnswer(
+        response.time, response.check().list.firstOrNull { it.symbol == symbol })
+  }
+
+  override suspend fun getKlines(
+      series: BybitKlineSeries,
+      category: BybitProductType,
+      symbol: String,
+      interval: String,
+      limit: Int,
+      end: Long?,
+  ): List<BybitV5Kline> =
+      publicGet(series.path) {
+            parameter("category", category.name)
+            parameter("symbol", symbol)
+            parameter("interval", interval)
+            parameter("limit", limit)
+            end?.let { parameter("end", it) }
+          }
+          .bybitV5ResponseBody<BybitV5KlineRows>()
+          .check()
+          .list
+          .map { it.toKline() }
+
+  override suspend fun getFundingHistory(
+      category: BybitProductType,
+      symbol: String,
+      limit: Int,
+      endTime: Long?,
+  ): List<BybitV5FundingRate> =
+      publicGet("funding", "history") {
+            parameter("category", category.name)
+            parameter("symbol", symbol)
+            parameter("limit", limit)
+            endTime?.let { parameter("endTime", it) }
+          }
+          .bybitV5ResponseBody<BybitCategoryListResult<BybitV5FundingRate>>()
+          .check()
+          .list
+
+  override fun <T> publicStream(category: BybitProductType, protocol: StreamProtocol<T>): Flow<T> =
+      client.publicStream(
+          url = "wss://${env.streamBaseHost}/v5/public/${category.name}", protocol = protocol)
 
   override suspend fun delistedInstrument(category: BybitProductType, symbol: String): Instrument? =
       delistedInstruments[category to symbol]
@@ -495,23 +581,34 @@ class BybitV5Client(
   private suspend fun instrumentsPage(
       category: BybitProductType,
       symbol: String? = null,
+      status: String? = null,
       cursor: String? = null
   ): BybitCategoryListResult<BybitInstrument> =
-      upstream(BYBIT) {
-            client.get {
-              url {
-                protocol = URLProtocol.HTTPS
-                host = this@BybitV5Client.env.restBaseHost
-                path("v5", "market", "instruments-info")
-                parameter("category", category.name)
-                parameter("limit", INSTRUMENTS_PAGE_SIZE)
-                symbol?.let { parameter("symbol", it) }
-                cursor?.let { parameter("cursor", it) }
-              }
-            }
+      publicGet("instruments-info") {
+            parameter("category", category.name)
+            parameter("limit", INSTRUMENTS_PAGE_SIZE)
+            symbol?.let { parameter("symbol", it) }
+            status?.let { parameter("status", it) }
+            cursor?.let { parameter("cursor", it) }
           }
           .bybitV5ResponseBody<BybitCategoryListResult<BybitInstrument>>()
           .check()
+
+  /** One read of Bybit's public market data, which is not signed. */
+  private suspend fun publicGet(
+      vararg path: String,
+      block: HttpRequestBuilder.() -> Unit,
+  ): HttpResponse =
+      upstream(BYBIT) {
+        client.get {
+          url {
+            protocol = URLProtocol.HTTPS
+            host = this@BybitV5Client.env.restBaseHost
+            path("v5", "market", *path)
+          }
+          block()
+        }
+      }
 
   private suspend fun loadSymbolsToInstruments(
       category: BybitProductType
@@ -528,6 +625,24 @@ class BybitV5Client(
       val symbolsToInstruments: Map<String, Instrument>,
       val loadedAt: TimeMark
   )
+}
+
+/** A candle from its row: start, open, high, low, close, then volume and turnover where it has. */
+private fun List<String>.toKline(): BybitV5Kline {
+  if (size < 5) throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A candle of Bybit's cannot be read")
+  return try {
+    BybitV5Kline(
+        start = this[0].toLong(),
+        open = BigDecimal(this[1]),
+        high = BigDecimal(this[2]),
+        low = BigDecimal(this[3]),
+        close = BigDecimal(this[4]),
+        volume = getOrNull(5)?.let { BigDecimal(it) },
+        turnover = getOrNull(6)?.let { BigDecimal(it) },
+    )
+  } catch (e: NumberFormatException) {
+    throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A candle of Bybit's cannot be read", cause = e)
+  }
 }
 
 @Serializable

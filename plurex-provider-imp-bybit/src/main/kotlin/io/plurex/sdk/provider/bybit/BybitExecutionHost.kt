@@ -61,8 +61,11 @@ import io.plurex.sdk.execution.requireSetMarketPositionMode
 import io.plurex.sdk.execution.requireSubmitOrder
 import io.plurex.sdk.execution.requireSubscribeToOrders
 import io.plurex.sdk.execution.requireSubscribeToTransactions
+import io.plurex.sdk.execution.venue.ExecutionVenue
+import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import io.plurex.sdk.provider.bybit.client.BybitV5Client
 import io.plurex.sdk.provider.bybit.client.BybitV5ClientApi
+import io.plurex.sdk.provider.bybit.client.BybitV5MarketDataApi
 import io.plurex.sdk.provider.bybit.host.account.BYBIT_TRANSACTION_TYPES
 import io.plurex.sdk.provider.bybit.host.account.BybitOrderStream
 import io.plurex.sdk.provider.bybit.host.account.BybitTransactions
@@ -356,24 +359,34 @@ class BybitExecutionHost(
 }
 
 /**
- * The provider for Bybit: one host, the exchange itself.
+ * The provider for Bybit: one host, the exchange itself, and one venue, its public market data.
  *
- * A gateway finds it by its name in `META-INF/services` and makes it with no argument: it then
- * trades on Bybit's production, with a client of its own that it closes when it is closed. Making
- * it calls nobody. Given a client, it leaves that client to whoever made it.
+ * A gateway finds it by its name in `META-INF/services`, once as a source of hosts and once as a
+ * source of venues, and makes it with no argument each time: it then trades on and reads Bybit's
+ * production, with a client of its own that it closes when it is closed. Making it calls nobody.
+ * Given clients, it leaves them to whoever made them.
  */
 class BybitProvider
-private constructor(client: BybitV5ClientApi, private val owned: BybitV5Client?) :
-    ExecutionHostSource, AutoCloseable {
+private constructor(
+    client: BybitV5ClientApi,
+    marketData: BybitV5MarketDataApi,
+    private val owned: BybitV5Client?,
+) : ExecutionHostSource, ExecutionVenueSource, AutoCloseable {
   constructor() : this(BybitV5Client())
 
-  constructor(client: BybitV5ClientApi) : this(client, null)
+  constructor(
+      client: BybitV5ClientApi,
+      marketData: BybitV5MarketDataApi
+  ) : this(client, marketData, null)
 
-  private constructor(owned: BybitV5Client) : this(owned, owned)
+  private constructor(owned: BybitV5Client) : this(owned, owned, owned)
 
   private val host = BybitExecutionHost(client)
+  private val venue = BybitExecutionVenue(marketData)
 
   override suspend fun hosts(): List<ExecutionHost> = listOf(host)
+
+  override suspend fun venues(): List<ExecutionVenue> = listOf(venue)
 
   override fun close() {
     owned?.close()
