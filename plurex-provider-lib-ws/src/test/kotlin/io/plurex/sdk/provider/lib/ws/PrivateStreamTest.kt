@@ -71,6 +71,7 @@ class PrivateStreamTest {
 
     val stream: Flow<String> = flow {
       converse(
+          called = "private stream",
           incoming = incoming,
           send = {
             failSends?.let { throw it }
