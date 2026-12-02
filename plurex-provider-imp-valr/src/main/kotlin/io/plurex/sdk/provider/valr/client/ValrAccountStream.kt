@@ -111,6 +111,16 @@ private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimiti
 internal fun HttpRequestBuilder.signValrAccountStream(
     credential: Credential.ApiKey,
     timestamp: Long = System.currentTimeMillis(),
+) = signValrStream(credential, ACCOUNT_STREAM_PATH, timestamp)
+
+/**
+ * Signs the connection request of the socket at [path] as VALR signs any request: a GET of the path
+ * with no body, at [timestamp].
+ */
+internal fun HttpRequestBuilder.signValrStream(
+    credential: Credential.ApiKey,
+    path: String,
+    timestamp: Long = System.currentTimeMillis(),
 ) {
   header("X-VALR-API-KEY", credential.key)
   header(
@@ -119,7 +129,7 @@ internal fun HttpRequestBuilder.signValrAccountStream(
           apiKeySecret = credential.secret,
           timestamp = timestamp,
           verb = "GET",
-          path = ACCOUNT_STREAM_PATH,
+          path = path,
           body = ""))
   header("X-VALR-TIMESTAMP", timestamp.toString())
 }
@@ -133,9 +143,9 @@ private val HANDSHAKE_STATUS =
     Regex("""expected (?:HTTP|status code) 101\b.*\bbut was '?(\d{3})\b""", RegexOption.IGNORE_CASE)
 
 /**
- * What VALR refused the account stream's connection request with, when [cause] says it did: a 401
- * is a credential it rejects and a 403 access it denies, as they are of any other request. Null
- * when the socket was not opened for another reason.
+ * What VALR refused a socket's connection request with, when [cause] says it did: a 401 is a
+ * credential it rejects and a 403 access it denies, as they are of any other request. Null when the
+ * socket was not opened for another reason.
  */
 internal fun valrHandshakeRefusal(cause: Throwable): ExecutionHostException? {
   val status =
