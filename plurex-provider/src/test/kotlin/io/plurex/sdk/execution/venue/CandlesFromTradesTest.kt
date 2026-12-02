@@ -277,6 +277,22 @@ class CandlesFromTradesTest {
   }
 
   @Test
+  fun `the candles of the trades before a failure are sent before it`() = runTest {
+    val failed = ExecutionHostException(ExecutionError(ErrorCodes.UNAVAILABLE, "Closed"))
+    val trades = flow {
+      emit(reset())
+      for (second in 0 until 50) emit(update(trade(1, second, "11")))
+      throw failed
+    }
+    val sent = mutableListOf<VenueStreamMessage<List<Candle>>>()
+
+    val ended = runCatching { ticking(trades, listOf(flat(0, "10"))).collect { sent += it } }
+
+    assertThat(ended.exceptionOrNull()).isEqualTo(failed)
+    assertThat(sent.size).isEqualTo(51)
+  }
+
+  @Test
   fun `what the trades end with is what the candles end with`() {
     val failed = ExecutionHostException(ExecutionError(ErrorCodes.UNAVAILABLE, "Closed"))
     val trades = flow {

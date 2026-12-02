@@ -10,6 +10,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -76,6 +77,9 @@ fun Flow<VenueStreamMessage<List<Trade>>>.toCandles(
   val trades =
       this@toCandles.map<VenueStreamMessage<List<Trade>>, Event> { Event.Trades(it) }
           .onCompletion { if (it == null) emit(Event.End) }
+          // A failure of the trades takes its place after the trades before it, so that what they
+          // made is sent before the stream ends with it.
+          .catch { emit(Event.Failed(it)) }
   val ticks = if (tickAfter == null) emptyFlow() else intervalStarts(interval, tickAfter, clock)
   merge(trades, ticks)
       .takeWhile { it != Event.End }
@@ -106,6 +110,7 @@ fun Flow<VenueStreamMessage<List<Trade>>>.toCandles(
                 val filled = market.fill(event.startAt)
                 if (filled.isNotEmpty()) emit(VenueStreamMessage.Update(instrument, filled))
               }
+          is Event.Failed -> throw event.cause
           Event.End -> Unit
         }
       }
@@ -116,6 +121,9 @@ private sealed interface Event {
 
   /** The interval that starts at [startAt] is old enough to be sent though it has no trade. */
   data class Tick(val startAt: Instant) : Event
+
+  /** The trades ended with [cause]. */
+  data class Failed(val cause: Throwable) : Event
 
   data object End : Event
 }
