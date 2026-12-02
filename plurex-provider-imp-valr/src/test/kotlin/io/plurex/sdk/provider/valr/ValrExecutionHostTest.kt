@@ -195,7 +195,7 @@ class ValrExecutionHostTest {
 
   @Test
   fun `the provider offers the one host`() {
-    val hosts = runBlocking { ValrProvider(client).hosts() }
+    val hosts = runBlocking { ValrProvider(client, FakeValrMarketData()).hosts() }
 
     assertThat(hosts.map { it.host.id }).containsExactly(VALR_ID)
     assertThat(hosts.single()).isInstanceOf(ValrExecutionHost::class)

@@ -59,8 +59,11 @@ import io.plurex.sdk.execution.requireSetMarketLeverage
 import io.plurex.sdk.execution.requireSubmitOrder
 import io.plurex.sdk.execution.requireSubscribeToOrders
 import io.plurex.sdk.execution.requireSubscribeToTransactions
+import io.plurex.sdk.execution.venue.ExecutionVenue
+import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import io.plurex.sdk.provider.valr.client.ValrClient
 import io.plurex.sdk.provider.valr.client.ValrClientApi
+import io.plurex.sdk.provider.valr.client.ValrMarketDataApi
 import io.plurex.sdk.provider.valr.client.valrError
 import io.plurex.sdk.provider.valr.host.account.ValrAccountTransactions
 import io.plurex.sdk.provider.valr.host.account.ValrOrderStream
@@ -352,23 +355,31 @@ class ValrExecutionHost(
 private fun notSupported(why: String): Nothing = throw valrError(ErrorCodes.NOT_SUPPORTED, why)
 
 /**
- * The provider for VALR: one host, the exchange itself.
+ * The provider for VALR: one host and one venue, the exchange itself as somewhere to trade and as
+ * somewhere prices form.
  *
  * A gateway finds it by its name in `META-INF/services` and makes it with no argument: it then
- * trades on VALR's production, with a client of its own that it closes when it is closed. Making it
+ * calls VALR's production, with a client of its own that it closes when it is closed. Making it
  * calls nobody. Given a client, it leaves that client to whoever made it.
  */
-class ValrProvider private constructor(client: ValrClientApi, private val owned: ValrClient?) :
-    ExecutionHostSource, AutoCloseable {
+class ValrProvider
+private constructor(
+    client: ValrClientApi,
+    marketData: ValrMarketDataApi,
+    private val owned: ValrClient?,
+) : ExecutionHostSource, ExecutionVenueSource, AutoCloseable {
   constructor() : this(ValrClient())
 
-  constructor(client: ValrClientApi) : this(client, null)
+  constructor(client: ValrClientApi, marketData: ValrMarketDataApi) : this(client, marketData, null)
 
-  private constructor(owned: ValrClient) : this(owned, owned)
+  private constructor(owned: ValrClient) : this(owned, owned, owned)
 
   private val host = ValrExecutionHost(client)
+  private val venue = ValrExecutionVenue(marketData)
 
   override suspend fun hosts(): List<ExecutionHost> = listOf(host)
+
+  override suspend fun venues(): List<ExecutionVenue> = listOf(venue)
 
   override fun close() {
     owned?.close()
