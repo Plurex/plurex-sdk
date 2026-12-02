@@ -1,0 +1,197 @@
+package io.plurex.sdk.execution.venue
+
+import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionError
+import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.name
+
+/*
+ * What a venue that calls an exchange itself checks before it reads or opens a stream: that the
+ * credential is one it takes, that the venue and the market have the call, and that a stream's
+ * markets are a set one stream can carry. A call that fails here has sent nothing to the exchange.
+ */
+
+/**
+ * [credential] as this venue takes it: null where the venue takes none, whatever was sent, and
+ * where one is optional and none was sent. Throws with [ErrorCodes.INVALID_CREDENTIAL] when one is
+ * required and none was sent, and when one was sent that is of another provider or of a kind the
+ * venue does not take.
+ *
+ * A credential names its provider in [Credential.hostId].
+ */
+fun Venue.requireCredential(credential: Credential?): Credential? {
+  val takes = this.credential ?: return null
+  if (credential == null) {
+    if (takes.required)
+        invalidCredential("The venue $id requires a credential of ${takes.providerId}")
+    return null
+  }
+  if (credential.hostId != takes.providerId || credential.type !in takes.supportedCredentialTypes)
+      invalidCredential(
+          "The venue $id takes a credential of ${takes.providerId}, of the kinds " +
+              takes.supportedCredentialTypes.joinToString())
+  return credential
+}
+
+/** One read or one stream of a market, for saying which it is that a market does not have. */
+enum class VenueCall(val described: String, internal val onVenue: (VenueCapabilities) -> Boolean) {
+  GET_ORDER_BOOK_L2("reading a book", { it.supportsGetOrderBookL2 }),
+  SUBSCRIBE_TO_ORDER_BOOK_L2S("following a book", { it.supportsSubscribeToOrderBookL2s }),
+  GET_ORDER_BOOK_L1("reading a best bid and ask", { it.supportsGetOrderBookL1 }),
+  SUBSCRIBE_TO_ORDER_BOOK_L1S(
+      "following a best bid and ask", { it.supportsSubscribeToOrderBookL1s }),
+  GET_RECENT_TRADES("reading recent trades", { it.supportsGetRecentTrades }),
+  SUBSCRIBE_TO_TRADES("following trades", { it.supportsSubscribeToTrades }),
+  GET_PRICE("reading a price", { it.supportsGetPrice }),
+  SUBSCRIBE_TO_PRICES("following a price", { it.supportsSubscribeToPrices }),
+  GET_MARKET_STATISTICS("reading statistics", { it.supportsGetMarketStatistics }),
+  SUBSCRIBE_TO_MARKET_STATISTICS(
+      "following statistics", { it.supportsSubscribeToMarketStatistics }),
+  GET_INDICATIVE_FUNDING("reading indicative funding", { it.supportsGetIndicativeFunding }),
+  SUBSCRIBE_TO_INDICATIVE_FUNDINGS(
+      "following indicative funding", { it.supportsSubscribeToIndicativeFundings }),
+  GET_OPEN_INTEREST("reading open interest", { it.supportsGetOpenInterest }),
+  SUBSCRIBE_TO_OPEN_INTERESTS("following open interest", { it.supportsSubscribeToOpenInterests }),
+  LIST_CANDLES("listing candles", { it.supportsListCandles }),
+  SUBSCRIBE_TO_CANDLES("following candles", { it.supportsSubscribeToCandles }),
+  LIST_FUNDING_PERIODS("listing funding periods", { it.supportsListFundingPeriods }),
+}
+
+/**
+ * Whether [market] has [call], by its own data. [kind] is the price kind of a price's or a candle's
+ * call, and [interval] a candle's. A candle listing is asked of one variant with [before].
+ */
+fun VenueMarket.supports(
+    call: VenueCall,
+    kind: PriceKind? = null,
+    interval: CandleInterval? = null,
+    before: Boolean = false,
+): Boolean {
+  val data = this.data
+  return when (call) {
+    VenueCall.GET_ORDER_BOOK_L2 -> data.orderBookL2?.getSource != null
+    VenueCall.SUBSCRIBE_TO_ORDER_BOOK_L2S -> data.orderBookL2?.subscribeSource != null
+    VenueCall.GET_ORDER_BOOK_L1 -> data.orderBookL1?.getSource != null
+    VenueCall.SUBSCRIBE_TO_ORDER_BOOK_L1S -> data.orderBookL1?.subscribeSource != null
+    VenueCall.GET_RECENT_TRADES -> data.trades?.getSource != null
+    VenueCall.SUBSCRIBE_TO_TRADES -> data.trades?.subscribeSource != null
+    VenueCall.GET_PRICE -> kind != null && data.prices.of(kind)?.getSource != null
+    VenueCall.SUBSCRIBE_TO_PRICES -> kind != null && data.prices.of(kind)?.subscribeSource != null
+    VenueCall.GET_MARKET_STATISTICS -> data.statistics?.getSource != null
+    VenueCall.SUBSCRIBE_TO_MARKET_STATISTICS -> data.statistics?.subscribeSource != null
+    VenueCall.GET_INDICATIVE_FUNDING -> data.indicativeFunding?.getSource != null
+    VenueCall.SUBSCRIBE_TO_INDICATIVE_FUNDINGS -> data.indicativeFunding?.subscribeSource != null
+    VenueCall.GET_OPEN_INTEREST -> data.openInterest?.getSource != null
+    VenueCall.SUBSCRIBE_TO_OPEN_INTERESTS -> data.openInterest?.subscribeSource != null
+    VenueCall.LIST_CANDLES -> {
+      val series = kind?.let { data.candles.of(it) }
+      val variant = if (before) series?.listByInstrumentBefore else series?.listByInstrument
+      variant?.supported == true && interval in series!!.supportedListIntervals
+    }
+    VenueCall.SUBSCRIBE_TO_CANDLES -> {
+      val series = kind?.let { data.candles.of(it) }
+      series?.subscribeSource != null && interval in series.supportedSubscribeIntervals
+    }
+    VenueCall.LIST_FUNDING_PERIODS -> data.fundingPeriods?.listByInstrument?.supported == true
+  }
+}
+
+/**
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the venue does not have [call], or [market] does not
+ * have it on the terms asked.
+ */
+fun Venue.requireRead(
+    call: VenueCall,
+    market: VenueMarket,
+    kind: PriceKind? = null,
+    interval: CandleInterval? = null,
+    before: Boolean = false,
+) {
+  if (!call.onVenue(capabilities)) notSupported("The venue $id does not support ${call.described}")
+  if (!market.supports(call, kind, interval, before))
+      notSupported(
+          "${market.instrument.name()} on $id does not support ${call.described}" +
+              listOfNotNull(kind, interval)
+                  .joinToString(prefix = " of ", separator = " ")
+                  .takeIf { kind != null || interval != null }
+                  .orEmpty())
+}
+
+/**
+ * The markets of a stream of [call], checked: at least one, each once, each one the venue lists,
+ * all of one stream group, no more than that group's most where it has one, and each with the
+ * stream on the terms asked. [marketOf] is the venue's catalogue, and returns null for an
+ * instrument the venue has no market of.
+ *
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the venue does not have the stream, or every fault is
+ * that a market does not have it; otherwise with [ErrorCodes.VALIDATION_FAILED]. Either names each
+ * fault, by the path of the instrument in the request.
+ */
+suspend fun Venue.requireStream(
+    call: VenueCall,
+    instruments: List<Instrument>,
+    kind: PriceKind? = null,
+    interval: CandleInterval? = null,
+    marketOf: suspend (Instrument) -> VenueMarket?,
+): List<VenueMarket> {
+  if (!call.onVenue(capabilities)) notSupported("The venue $id does not support ${call.described}")
+  if (instruments.isEmpty())
+      invalid(listOf(ExecutionError.Issue("instruments", "A stream names at least one market")))
+  val invalid = mutableListOf<ExecutionError.Issue>()
+  val unsupported = mutableListOf<ExecutionError.Issue>()
+  val markets = mutableListOf<VenueMarket>()
+  val seen = mutableSetOf<Instrument>()
+  instruments.forEachIndexed { index, instrument ->
+    val path = "instruments[$index]"
+    if (!seen.add(instrument)) {
+      invalid += ExecutionError.Issue(path, "${instrument.name()} is named more than once")
+      return@forEachIndexed
+    }
+    val market = marketOf(instrument)
+    when {
+      market == null ->
+          invalid += ExecutionError.Issue(path, "The venue $id has no market ${instrument.name()}")
+      !market.supports(call, kind, interval) ->
+          unsupported +=
+              ExecutionError.Issue(
+                  path, "${instrument.name()} on $id does not support ${call.described}")
+      else -> markets += market
+    }
+  }
+  val groups = markets.map { it.streamGroup }.distinct()
+  if (groups.size > 1)
+      invalid +=
+          ExecutionError.Issue(
+              "instruments",
+              "One stream takes markets of one stream group, and these are of ${groups.joinToString()}")
+  val most = streamGroups.firstOrNull { it.id == groups.singleOrNull() }?.maxMarketsPerStream
+  if (most != null && instruments.size > most)
+      invalid +=
+          ExecutionError.Issue(
+              "instruments",
+              "One stream of ${groups.single()} on $id takes at most $most markets, and " +
+                  "${instruments.size} were named")
+  if (invalid.isNotEmpty()) invalid(invalid + unsupported)
+  if (unsupported.isNotEmpty())
+      throw ExecutionHostException(
+          ExecutionError(
+              ErrorCodes.NOT_SUPPORTED,
+              unsupported.joinToString("; ") { it.message },
+              issues = unsupported))
+  return markets
+}
+
+private fun invalidCredential(message: String): Nothing =
+    throw ExecutionHostException(ExecutionError(ErrorCodes.INVALID_CREDENTIAL, message))
+
+private fun notSupported(message: String): Nothing =
+    throw ExecutionHostException(ExecutionError(ErrorCodes.NOT_SUPPORTED, message))
+
+private fun invalid(issues: List<ExecutionError.Issue>): Nothing =
+    throw ExecutionHostException(
+        ExecutionError(
+            ErrorCodes.VALIDATION_FAILED,
+            issues.joinToString("; ") { it.message },
+            issues = issues))

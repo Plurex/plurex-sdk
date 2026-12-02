@@ -1,0 +1,371 @@
+package io.plurex.sdk.conformance.checks
+
+import io.plurex.sdk.conformance.*
+import io.plurex.sdk.execution.CursorResultOrdering
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.name
+import io.plurex.sdk.execution.venue.Candle
+import io.plurex.sdk.execution.venue.CandleInterval
+import io.plurex.sdk.execution.venue.CandlesQuery
+import io.plurex.sdk.execution.venue.DataSource
+import io.plurex.sdk.execution.venue.FundingPeriod
+import io.plurex.sdk.execution.venue.PriceKind
+import io.plurex.sdk.execution.venue.VenueCall
+import io.plurex.sdk.execution.venue.VenueMarket
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+private fun VenueCheckContext.following(market: VenueMarket) =
+    Following(market, config, since = Clock.System.now())
+
+/**
+ * A market's book reads whole: each side in order of price, not crossed, no deeper than the depth
+ * the market declares, and every level on the market's increments. A market that is trading has
+ * both sides.
+ */
+class OrderBookL2ReadCheck(private val market: VenueMarket) :
+    VenueCheck(
+        "The order book of ${market.instrument.name()} reads whole", VenueCheckScope.ORDER_BOOKS) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val of = context.following(market)
+    val book = context.venue.getOrderBookL2(market.instrument, context.credential)
+    val fault =
+        bookFault(market, book, market.data.orderBookL2?.getDepth)
+            ?: of.timeFault(book.observedAt, book.receivedAt, Clock.System.now())
+    fault?.let { fail("The book of ${market.instrument.name()}: $it") }
+    ensure(!market.trading || (book.bids.isNotEmpty() && book.asks.isNotEmpty())) {
+      "${market.instrument.name()} is trading, and its book has ${book.bids.size} bids and " +
+          "${book.asks.size} asks"
+    }
+    return "${book.bids.size} bids and ${book.asks.size} asks, around " +
+        "${book.bids.firstOrNull()?.price} and ${book.asks.firstOrNull()?.price}"
+  }
+}
+
+/**
+ * A market's best bid and ask read as the top of a book, and agree with the book read beside them,
+ * which an emulated one is made from.
+ */
+class OrderBookL1ReadCheck(private val market: VenueMarket) :
+    VenueCheck(
+        "The best bid and ask of ${market.instrument.name()} read as the top of its book",
+        VenueCheckScope.ORDER_BOOKS) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val venue = context.venue
+    val of = context.following(market)
+    val top = venue.getOrderBookL1(market.instrument, context.credential)
+    val fault =
+        topFault(market, top) ?: of.timeFault(top.observedAt, top.receivedAt, Clock.System.now())
+    fault?.let { fail("The best bid and ask of ${market.instrument.name()}: $it") }
+    val emulated = market.data.orderBookL1?.getSource == DataSource.EMULATED
+    val beside =
+        if (context.described.offers(market, VenueCall.GET_ORDER_BOOK_L2)) {
+          context.agree("The best bid and ask read and the top of the book read") {
+            val read = venue.getOrderBookL1(market.instrument, context.credential)
+            val book = venue.getOrderBookL2(market.instrument, context.credential)
+            topsApart(read.top(), book.top(), context.config.tolerance)
+          }
+          if (emulated) ", as the top of the book it is made from" else ", as the top of the book"
+        } else ""
+    return "${top.bid?.price} and ${top.ask?.price}$beside"
+  }
+}
+
+/**
+ * A market's recent trades read oldest first, each a trade on the market's price increment, and
+ * each saying which side took and having an ID exactly where the market declares it.
+ */
+class RecentTradesReadCheck(private val market: VenueMarket) :
+    VenueCheck(
+        "The recent trades of ${market.instrument.name()} read oldest first, as declared",
+        VenueCheckScope.TRADES) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val of = context.following(market)
+    val trades = context.venue.getRecentTrades(market.instrument, context.credential)
+    val now = Clock.System.now()
+    val fault =
+        tradesFault(market, trades, now, context.config.clockSkew)
+            ?: trades.firstNotNullOfOrNull { of.timeFault(it.observedAt, it.receivedAt, now) }
+    fault?.let { fail("The recent trades of ${market.instrument.name()}: $it") }
+    return if (trades.isEmpty()) "no trade, so nothing to hold to what the market declares"
+    else "${trades.size} trades, the last at ${trades.last().price}"
+  }
+}
+
+/** A market's price of one kind reads as a price of that kind. */
+class PriceReadCheck(private val market: VenueMarket, private val kind: PriceKind) :
+    VenueCheck(
+        "The ${kind.name.lowercase()} price of ${market.instrument.name()} reads as that kind",
+        VenueCheckScope.OBSERVATIONS) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val of = context.following(market)
+    val price = context.venue.getPrice(market.instrument, kind, context.credential)
+    priceFault(of, kind, price, Clock.System.now())?.let {
+      fail("The $kind price of ${market.instrument.name()}: $it")
+    }
+    return price.price?.toPlainString() ?: "no price now"
+  }
+}
+
+/**
+ * A market's statistics read over the window the market declares, and with no field it does not.
+ */
+class MarketStatisticsReadCheck(private val market: VenueMarket) :
+    VenueCheck(
+        "The statistics of ${market.instrument.name()} read as declared",
+        VenueCheckScope.OBSERVATIONS) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val of = context.following(market)
+    val statistics = context.venue.getMarketStatistics(market.instrument, context.credential)
+    statisticsFault(of, statistics, Clock.System.now())?.let {
+      fail("The statistics of ${market.instrument.name()}: $it")
+    }
+    val declared = market.data.statistics?.supportedFields.orEmpty()
+    val absent = declared.filter { statistics.field(it) == null }
+    return "over ${statistics.window}, ${declared.size - absent.size} of ${declared.size} fields" +
+        if (absent.isEmpty()) "" else "; $absent are declared and absent now"
+  }
+}
+
+/**
+ * A perpetual's indicated funding reads within the cap and floor its market declares, for a funding
+ * that has not yet fallen.
+ */
+class IndicativeFundingReadCheck(private val market: VenueMarket) :
+    VenueCheck(
+        "The indicative funding of ${market.instrument.name()} reads well formed",
+        VenueCheckScope.OBSERVATIONS) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val of = context.following(market)
+    val funding = context.venue.getIndicativeFunding(market.instrument, context.credential)
+    fundingFault(of, funding, Clock.System.now())?.let {
+      fail("The indicative funding of ${market.instrument.name()}: $it")
+    }
+    return "${funding.rate?.toPlainString() ?: "no rate now"}, next at ${funding.nextFundingTime}"
+  }
+}
+
+/** A market's open interest reads in the unit the market declares. */
+class OpenInterestReadCheck(private val market: VenueMarket) :
+    VenueCheck(
+        "The open interest of ${market.instrument.name()} reads in its declared unit",
+        VenueCheckScope.OBSERVATIONS) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val of = context.following(market)
+    val interest = context.venue.getOpenInterest(market.instrument, context.credential)
+    openInterestFault(of, interest, Clock.System.now())?.let {
+      fail("The open interest of ${market.instrument.name()}: $it")
+    }
+    return "${interest.amount?.toPlainString() ?: "no amount now"} ${interest.unit}"
+  }
+}
+
+/** The finest, a middle and the coarsest of [intervals]: enough to hold every one to its length. */
+private fun sampled(intervals: List<CandleInterval>): List<CandleInterval> =
+    intervals.sorted().let { listOf(it.first(), it[it.size / 2], it.last()).distinct() }
+
+/**
+ * A market's candles of one price kind list as declared, at the finest, a middle and the coarsest
+ * interval the market takes: each candle spans its interval from one of its boundaries, they are in
+ * the order the market declares with none twice, the next page carries on from the first, and the
+ * candle now forming is not listed.
+ */
+class CandlesListingCheck(private val market: VenueMarket, private val kind: PriceKind) :
+    VenueCheck(
+        "The ${kind.name.lowercase()} candles of ${market.instrument.name()} list as declared",
+        VenueCheckScope.CANDLES) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val series = market.data.candles.of(kind)!!
+    val ordering = series.listByInstrument.defaultOrdering
+    val query = CandlesQuery.ByInstrument(market.instrument)
+    val found =
+        sampled(series.supportedListIntervals).map { interval ->
+          val what = "The $interval $kind candles of ${market.instrument.name()}"
+          var pages = 0
+          val candles =
+              everyPage(what, context.config.mostPages, enough = { ++pages >= 2 }) { cursor ->
+                context.venue.listCandles(query, kind, interval, cursor, context.credential)
+              }
+          val now = Clock.System.now()
+          val fault =
+              candlesFault(market, candles, kind, interval, ordering)
+                  ?: candles
+                      .firstOrNull { it.endAt > now + context.config.clockSkew }
+                      ?.let { "the candle to ${it.endAt} is listed, and has not ended" }
+          fault?.let { fail("$what: $it") }
+          ensure(candles.isNotEmpty() || !market.trading) {
+            "$what: none is listed, and the market is trading"
+          }
+          "${candles.size} of $interval"
+        }
+    return found.joinToString()
+  }
+}
+
+/**
+ * A market's candles before a time are those that had ended by it: before now, before the oldest of
+ * those, and none before any market traded.
+ */
+class CandlesBeforeListingCheck(private val market: VenueMarket, private val kind: PriceKind) :
+    VenueCheck(
+        "The ${kind.name.lowercase()} candles of ${market.instrument.name()} list before a time",
+        VenueCheckScope.CANDLES) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val series = market.data.candles.of(kind)!!
+    val ordering = series.listByInstrumentBefore.defaultOrdering
+    val interval = series.supportedListIntervals.min()
+    val what = "The $interval $kind candles of ${market.instrument.name()}"
+    suspend fun before(time: Instant): List<Candle> {
+      val candles =
+          context.venue
+              .listCandles(
+                  CandlesQuery.ByInstrumentBefore(market.instrument, time),
+                  kind,
+                  interval,
+                  credential = context.credential)
+              .items
+      val fault =
+          candlesFault(market, candles, kind, interval, ordering)
+              ?: candles
+                  .firstOrNull { it.endAt > time }
+                  ?.let { "the candle to ${it.endAt} is listed, and had not ended" }
+      fault?.let { fail("$what before $time: $it") }
+      return candles
+    }
+    val first = before(Clock.System.now())
+    ensure(first.isNotEmpty() || !market.trading) {
+      "$what: none is listed before now, and the market is trading"
+    }
+    val second = first.minOfOrNull { it.startAt }?.let { before(it) }.orEmpty()
+    val ancient = before(DISTANT_PAST)
+    ensure(ancient.isEmpty()) { "$what: ${ancient.size} are listed before $DISTANT_PAST" }
+    return "${first.size} before now, ${second.size} before those, none before $DISTANT_PAST"
+  }
+
+  private companion object {
+    /** Before any market the kit reads had traded. */
+    val DISTANT_PAST = Instant.parse("2005-01-01T00:00:00Z")
+  }
+}
+
+/**
+ * A perpetual's finalized funding rates list in the order the market declares, each at a time that
+ * has passed and no time twice, the next page carrying on from the first.
+ */
+class FundingPeriodsListingCheck(private val market: VenueMarket) :
+    VenueCheck(
+        "The funding periods of ${market.instrument.name()} list as declared",
+        VenueCheckScope.FUNDING) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val ordering = market.data.fundingPeriods?.listByInstrument?.defaultOrdering
+    val what = "The funding periods of ${market.instrument.name()}"
+    var pages = 0
+    val periods =
+        everyPage(what, context.config.mostPages, enough = { ++pages >= 2 }) { cursor ->
+          context.venue.listFundingPeriods(market.instrument, cursor, context.credential)
+        }
+    fault(periods, ordering, Clock.System.now() + context.config.clockSkew)?.let {
+      fail("$what: $it")
+    }
+    return "${periods.size} periods over $pages pages" +
+        if (periods.isEmpty()) ", so nothing to hold to the order declared" else ""
+  }
+
+  private fun fault(
+      periods: List<FundingPeriod>,
+      ordering: CursorResultOrdering?,
+      now: Instant,
+  ): String? {
+    val times = periods.map { it.fundingTime }
+    val ascending = times.zipWithNext().all { (a, b) -> a < b }
+    val descending = times.zipWithNext().all { (a, b) -> a > b }
+    return when {
+      times.toSet().size != times.size -> "one funding time is listed twice"
+      ordering == CursorResultOrdering.CHRONOLOGICAL && !ascending -> "they are not oldest first"
+      ordering == CursorResultOrdering.REVERSE_CHRONOLOGICAL && !descending ->
+          "they are not newest first"
+      !ascending && !descending -> "they are in no order"
+      times.any { it > now } -> "a funding that has not fallen is listed, at ${times.max()}"
+      periods.any { it.interval?.isPositive() == false } -> "a period's length is not above zero"
+      periods.any { period -> period.settlementPrice?.let { it.signum() <= 0 } == true } ->
+          "a settlement price is not above zero"
+      else -> null
+    }
+  }
+}
+
+/**
+ * A read the venue or a market does not support is refused with NOT_SUPPORTED: for each read, a
+ * market that lacks it, one of those checked in where there is one and any the venue lists where
+ * there is not; each kind of price a market has not; and candles of a kind, of an interval and
+ * before a time where a market does not list them so.
+ */
+class UnsupportedVenueReadsCheck :
+    VenueCheck("A read that is not supported is refused as such", VenueCheckScope.DESCRIPTION) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val venue = context.venue
+    val described = context.described
+    val credential = context.credential
+    val markets = context.markets + context.catalogue
+    if (markets.isEmpty()) skip("The venue lists no market to ask it of")
+    val reads = mutableListOf<Pair<String, suspend () -> Any?>>()
+    fun lacking(
+        call: VenueCall,
+        kind: PriceKind? = null,
+        interval: CandleInterval? = null,
+        before: Boolean = false,
+        from: List<VenueMarket> = markets,
+        read: suspend (VenueMarket) -> Any?,
+    ) {
+      val market =
+          from.firstOrNull { !described.offers(it, call, kind, interval, before) } ?: return
+      val terms = listOfNotNull(kind, interval, "before a time".takeIf { before })
+      val what =
+          call.described +
+              if (terms.isEmpty()) "" else terms.joinToString(" ", prefix = " (", postfix = ")")
+      reads += "$what of ${market.instrument.name()}" to { read(market) }
+    }
+    lacking(VenueCall.GET_ORDER_BOOK_L2) { venue.getOrderBookL2(it.instrument, credential) }
+    lacking(VenueCall.GET_ORDER_BOOK_L1) { venue.getOrderBookL1(it.instrument, credential) }
+    lacking(VenueCall.GET_RECENT_TRADES) { venue.getRecentTrades(it.instrument, credential) }
+    for (kind in PriceKind.entries) {
+      lacking(VenueCall.GET_PRICE, kind) { venue.getPrice(it.instrument, kind, credential) }
+    }
+    lacking(VenueCall.GET_MARKET_STATISTICS) {
+      venue.getMarketStatistics(it.instrument, credential)
+    }
+    lacking(VenueCall.GET_INDICATIVE_FUNDING) {
+      venue.getIndicativeFunding(it.instrument, credential)
+    }
+    lacking(VenueCall.GET_OPEN_INTEREST) { venue.getOpenInterest(it.instrument, credential) }
+    lacking(VenueCall.LIST_FUNDING_PERIODS) {
+      venue.listFundingPeriods(it.instrument, credential = credential)
+    }
+    val time = Clock.System.now()
+    for (kind in PriceKind.entries) {
+      for (before in listOf(false, true)) {
+        fun query(market: VenueMarket) =
+            if (before) CandlesQuery.ByInstrumentBefore(market.instrument, time)
+            else CandlesQuery.ByInstrument(market.instrument)
+        val minute = CandleInterval.MINUTE_1
+        lacking(VenueCall.LIST_CANDLES, kind, minute, before) {
+          venue.listCandles(query(it), kind, minute, credential = credential)
+        }
+        // An interval a market that lists candles of the kind does not take.
+        for (market in context.markets) {
+          val series = market.data.candles.of(kind) ?: continue
+          val untaken = (CandleInterval.entries - series.supportedListIntervals.toSet())
+          val interval = untaken.firstOrNull { it != minute } ?: continue
+          lacking(VenueCall.LIST_CANDLES, kind, interval, before, from = listOf(market)) {
+            venue.listCandles(query(it), kind, interval, credential = credential)
+          }
+        }
+      }
+    }
+    if (reads.isEmpty()) skip("Every market supports every read")
+    for ((what, read) in reads.distinctBy { it.first }) {
+      refused(ErrorCodes.NOT_SUPPORTED, what.replaceFirstChar { it.uppercase() }, read)
+    }
+    return "${reads.distinctBy { it.first }.size} unsupported reads refused"
+  }
+}
