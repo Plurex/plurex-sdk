@@ -126,6 +126,8 @@ class BybitExecutionHostTest {
 
     assertThat(host.id).isEqualTo(BYBIT_ID)
     assertThat(host.providerId).isEqualTo(BYBIT_ID)
+    // Its markets trade on the exchange's own venue.
+    assertThat(host.venueIds).containsExactly(BYBIT_ID)
     assertThat(host.kind).isEqualTo(HostKind.Exchange)
     assertThat(host.supportedCredentialTypes).containsExactly(CredentialType.API_KEY)
     assertThat(host.supportedInstrumentTypes)

@@ -26,6 +26,7 @@ import io.plurex.sdk.execution.hosts.v1.MarketOrderSizingType
 import io.plurex.sdk.execution.hosts.v1.MarketOrderTif
 import io.plurex.sdk.execution.hosts.v1.MarketSettingEffectScope
 import io.plurex.sdk.execution.hosts.v1.MarketState
+import io.plurex.sdk.execution.hosts.v1.MarketStatus
 import io.plurex.sdk.execution.hosts.v1.NewOrderKt
 import io.plurex.sdk.execution.hosts.v1.Order
 import io.plurex.sdk.execution.hosts.v1.OrderChange
@@ -168,6 +169,17 @@ suspend fun btcPerpOn(gateway: GatewayClient, host: String): Market =
               instrument = btcPerp
             })
         .market
+
+/** A host takes orders on a market only while it says so; a state it does not know is not that. */
+fun takesOrders(market: Market): Boolean =
+    when (market.status.statusCase) {
+      MarketStatus.StatusCase.OPEN -> true
+      MarketStatus.StatusCase.CLOSING_ONLY,
+      MarketStatus.StatusCase.CLOSED,
+      MarketStatus.StatusCase.OTHER,
+      MarketStatus.StatusCase.STATUS_NOT_SET,
+      null -> false
+    }
 
 /** Rounding a price to the market's tick, and checking what the market accepts. */
 fun rules(market: Market, price: BigDecimal): String {

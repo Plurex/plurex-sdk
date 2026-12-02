@@ -37,6 +37,21 @@ Where it differs from the REST API, and why:
   code is a string, one of those listed in `errors.proto` with the gRPC status each comes with.
 - **No envelopes.** Every call has its own request and response message, which can gain fields.
 
+Where and whether a host's market trades:
+
+- **A host's market names the venue it trades on**, in `Market.venue_id`, and a host names the venues its
+  markets trade on, in `Host.venue_ids`. That venue's market of the same instrument is where the market's data
+  is read: its book is the one an order joins. An exchange's host names the exchange's own venue, a paper host
+  its model's, and a broker's can name several, some of them another provider's.
+- **The venue is stated, and never inferred** from a host and a venue having one name. A gateway lists a venue
+  only where that venue's plugin is mounted, and the ID says where the market trades either way.
+- **It does not say what an account is marked at or what it pays in funding.** A venue reports a mark price and
+  a funding rate; what a host applies to an account is the host's to say.
+- **A host's market has a status**, which is the host's word on whether it takes orders on the market: open,
+  closing only, closed, or the host's own description of a state that is none of those, which is never read as
+  open. A market is listed whatever its status. Whether the market is trading on its venue is the venue's
+  market's status, of another set.
+
 Still to come: what only a gateway has, such as its providers.
 
 ## `plurex.execution.venues.v1`
@@ -49,7 +64,8 @@ gateway serves it for the venues its provider plugins add, and no plugin adds on
 | `VenueService` | the venues a gateway reads, each one's markets, and what each venue reports of them | the venue's, where it takes one |
 
 - **A venue is not a host.** What a venue has is the same for everyone: what is trading and at what price.
-  Accounts and orders are a host's. One exchange is often both, and they are still two things.
+  Accounts and orders are a host's. One exchange is often both, and they are still two things. A host's market
+  names the venue it trades on, and the instrument is the same on both.
 - **Nothing is kept.** A read is a request to the venue, converted. A stream is one connection to the venue,
   converted, opened when the stream is and closed with it.
 - **A stream's markets are named when it is opened** and do not change: other markets are another stream. So
@@ -67,7 +83,8 @@ gateway serves it for the venues its provider plugins add, and no plugin adds on
   or made by the gateway from something the venue has, and on what terms. A call a market does not have is
   refused before anything is sent.
 - **A market has a status**, which is the venue's word on whether it is trading, and a perpetual has its funding
-  terms, so that a rate can be compared with another venue's.
+  terms, so that a rate can be compared with another venue's. Whether a host takes orders on the market is the
+  status of that host's market.
 - **A venue says whether it takes a credential**, of which provider, and whether one is required. It is the
   `Credential` that names that provider, carried as an account call's is: a venue and a host that name one
   provider take the same key.
@@ -128,7 +145,8 @@ can hold it to them with protovalidate's library for their language.
 | `string.decimal`, the contract's own | every price, size, amount, leverage and ratio | an exact decimal number |
 | `string.pattern` | an asset ID, an expiry date, an option's strike | the written form the comment gives |
 | `string.min_len = 1` | an `optional` or repeated string | absent, or something; never empty |
-| `repeated.min_items = 1` | a list of IDs in a request, a list of what a market supports | not empty |
+| `repeated.min_items = 1` | a list of IDs in a request, a list of what a market supports, a host's venues | not empty |
+| `repeated.unique` | a host's venues | none named twice |
 
 What the rules do not say, and why:
 

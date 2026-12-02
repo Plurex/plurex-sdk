@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.flow
 enum class Fault {
   // The description.
   LISTS_AN_UNDECLARED_INSTRUMENT_TYPE,
+  LISTS_A_MARKET_ON_AN_UNDECLARED_VENUE,
+  LISTS_A_STATUS_WITH_NO_WORD,
   ANSWERS_AN_UNSUPPORTED_READ,
 
   // The portfolio.
@@ -100,7 +102,7 @@ enum class Fault {
 class FakeExecutionHost(
     private val faults: Set<Fault> = emptySet(),
     capabilities: HostCapabilities = FULL,
-    private val markets: List<Market> = MARKETS,
+    markets: List<Market> = MARKETS,
     private val bid: BigDecimal = BigDecimal("60000"),
     private val ask: BigDecimal = BigDecimal("60001"),
     usdt: BigDecimal = BigDecimal("1000"),
@@ -116,6 +118,19 @@ class FakeExecutionHost(
     private val id: String = account.providerId,
 ) : ExecutionHost {
   private val providerId = account.providerId
+
+  /** The markets as the host lists them, the last of them wrongly where a fault says so. */
+  private val markets: List<Market> =
+      markets.dropLast(1) +
+          markets.takeLast(1).map {
+            when {
+              Fault.LISTS_A_MARKET_ON_AN_UNDECLARED_VENUE in faults ->
+                  it.copy(venueId = "a-venue-the-host-does-not-name")
+              Fault.LISTS_A_STATUS_WITH_NO_WORD in faults ->
+                  it.copy(status = MarketStatus.Other(" "))
+              else -> it
+            }
+          }
 
   private val balances = mutableMapOf("USDT" to usdt, "BTC" to btc)
   private val orders = linkedMapOf<String, Order>()
@@ -157,6 +172,7 @@ class FakeExecutionHost(
                         Fault.LISTS_AN_UNDECLARED_INSTRUMENT_TYPE !in faults
                   },
           supportedCredentialTypes = listOf(account.type),
+          venueIds = listOf(VENUE_ID),
       )
 
   private val capabilities
@@ -1003,6 +1019,9 @@ class FakeExecutionHost(
   companion object {
     const val ID = "fake"
 
+    /** The venue its markets trade on: the fake exchange's own, a [FakeExecutionVenue]'s ID. */
+    const val VENUE_ID = FakeExecutionVenue.ID
+
     val SPOT = Instrument.Spot("BTC", "USDT")
     val PERP = Instrument.Perp("BTC", "USDT")
     val INVERSE = Instrument.PerpInv("BTC", "USD")
@@ -1098,6 +1117,8 @@ class FakeExecutionHost(
                                 MarketOrderOptionSupport(
                                     false, listOf(MarketOrderTif.IOC), false))),
             settingSpecs = MarketSettingSpecs(),
+            venueId = VENUE_ID,
+            status = MarketStatus.Open,
         )
 
     /** A linear perpetual of a thousandth of a coin, with every type of order and every setting. */
@@ -1155,6 +1176,8 @@ class FakeExecutionHost(
                             listOf(PositionMode.NETTING, PositionMode.HEDGING),
                             supportsGet = true,
                             setEffectScope = MarketSettingEffectScope.MARKET)),
+            venueId = VENUE_ID,
+            status = MarketStatus.Open,
         )
 
     /**
@@ -1188,6 +1211,8 @@ class FakeExecutionHost(
                             listOf(PositionMode.NETTING),
                             supportsGet = true,
                             setEffectScope = MarketSettingEffectScope.MARKET)),
+            venueId = VENUE_ID,
+            status = MarketStatus.Open,
         )
 
     val MARKETS = listOf(SPOT_MARKET, PERP_MARKET, INVERSE_MARKET)

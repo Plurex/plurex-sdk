@@ -3,6 +3,7 @@ package io.plurex.sdk.gateway.client.examples
 import io.grpc.StatusException
 import io.plurex.sdk.execution.hosts.v1.Instrument
 import io.plurex.sdk.execution.hosts.v1.InstrumentKt
+import io.plurex.sdk.execution.hosts.v1.Market as HostMarket
 import io.plurex.sdk.execution.hosts.v1.instrument
 import io.plurex.sdk.execution.venues.v1.DataSource
 import io.plurex.sdk.execution.venues.v1.IndicativeFunding
@@ -113,6 +114,26 @@ fun whatItHas(market: Market) {
           io.plurex.sdk.execution.venues.v1.CandleInterval.CANDLE_INTERVAL_MINUTE_1 in
               data.candles.traded.supportedSubscribeIntervalsList
   println("$bookStreams $topIsMadeFromTheBook $hasMarkPrice $oneMinuteCandlesStream")
+}
+
+/**
+ * The venue's market that a host's market trades on: the venue the host's market names, and the
+ * same instrument. Its book is the one an order on the host's market joins. Null when this gateway
+ * has no plugin for that venue, and the ID still says where the market trades.
+ */
+suspend fun venueMarketOf(
+    gateway: GatewayClient,
+    hostMarket: HostMarket,
+    keys: Map<String, ApiKeyCredential>,
+): Market? {
+  val venue = venues(gateway).firstOrNull { it.id == hostMarket.venueId } ?: return null
+  return callsOf(gateway, venue, keys)
+      .getMarket(
+          getMarketRequest {
+            venueId = venue.id
+            instrument = hostMarket.instrument
+          })
+      .market
 }
 
 // ---------------------------------------------------------------------------------------------

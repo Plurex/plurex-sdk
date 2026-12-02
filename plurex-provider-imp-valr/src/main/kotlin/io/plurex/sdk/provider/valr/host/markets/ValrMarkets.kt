@@ -16,6 +16,7 @@ import io.plurex.sdk.execution.MarketOrderSpec
 import io.plurex.sdk.execution.MarketOrderTif
 import io.plurex.sdk.execution.MarketSettingEffectScope
 import io.plurex.sdk.execution.MarketSettingSpecs
+import io.plurex.sdk.execution.MarketStatus
 import io.plurex.sdk.execution.NotionalConstraints
 import io.plurex.sdk.execution.OrderTypes
 import io.plurex.sdk.execution.PriceConstraints
@@ -26,34 +27,45 @@ import io.plurex.sdk.execution.TriggerOrderSupport
 import io.plurex.sdk.execution.TriggerReferencePrice
 import io.plurex.sdk.execution.TriggerReferencePricePolicy
 import io.plurex.sdk.execution.ValueConstraints
+import io.plurex.sdk.provider.valr.VALR_ID
 import io.plurex.sdk.provider.valr.client.ValrClientPublicApi
 import io.plurex.sdk.provider.valr.client.ValrCurrencyPair
 import io.plurex.sdk.provider.valr.toInstrument
 import java.math.BigDecimal
 import java.math.RoundingMode
 
-/** VALR's markets, from its currency pairs: spot, and the perpetuals it lists as futures. */
+/**
+ * VALR's markets, from its currency pairs: spot, and the perpetuals it lists as futures. Each
+ * trades on VALR's own venue.
+ */
 class ValrMarkets(private val client: ValrClientPublicApi) {
 
   /**
-   * Every market that can be traded: a pair that is active, of a kind this host has, and that takes
-   * more than one type of order. A pair VALR offers only its simple buy and sell on is not a
-   * market.
+   * Every pair of a kind this host has that is a market, each with its status. VALR says of a pair
+   * only whether it is active, and which types of order it takes. The host takes orders on a pair
+   * that is active and takes more than one type of order, and takes none on a pair that is not
+   * active. An active pair VALR offers only its simple buy and sell on is not a market, and is left
+   * out: no order of this contract is ever taken on it.
    */
   suspend fun load(): List<Market> {
     val pairs = client.currencyPairs()
     val tradable =
         client.orderTypes().filter { it.orderTypes.size > 1 }.map { it.currencyPair }.toSet()
     return pairs.mapNotNull { pair ->
-      if (!pair.active || pair.symbol !in tradable) return@mapNotNull null
-      pair.toInstrument()?.let { pair.toMarket(it) }
+      val status =
+          when {
+            !pair.active -> MarketStatus.Closed
+            pair.symbol in tradable -> MarketStatus.Open
+            else -> return@mapNotNull null
+          }
+      pair.toInstrument()?.let { pair.toMarket(it, status) }
     }
   }
 }
 
 private val EVERY_LIMIT_TIF = listOf(LimitOrderTif.GTC, LimitOrderTif.IOC, LimitOrderTif.FOK)
 
-private fun ValrCurrencyPair.toMarket(instrument: Instrument): Market {
+private fun ValrCurrencyPair.toMarket(instrument: Instrument, status: MarketStatus): Market {
   val isSpot = instrument.type == InstrumentType.SPOT
   val price = PriceConstraints(tickSize)
   val size = SizeConstraints(BigDecimal.ONE.movePointLeft(baseDecimalPlaces), min = minBaseAmount)
@@ -135,6 +147,8 @@ private fun ValrCurrencyPair.toMarket(instrument: Instrument): Market {
           ),
       // VALR keeps one net position in a market and has no mode to read or set.
       settingSpecs = MarketSettingSpecs(leverage = leverageSpec(isSpot), positionMode = null),
+      venueId = VALR_ID,
+      status = status,
   )
 }
 

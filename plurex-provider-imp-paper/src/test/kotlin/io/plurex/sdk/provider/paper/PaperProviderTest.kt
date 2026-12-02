@@ -14,13 +14,18 @@ import io.plurex.sdk.conformance.FakePaperHost
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Host
+import io.plurex.sdk.execution.MarketStatus
 import io.plurex.sdk.execution.PaperAccountHost
 import io.plurex.sdk.execution.contract.RemoteExecutionHost
 import io.plurex.sdk.execution.contract.RemotePaperExecutionHost
 import io.plurex.sdk.execution.contract.toContract
+import io.plurex.sdk.execution.hosts.v1.Host as HostP
 import io.plurex.sdk.execution.hosts.v1.HostServiceGrpcKt.HostServiceCoroutineImplBase
 import io.plurex.sdk.execution.hosts.v1.ListHostsRequest
 import io.plurex.sdk.execution.hosts.v1.ListHostsResponse
+import io.plurex.sdk.execution.hosts.v1.ListMarketsRequest
+import io.plurex.sdk.execution.hosts.v1.ListMarketsResponse
+import io.plurex.sdk.execution.hosts.v1.Market as MarketP
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -29,8 +34,8 @@ import org.junit.jupiter.api.Test
 
 /**
  * The paper provider over a cloud that stands in: it offers what the cloud lists, each host reached
- * over the contract, says so when the cloud does not answer, and leaves a channel it was given to
- * whoever gave it.
+ * over the contract with the venues and the statuses the cloud gives, says so when the cloud does
+ * not answer or leaves those out, and leaves a channel it was given to whoever gave it.
  */
 class PaperProviderTest {
   private var server: Server? = null
@@ -43,16 +48,27 @@ class PaperProviderTest {
   }
 
   /** A cloud whose `ListHosts` is [list]. */
-  private fun cloud(list: suspend () -> List<Host>): ManagedChannel {
+  private fun cloud(list: suspend () -> List<Host>): ManagedChannel = cloudSending {
+    list().map { it.toContract() }
+  }
+
+  /** A cloud that lists the hosts [list] gives as they are, and [markets] for any of them. */
+  private fun cloudSending(
+      markets: List<MarketP> = emptyList(),
+      list: suspend () -> List<HostP>,
+  ): ManagedChannel {
     val name = InProcessServerBuilder.generateName()
     server =
         InProcessServerBuilder.forName(name)
             .addService(
                 object : HostServiceCoroutineImplBase() {
                   override suspend fun listHosts(request: ListHostsRequest): ListHostsResponse =
-                      ListHostsResponse.newBuilder()
-                          .addAllItems(list().map { it.toContract() })
-                          .build()
+                      ListHostsResponse.newBuilder().addAllItems(list()).build()
+
+                  override suspend fun listMarkets(
+                      request: ListMarketsRequest
+                  ): ListMarketsResponse =
+                      ListMarketsResponse.newBuilder().addAllItems(markets).build()
                 })
             .build()
             .start()
@@ -72,6 +88,70 @@ class PaperProviderTest {
       assertThat(offered[0]).isInstanceOf(RemotePaperExecutionHost::class)
       assertThat(offered[0]).isInstanceOf(PaperAccountHost::class)
       assertThat(offered[1]).isInstanceOf(RemoteExecutionHost::class)
+    }
+  }
+
+  @Test
+  fun `a host's venues, and each market's venue and status, are the cloud's`() {
+    runBlocking {
+      val paper = FakePaperHost().host.copy(venueIds = listOf("bybit", "another-venue"))
+      val markets =
+          listOf(
+              FakeExecutionHost.SPOT_MARKET.copy(venueId = "bybit"),
+              FakeExecutionHost.PERP_MARKET.copy(
+                  venueId = "another-venue", status = MarketStatus.Closed),
+              FakeExecutionHost.INVERSE_MARKET.copy(
+                  venueId = "bybit", status = MarketStatus.Other("PreLaunch")))
+      val provider =
+          PaperProvider(
+              cloudSending(markets.map { it.toContract() }) { listOf(paper.toContract()) })
+
+      val offered = provider.hosts().single()
+
+      assertThat(offered.host.venueIds).containsExactly("bybit", "another-venue")
+      assertThat(offered.listMarkets().items).isEqualTo(markets)
+    }
+  }
+
+  @Test
+  fun `a cloud that lists a host without its venues has no hosts to offer, and says what is missing`() {
+    runBlocking {
+      val without = FakePaperHost().host.toContract().toBuilder().clearVenueIds().build()
+      val provider = PaperProvider(cloudSending { listOf(without) })
+
+      val refused = runCatching { provider.hosts() }.exceptionOrNull() as ExecutionHostException
+
+      assertThat(refused.error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+      assertThat(refused.error.message)
+          .isEqualTo(
+              "The host fake-paper as it is listed cannot be used: " +
+                  "The host fake-paper names no venue its markets trade on")
+    }
+  }
+
+  @Test
+  fun `a market the cloud sends without its venue or its status fails the listing, and says which`() {
+    runBlocking {
+      val paper = FakePaperHost().host.toContract()
+      val whole = FakeExecutionHost.SPOT_MARKET.toContract()
+      suspend fun refusalOf(market: MarketP): ExecutionHostException {
+        val host = PaperProvider(cloudSending(listOf(market)) { listOf(paper) }).hosts().single()
+        return runCatching { host.listMarkets() }.exceptionOrNull() as ExecutionHostException
+      }
+
+      val noVenue = refusalOf(whole.toBuilder().clearVenueId().build())
+      assertThat(noVenue.error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+      assertThat(noVenue.error.message)
+          .isEqualTo(
+              "A market that the host fake-paper lists cannot be used: " +
+                  "The market BTCUSDT names no venue it trades on")
+
+      val noStatus = refusalOf(whole.toBuilder().clearStatus().build())
+      assertThat(noStatus.error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+      assertThat(noStatus.error.message)
+          .isEqualTo(
+              "A market that the host fake-paper lists cannot be used: " +
+                  "MarketStatus.status is not set")
     }
   }
 

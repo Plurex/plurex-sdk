@@ -104,6 +104,7 @@ class BybitExecutionHost(
           supportedInstrumentTypes =
               listOf(InstrumentType.SPOT, InstrumentType.PERP, InstrumentType.PERP_INV),
           supportedCredentialTypes = listOf(CredentialType.API_KEY),
+          venueIds = listOf(BYBIT_ID),
       )
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> =

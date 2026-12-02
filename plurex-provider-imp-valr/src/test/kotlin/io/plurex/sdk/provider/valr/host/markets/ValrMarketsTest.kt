@@ -16,6 +16,7 @@ import io.plurex.sdk.execution.MarketOrderOptionSupport
 import io.plurex.sdk.execution.MarketOrderSizingType
 import io.plurex.sdk.execution.MarketOrderTif
 import io.plurex.sdk.execution.MarketSettingEffectScope
+import io.plurex.sdk.execution.MarketStatus
 import io.plurex.sdk.execution.MarketsQuery
 import io.plurex.sdk.execution.NotionalConstraints
 import io.plurex.sdk.execution.PriceConstraints
@@ -25,6 +26,7 @@ import io.plurex.sdk.execution.TriggerReferencePrice
 import io.plurex.sdk.execution.TriggerReferencePricePolicy
 import io.plurex.sdk.execution.ValueConstraints
 import io.plurex.sdk.provider.valr.FakeValrClient
+import io.plurex.sdk.provider.valr.VALR_ID
 import io.plurex.sdk.provider.valr.client.ValrCurrencyPairTypes
 import io.plurex.sdk.provider.valr.client.ValrMarketOrderTypes
 import io.plurex.sdk.provider.valr.valrPairFixture
@@ -78,12 +80,32 @@ class ValrMarketsTest {
   private val testObj = ValrMarkets(client)
 
   @Test
-  fun `the markets are the active pairs that take orders, of the kinds the host has`() {
+  fun `the markets are the pairs of the kinds the host has, bar an active one that takes no orders`() {
     val markets = runBlocking { testObj.load() }
 
     assertThat(markets.map { it.instrument })
-        .containsExactly(Instrument.Spot("LTC", "BTC"), Instrument.Perp("LTC", "USDT"))
-    assertThat(markets.map { it.symbol }).containsExactly("LTCBTC", "LTCUSDTPERP")
+        .containsExactly(
+            Instrument.Spot("LTC", "BTC"),
+            Instrument.Perp("LTC", "USDT"),
+            Instrument.Spot("ETH", "BTC"))
+    assertThat(markets.map { it.symbol }).containsExactly("LTCBTC", "LTCUSDTPERP", "ETHBTC")
+    assertThat(markets.map { it.venueId }.distinct()).containsExactly(VALR_ID)
+  }
+
+  @Test
+  fun `the host takes orders on an active pair, and none on one that is not active`() {
+    client.pairs = client.pairs + valrPairFixture("XRPZAR", "XRP", "ZAR", active = false)
+
+    val markets = runBlocking { testObj.load() }
+
+    // XRPZAR is not active and VALR says nothing of the orders it takes: it is a market all the
+    // same, and closed. DOGEUSDC is active and takes simple orders alone: it is no market.
+    assertThat(markets.map { it.symbol to it.status })
+        .containsExactly(
+            "LTCBTC" to MarketStatus.Open,
+            "LTCUSDTPERP" to MarketStatus.Open,
+            "ETHBTC" to MarketStatus.Closed,
+            "XRPZAR" to MarketStatus.Closed)
   }
 
   @Test
@@ -140,7 +162,7 @@ class ValrMarketsTest {
 
   @Test
   fun `a perpetual is linear, sized by size only, takes reduce only and has leverage to set`() {
-    val perp = runBlocking { testObj.load() }.last()
+    val perp = runBlocking { testObj.load() }[1]
 
     assertThat(perp.contractDetails)
         .isEqualTo(ContractDetails(ContractType.LINEAR, "USDT", BigDecimal.ONE, "LTC"))

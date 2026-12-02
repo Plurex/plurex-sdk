@@ -100,6 +100,7 @@ class ValrExecutionHost(
           capabilities = CAPABILITIES,
           supportedInstrumentTypes = VALR_INSTRUMENT_TYPES,
           supportedCredentialTypes = listOf(CredentialType.API_KEY),
+          venueIds = listOf(VALR_ID),
       )
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> =

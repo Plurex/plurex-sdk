@@ -60,6 +60,8 @@ class OrderChecksTest {
                       TriggerMarketOrderSpec(sizings, size, notional, marketOptions, trigger),
               ),
           settingSpecs = MarketSettingSpecs(),
+          venueId = "an-exchange",
+          status = MarketStatus.Open,
       )
 
   private fun bd(value: String) = BigDecimal(value)

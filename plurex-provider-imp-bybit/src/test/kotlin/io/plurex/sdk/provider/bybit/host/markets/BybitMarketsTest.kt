@@ -17,12 +17,14 @@ import io.plurex.sdk.execution.MarketOrderTif
 import io.plurex.sdk.execution.MarketPositionModeSpec
 import io.plurex.sdk.execution.MarketSettingEffectScope
 import io.plurex.sdk.execution.MarketSettingSpecs
+import io.plurex.sdk.execution.MarketStatus
 import io.plurex.sdk.execution.NotionalConstraints
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.SizeConstraints
 import io.plurex.sdk.execution.TriggerCondition
 import io.plurex.sdk.execution.TriggerReferencePrice
 import io.plurex.sdk.execution.TriggerReferencePricePolicy
+import io.plurex.sdk.provider.bybit.BYBIT_ID
 import io.plurex.sdk.provider.bybit.FakeBybitV5Client
 import io.plurex.sdk.provider.bybit.client.*
 import java.math.BigDecimal
@@ -218,7 +220,7 @@ internal class BybitMarketsTest {
   }
 
   @Test
-  fun `only what is trading is a market, and dated futures are not`() {
+  fun `every spot market and perpetual Bybit lists is a market on Bybit's venue, and dated futures are not`() {
     client.instruments =
         mapOf(
             BybitProductType.spot to
@@ -246,6 +248,30 @@ internal class BybitMarketsTest {
                         settleCoin = "BTC",
                         contractType = BybitContractType.InverseFutures)))
 
-    assertThat(load().map { it.symbol }).containsExactly("BTCUSDC", "BTCUSDT")
+    val markets = load()
+
+    assertThat(markets.map { it.symbol to it.status })
+        .containsExactly(
+            "BTCUSDC" to MarketStatus.Open,
+            "ETHUSDC" to MarketStatus.Other("not given"),
+            "SOLUSDC" to MarketStatus.Other("PreLaunch"),
+            "BTCUSDT" to MarketStatus.Open,
+            "ETHUSDT" to MarketStatus.Closed)
+    assertThat(markets.map { it.venueId }.distinct()).containsExactly(BYBIT_ID)
+  }
+
+  @Test
+  fun `the host takes orders on what is trading, and no other word of Bybit's is read as open`() {
+    assertThat(bybitHostStatus(BybitV5InstrumentStatus.Trading)).isEqualTo(MarketStatus.Open)
+    assertThat(bybitHostStatus(BybitV5InstrumentStatus.Delivering)).isEqualTo(MarketStatus.Closed)
+    assertThat(bybitHostStatus(BybitV5InstrumentStatus.Closed)).isEqualTo(MarketStatus.Closed)
+    assertThat(bybitHostStatus(BybitV5InstrumentStatus.PreLaunch))
+        .isEqualTo(MarketStatus.Other("PreLaunch"))
+    assertThat(bybitHostStatus(BybitV5InstrumentStatus.PendingOpen))
+        .isEqualTo(MarketStatus.Other("PendingOpen"))
+    assertThat(bybitHostStatus("Settling")).isEqualTo(MarketStatus.Other("Settling"))
+    assertThat(bybitHostStatus("trading")).isEqualTo(MarketStatus.Other("trading"))
+    assertThat(bybitHostStatus(" ")).isEqualTo(MarketStatus.Other("not given"))
+    assertThat(bybitHostStatus(null)).isEqualTo(MarketStatus.Other("not given"))
   }
 }

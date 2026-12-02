@@ -86,6 +86,10 @@ sealed interface HostKind {
  * An execution host as it describes itself. [providerId] is the provider whose credentials an
  * account on the host is called with: a credential names it, and so does a venue that takes the
  * same keys. A provider has at most one host.
+ *
+ * [venueIds] are the venues the host's markets trade on, each [Market.venueId] one of them: an
+ * exchange's own venue, a paper host's model's, a broker's several. A host has at least one, each
+ * named once.
  */
 data class Host(
     val id: String,
@@ -94,7 +98,14 @@ data class Host(
     val capabilities: HostCapabilities,
     val supportedInstrumentTypes: List<InstrumentType>,
     val supportedCredentialTypes: List<CredentialType>,
-)
+    val venueIds: List<String>,
+) {
+  init {
+    require(venueIds.isNotEmpty()) { "The host $id names no venue its markets trade on" }
+    require(venueIds.none { it.isBlank() }) { "The host $id names a venue with a blank ID" }
+    require(venueIds.toSet().size == venueIds.size) { "The host $id names a venue twice" }
+  }
+}
 
 /**
  * [credential] as the exchange's API key this host is called with. Throws with

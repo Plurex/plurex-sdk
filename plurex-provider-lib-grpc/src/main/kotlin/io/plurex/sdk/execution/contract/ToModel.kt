@@ -46,6 +46,7 @@ import io.plurex.sdk.execution.hosts.v1.MarketSettingEffectScope as MarketSettin
 import io.plurex.sdk.execution.hosts.v1.MarketSettingSpecs as MarketSettingSpecsP
 import io.plurex.sdk.execution.hosts.v1.MarketSizing as MarketSizingP
 import io.plurex.sdk.execution.hosts.v1.MarketState as MarketStateP
+import io.plurex.sdk.execution.hosts.v1.MarketStatus as MarketStatusP
 import io.plurex.sdk.execution.hosts.v1.NewOrder as NewOrderP
 import io.plurex.sdk.execution.hosts.v1.NotionalConstraints as NotionalConstraintsP
 import io.plurex.sdk.execution.hosts.v1.OptionRight as OptionRightP
@@ -270,6 +271,7 @@ fun HostP.toModel(): Host =
         capabilities = capabilities.toModel(),
         supportedInstrumentTypes = supportedInstrumentTypesList.map { it.toModel() },
         supportedCredentialTypes = supportedCredentialTypesList.map { it.toModel() },
+        venueIds = venueIdsList.toList(),
     )
 
 fun PriceConstraintsP.toModel(): PriceConstraints = PriceConstraints(increment.decimal())
@@ -394,6 +396,16 @@ fun MarketLeverageSettingP.toModel(): MarketLeverageSetting =
       null -> unset("MarketLeverageSetting.setting")
     }
 
+fun MarketStatusP.toModel(): MarketStatus =
+    when (statusCase) {
+      MarketStatusP.StatusCase.OPEN -> MarketStatus.Open
+      MarketStatusP.StatusCase.CLOSING_ONLY -> MarketStatus.ClosingOnly
+      MarketStatusP.StatusCase.CLOSED -> MarketStatus.Closed
+      MarketStatusP.StatusCase.OTHER -> MarketStatus.Other(other.nativeDescription)
+      MarketStatusP.StatusCase.STATUS_NOT_SET,
+      null -> unset("MarketStatus.status")
+    }
+
 fun MarketP.toModel(): Market =
     Market(
         instrument = instrument.toModel(),
@@ -401,6 +413,8 @@ fun MarketP.toModel(): Market =
         contractDetails = contractDetails.toModel(),
         orderTypes = orderTypes.toModel(),
         settingSpecs = settingSpecs.toModel(),
+        venueId = venueId,
+        status = status.toModel(),
     )
 
 fun ListMarketsRequestP.toModel(): MarketsQuery =

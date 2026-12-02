@@ -161,7 +161,34 @@ sealed interface MarketLeverageSetting {
   data class Unknown(val nativeDescription: String? = null) : MarketLeverageSetting
 }
 
-/** A market a host can trade, with its contract details, order rules and setting specs. */
+/**
+ * Whether a host takes orders on a market. A state the provider does not know is [Other], and is
+ * never to be read as open. Whether the market is trading on its venue is the venue's to say, in a
+ * [io.plurex.sdk.execution.venue.VenueMarketStatus].
+ */
+sealed interface MarketStatus {
+  /** The host takes orders. */
+  data object Open : MarketStatus
+
+  /** The host takes only an order that closes or reduces a position. */
+  data object ClosingOnly : MarketStatus
+
+  /** The host takes no order. */
+  data object Closed : MarketStatus
+
+  /** A state that is none of the others, in the host's own word. */
+  data class Other(val nativeDescription: String) : MarketStatus
+}
+
+/**
+ * A market a host lists, with its contract details, order rules and setting specs. It is listed
+ * whether or not the host takes orders on it now, which [status] says.
+ *
+ * [venueId] is the venue the market trades on, one of its host's [Host.venueIds]: that venue's
+ * market of the same instrument is where this market's data is read, and its book is the one an
+ * order here joins. It is stated, never inferred from a host and a venue having one name, and says
+ * nothing of what an account is marked at or pays in funding, which are the host's.
+ */
 data class Market(
     val instrument: Instrument,
     /** The host's own name for the market. */
@@ -169,7 +196,13 @@ data class Market(
     val contractDetails: ContractDetails,
     val orderTypes: OrderTypes,
     val settingSpecs: MarketSettingSpecs,
-)
+    val venueId: String,
+    val status: MarketStatus,
+) {
+  init {
+    require(venueId.isNotBlank()) { "The market $symbol names no venue it trades on" }
+  }
+}
 
 /** Which of a host's markets to list. Every part narrows; none set lists them all. */
 data class MarketsQuery(

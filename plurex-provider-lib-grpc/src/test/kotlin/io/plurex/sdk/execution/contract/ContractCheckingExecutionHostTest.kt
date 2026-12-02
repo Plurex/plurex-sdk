@@ -22,6 +22,7 @@ import io.plurex.sdk.execution.Host
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.LimitOrderTif
 import io.plurex.sdk.execution.Market
+import io.plurex.sdk.execution.MarketStatus
 import io.plurex.sdk.execution.NewOrder
 import io.plurex.sdk.execution.Order
 import io.plurex.sdk.execution.OrderChange
@@ -213,6 +214,11 @@ class ContractCheckingExecutionHostTest {
     assertThat(caught { testObj.getMarket(spot) })
         .isEqualTo(
             "GetMarket" to listOf("market.order_types.market: market_order.size_constraints"))
+
+    // A status that is none of the set, with no word of the host's for it.
+    scripted.market = spotMarket.copy(status = MarketStatus.Other(""))
+    assertThat(caught { testObj.getMarket(spot) })
+        .isEqualTo("GetMarket" to listOf("market.status.other.native_description: required"))
   }
 
   @Test

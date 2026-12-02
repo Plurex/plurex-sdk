@@ -25,9 +25,10 @@ internal sealed interface Funding {
 }
 
 /**
- * Picks the markets a run checks in: for each kind of instrument, one the account's balances can
- * trade in, preferring the most traded assets, and for a derivative one whose least order the
- * account's collateral funds, at a higher leverage where the market lets it be set.
+ * Picks the markets a run checks in: for each kind of instrument, one the host takes orders on now
+ * that the account's balances can trade in, preferring the most traded assets, and for a derivative
+ * one whose least order the account's collateral funds, at a higher leverage where the market lets
+ * it be set.
  */
 internal object MarketSelector {
   private val PREFERRED_BASES = setOf("BTC", "ETH", "SOL", "BNB", "XRP", "DOGE")
@@ -71,8 +72,14 @@ internal object MarketSelector {
     val funded = balances.values.any { it.signum() > 0 }
     val selected = mutableListOf<Market>()
     for (type in InstrumentType.entries.filter { it in config.instrumentTypes }) {
-      var candidates = all.filter { it.instrument.type == type }
-      if (candidates.isEmpty()) continue
+      val listed = all.filter { it.instrument.type == type }
+      if (listed.isEmpty()) continue
+      // Orders are placed only where the host says it takes them.
+      var candidates = listed.filter { it.status == MarketStatus.Open }
+      if (candidates.isEmpty()) {
+        notes += "$type: no market is checked, as the host takes orders on none of them now"
+        continue
+      }
       if (!funded) {
         notes += "$type: no market is checked, as the account has no balance available"
         continue
