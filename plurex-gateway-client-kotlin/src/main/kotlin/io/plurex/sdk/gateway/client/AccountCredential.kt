@@ -5,15 +5,20 @@ import io.plurex.sdk.execution.hosts.v1.CredentialKt
 import io.plurex.sdk.execution.hosts.v1.credential
 
 /**
- * What an account is called with: the host it is on, and the key and secret that host issued for
- * it. The caller keeps it. It never prints its secret.
+ * A key and its secret, and the provider they are held with: an exchange, or a paper host. An
+ * account is called with it, on the host that names that provider as the one whose credentials it
+ * takes, and so is a venue that names it. The caller keeps it. It never prints its secret.
  *
  * An exchange's key and a paper account's key are kinds of their own, so that one is never taken
  * for the other: [ApiKeyCredential] and [PaperApiKeyCredential].
  */
-sealed class AccountCredential(val hostId: String, val key: String, protected val secret: String) {
+sealed class AccountCredential(
+    val providerId: String,
+    val key: String,
+    protected val secret: String
+) {
   init {
-    require(hostId.isNotBlank()) { "A credential names its host" }
+    require(providerId.isNotBlank()) { "A credential names its provider" }
     require(key.isNotBlank()) { "An API key has a key" }
     require(secret.isNotBlank()) { "An API key has a secret" }
   }
@@ -22,9 +27,9 @@ sealed class AccountCredential(val hostId: String, val key: String, protected va
   internal abstract fun toProto(): Credential
 
   /** Everything that makes two credentials the same one, secret included. */
-  protected open fun parts(): List<Any?> = listOf(this::class, hostId, key, secret)
+  protected open fun parts(): List<Any?> = listOf(this::class, providerId, key, secret)
 
-  override fun toString(): String = "${this::class.simpleName}($hostId, $key, ***)"
+  override fun toString(): String = "${this::class.simpleName}($providerId, $key, ***)"
 
   override fun equals(other: Any?): Boolean = other is AccountCredential && other.parts() == parts()
 
@@ -36,11 +41,11 @@ sealed class AccountCredential(val hostId: String, val key: String, protected va
  * is for the exchanges that give a key one beside its secret.
  */
 class ApiKeyCredential(
-    hostId: String,
+    providerId: String,
     key: String,
     secret: String,
     private val passphrase: String? = null,
-) : AccountCredential(hostId, key, secret) {
+) : AccountCredential(providerId, key, secret) {
   init {
     require(passphrase == null || passphrase.isNotBlank()) { "A passphrase is absent or not blank" }
   }
@@ -48,7 +53,7 @@ class ApiKeyCredential(
   override fun toProto(): Credential {
     val from = this
     return credential {
-      hostId = from.hostId
+      providerId = from.providerId
       apiKey =
           CredentialKt.apiKey {
             key = from.key
@@ -62,8 +67,8 @@ class ApiKeyCredential(
 }
 
 /** A paper account's API key, as Plurex issued it, for a paper host. Its key starts `plxp_`. */
-class PaperApiKeyCredential(hostId: String, key: String, secret: String) :
-    AccountCredential(hostId, key, secret) {
+class PaperApiKeyCredential(providerId: String, key: String, secret: String) :
+    AccountCredential(providerId, key, secret) {
   init {
     require(key.startsWith(PREFIX)) { "A paper API key starts $PREFIX" }
   }
@@ -71,7 +76,7 @@ class PaperApiKeyCredential(hostId: String, key: String, secret: String) :
   override fun toProto(): Credential {
     val from = this
     return credential {
-      hostId = from.hostId
+      providerId = from.providerId
       paperApiKey =
           CredentialKt.paperApiKey {
             key = from.key

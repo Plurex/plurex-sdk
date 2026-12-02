@@ -17,14 +17,17 @@ operation for operation and model for model, so that what is learned on one hold
 Where it differs from the REST API, and why:
 
 - **An account is called with its own credential, which you keep.** There is no connection to Plurex that is
-  granted access to accounts. A `Credential` is the host the account is on and the key to it. It travels in the
-  call's metadata, serialized, under `plurex-credential-bin`, and never in a message. No request has a host ID
-  or an account ID, and a call goes to the host its credential names, by that alone.
-- **A paper key is a kind of its own.** A paper host has an ID of its own (`bybit-paper` beside `bybit`), and
-  takes a `PaperApiKey` where an exchange's host takes an `ApiKey`. Both are a key and a secret, an exchange's
-  with a passphrase where it has one, and a paper key starts `plxp_`. So a program moves from paper to live by
-  changing its credential, and an exchange's key is not sent to a paper host by mistake: a gateway refuses a
-  credential of a kind its host does not take, before it sends anything anywhere.
+  granted access to accounts. A `Credential` is a key and the provider it is held with. It travels in the
+  call's metadata, serialized, under `plurex-credential-bin`, and never in a message.
+- **A credential names its provider.** A provider is who a key is held with, and is an ID and nothing more:
+  `bybit` is one. A host says which provider's credentials its accounts are called with, in `Host.provider_id`,
+  and a provider has at most one host. So no request has a host ID or an account ID, and a call goes to the
+  host of its credential's provider, by that alone.
+- **A paper key is a kind of its own.** A paper host has an ID of its own (`bybit-paper` beside `bybit`), is a
+  provider of its own, and takes a `PaperApiKey` where an exchange's host takes an `ApiKey`. Both are a key and a
+  secret, an exchange's with a passphrase where it has one, and a paper key starts `plxp_`. So a program moves from
+  paper to live by changing its credential, and an exchange's key is not sent to a paper host by mistake: a gateway
+  refuses a credential of a kind its host does not take, before it sends anything anywhere.
 - **No account administration.** Connecting, creating, renaming and deleting accounts are not here. Funding
   a paper account is in a contract of its own, below. A host says which kinds of credential it takes.
 - **A stream is a server stream.** It has no `Ended` message: a stream that stops ends with a gRPC status. It
@@ -65,8 +68,9 @@ gateway serves it for the venues its provider plugins add, and no plugin adds on
   refused before anything is sent.
 - **A market has a status**, which is the venue's word on whether it is trading, and a perpetual has its funding
   terms, so that a rate can be compared with another venue's.
-- **A venue says whether it takes a credential**, whose it is, and whether one is required. It is the key held
-  with that provider, carried as an account call's is.
+- **A venue says whether it takes a credential**, of which provider, and whether one is required. It is the
+  `Credential` that names that provider, carried as an account call's is: a venue and a host that name one
+  provider take the same key.
 
 ## `plurex.paper.v1`
 

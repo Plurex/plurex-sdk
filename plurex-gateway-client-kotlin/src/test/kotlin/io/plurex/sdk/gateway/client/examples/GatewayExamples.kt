@@ -64,6 +64,7 @@ import io.plurex.sdk.execution.hosts.v1.submitOrderRequest
 import io.plurex.sdk.execution.hosts.v1.subscribeToOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.subscribeToTransactionsRequest
 import io.plurex.sdk.execution.hosts.v1.trigger
+import io.plurex.sdk.gateway.client.AccountCredential
 import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.ErrorCodes
 import io.plurex.sdk.gateway.client.GatewayClient
@@ -128,6 +129,13 @@ fun describe(host: Host): String {
       "closedGlobal=${can.listClosedOrders.global.supported} " +
       "stream=${can.supportsSubscribeToOrders} leverage=${can.supportsSetMarketLeverage}"
 }
+
+/**
+ * The key an account on [host] is called with: the one held with the provider the host names. A
+ * venue that names the same provider takes the same key.
+ */
+fun keyOf(host: Host, keys: Map<String, AccountCredential>): AccountCredential? =
+    keys[host.providerId]
 
 // ---------------------------------------------------------------------------------------------
 // 3. A host's markets, and the rules for an order in each

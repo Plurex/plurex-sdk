@@ -92,6 +92,7 @@ class ValrExecutionHost(
   override val host =
       Host(
           id = VALR_ID,
+          providerId = VALR_ID,
           kind = HostKind.Exchange,
           capabilities = CAPABILITIES,
           supportedInstrumentTypes = VALR_INSTRUMENT_TYPES,

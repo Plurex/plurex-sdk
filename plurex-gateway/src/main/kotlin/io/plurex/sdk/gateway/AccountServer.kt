@@ -99,7 +99,7 @@ internal object SentCredential : ServerInterceptor {
   }
 }
 
-/** A call that has been admitted: the host its credential names, and the credential. */
+/** A call that has been admitted: the host of its credential's provider, and the credential. */
 internal class Account(val host: ExecutionHost, val credential: Credential)
 
 /**
@@ -130,8 +130,8 @@ internal fun unreadableCredential() =
 
 /**
  * Admits the call by the credential it sent. A call with none, with one that cannot be read, or
- * with one of a kind its host does not take is refused with `INVALID_CREDENTIAL`, and one that
- * names a host this gateway does not offer with `NOT_FOUND`: no host is called. Nothing of the
+ * with one of a kind its host does not take is refused with `INVALID_CREDENTIAL`, and one of a
+ * provider that has no host on this gateway with `NOT_FOUND`: no host is called. Nothing of the
  * credential is in what a refusal says.
  */
 internal fun admit(hosts: GatewayHosts, rules: ContractRules): Account {
@@ -139,9 +139,10 @@ internal fun admit(hosts: GatewayHosts, rules: ContractRules): Account {
   if (sent == null) throw refusal(ErrorCodes.INVALID_CREDENTIAL, "The call carries no credential")
   val parsed = sentCredential(sent, rules)
   val host =
-      hosts[parsed.hostId]
+      hosts.ofProvider(parsed.providerId)
           ?: throw refusal(
-              ErrorCodes.NOT_FOUND, "The credential names a host this gateway does not offer")
+              ErrorCodes.NOT_FOUND,
+              "The credential names a provider that has no host on this gateway")
   val credential =
       try {
         parsed.toModel()
@@ -156,8 +157,9 @@ internal fun admit(hosts: GatewayHosts, rules: ContractRules): Account {
 }
 
 /**
- * `AccountService`: each call goes to the host its credential names, with that credential, and to
- * no other. The credential is held for the length of the call and kept nowhere.
+ * `AccountService`: each call goes to the host that takes the credentials of the provider its
+ * credential names, with that credential, and to no other. The credential is held for the length of
+ * the call and kept nowhere.
  */
 internal class AccountServer(
     private val hosts: GatewayHosts,

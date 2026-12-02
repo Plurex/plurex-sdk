@@ -125,6 +125,7 @@ class BybitExecutionHostTest {
     val newestFirst = CursorQueryCapability(true, CursorResultOrdering.REVERSE_CHRONOLOGICAL)
 
     assertThat(host.id).isEqualTo(BYBIT_ID)
+    assertThat(host.providerId).isEqualTo(BYBIT_ID)
     assertThat(host.kind).isEqualTo(HostKind.Exchange)
     assertThat(host.supportedCredentialTypes).containsExactly(CredentialType.API_KEY)
     assertThat(host.supportedInstrumentTypes)

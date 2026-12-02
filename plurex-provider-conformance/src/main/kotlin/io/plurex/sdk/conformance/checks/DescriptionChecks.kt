@@ -14,15 +14,16 @@ class HostDescriptionCheck : Check("The host's description is coherent", CheckSc
     ensure(context.credential.type in host.supportedCredentialTypes) {
       "The host does not take a ${context.credential.type}, the kind this run was given"
     }
-    ensure(context.credential.hostId == host.id) {
-      "The credential is for ${context.credential.hostId} and the host is ${host.id}"
+    ensure(host.providerId.isNotBlank()) { "The host names no provider" }
+    ensure(context.credential.providerId == host.providerId) {
+      "The credential is of ${context.credential.providerId} and the host takes one of ${host.providerId}"
     }
     ensure(host.supportedInstrumentTypes.toSet().size == host.supportedInstrumentTypes.size) {
       "The host lists a kind of instrument twice"
     }
     val types = host.capabilities.supportedTransactionTypes
     ensure(types.toSet().size == types.size) { "The host lists a type of transaction twice" }
-    return "${host.id} takes ${host.supportedCredentialTypes} and lists ${host.supportedInstrumentTypes}"
+    return "${host.id} takes ${host.supportedCredentialTypes} of ${host.providerId} and lists ${host.supportedInstrumentTypes}"
   }
 }
 

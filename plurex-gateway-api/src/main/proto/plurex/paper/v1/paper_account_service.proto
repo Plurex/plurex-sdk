@@ -15,7 +15,8 @@ option java_package = "io.plurex.sdk.paper.v1";
 //
 // Every call is made with the account's Credential, as a call of plurex.execution.hosts.v1.AccountService
 // is: in the call's metadata, serialized, under the key `plurex-credential-bin`, and never in a message. The
-// credential is a PaperApiKey, and no request here has a host ID or an account ID.
+// credential is a PaperApiKey of the paper host's provider, and no request here has a host ID or an account
+// ID.
 //
 // It is served for paper hosts alone. Whoever serves an exchange's host does not serve it for that host: a
 // call with an exchange's API key is refused with INVALID_CREDENTIAL.

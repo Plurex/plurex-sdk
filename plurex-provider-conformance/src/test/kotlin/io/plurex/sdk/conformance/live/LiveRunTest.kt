@@ -226,7 +226,7 @@ class LiveRunTest {
         env("BAD_KEY" to "other", "BAD_SECRET" to "hidden")
             .badCredential("fake", "BAD_KEY", "BAD_SECRET", "kkk", "sss", account)
 
-    assertThat(listOf(made.hostId, made.key, made.secret)).containsExactly("fake", "kkk", "sss")
+    assertThat(listOf(made.providerId, made.key, made.secret)).containsExactly("fake", "kkk", "sss")
     assertThat(made.passphrase).isNull()
     assertThat(listOf(overridden.key, overridden.secret)).containsExactly("other", "hidden")
   }

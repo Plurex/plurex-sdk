@@ -144,14 +144,14 @@ data class LiveRun(
  * may not be the key the run itself trades with, which would place the suite's orders for real.
  */
 fun Environment.badCredential(
-    hostId: String,
+    providerId: String,
     keyVariable: String,
     secretVariable: String,
     key: String,
     secret: String,
     account: Credential,
 ): Credential.ApiKey {
-  val bad = Credential.ApiKey(hostId, text(keyVariable) ?: key, text(secretVariable) ?: secret)
+  val bad = Credential.ApiKey(providerId, text(keyVariable) ?: key, text(secretVariable) ?: secret)
   require(bad.key != account.key) {
     "$keyVariable is the key of the account under test: it is to be a key no account holds"
   }

@@ -16,11 +16,11 @@ option java_package = "io.plurex.sdk.execution.hosts.v1";
 
 // Reading and trading one account on its host.
 //
-// Every call is made with a Credential, which names the account's host and holds the key to the account, and
-// with nothing else: no request here has a host ID or an account ID. The credential travels in the call's
-// metadata, serialized, under the key `plurex-credential-bin`, and never in a message. A paper account and a
-// live account are called in the same way, so a program moves from one to the other by changing its
-// credential.
+// Every call is made with a Credential, which names its provider and holds the key to the account, and with
+// nothing else: no request here has a host ID or an account ID. The call goes to the host that takes that
+// provider's credentials, and a provider has at most one. The credential travels in the call's metadata,
+// serialized, under the key `plurex-credential-bin`, and never in a message. A paper account and a live
+// account are called in the same way, so a program moves from one to the other by changing its credential.
 //
 // A command may change state; every other call never does and is safe to repeat. No request carries a field
 // for repeating a command safely.

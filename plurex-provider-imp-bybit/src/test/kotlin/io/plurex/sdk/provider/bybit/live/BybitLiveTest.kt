@@ -92,7 +92,7 @@ class BybitLiveTest {
   fun `the bad credential is formed as Bybit forms a key, and is no account's`() {
     val bad = env().bybitBadCredential(account)
 
-    assertThat(bad.hostId).isEqualTo(BYBIT_ID)
+    assertThat(bad.providerId).isEqualTo(BYBIT_ID)
     assertThat(bad.key.matches(Regex("[A-Za-z0-9]{18}"))).isEqualTo(true)
     assertThat(bad.secret.matches(Regex("[A-Za-z0-9]{36}"))).isEqualTo(true)
     assertThat(bad.passphrase).isNull()

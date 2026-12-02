@@ -123,29 +123,30 @@ class BadCredentialStreamCheck :
 
 /**
  * A credential the host cannot take is refused before anything is sent anywhere: one of a kind the
- * host does not take, and one made for another host.
+ * host does not take, and one of another provider.
  */
 class WrongCredentialCheck :
     Check("A credential the host does not take is refused", CheckScope.CREDENTIALS) {
   override suspend fun perform(context: CheckContext): String {
     val host = context.host
     val taken = host.host.supportedCredentialTypes
-    val elsewhere = "not-${host.host.id}"
+    val provider = host.host.providerId
+    val elsewhere = "not-$provider"
     val wrong = buildList {
       if (CredentialType.API_KEY !in taken)
-          add("An API key" to Credential.ApiKey(host.host.id, "conformance", "conformance"))
+          add("An API key" to Credential.ApiKey(provider, "conformance", "conformance"))
       if (CredentialType.PAPER_API_KEY !in taken)
           add(
               "A paper API key" to
                   Credential.PaperApiKey(
-                      host.host.id, "${Credential.PaperApiKey.PREFIX}conformance", "conformance"))
+                      provider, "${Credential.PaperApiKey.PREFIX}conformance", "conformance"))
       if (CredentialType.API_KEY in taken)
           add(
-              "An API key for $elsewhere" to
+              "An API key of $elsewhere" to
                   Credential.ApiKey(elsewhere, "conformance", "conformance"))
       else
           add(
-              "A paper API key for $elsewhere" to
+              "A paper API key of $elsewhere" to
                   Credential.PaperApiKey(
                       elsewhere, "${Credential.PaperApiKey.PREFIX}conformance", "conformance"))
     }
