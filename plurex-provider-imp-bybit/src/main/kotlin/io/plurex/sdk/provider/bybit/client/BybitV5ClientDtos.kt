@@ -105,14 +105,29 @@ data class BybitPriceFilter(
     @Serializable(with = BigDecimalSerializer::class) val tickSize: BigDecimal,
 )
 
-enum class BybitV5InstrumentStatus {
-  PreLaunch,
-  Trading,
-  Settling,
-  Delivering,
-  Closed
+/**
+ * The words Bybit documents for an instrument's status. An instrument's own
+ * [BybitInstrument.status] is kept as Bybit sent it, so that a word that is none of these is still
+ * read.
+ */
+object BybitV5InstrumentStatus {
+  /** A contract in its pre-market. */
+  const val PreLaunch = "PreLaunch"
+
+  /** A contract that has not opened for trading. */
+  const val PendingOpen = "PendingOpen"
+  const val Trading = "Trading"
+
+  /** A dated contract that has stopped trading and is being delivered. */
+  const val Delivering = "Delivering"
+  const val Closed = "Closed"
 }
 
+/**
+ * One entry of instruments-info. [deliveryTime] is when a dated contract is delivered and zero on a
+ * perpetual that is not being delisted. [fundingInterval] is in minutes, and it and the limits of
+ * the funding rate are zero on a contract that is not funded.
+ */
 @Serializable
 data class BybitInstrument(
     val symbol: String,
@@ -122,8 +137,14 @@ data class BybitInstrument(
     val priceFilter: BybitPriceFilter,
     val settleCoin: String? = null,
     val contractType: BybitContractType? = null,
-    val status: BybitV5InstrumentStatus? = null,
-    val leverageFilter: BybitV5LeverageFilter? = null
+    val status: String? = null,
+    val leverageFilter: BybitV5LeverageFilter? = null,
+    @Serializable(with = LongEmptyStringSerializer::class) val deliveryTime: Long? = null,
+    val fundingInterval: Int? = null,
+    @Serializable(with = BigDecimalEmptyStringSerializer::class)
+    val upperFundingRate: BigDecimal? = null,
+    @Serializable(with = BigDecimalEmptyStringSerializer::class)
+    val lowerFundingRate: BigDecimal? = null,
 )
 
 @Serializable

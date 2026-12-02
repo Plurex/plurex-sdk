@@ -188,7 +188,7 @@ class BybitExecutionHostTest {
 
   @Test
   fun `the provider offers the one host`() {
-    val hosts = runBlocking { BybitProvider(client).hosts() }
+    val hosts = runBlocking { BybitProvider(client, FakeBybitMarketData()).hosts() }
 
     assertThat(hosts.map { it.host.id }).containsExactly(BYBIT_ID)
     assertThat(hosts.single()).isInstanceOf(BybitExecutionHost::class)
