@@ -47,7 +47,7 @@ Provider plugins:
 ## What the gateway does and does not do
 
 - It places your orders with your own exchange keys, which pass through nobody else's server.
-- It carries no market data: a program that trades has its prices from somewhere already.
+- It passes an exchange's market data through to you over your own connection, and keeps and shares none of it.
 - It makes no decision about an order. You choose the execution host, the account and every parameter.
 - Nobody but you can reach it, configure it, update it or switch it off.
 - It keeps no state and sends no telemetry.
