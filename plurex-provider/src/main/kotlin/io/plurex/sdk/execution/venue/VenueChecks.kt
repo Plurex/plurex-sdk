@@ -18,8 +18,6 @@ import io.plurex.sdk.execution.name
  * where one is optional and none was sent. Throws with [ErrorCodes.INVALID_CREDENTIAL] when one is
  * required and none was sent, and when one was sent that is of another provider or of a kind the
  * venue does not take.
- *
- * A credential names its provider in [Credential.hostId].
  */
 fun Venue.requireCredential(credential: Credential?): Credential? {
   val takes = this.credential ?: return null
@@ -28,7 +26,8 @@ fun Venue.requireCredential(credential: Credential?): Credential? {
         invalidCredential("The venue $id requires a credential of ${takes.providerId}")
     return null
   }
-  if (credential.hostId != takes.providerId || credential.type !in takes.supportedCredentialTypes)
+  if (credential.providerId != takes.providerId ||
+      credential.type !in takes.supportedCredentialTypes)
       invalidCredential(
           "The venue $id takes a credential of ${takes.providerId}, of the kinds " +
               takes.supportedCredentialTypes.joinToString())

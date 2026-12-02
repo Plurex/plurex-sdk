@@ -112,7 +112,7 @@ class GatewayClientTest {
 
     assertThat(wallets.itemsList.map { it.asset }).containsExactly("USDT")
     val sent = credentials.getValue("ListWallets")!!
-    assertThat(sent.hostId).isEqualTo("bybit-paper")
+    assertThat(sent.providerId).isEqualTo("bybit-paper")
     assertThat(sent.hasApiKey()).isFalse()
     assertThat(sent.paperApiKey.key).isEqualTo("plxp_abc")
     assertThat(sent.paperApiKey.secret).isEqualTo("paper-secret")
@@ -151,10 +151,10 @@ class GatewayClientTest {
     val onLive = client.account(live)
 
     onLive.listWallets(listWalletsRequest {})
-    assertThat(credentials.getValue("ListWallets")!!.hostId).isEqualTo("bybit")
+    assertThat(credentials.getValue("ListWallets")!!.providerId).isEqualTo("bybit")
     assertThat(credentials.getValue("ListWallets")!!.apiKey.key).isEqualTo("live-public")
     onPaper.listWallets(listWalletsRequest {})
-    assertThat(credentials.getValue("ListWallets")!!.hostId).isEqualTo("bybit-paper")
+    assertThat(credentials.getValue("ListWallets")!!.providerId).isEqualTo("bybit-paper")
   }
 
   @Test
@@ -278,7 +278,7 @@ class GatewayClientTest {
   }
 
   @Test
-  fun `a credential names its host and has both halves of its key`() {
+  fun `a credential names its provider and has both halves of its key`() {
     assertThat(runCatching { ApiKeyCredential(" ", "public", "secret") }.isFailure).isTrue()
     assertThat(runCatching { ApiKeyCredential("bybit", "", "secret") }.isFailure).isTrue()
     assertThat(runCatching { ApiKeyCredential("bybit", "public", " ") }.isFailure).isTrue()

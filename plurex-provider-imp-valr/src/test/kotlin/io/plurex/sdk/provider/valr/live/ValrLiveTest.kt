@@ -67,7 +67,7 @@ class ValrLiveTest {
   fun `the bad credential is formed as VALR forms a key, and is no account's`() {
     val bad = env().valrBadCredential(account)
 
-    assertThat(bad.hostId).isEqualTo(VALR_ID)
+    assertThat(bad.providerId).isEqualTo(VALR_ID)
     assertThat(bad.key.matches(Regex("[0-9a-f]{64}"))).isEqualTo(true)
     assertThat(bad.secret.matches(Regex("[0-9a-f]{64}"))).isEqualTo(true)
     assertThat(bad.passphrase).isNull()

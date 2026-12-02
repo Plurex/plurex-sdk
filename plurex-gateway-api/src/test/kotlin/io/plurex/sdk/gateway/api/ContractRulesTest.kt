@@ -227,7 +227,7 @@ class ContractRulesTest {
   @Test
   fun `a paper key is not an exchange's key under another name`() {
     val exchangeKeyAsPaper = credential {
-      hostId = "bybit-paper"
+      providerId = "bybit-paper"
       paperApiKey =
           CredentialKt.paperApiKey {
             key = "XK3rfA9"
@@ -235,7 +235,7 @@ class ContractRulesTest {
           }
     }
     val paperKey = credential {
-      hostId = "bybit-paper"
+      providerId = "bybit-paper"
       paperApiKey =
           CredentialKt.paperApiKey {
             key = "plxp_XK3rfA9"
@@ -245,7 +245,7 @@ class ContractRulesTest {
 
     assertThat(broken(exchangeKeyAsPaper)).containsExactly("paper_api_key.key: string.prefix")
     assertThat(broken(paperKey)).isEmpty()
-    assertThat(broken(credential { hostId = "bybit" })).containsExactly("credential: required")
+    assertThat(broken(credential { providerId = "bybit" })).containsExactly("credential: required")
   }
 
   @Test

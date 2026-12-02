@@ -129,22 +129,32 @@ class OfferedHost(
     val plugin: String,
 )
 
-/** The hosts a gateway offers, by ID. They are gathered once, at start, and do not change. */
+/**
+ * The hosts a gateway offers, by ID and by the provider whose credentials each takes. They are
+ * gathered once, at start, and do not change.
+ */
 class GatewayHosts private constructor(private val byId: Map<String, OfferedHost>) {
   /** Every host, in the order of their IDs. */
   val all: List<OfferedHost> = byId.values.toList()
 
+  private val byProvider: Map<String, OfferedHost> = all.associateBy { it.described.providerId }
+
   operator fun get(hostId: String): OfferedHost? = byId[hostId]
+
+  /** The one host that takes the credentials of [providerId], which an account call goes to. */
+  fun ofProvider(providerId: String): OfferedHost? = byProvider[providerId]
 
   companion object {
     /**
      * Asks every source of every plugin for its hosts. A plugin that fails to list them, a host
-     * whose description the contract cannot carry, and two hosts with one ID each stop the gateway,
-     * named.
+     * whose description the contract cannot carry, two hosts with one ID, and two hosts that take
+     * one provider's credentials each stop the gateway, named: a call on an account is routed by
+     * its credential's provider alone.
      */
     suspend fun gather(plugins: List<Plugin>): GatewayHosts {
       val rules = ContractRules()
       val byId = sortedMapOf<String, OfferedHost>()
+      val byProvider = mutableMapOf<String, OfferedHost>()
       for (plugin in plugins) {
         for (source in plugin.sources) {
           val offered =
@@ -172,6 +182,12 @@ class GatewayHosts private constructor(private val byId: Map<String, OfferedHost
                 throw GatewayStartException(
                     "Two hosts have the ID ${host.described.id}: one from ${other.plugin}, " +
                         "one from ${plugin.name}")
+            val sharing = byProvider.put(host.described.providerId, host)
+            if (sharing != null)
+                throw GatewayStartException(
+                    "Two hosts take the credentials of the provider " +
+                        "${host.described.providerId}: ${sharing.described.id} from " +
+                        "${sharing.plugin}, and ${host.described.id} from ${plugin.name}")
           }
         }
       }

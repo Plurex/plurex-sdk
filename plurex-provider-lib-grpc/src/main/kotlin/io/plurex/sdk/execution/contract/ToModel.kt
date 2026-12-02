@@ -173,13 +173,13 @@ fun CredentialP.toModel(): Credential =
     when (credentialCase) {
       CredentialP.CredentialCase.API_KEY ->
           Credential.ApiKey(
-              hostId,
+              providerId,
               apiKey.key,
               apiKey.secret,
               apiKey.passphrase.takeIf { apiKey.hasPassphrase() },
           )
       CredentialP.CredentialCase.PAPER_API_KEY ->
-          Credential.PaperApiKey(hostId, paperApiKey.key, paperApiKey.secret)
+          Credential.PaperApiKey(providerId, paperApiKey.key, paperApiKey.secret)
       CredentialP.CredentialCase.CREDENTIAL_NOT_SET,
       null -> unset("Credential.credential")
     }
@@ -259,6 +259,7 @@ fun HostCapabilitiesP.toModel(): HostCapabilities =
 fun HostP.toModel(): Host =
     Host(
         id = id,
+        providerId = providerId,
         kind =
             when (kindCase) {
               HostP.KindCase.EXCHANGE -> HostKind.Exchange

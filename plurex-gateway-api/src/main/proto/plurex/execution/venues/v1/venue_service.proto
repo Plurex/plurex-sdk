@@ -18,8 +18,9 @@ option java_package = "io.plurex.sdk.execution.venues.v1";
 // Nothing here is kept by the gateway. A read is a request to the venue, converted. A stream is one
 // connection to the venue, converted, which is opened when the stream is and closed with it.
 //
-// Every request names its venue. A venue says whether it takes a credential and whether it requires one; see
-// VenueCredential. A call that breaks that is refused with INVALID_CREDENTIAL before anything is sent.
+// Every request names its venue. A venue says whether it takes a credential, of which provider, and whether
+// it requires one; see VenueCredential. A call that breaks that is refused with INVALID_CREDENTIAL before
+// anything is sent.
 //
 // A venue and each of its markets say what they support. A call a market does not support is refused with
 // NOT_SUPPORTED before anything is sent.

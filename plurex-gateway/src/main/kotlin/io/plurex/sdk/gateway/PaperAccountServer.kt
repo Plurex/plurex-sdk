@@ -21,10 +21,10 @@ import io.plurex.sdk.paper.v1.WithdrawResponse
 import kotlin.coroutines.CoroutineContext
 
 /**
- * `PaperAccountService`: each call goes to the paper host its credential names, with that
+ * `PaperAccountService`: each call goes to the paper host of its credential's provider, with that
  * credential, as a call of `AccountService` does. It is served for the hosts that are a
- * [PaperAccountHost] and for no other: a call with an exchange's API key, or one that names a host
- * that has nothing of a paper account, is refused with `INVALID_CREDENTIAL` and no host is called.
+ * [PaperAccountHost] and for no other: a call with an exchange's API key, or one whose provider's
+ * host has nothing of a paper account, is refused with `INVALID_CREDENTIAL` and no host is called.
  */
 internal class PaperAccountServer(
     private val hosts: GatewayHosts,
@@ -33,7 +33,9 @@ internal class PaperAccountServer(
     context: CoroutineContext,
 ) : PaperAccountServiceCoroutineImplBase(context) {
 
-  /** A call that has been admitted: the paper host its credential names, and the credential. */
+  /**
+   * A call that has been admitted: the paper host of its credential's provider, and the credential.
+   */
   private class PaperAccount(val host: PaperAccountHost, val credential: Credential)
 
   private inline fun <R : Message> onAccount(

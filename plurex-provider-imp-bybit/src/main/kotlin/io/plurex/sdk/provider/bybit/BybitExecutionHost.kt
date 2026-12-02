@@ -95,6 +95,7 @@ class BybitExecutionHost(
   override val host =
       Host(
           id = BYBIT_ID,
+          providerId = BYBIT_ID,
           kind = HostKind.Exchange,
           capabilities = CAPABILITIES,
           supportedInstrumentTypes =

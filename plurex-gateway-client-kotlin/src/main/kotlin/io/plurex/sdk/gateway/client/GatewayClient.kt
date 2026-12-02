@@ -43,8 +43,8 @@ class GatewayClient(channel: Channel) {
       VenueServiceCoroutineStub(checked).withInterceptors(carrying(credential))
 
   /**
-   * The account [credential] is the key to, on the host it names. Every call on what this returns
-   * carries the credential in its metadata, and in no message.
+   * The account [credential] is the key to, on the host of the provider it names. Every call on
+   * what this returns carries the credential in its metadata, and in no message.
    */
   fun account(credential: AccountCredential): AccountServiceCoroutineStub =
       AccountServiceCoroutineStub(checked).withInterceptors(carrying(credential))

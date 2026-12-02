@@ -157,7 +157,7 @@ class GatewayTest {
             "a paper key that does not start as one" to
                 gateway.sending(
                     CredentialP.newBuilder()
-                        .setHostId("exchange-paper")
+                        .setProviderId("exchange-paper")
                         .setPaperApiKey(
                             CredentialP.PaperApiKey.newBuilder().setKey("key").setSecret(SECRET))
                         .build()
@@ -179,7 +179,7 @@ class GatewayTest {
   }
 
   @Test
-  fun `a credential for a host the gateway does not offer is not found and reaches no host`() {
+  fun `a credential of a provider that has no host on the gateway is not found and reaches no host`() {
     val elsewhere = gateway.account(Credential.ApiKey("elsewhere", "live-key", SECRET))
 
     for ((what, call) in calls(elsewhere)) {
@@ -219,7 +219,7 @@ class GatewayTest {
   }
 
   @Test
-  fun `a call goes to the host its credential names, with that credential, and to no other`() {
+  fun `a call goes to the host of its credential's provider, with that credential, and to no other`() {
     runBlocking {
       gateway.account(live).listWallets(listWalletsRequest {})
       assertThat(exchange.reached).containsExactly(live)
@@ -229,6 +229,30 @@ class GatewayTest {
       gateway.account(simulated).submitOrder(restingBid)
       assertThat(paper.reached).containsExactly(simulated, simulated)
       assertThat(exchange.reached).containsExactly(live)
+    }
+  }
+
+  @Test
+  fun `a call is routed by the provider a host declares, and not by the host's ID`() {
+    val host = ScriptedHost("an-exchange", provider = "a-provider")
+    val other = ScriptedHost("another-exchange")
+    val ofProvider = Credential.ApiKey("a-provider", "live-key", SECRET)
+    InProcessGateway(host, other).use { gateway ->
+      runBlocking {
+        val listed = gateway.hosts.listHosts(listHostsRequest {}).itemsList
+        assertThat(listed.map { it.id to it.providerId })
+            .containsExactly(
+                "an-exchange" to "a-provider", "another-exchange" to "another-exchange")
+
+        gateway.account(ofProvider).listWallets(listWalletsRequest {})
+        assertThat(host.reached).containsExactly(ofProvider)
+
+        val namingTheHost = gateway.account(Credential.ApiKey("an-exchange", "live-key", SECRET))
+        assertThat(refusalOf { namingTheHost.listWallets(listWalletsRequest {}) })
+            .isEqualTo(Refusal(Status.Code.NOT_FOUND, ErrorCodes.NOT_FOUND))
+      }
+      assertThat(host.reached).containsExactly(ofProvider)
+      assertThat(other.reached).isEmpty()
     }
   }
 

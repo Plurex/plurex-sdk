@@ -104,7 +104,7 @@ message HostCapabilities {
 
 // Something accounts trade on: an exchange, or a paper simulation of one.
 message Host {
-  // What a credential names the host by, and ListMarkets.
+  // What ListMarkets and GetMarket name the host by.
   string id = 1 [(buf.validate.field).required = true];
 
   oneof kind {
@@ -126,6 +126,10 @@ message Host {
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
   ];
+  // The provider whose credentials an account on the host is called with: a call on an account goes to the
+  // host that names its credential's provider here. No two hosts of a gateway name the same one. A venue that
+  // takes the same keys names it too.
+  string provider_id = 7 [(buf.validate.field).required = true];
 
   // An exchange, where orders trade for real.
   message Exchange {}

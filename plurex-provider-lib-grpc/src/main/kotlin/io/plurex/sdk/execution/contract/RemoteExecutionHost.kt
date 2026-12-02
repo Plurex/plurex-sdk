@@ -41,9 +41,9 @@ val CREDENTIAL_METADATA: Metadata.Key<ByteArray> =
  * the same name on [channel], which the caller owns and closes. [host] is the host this stands for,
  * as whoever serves it describes it.
  *
- * The credential of a call travels in its metadata and in no message. One that names another host,
- * or is of a kind [host] does not take, is refused here with [ErrorCodes.INVALID_CREDENTIAL] and
- * sent nowhere. A call that fails throws [ExecutionHostException] with the error its status
+ * The credential of a call travels in its metadata and in no message. One of another provider than
+ * [host]'s, or of a kind [host] does not take, is refused here with [ErrorCodes.INVALID_CREDENTIAL]
+ * and sent nowhere. A call that fails throws [ExecutionHostException] with the error its status
  * carried.
  */
 class RemoteExecutionHost(channel: Channel, override val host: Host) : ExecutionHost {
@@ -248,16 +248,16 @@ class RemoteExecutionHost(channel: Channel, override val host: Host) : Execution
 }
 
 /**
- * What puts [credential] in the metadata of each call on a stub. One that names another host than
- * this, or is of a kind this does not take, throws with [ErrorCodes.INVALID_CREDENTIAL] here, and
- * is sent nowhere.
+ * What puts [credential] in the metadata of each call on a stub. One of another provider than this
+ * host's, or of a kind this does not take, throws with [ErrorCodes.INVALID_CREDENTIAL] here, and is
+ * sent nowhere.
  */
 internal fun Host.carrying(credential: Credential): ClientInterceptor {
-  if (credential.hostId != id || credential.type !in supportedCredentialTypes)
+  if (credential.providerId != providerId || credential.type !in supportedCredentialTypes)
       throw ExecutionHostException(
           ExecutionError(
               ErrorCodes.INVALID_CREDENTIAL,
-              "The host $id takes a credential issued for $id, of a kind among " +
+              "The host $id takes a credential of $providerId, of a kind among " +
                   "$supportedCredentialTypes"))
   val headers = Metadata()
   headers.put(CREDENTIAL_METADATA, credential.toContract().toByteArray())
