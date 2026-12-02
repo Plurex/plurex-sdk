@@ -57,7 +57,8 @@ Still to come: what only a gateway has, such as its providers.
 ## `plurex.execution.venues.v1`
 
 Market data from execution venues: the places markets trade and prices form. It is a contract in draft. The
-gateway serves it for the venues its provider plugins add, and no plugin adds one yet.
+gateway serves it for the venues its provider plugins add: Bybit's and VALR's plugins each add their
+exchange's.
 
 | Service | Is | Credential |
 |---|---|---|
