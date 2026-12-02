@@ -398,7 +398,7 @@ class GatewayTest {
             .declaredFields
             .filter { it.type == String::class.java }
             .map { it.get(null) as String }
-    assertThat(codes.size).isEqualTo(19)
+    assertThat(codes.size).isEqualTo(21)
     for (code in codes + "ADDED_LATER") {
       val error =
           ExecutionError(

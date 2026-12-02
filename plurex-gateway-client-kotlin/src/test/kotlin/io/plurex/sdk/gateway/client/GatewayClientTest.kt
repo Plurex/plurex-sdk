@@ -66,6 +66,7 @@ class GatewayClientTest {
             .directExecutor()
             .addService(Accounts(submitted))
             .addService(Hosts())
+            .addService(Venues())
             .addService(
                 object :
                     io.plurex.sdk.paper.v1.PaperAccountServiceGrpcKt.PaperAccountServiceCoroutineImplBase() {
@@ -167,6 +168,45 @@ class GatewayClientTest {
   }
 
   @Test
+  fun `a request that needs no credential is held to the rules too`() = runBlocking {
+    val refused =
+        runCatching {
+              client.hosts.listMarkets(io.plurex.sdk.execution.hosts.v1.listMarketsRequest {})
+            }
+            .exceptionOrNull() as StatusException
+
+    assertThat(refused.status.code).isEqualTo(Status.Code.INVALID_ARGUMENT)
+    assertThat(refused.errorDetail!!.issuesList.map { it.path }).containsExactly("host_id")
+  }
+
+  @Test
+  fun `a venue is called without a credential, or with the one it takes`() = runBlocking {
+    client.venues.listVenues(io.plurex.sdk.execution.venues.v1.listVenuesRequest {})
+    assertThat(credentials.getValue("ListVenues")).isNull()
+
+    client.venues(live).listVenues(io.plurex.sdk.execution.venues.v1.listVenuesRequest {})
+    assertThat(credentials.getValue("ListVenues")!!.apiKey.key).isEqualTo("live-public")
+  }
+
+  @Test
+  fun `a stream that names no market is refused here and the gateway is not asked`() = runBlocking {
+    val refused =
+        runCatching {
+              client.venues
+                  .subscribeToPrices(
+                      io.plurex.sdk.execution.venues.v1.subscribeToPricesRequest {
+                        venueId = "bybit"
+                        kind = io.plurex.sdk.execution.venues.v1.PriceKind.PRICE_KIND_MARK
+                      })
+                  .collect {}
+            }
+            .exceptionOrNull() as StatusException
+
+    assertThat(refused.status.code).isEqualTo(Status.Code.INVALID_ARGUMENT)
+    assertThat(refused.errorDetail!!.issuesList.map { it.path }).containsExactly("instruments")
+  }
+
+  @Test
   fun `a request that breaks the contract's rules is refused here and the gateway is not asked`() =
       runBlocking {
         val account = client.account(live)
@@ -259,6 +299,19 @@ class GatewayClientTest {
             available = "100"
           }
         }
+  }
+
+  private class Venues :
+      io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutineImplBase() {
+    override suspend fun listVenues(
+        request: io.plurex.sdk.execution.venues.v1.ListVenuesRequest
+    ): io.plurex.sdk.execution.venues.v1.ListVenuesResponse =
+        io.plurex.sdk.execution.venues.v1.listVenuesResponse {}
+
+    override fun subscribeToPrices(
+        request: io.plurex.sdk.execution.venues.v1.SubscribeToPricesRequest
+    ): kotlinx.coroutines.flow.Flow<io.plurex.sdk.execution.venues.v1.SubscribeToPricesResponse> =
+        kotlinx.coroutines.flow.emptyFlow()
   }
 
   private class Hosts : HostServiceCoroutineImplBase() {

@@ -36,7 +36,7 @@ class GrpcErrorsTest {
   @Test
   fun `the contract lists the codes the model has`() {
     assertThat(listed.keys).containsExactlyInAnyOrder(*codes.toTypedArray())
-    assertThat(listed.size).isEqualTo(19)
+    assertThat(listed.size).isEqualTo(21)
   }
 
   @Test

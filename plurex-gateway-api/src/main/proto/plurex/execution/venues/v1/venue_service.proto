@@ -1,0 +1,447 @@
+syntax = "proto3";
+
+package plurex.execution.venues.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "plurex/execution/hosts/v1/common.proto";
+import "plurex/execution/venues/v1/data.proto";
+import "plurex/execution/venues/v1/markets.proto";
+import "plurex/execution/venues/v1/venues.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.sdk.execution.venues.v1";
+
+// The venues a gateway reads, the markets of each, and what each venue reports of them: books, trades,
+// prices, statistics, funding, open interest and candles.
+//
+// Nothing here is kept by the gateway. A read is a request to the venue, converted. A stream is one
+// connection to the venue, converted, which is opened when the stream is and closed with it.
+//
+// Every request names its venue. A venue says whether it takes a credential and whether it requires one; see
+// VenueCredential. A call that breaks that is refused with INVALID_CREDENTIAL before anything is sent.
+//
+// A venue and each of its markets say what they support. A call a market does not support is refused with
+// NOT_SUPPORTED before anything is sent.
+//
+// A listing is paged: follow next_cursor until it is absent. An empty page with a cursor is not the end, and
+// the pages are live reads, not one snapshot.
+//
+// A stream:
+//
+//   - Names its markets when it is opened: at least one, each once, all of one of the venue's stream groups,
+//     and no more than that group's most where it has one. Nothing is added or removed afterwards: other
+//     markets are another stream. A request that breaks this is refused whole, each fault named, before
+//     anything is sent.
+//   - Sends a reset or an update, each of one market, which it names. A reset comes first for each market and
+//     is that market's whole state. An update is each change after it. A reset can come again at any time,
+//     and replaces what was held for that market. So a program applies the two and never reads beside them.
+//   - Is the same on every venue, whatever the venue sends: the gateway converts it.
+//   - Sends nothing while nothing changes. An open stream is a live one: the gateway watches the venue's
+//     connection and ends the stream when it stops answering.
+//   - Ends with a gRPC status that carries an ErrorDetail, and does not connect again: open another, which
+//     starts with a reset. It ends with SLOW_CONSUMER when the program has fallen too far behind, so nothing
+//     is ever dropped silently, and with VENUE_CLOSED_STREAM when the venue closed the connection on purpose.
+//     A venue that refuses one market of a stream ends the stream, naming the market.
+service VenueService {
+  // Lists the venues and what each supports.
+  rpc ListVenues(ListVenuesRequest) returns (ListVenuesResponse);
+  // Lists the markets of a venue, with what the venue reports of each.
+  rpc ListMarkets(ListMarketsRequest) returns (ListMarketsResponse);
+  // Reads one market of a venue. Fails with NOT_FOUND where the venue has no such market.
+  rpc GetMarket(GetMarketRequest) returns (GetMarketResponse);
+
+  // Reads a market's book by price level.
+  rpc GetOrderBookL2(GetOrderBookL2Request) returns (GetOrderBookL2Response);
+  // Reads a market's best bid and ask.
+  rpc GetOrderBookL1(GetOrderBookL1Request) returns (GetOrderBookL1Response);
+  // Reads a market's most recent trades, as many as the venue gives in one answer.
+  rpc GetRecentTrades(GetRecentTradesRequest) returns (GetRecentTradesResponse);
+  // Reads one kind of a market's price.
+  rpc GetPrice(GetPriceRequest) returns (GetPriceResponse);
+  // Reads a market's statistics over the venue's window.
+  rpc GetMarketStatistics(GetMarketStatisticsRequest) returns (GetMarketStatisticsResponse);
+  // Reads the funding rate a venue indicates for a perpetual's next funding.
+  rpc GetIndicativeFunding(GetIndicativeFundingRequest) returns (GetIndicativeFundingResponse);
+  // Reads a market's open interest.
+  rpc GetOpenInterest(GetOpenInterestRequest) returns (GetOpenInterestResponse);
+  // Lists a market's candles of one price kind and one interval. The candle now forming is not listed.
+  rpc ListCandles(ListCandlesRequest) returns (ListCandlesResponse);
+  // Lists the funding rates a venue finalized for a perpetual.
+  rpc ListFundingPeriods(ListFundingPeriodsRequest) returns (ListFundingPeriodsResponse);
+
+  // Follows markets' books: a reset with the whole book, then an update with the levels that changed.
+  rpc SubscribeToOrderBookL2s(SubscribeToOrderBookL2sRequest) returns (stream SubscribeToOrderBookL2sResponse);
+  // Follows markets' best bid and ask: whole in the reset and in each update.
+  rpc SubscribeToOrderBookL1s(SubscribeToOrderBookL1sRequest) returns (stream SubscribeToOrderBookL1sResponse);
+  // Follows markets' trades: a reset with the recent trades, which can be none, then an update with each new
+  // one. Nothing is promised of the join between the two: a trade can be in both or in neither, and where a
+  // trade has an ID a program can tell.
+  rpc SubscribeToTrades(SubscribeToTradesRequest) returns (stream SubscribeToTradesResponse);
+  // Follows one kind of markets' prices: whole in the reset and in each update.
+  rpc SubscribeToPrices(SubscribeToPricesRequest) returns (stream SubscribeToPricesResponse);
+  // Follows markets' statistics: whole in the reset and in each update.
+  rpc SubscribeToMarketStatistics(SubscribeToMarketStatisticsRequest) returns (stream SubscribeToMarketStatisticsResponse);
+  // Follows the funding rate indicated for perpetuals: whole in the reset and in each update.
+  rpc SubscribeToIndicativeFundings(SubscribeToIndicativeFundingsRequest) returns (stream SubscribeToIndicativeFundingsResponse);
+  // Follows markets' open interest: whole in the reset and in each update.
+  rpc SubscribeToOpenInterests(SubscribeToOpenInterestsRequest) returns (stream SubscribeToOpenInterestsResponse);
+  // Follows markets' candles of one price kind and one interval: a reset with the recent candles, ending with
+  // the one now forming, then an update each time that one changes or the next begins.
+  rpc SubscribeToCandles(SubscribeToCandlesRequest) returns (stream SubscribeToCandlesResponse);
+}
+
+message ListVenuesRequest {
+  // next_cursor of the previous page; absent for the first page.
+  optional string cursor = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListVenuesResponse {
+  repeated Venue items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListMarketsRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  // The exact base asset; absent matches any.
+  optional string base = 2 [
+    (buf.validate.field).string.pattern = "^[A-Z0-9.]{1,32}$",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // The exact quote asset; absent matches any.
+  optional string quote = 3 [
+    (buf.validate.field).string.pattern = "^[A-Z0-9.]{1,32}$",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Matches any listed type; empty matches every type.
+  repeated plurex.execution.hosts.v1.InstrumentType types = 4 [
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+  // A fuzzy match on the canonical symbol, whatever its case.
+  optional string search = 5 [(buf.validate.field).string.min_len = 1];
+  // next_cursor of the previous page, valid only with the same request; absent for the first page.
+  optional string cursor = 6 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListMarketsResponse {
+  repeated Market items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message GetMarketRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+}
+
+message GetMarketResponse {
+  Market market = 1 [(buf.validate.field).required = true];
+}
+
+message GetOrderBookL2Request {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+}
+
+message GetOrderBookL2Response {
+  OrderBookL2 order_book = 1 [(buf.validate.field).required = true];
+}
+
+message GetOrderBookL1Request {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+}
+
+message GetOrderBookL1Response {
+  OrderBookL1 order_book = 1 [(buf.validate.field).required = true];
+}
+
+message GetRecentTradesRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+}
+
+message GetRecentTradesResponse {
+  Trades trades = 1 [(buf.validate.field).required = true];
+  // When the gateway had the answer.
+  google.protobuf.Timestamp received_at = 2 [(buf.validate.field).required = true];
+}
+
+message GetPriceRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+  PriceKind kind = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+}
+
+message GetPriceResponse {
+  Price price = 1 [(buf.validate.field).required = true];
+}
+
+message GetMarketStatisticsRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+}
+
+message GetMarketStatisticsResponse {
+  MarketStatistics statistics = 1 [(buf.validate.field).required = true];
+}
+
+message GetIndicativeFundingRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+}
+
+message GetIndicativeFundingResponse {
+  IndicativeFunding funding = 1 [(buf.validate.field).required = true];
+}
+
+message GetOpenInterestRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+}
+
+message GetOpenInterestResponse {
+  OpenInterest open_interest = 1 [(buf.validate.field).required = true];
+}
+
+message ListCandlesRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  PriceKind price_kind = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+  CandleInterval interval = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+
+  oneof query {
+    option (buf.validate.oneof).required = true;
+
+    ByInstrument by_instrument = 4;
+    ByInstrumentBefore by_instrument_before = 5;
+  }
+
+  // next_cursor of the previous page, valid only with the same request; absent for the first page.
+  optional string cursor = 6 [(buf.validate.field).string.min_len = 1];
+
+  // The newest candles of one market.
+  message ByInstrument {
+    plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  }
+
+  // The candles of one market that end at or before a time.
+  message ByInstrumentBefore {
+    plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+    google.protobuf.Timestamp before = 2 [(buf.validate.field).required = true];
+  }
+}
+
+message ListCandlesResponse {
+  // In the order the market declares for the variant asked.
+  repeated Candle items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListFundingPeriodsRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+
+  oneof query {
+    option (buf.validate.oneof).required = true;
+
+    ByInstrument by_instrument = 2;
+  }
+
+  // next_cursor of the previous page, valid only with the same request; absent for the first page.
+  optional string cursor = 3 [(buf.validate.field).string.min_len = 1];
+
+  // The funding periods of one perpetual.
+  message ByInstrument {
+    plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  }
+}
+
+message ListFundingPeriodsResponse {
+  // In the order the market declares.
+  repeated FundingPeriod items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message SubscribeToOrderBookL2sRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  // The markets of the stream, each once and all of one stream group.
+  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+}
+
+message SubscribeToOrderBookL2sResponse {
+  // The market this message is of.
+  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+
+  oneof message {
+    option (buf.validate.oneof).required = true;
+
+    // The whole book.
+    OrderBookL2 reset = 2;
+    // The levels that changed, each with its new total size; zero removes the level.
+    OrderBookL2 update = 3;
+  }
+}
+
+message SubscribeToOrderBookL1sRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  // The markets of the stream, each once and all of one stream group.
+  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+}
+
+message SubscribeToOrderBookL1sResponse {
+  // The market this message is of.
+  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+
+  oneof message {
+    option (buf.validate.oneof).required = true;
+
+    // The best bid and ask.
+    OrderBookL1 reset = 2;
+    // The new best bid and ask.
+    OrderBookL1 update = 3;
+  }
+}
+
+message SubscribeToTradesRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  // The markets of the stream, each once and all of one stream group.
+  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+}
+
+message SubscribeToTradesResponse {
+  // The market this message is of.
+  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+
+  oneof message {
+    option (buf.validate.oneof).required = true;
+
+    // The recent trades; can be none.
+    Trades reset = 2;
+    // New trades.
+    Trades update = 3;
+  }
+}
+
+message SubscribeToPricesRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  // The markets of the stream, each once and all of one stream group.
+  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+  PriceKind kind = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+}
+
+message SubscribeToPricesResponse {
+  // The market this message is of.
+  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+
+  oneof message {
+    option (buf.validate.oneof).required = true;
+
+    // The current price.
+    Price reset = 2;
+    // The new price.
+    Price update = 3;
+  }
+}
+
+message SubscribeToMarketStatisticsRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  // The markets of the stream, each once and all of one stream group.
+  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+}
+
+message SubscribeToMarketStatisticsResponse {
+  // The market this message is of.
+  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+
+  oneof message {
+    option (buf.validate.oneof).required = true;
+
+    // The current statistics.
+    MarketStatistics reset = 2;
+    // The new statistics, whole.
+    MarketStatistics update = 3;
+  }
+}
+
+message SubscribeToIndicativeFundingsRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  // The markets of the stream, each once and all of one stream group.
+  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+}
+
+message SubscribeToIndicativeFundingsResponse {
+  // The market this message is of.
+  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+
+  oneof message {
+    option (buf.validate.oneof).required = true;
+
+    // The current indication.
+    IndicativeFunding reset = 2;
+    // The new indication, whole.
+    IndicativeFunding update = 3;
+  }
+}
+
+message SubscribeToOpenInterestsRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  // The markets of the stream, each once and all of one stream group.
+  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+}
+
+message SubscribeToOpenInterestsResponse {
+  // The market this message is of.
+  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+
+  oneof message {
+    option (buf.validate.oneof).required = true;
+
+    // The current open interest.
+    OpenInterest reset = 2;
+    // The new open interest.
+    OpenInterest update = 3;
+  }
+}
+
+message SubscribeToCandlesRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  // The markets of the stream, each once and all of one stream group.
+  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+  PriceKind price_kind = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+  CandleInterval interval = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+}
+
+message SubscribeToCandlesResponse {
+  // The market this message is of.
+  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+
+  oneof message {
+    option (buf.validate.oneof).required = true;
+
+    // The recent candles, ending with the one now forming.
+    Candles reset = 2;
+    // The candle now forming, changed; or the next one, which completes the one before.
+    Candles update = 3;
+  }
+}

@@ -35,7 +35,11 @@ option java_package = "io.plurex.sdk.execution.hosts.v1";
 //   CANCEL_ALL_FAILED          ABORTED              At least one cancel failed: reconcile with ListOpenOrders.
 //   RATE_LIMITED               RESOURCE_EXHAUSTED   The host rate limited the request, or will open no more
 //                                                   streams.
+//   SLOW_CONSUMER              RESOURCE_EXHAUSTED   A venue's stream ended because its reader fell too far
+//                                                   behind. Nothing was dropped before it ended.
 //   UNAVAILABLE                UNAVAILABLE          The gateway or the host is temporarily unavailable.
+//   VENUE_CLOSED_STREAM        UNAVAILABLE          A venue closed a stream's connection on purpose: a lifetime
+//                                                   it sets, maintenance, or a market it stopped serving.
 //   UPSTREAM_TIMEOUT           DEADLINE_EXCEEDED    The host did not respond in time.
 //   UPSTREAM_FAILURE           UNKNOWN              The host failed or returned a response that cannot be used.
 //   UNEXPECTED_ERROR           INTERNAL             Unexpected failure.
