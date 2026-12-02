@@ -15,6 +15,7 @@ import io.plurex.sdk.provider.lib.http.HMAC_SHA512
 import io.plurex.sdk.provider.lib.http.hmacHex
 import io.plurex.sdk.provider.lib.http.upstream
 import io.plurex.sdk.provider.lib.ws.privateStream
+import io.plurex.sdk.provider.lib.ws.publicStream
 import io.plurex.sdk.provider.valr.toInstrument
 import io.plurex.sdk.provider.valr.toValrSymbol
 import java.time.ZonedDateTime
@@ -37,11 +38,16 @@ private val INSTRUMENTS_RELOAD_INTERVAL = 1.minutes
 
 private const val RATE_LIMIT_RETRIES = 3
 
+/** The most trades VALR gives of a pair in one answer. */
+private const val RECENT_TRADES = 100
+
+private const val FUNDING_HISTORY_START = "2019-01-01T00:00:00Z"
+
 class ValrClient(
     private val timeoutMillis: Long = 30_000,
     private val rateLimitBackoffMillis: Long = 5_000,
     httpClient: HttpClient? = null,
-) : ValrClientApi {
+) : ValrClientApi, ValrMarketDataApi {
   private val json = Json {
     ignoreUnknownKeys = true
     explicitNulls = false
@@ -372,6 +378,105 @@ class ValrClient(
         client.privateStream(
             url = "wss://$HOST$ACCOUNT_STREAM_PATH", protocol = ValrAccountStream(json)) {
               signValrAccountStream(credential)
+            })
+  }
+
+  /**
+   * With a key the book is read from the route VALR keeps for one, which it does not cache; without
+   * one, from the public route, which it caches for half a minute.
+   */
+  override suspend fun orderBook(pair: Instrument, credential: Credential.ApiKey?): ValrOrderBook =
+      if (credential != null)
+          send(
+                  HttpMethod.Get,
+                  "v1",
+                  "marketdata",
+                  pair.toValrSymbol(),
+                  "orderbook",
+                  credential = credential)
+              .valrBody()
+      else send(HttpMethod.Get, "v1", "public", pair.toValrSymbol(), "orderbook").valrBody()
+
+  /** As [orderBook]: the route for a key where there is one, the cached public route where not. */
+  override suspend fun recentTrades(
+      pair: Instrument,
+      credential: Credential.ApiKey?
+  ): List<ValrTrade> =
+      if (credential != null)
+          send(
+                  HttpMethod.Get,
+                  "v1",
+                  "marketdata",
+                  pair.toValrSymbol(),
+                  "tradehistory",
+                  credential = credential) {
+                    parameter("limit", RECENT_TRADES)
+                  }
+              .valrBody()
+      else
+          send(HttpMethod.Get, "v1", "public", pair.toValrSymbol(), "trades") {
+                parameter("limit", RECENT_TRADES)
+              }
+              .valrBody()
+
+  override suspend fun futuresInfo(): List<ValrFuturesInfo> =
+      send(HttpMethod.Get, "v1", "public", "futures", "info").valrBody()
+
+  /** VALR takes the times of these candles in seconds. */
+  override suspend fun buckets(
+      pair: Instrument,
+      periodSeconds: Int,
+      endTime: Instant?,
+      limit: Int
+  ): List<ValrBucket> =
+      send(HttpMethod.Get, "v1", "public", pair.toValrSymbol(), "buckets") {
+            parameter("periodSeconds", periodSeconds)
+            endTime?.let { parameter("endTime", it.epochSeconds) }
+            parameter("limit", limit)
+            parameter("includeEmpty", "true")
+          }
+          .valrBody()
+
+  /** VALR takes the times of these candles in ISO-8601, and gives a hundred whatever is asked. */
+  override suspend fun markPriceBuckets(
+      pair: Instrument,
+      periodSeconds: Int,
+      endTime: Instant?
+  ): List<ValrBucket> =
+      send(HttpMethod.Get, "v1", "public", pair.toValrSymbol(), "markprice", "buckets") {
+            parameter("periodSeconds", periodSeconds)
+            endTime?.let { parameter("endTime", it.toString()) }
+          }
+          .valrBody()
+
+  /**
+   * Asked from before VALR had a perpetual: with no start VALR answers with the last thirty days
+   * and nothing older, whatever the end.
+   */
+  override suspend fun fundingHistory(
+      pair: Instrument,
+      endTime: Instant?,
+      limit: Int
+  ): List<ValrFundingRate> =
+      send(HttpMethod.Get, "v1", "public", "futures", "funding", "history") {
+            parameter("currencyPair", pair.toValrSymbol())
+            parameter("startTime", FUNDING_HISTORY_START)
+            endTime?.let { parameter("endTime", it.toString()) }
+            parameter("limit", limit)
+          }
+          .valrBody()
+
+  /** The request is signed, and the protocol made, each time the stream is collected. */
+  override fun tradeStream(
+      event: ValrTradeStreamEvent,
+      pairs: List<Instrument>,
+      credential: Credential.ApiKey?
+  ): Flow<ValrTradeStreamMessage> = flow {
+    emitAll(
+        client.publicStream(
+            url = "wss://$HOST$TRADE_STREAM_PATH",
+            protocol = ValrTradeStream(json, event, pairs, signed = credential != null)) {
+              credential?.let { signValrStream(it, TRADE_STREAM_PATH) }
             })
   }
 

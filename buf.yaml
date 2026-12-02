@@ -10,10 +10,3 @@ lint:
 breaking:
   use:
     - FILE
-  # For the rename of Credential.host_id to provider_id, which keeps its number and so its wire form. To be
-  # removed once main has the rename.
-  ignore_only:
-    FIELD_SAME_NAME:
-      - plurex-gateway-api/src/main/proto/plurex/execution/hosts/v1/credentials.proto
-    FIELD_SAME_JSON_NAME:
-      - plurex-gateway-api/src/main/proto/plurex/execution/hosts/v1/credentials.proto

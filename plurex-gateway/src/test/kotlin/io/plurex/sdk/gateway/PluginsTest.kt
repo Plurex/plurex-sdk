@@ -338,7 +338,7 @@ class PluginsTest {
       assertThat(hosts.all.map { it.plugin to it.described.id })
           .containsExactly("bybit.jar" to "bybit")
       assertThat(venues.all.map { it.plugin to it.described.id })
-          .containsExactly("feed.jar" to "plugged")
+          .containsExactly("bybit.jar" to "bybit", "feed.jar" to "plugged")
     } finally {
       plugins.forEach { it.close() }
     }
@@ -426,8 +426,10 @@ class PluginsTest {
       assertThat(said)
           .containsExactly(
               "Hosts from bybit.jar: bybit",
+              "Venues from bybit.jar: bybit",
               "Hosts from valr.jar: valr",
-              "The gateway serves 2 host(s) and 0 venue(s) on 127.0.0.1:${running.port}, " +
+              "Venues from valr.jar: valr",
+              "The gateway serves 2 host(s) and 2 venue(s) on 127.0.0.1:${running.port}, " +
                   "in plaintext")
       assertThat(warned).isEmpty()
     } finally {
