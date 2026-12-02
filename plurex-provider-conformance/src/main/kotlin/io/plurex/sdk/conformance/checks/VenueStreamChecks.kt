@@ -1,0 +1,148 @@
+package io.plurex.sdk.conformance.checks
+
+import io.plurex.sdk.conformance.*
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.name
+import io.plurex.sdk.execution.venue.VenueMarket
+import kotlinx.coroutines.coroutineScope
+
+/**
+ * A stream opened on one market sends a reset of it first, and an update only after; every message
+ * is of that market and is one its kind allows, and what the stream comes to agrees with what the
+ * venue answers beside it. For a book that is the book a program keeps from the stream: each reset
+ * taken whole, each update's levels set, and a level of size zero removed.
+ *
+ * A market can be quiet for longer than the run waits. A stream that has reset and sends no update
+ * in that time passes, and says that no update was seen.
+ */
+class VenueStreamCheck
+internal constructor(private val kind: VenueStreamKind<*>, private val market: VenueMarket) :
+    VenueCheck(
+        "The ${kind.name} stream of ${market.instrument.name()} resets, then updates",
+        VenueCheckScope.STREAMS) {
+  override suspend fun perform(context: VenueCheckContext): String = follow(kind, context)
+
+  private suspend fun <T> follow(kind: VenueStreamKind<T>, context: VenueCheckContext): String =
+      coroutineScope {
+        val run = StreamRun(kind, listOf(market), context)
+        run.start(this)
+        try {
+          run.awaitResets()
+          val updated = run.awaitUpdate()
+          val beside =
+              kind.beside(context, market) {
+                run.advance()
+                run.held(market.instrument)
+              }
+          run.advance()
+          val seen =
+              if (updated) "a reset, then ${run.updates} updates"
+              else
+                  "a reset, and no update within ${context.config.quietPatience}: " +
+                      "what an update is held to was not seen"
+          listOfNotNull(seen, beside).joinToString("; ")
+        } finally {
+          run.stop()
+        }
+      }
+}
+
+/**
+ * A stream opened on several markets of one stream group sends a reset of each of them, each before
+ * any update of that market, and nothing of any other market.
+ */
+class VenueStreamOfSeveralCheck
+internal constructor(private val kind: VenueStreamKind<*>, private val markets: List<VenueMarket>) :
+    VenueCheck(
+        "The ${kind.name} stream resets each of ${markets.size} markets of " +
+            markets.first().streamGroup,
+        VenueCheckScope.STREAMS) {
+  override suspend fun perform(context: VenueCheckContext): String = follow(kind, context)
+
+  private suspend fun <T> follow(kind: VenueStreamKind<T>, context: VenueCheckContext): String =
+      coroutineScope {
+        val run = StreamRun(kind, markets, context)
+        run.start(this)
+        try {
+          run.awaitResets()
+          "${run.resets} resets and ${run.updates} updates of ${markets.names()}"
+        } finally {
+          run.stop()
+        }
+      }
+}
+
+/**
+ * A request one stream cannot carry is refused whole as VALIDATION_FAILED, with what is wrong
+ * named, before anything is opened: one that names no market, a market twice, a market the venue
+ * does not list, markets of two stream groups, and one market more than its stream group's most.
+ * The last two are asked only where the venue has the markets to ask with.
+ */
+class VenueStreamRequestCheck
+internal constructor(private val kind: VenueStreamKind<*>, private val market: VenueMarket) :
+    VenueCheck(
+        "A request the ${kind.name} stream cannot carry is refused", VenueCheckScope.STREAMS) {
+  override suspend fun perform(context: VenueCheckContext): String = ask(kind, context)
+
+  private suspend fun <T> ask(kind: VenueStreamKind<T>, context: VenueCheckContext): String {
+    val venue = context.described
+    val instrument = market.instrument
+    val asked = mutableListOf<String>()
+    suspend fun refuse(what: String, named: Boolean, instruments: List<Instrument>) {
+      refusedAsInvalid("The ${kind.name} stream of $what", named) {
+        context.outcomeOf { kind.open(context.venue, instruments, context.credential) }
+      }
+      asked += what
+    }
+    refuse("no market", named = false, emptyList())
+    refuse("one market twice", named = true, listOf(instrument, instrument))
+    refuse("a market the venue does not list", named = true, listOf(venue.unknownInstrument()))
+    context.catalogue
+        .firstOrNull { it.streamGroup != market.streamGroup && kind.offeredBy(venue, it) }
+        ?.let {
+          refuse("markets of two stream groups", named = false, listOf(instrument, it.instrument))
+        }
+    val most = venue.streamGroups.find { it.id == market.streamGroup }?.maxMarketsPerStream
+    if (most != null) {
+      val mates = streamMates(kind, market, venue, context.catalogue).take(most)
+      if (mates.size == most)
+          refuse(
+              "one market more than the $most ${market.streamGroup} takes",
+              named = false,
+              listOf(instrument) + mates.map { it.instrument })
+    }
+    return "refused: ${asked.joinToString()}"
+  }
+}
+
+/**
+ * A stream the venue or a market does not support is refused with NOT_SUPPORTED before anything is
+ * opened: each kind of stream, asked of a market that lacks it, one of those checked in where there
+ * is one and any the venue lists where there is not. Where the venue has the stream and the market
+ * does not, the refusal names the market.
+ */
+class UnsupportedVenueStreamsCheck :
+    VenueCheck("A stream that is not supported is refused as such", VenueCheckScope.STREAMS) {
+  override suspend fun perform(context: VenueCheckContext): String {
+    val venue = context.described
+    val lacked =
+        (context.markets + context.catalogue)
+            .flatMap { market -> streamKindsLackedBy(venue, market).map { it to market } }
+            .distinctBy { (kind, _) -> kind.name }
+    if (lacked.isEmpty()) skip("Every market supports every stream")
+    for ((kind, market) in lacked) {
+      val what = "The ${kind.name} stream of ${market.instrument.name()}"
+      val error =
+          refused(ErrorCodes.NOT_SUPPORTED, what) {
+            context.outcomeOf {
+              kind.open(context.venue, listOf(market.instrument), context.credential)
+            }
+          }
+      ensure(!venue.capabilities.has(kind.call) || error.issues.isNotEmpty()) {
+        "$what: refused as NOT_SUPPORTED on a venue that has the stream, with no market named"
+      }
+    }
+    return "${lacked.size} unsupported streams refused"
+  }
+}

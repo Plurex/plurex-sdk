@@ -1,0 +1,546 @@
+package io.plurex.sdk.conformance
+
+import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.CursorResultOrdering
+import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.name
+import io.plurex.sdk.execution.venue.Candle
+import io.plurex.sdk.execution.venue.CandleInterval
+import io.plurex.sdk.execution.venue.DataSource
+import io.plurex.sdk.execution.venue.ExecutionVenue
+import io.plurex.sdk.execution.venue.IndicativeFunding
+import io.plurex.sdk.execution.venue.MarketStatistics
+import io.plurex.sdk.execution.venue.OpenInterest
+import io.plurex.sdk.execution.venue.OrderBookL1
+import io.plurex.sdk.execution.venue.OrderBookL2
+import io.plurex.sdk.execution.venue.Price
+import io.plurex.sdk.execution.venue.PriceKind
+import io.plurex.sdk.execution.venue.StatisticsField
+import io.plurex.sdk.execution.venue.Trade
+import io.plurex.sdk.execution.venue.Venue
+import io.plurex.sdk.execution.venue.VenueCall
+import io.plurex.sdk.execution.venue.VenueMarket
+import io.plurex.sdk.execution.venue.VenueStreamMessage
+import java.math.BigDecimal
+import java.util.TreeMap
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * What one market's messages on one stream come to, held to the rules of its kind as each message
+ * is applied. [reset] and [update] return what is wrong with the message, or null.
+ */
+internal abstract class StreamFollower<T> {
+  abstract fun reset(value: T, now: Instant): String?
+
+  abstract fun update(value: T, now: Instant): String?
+}
+
+/** What a follower is made with: the market it follows and what its values are held to. */
+internal class Following(
+    val market: VenueMarket,
+    val config: VenueConformanceConfig,
+    val since: Instant,
+) {
+  fun timeFault(observedAt: Instant?, receivedAt: Instant, now: Instant): String? =
+      timeFault(observedAt, receivedAt, now, since, config.clockSkew)
+}
+
+/**
+ * A book kept from a stream as a program keeps it: a reset replaces it, an update sets each level
+ * it names, and a size of zero removes the level. After each message it is held to being a book
+ * within the depth the market declares.
+ */
+internal class BookFollower(private val of: Following) : StreamFollower<OrderBookL2>() {
+  val bids = TreeMap<BigDecimal, BigDecimal>(Comparator.reverseOrder())
+  val asks = TreeMap<BigDecimal, BigDecimal>()
+  private val depth = of.market.data.orderBookL2?.subscribeDepth
+
+  fun top(): Pair<BigDecimal?, BigDecimal?> = bids.firstEntry()?.key to asks.firstEntry()?.key
+
+  override fun reset(value: OrderBookL2, now: Instant): String? {
+    bookFault(of.market, value, depth)?.let {
+      return it
+    }
+    bids.clear()
+    asks.clear()
+    value.bids.forEach { bids[it.price.stripTrailingZeros()] = it.size }
+    value.asks.forEach { asks[it.price.stripTrailingZeros()] = it.size }
+    return of.timeFault(value.observedAt, value.receivedAt, now)
+  }
+
+  override fun update(value: OrderBookL2, now: Instant): String? {
+    (value.bids + value.asks)
+        .firstNotNullOfOrNull { levelFault(of.market, it, inUpdate = true) }
+        ?.let {
+          return it
+        }
+    if (value.bids.isEmpty() && value.asks.isEmpty()) return "an update that changes no level"
+    for ((side, levels) in listOf(bids to value.bids, asks to value.asks)) {
+      for (level in levels) {
+        val price = level.price.stripTrailingZeros()
+        if (level.size.signum() == 0) side.remove(price) else side[price] = level.size
+      }
+    }
+    val bid = bids.firstEntry()?.key
+    val ask = asks.firstEntry()?.key
+    return when {
+      bid != null && ask != null && bid >= ask ->
+          "the book kept from the stream is crossed: the best bid $bid is not under the best " +
+              "ask $ask"
+      depth != null && (bids.size > depth || asks.size > depth) ->
+          "the book kept from the stream has ${bids.size} bids and ${asks.size} asks, where " +
+              "the declared depth is $depth"
+      else -> of.timeFault(value.observedAt, value.receivedAt, now)
+    }
+  }
+}
+
+/** Trades as a stream gives them: the recent ones, then each new one, oldest first. */
+internal class TradesFollower(private val of: Following) : StreamFollower<List<Trade>>() {
+  private var newest: Instant? = null
+
+  override fun reset(value: List<Trade>, now: Instant): String? {
+    newest = null
+    return tradesFault(of.market, value, now, of.config.clockSkew)
+  }
+
+  override fun update(value: List<Trade>, now: Instant): String? {
+    if (value.isEmpty()) return "an update of no trade"
+    tradesFault(of.market, value, now, of.config.clockSkew)?.let {
+      return it
+    }
+    val before = newest
+    newest = value.last().observedAt
+    return if (before != null && value.first().observedAt < before)
+        "an update's trade at ${value.first().observedAt} is older than the update before it"
+    else null
+  }
+}
+
+/**
+ * Candles as a stream gives them: the recent ones, ending with the one now forming, then that
+ * candle again as it changes, or the next one, which completes it.
+ */
+internal class CandlesFollower(
+    private val of: Following,
+    private val kind: PriceKind,
+    private val interval: CandleInterval,
+) : StreamFollower<List<Candle>>() {
+  val candles = mutableListOf<Candle>()
+
+  private fun fault(value: List<Candle>, now: Instant): String? =
+      candlesFault(of.market, value, kind, interval, CursorResultOrdering.CHRONOLOGICAL)
+          ?: value
+              .lastOrNull()
+              ?.takeIf { it.startAt > now + of.config.clockSkew }
+              ?.let { "a candle starts at ${it.startAt}, which is after now, $now" }
+
+  override fun reset(value: List<Candle>, now: Instant): String? {
+    val forming = value.lastOrNull() ?: return "a reset of no candle, not even the one now forming"
+    fault(value, now)?.let {
+      return it
+    }
+    if (forming.endAt < now - of.config.clockSkew)
+        return "the last candle of the reset ended at ${forming.endAt}: it is not the one now forming"
+    candles.clear()
+    candles += value
+    return null
+  }
+
+  override fun update(value: List<Candle>, now: Instant): String? {
+    if (value.isEmpty()) return "an update of no candle"
+    fault(value, now)?.let {
+      return it
+    }
+    for (candle in value) {
+      val last = candles.lastOrNull()
+      when {
+        last == null -> candles += candle
+        candle.startAt == last.startAt -> candles[candles.lastIndex] = candle
+        candle.startAt >= last.endAt -> candles += candle
+        else ->
+            return "an update of the candle from ${candle.startAt}, which is before the one " +
+                "held, from ${last.startAt}"
+      }
+    }
+    return null
+  }
+}
+
+/** A value that is whole in every message, so that the last one is all a program holds. */
+internal class WholeFollower<T>(private val fault: (T, Instant) -> String?) : StreamFollower<T>() {
+  var last: T? = null
+    private set
+
+  override fun reset(value: T, now: Instant): String? = fault(value, now).also { last = value }
+
+  override fun update(value: T, now: Instant): String? = reset(value, now)
+}
+
+internal fun priceFault(of: Following, kind: PriceKind, price: Price, now: Instant): String? =
+    when {
+      price.kind != kind -> "a price of the kind ${price.kind}, where $kind was asked for"
+      price.price != null && price.price!!.signum() <= 0 -> "a price of ${price.price}"
+      else -> of.timeFault(price.observedAt, price.receivedAt, now)
+    }
+
+internal fun statisticsFault(of: Following, statistics: MarketStatistics, now: Instant): String? {
+  val declared = of.market.data.statistics
+  val given = StatisticsField.entries.filter { statistics.field(it) != null }
+  val undeclared = given - declared?.supportedFields.orEmpty().toSet()
+  val high = statistics.high
+  val low = statistics.low
+  return when {
+    statistics.window != declared?.window ->
+        "the window ${statistics.window}, where the market declares ${declared?.window}"
+    undeclared.isNotEmpty() -> "the fields $undeclared, which the market does not declare"
+    high != null && low != null && low > high -> "a low of $low above the high of $high"
+    listOfNotNull(statistics.open, high, low, statistics.previousClose).any { it.signum() <= 0 } ->
+        "a price that is not above zero"
+    listOfNotNull(statistics.volumeBase, statistics.volumeQuote).any { it.signum() < 0 } ->
+        "a volume under zero"
+    else -> of.timeFault(statistics.observedAt, statistics.receivedAt, now)
+  }
+}
+
+internal fun fundingFault(of: Following, funding: IndicativeFunding, now: Instant): String? {
+  val terms = of.market.fundingTerms
+  val rate = funding.rate
+  val next = funding.nextFundingTime
+  return when {
+    rate != null && terms?.rateCap != null && rate > terms.rateCap ->
+        "a rate of $rate, above the cap ${terms.rateCap} the market declares"
+    rate != null && terms?.rateFloor != null && rate < terms.rateFloor ->
+        "a rate of $rate, under the floor ${terms.rateFloor} the market declares"
+    next != null && next < now - of.config.clockSkew ->
+        "the next funding at $next, which is before now, $now"
+    else -> of.timeFault(funding.observedAt, funding.receivedAt, now)
+  }
+}
+
+internal fun openInterestFault(of: Following, interest: OpenInterest, now: Instant): String? {
+  val declared = of.market.data.openInterest?.unit
+  val amount = interest.amount
+  return when {
+    interest.unit != declared -> "in ${interest.unit}, where the market declares $declared"
+    amount != null && amount.signum() < 0 -> "an amount of $amount"
+    else -> of.timeFault(interest.observedAt, interest.receivedAt, now)
+  }
+}
+
+/**
+ * One kind of stream a venue has: how it is opened, what its messages are held to, and what it is
+ * held against when it is read beside. A price's kind and a candle's interval are part of it.
+ */
+internal class VenueStreamKind<T>(
+    val name: String,
+    val call: VenueCall,
+    val kind: PriceKind? = null,
+    val interval: CandleInterval? = null,
+    val open: ExecutionVenue.(List<Instrument>, Credential?) -> Flow<VenueStreamMessage<T>>,
+    val follower: (Following) -> StreamFollower<T>,
+    /**
+     * Holds what the stream has come to for one market against what the venue answers beside it,
+     * and returns what was compared; null where the market has nothing to compare it with.
+     */
+    val beside:
+        suspend (VenueCheckContext, VenueMarket, suspend () -> StreamFollower<T>) -> String? =
+        { _, _, _ ->
+          null
+        },
+) {
+  fun offeredBy(venue: Venue, market: VenueMarket): Boolean =
+      venue.offers(market, call, kind, interval)
+
+  override fun toString(): String = name
+}
+
+private val L2_STREAM =
+    VenueStreamKind(
+        name = "order book",
+        call = VenueCall.SUBSCRIBE_TO_ORDER_BOOK_L2S,
+        open = { instruments, credential -> subscribeToOrderBookL2s(instruments, credential) },
+        follower = { BookFollower(it) },
+        beside = { context, market, current ->
+          if (!context.described.offers(market, VenueCall.GET_ORDER_BOOK_L2)) null
+          else {
+            context.agree("The book kept from the stream and the book read beside it") {
+              val read = context.venue.getOrderBookL2(market.instrument, context.credential)
+              topsApart((current() as BookFollower).top(), read.top(), context.config.tolerance)
+            }
+            "the book kept agrees with the book read"
+          }
+        })
+
+private val L1_STREAM =
+    VenueStreamKind(
+        name = "best bid and ask",
+        call = VenueCall.SUBSCRIBE_TO_ORDER_BOOK_L1S,
+        open = { instruments, credential -> subscribeToOrderBookL1s(instruments, credential) },
+        follower = { of ->
+          WholeFollower { book: OrderBookL1, now ->
+            topFault(of.market, book) ?: of.timeFault(book.observedAt, book.receivedAt, now)
+          }
+        },
+        beside = { context, market, current ->
+          val venue = context.venue
+          val emulated = market.data.orderBookL1?.subscribeSource == DataSource.EMULATED
+          suspend fun streamed() = (current() as WholeFollower<OrderBookL1>).last!!.top()
+          when {
+            context.described.offers(market, VenueCall.GET_ORDER_BOOK_L2) -> {
+              context.agree("The best bid and ask streamed and the top of the book read") {
+                val read = venue.getOrderBookL2(market.instrument, context.credential)
+                topsApart(streamed(), read.top(), context.config.tolerance)
+              }
+              if (emulated) "it agrees with the book it is made from" else "it agrees with the book"
+            }
+            context.described.offers(market, VenueCall.GET_ORDER_BOOK_L1) -> {
+              context.agree("The best bid and ask streamed and the one read beside it") {
+                val read = venue.getOrderBookL1(market.instrument, context.credential)
+                topsApart(streamed(), read.top(), context.config.tolerance)
+              }
+              "it agrees with the one read"
+            }
+            else -> null
+          }
+        })
+
+private val TRADES_STREAM =
+    VenueStreamKind(
+        name = "trade",
+        call = VenueCall.SUBSCRIBE_TO_TRADES,
+        open = { instruments, credential -> subscribeToTrades(instruments, credential) },
+        follower = { TradesFollower(it) })
+
+private fun priceStream(kind: PriceKind) =
+    VenueStreamKind(
+        name = "${kind.name.lowercase()} price",
+        call = VenueCall.SUBSCRIBE_TO_PRICES,
+        kind = kind,
+        open = { instruments, credential -> subscribeToPrices(instruments, kind, credential) },
+        follower = { of ->
+          WholeFollower { price: Price, now -> priceFault(of, kind, price, now) }
+        },
+        beside = { context, market, current ->
+          if (!context.described.offers(market, VenueCall.GET_PRICE, kind)) null
+          else {
+            context.agree("The $kind price streamed and the one read beside it") {
+              val read = context.venue.getPrice(market.instrument, kind, context.credential).price
+              val streamed = (current() as WholeFollower<Price>).last!!.price
+              when {
+                read == null || streamed == null -> null
+                near(read, streamed, context.config.tolerance) -> null
+                else -> "$streamed streamed and $read read"
+              }
+            }
+            "it agrees with the price read"
+          }
+        })
+
+private val STATISTICS_STREAM =
+    VenueStreamKind(
+        name = "statistics",
+        call = VenueCall.SUBSCRIBE_TO_MARKET_STATISTICS,
+        open = { instruments, credential -> subscribeToMarketStatistics(instruments, credential) },
+        follower = { of ->
+          WholeFollower { statistics: MarketStatistics, now ->
+            statisticsFault(of, statistics, now)
+          }
+        })
+
+private val FUNDING_STREAM =
+    VenueStreamKind(
+        name = "indicative funding",
+        call = VenueCall.SUBSCRIBE_TO_INDICATIVE_FUNDINGS,
+        open = { instruments, credential ->
+          subscribeToIndicativeFundings(instruments, credential)
+        },
+        follower = { of ->
+          WholeFollower { funding: IndicativeFunding, now -> fundingFault(of, funding, now) }
+        })
+
+private val OPEN_INTEREST_STREAM =
+    VenueStreamKind(
+        name = "open interest",
+        call = VenueCall.SUBSCRIBE_TO_OPEN_INTERESTS,
+        open = { instruments, credential -> subscribeToOpenInterests(instruments, credential) },
+        follower = { of ->
+          WholeFollower { interest: OpenInterest, now -> openInterestFault(of, interest, now) }
+        })
+
+private fun candleStream(kind: PriceKind, interval: CandleInterval) =
+    VenueStreamKind(
+        name = "$interval ${kind.name.lowercase()} candle",
+        call = VenueCall.SUBSCRIBE_TO_CANDLES,
+        kind = kind,
+        interval = interval,
+        open = { instruments, credential ->
+          subscribeToCandles(instruments, kind, interval, credential)
+        },
+        follower = { CandlesFollower(it, kind, interval) },
+        beside = { context, market, current ->
+          val emulated = market.data.candles.of(kind)?.subscribeSource == DataSource.EMULATED
+          if (!emulated ||
+              kind != PriceKind.TRADED ||
+              !context.described.offers(market, VenueCall.GET_RECENT_TRADES))
+              null
+          else {
+            val trades = context.venue.getRecentTrades(market.instrument, context.credential)
+            val readAt = trades.lastOrNull()?.receivedAt ?: Clock.System.now()
+            val candles = (current() as CandlesFollower).candles.toList()
+            val (compared, fault) = candlesAgainstTrades(candles, trades, readAt)
+            fault?.let { fail("The candles made from trades and the trades read beside them: $it") }
+            if (compared == 0) "no candle of it was in the recent trades, to hold it against them"
+            else "$compared candles agree with the trades they are made from"
+          }
+        })
+
+/** The kinds of stream the venue and [market] both have. Candles are followed at one interval. */
+internal fun streamKindsOf(venue: Venue, market: VenueMarket): List<VenueStreamKind<*>> =
+    (listOf(L2_STREAM, L1_STREAM, TRADES_STREAM) +
+            PriceKind.entries.map { priceStream(it) } +
+            listOf(STATISTICS_STREAM, FUNDING_STREAM, OPEN_INTEREST_STREAM) +
+            PriceKind.entries.mapNotNull { kind ->
+              market.data.candles
+                  .of(kind)
+                  ?.takeIf { it.subscribeSource != null }
+                  ?.supportedSubscribeIntervals
+                  ?.minOrNull()
+                  ?.let { candleStream(kind, it) }
+            })
+        .filter { it.offeredBy(venue, market) }
+
+/**
+ * The kinds of stream [market] does not have, or the venue has not at all: each data type it lacks,
+ * each kind of price, and for candles a kind it has none of or an interval it does not take.
+ */
+internal fun streamKindsLackedBy(venue: Venue, market: VenueMarket): List<VenueStreamKind<*>> =
+    (listOf(L2_STREAM, L1_STREAM, TRADES_STREAM) +
+            PriceKind.entries.map { priceStream(it) } +
+            listOf(STATISTICS_STREAM, FUNDING_STREAM, OPEN_INTEREST_STREAM) +
+            PriceKind.entries.mapNotNull { kind ->
+              val series = market.data.candles.of(kind)?.takeIf { it.subscribeSource != null }
+              val interval =
+                  if (series == null) CandleInterval.MINUTE_1
+                  else
+                      (CandleInterval.entries - series.supportedSubscribeIntervals.toSet())
+                          .firstOrNull()
+              interval?.let { candleStream(kind, it) }
+            })
+        .filter { !it.offeredBy(venue, market) }
+
+/**
+ * One stream as a check follows it: opened on [markets], with every message applied in the order it
+ * came and held to the rules every stream keeps. A message names a market the stream was opened on;
+ * a market's first message is a reset; an update follows a reset; and each message is one its kind
+ * allows.
+ */
+internal class StreamRun<T>(
+    private val kind: VenueStreamKind<T>,
+    private val markets: List<VenueMarket>,
+    private val context: VenueCheckContext,
+) {
+  private val opened = Clock.System.now()
+  private val observer = StreamObserver {
+    kind.open(context.venue, markets.map { it.instrument }, context.credential)
+  }
+  private val followers =
+      markets.associate {
+        it.instrument to kind.follower(Following(it, context.config, since = opened))
+      }
+  private val wasReset = mutableSetOf<Instrument>()
+  private var applied = 0
+  private val what = "The ${kind.name} stream of ${markets.names()}"
+
+  var resets = 0
+    private set
+
+  var updates = 0
+    private set
+
+  fun start(scope: CoroutineScope) = observer.start(scope)
+
+  suspend fun stop() = observer.stop()
+
+  fun held(instrument: Instrument): StreamFollower<T> = followers.getValue(instrument)
+
+  /** Applies what has come since it was last asked, and fails on a message that breaks a rule. */
+  fun advance() {
+    val messages = observer.messages
+    val now = Clock.System.now()
+    while (applied < messages.size) {
+      val message = messages[applied++]
+      val instrument = message.instrument
+      val follower =
+          followers[instrument]
+              ?: fail(
+                  "$what sent a message of ${instrument.name()}, which it was not opened on, " +
+                      "as message $applied")
+      val fault =
+          when (message) {
+            is VenueStreamMessage.Reset -> {
+              wasReset += instrument
+              resets++
+              follower.reset(message.value, now)
+            }
+            is VenueStreamMessage.Update -> {
+              ensure(instrument in wasReset) {
+                "$what sent an update of ${instrument.name()} before its reset, as message $applied"
+              }
+              updates++
+              follower.update(message.value, now)
+            }
+          }
+      if (fault != null) {
+        val which = if (message is VenueStreamMessage.Reset) "a reset" else "an update"
+        fail("$what, message $applied, $which of ${instrument.name()}: $fault")
+      }
+    }
+  }
+
+  private fun ensureOpen() {
+    val failure = observer.failure
+    if (failure != null)
+        fail(
+            "$what failed after ${observer.messages.size} messages: " +
+                ((failure as? ExecutionHostException)?.error?.inFull() ?: "${failure.message}"))
+    ensure(!observer.ended) {
+      "$what ended with no error after ${observer.messages.size} messages, which no stream does"
+    }
+  }
+
+  /**
+   * Waits for a reset of every market the stream was opened on. A stream that has not reset them
+   * all in the time the run allows fails: a quiet market still has a state to send.
+   */
+  suspend fun awaitResets() {
+    val within = context.config.streamPatience
+    observer.await(within) { sent ->
+      markets.all { market ->
+        sent.any { it is VenueStreamMessage.Reset && it.instrument == market.instrument }
+      }
+    }
+    advance()
+    ensureOpen()
+    val missing = markets.filter { it.instrument !in wasReset }
+    ensure(missing.isEmpty()) {
+      "$what sent no reset of ${missing.names()} within $within; it sent ${observer.messages.size} messages"
+    }
+  }
+
+  /**
+   * Waits for an update, and says whether one came: a quiet market sends none, and that is kept.
+   */
+  suspend fun awaitUpdate(): Boolean {
+    observer.await(context.config.quietPatience) { sent ->
+      sent.any { it is VenueStreamMessage.Update }
+    }
+    advance()
+    ensureOpen()
+    return updates > 0
+  }
+}

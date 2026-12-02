@@ -1,0 +1,116 @@
+package io.plurex.sdk.conformance.live
+
+import io.plurex.sdk.conformance.VenueCheck
+import io.plurex.sdk.conformance.VenueCheckScope
+import io.plurex.sdk.conformance.VenueConformanceConfig
+import io.plurex.sdk.conformance.VenueConformanceReport
+import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.instrumentNamed
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * What a venue's run against a real exchange is told by the environment, beside the credential of a
+ * venue that takes one. Nothing set is the whole run: the suite picks the markets, every scope is
+ * run, and the waits are the suite's own. A venue's run only reads, so nothing here is about
+ * safety.
+ */
+data class VenueLiveRun(
+    /** Markets to check in; a kind of instrument none of them is of has one picked for it. */
+    val markets: List<Instrument> = emptyList(),
+    val scopes: Set<VenueCheckScope> = VenueCheckScope.entries.toSet(),
+    val patience: Duration = DEFAULTS.patience,
+    /** How long a stream that has reset is waited on for an update before it is taken as quiet. */
+    val quietPatience: Duration = DEFAULTS.quietPatience,
+    val pause: Duration = DEFAULTS.pause,
+) {
+  /** The checks of the scopes asked for. */
+  fun select(check: VenueCheck): Boolean = check.scope in scopes
+
+  /** The suite's configuration for this run. */
+  fun config(): VenueConformanceConfig =
+      VenueConformanceConfig(
+          instruments = markets,
+          patience = patience,
+          // A stream is given at least as long to open as a refusal is to come.
+          streamPatience = maxOf(DEFAULTS.streamPatience, patience),
+          quietPatience = quietPatience,
+          pause = pause,
+      )
+
+  companion object {
+    const val MARKETS = "PLUREX_VENUE_CONFORMANCE_MARKETS"
+    const val SCOPES = "PLUREX_VENUE_CONFORMANCE_SCOPES"
+    const val PATIENCE_SECONDS = "PLUREX_VENUE_CONFORMANCE_PATIENCE_SECONDS"
+    const val QUIET_SECONDS = "PLUREX_VENUE_CONFORMANCE_QUIET_SECONDS"
+    const val PAUSE_MILLIS = "PLUREX_VENUE_CONFORMANCE_PAUSE_MILLIS"
+
+    /** The suite's own defaults, which a variable that is not set leaves as they are. */
+    private val DEFAULTS = VenueConformanceConfig()
+
+    /** The run [env] asks for. A value that cannot be read fails, naming its variable. */
+    fun from(env: Environment): VenueLiveRun =
+        VenueLiveRun(
+            markets =
+                env.list(MARKETS).map { name ->
+                  instrumentNamed(name)
+                      ?: throw IllegalArgumentException(
+                          "$MARKETS names '$name', which is not an instrument's name: " +
+                              "it is BASE-QUOTE-TYPE, as in BTC-USDT-SPOT or BTC-USDT-PERP")
+                },
+            scopes =
+                env.list(SCOPES)
+                    .map { name ->
+                      VenueCheckScope.entries.find { it.name.equals(name, ignoreCase = true) }
+                          ?: throw IllegalArgumentException(
+                              "$SCOPES names '$name', which is not one of " +
+                                  VenueCheckScope.entries.joinToString())
+                    }
+                    .toSet()
+                    .ifEmpty { VenueCheckScope.entries.toSet() },
+            patience = env.wholeNumber(PATIENCE_SECONDS, least = 1)?.seconds ?: DEFAULTS.patience,
+            quietPatience =
+                env.wholeNumber(QUIET_SECONDS, least = 1)?.seconds ?: DEFAULTS.quietPatience,
+            pause = env.wholeNumber(PAUSE_MILLIS, least = 0)?.milliseconds ?: DEFAULTS.pause,
+        )
+
+    private fun Environment.list(name: String): List<String> =
+        text(name)?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+  }
+}
+
+/**
+ * Prints the report, writes it to [directory] as `venue-<venue>.txt`, apart from the report of a
+ * host of the same name, and says where it was written.
+ */
+fun VenueConformanceReport.publish(directory: Path = REPORTS): Path {
+  val text = format()
+  println(text)
+  Files.createDirectories(directory)
+  val file = directory.resolve("venue-$venueId.txt")
+  Files.writeString(file, text)
+  println("The report is at ${file.toAbsolutePath()}")
+  return file
+}
+
+/**
+ * Fails, naming each check that failed and what the run could not be set up with, unless the venue
+ * conforms.
+ */
+fun VenueConformanceReport.requireConforms(reportAt: Path? = null) {
+  if (conforms) return
+  val checks = failed.map { it.check.name }
+  val fixtures = this.fixtures.filter { it.failed }.map { "${it.name} (${it.outcome})" }
+  throw AssertionError(
+      buildString {
+        append("$venueId does not conform.")
+        if (checks.isNotEmpty())
+            append(" Failed checks (${checks.size}): ${checks.joinToString("; ")}.")
+        if (fixtures.isNotEmpty())
+            append(" Could not be set up (${fixtures.size}): ${fixtures.joinToString("; ")}.")
+        reportAt?.let { append(" The report is at ${it.toAbsolutePath()}") }
+      })
+}
