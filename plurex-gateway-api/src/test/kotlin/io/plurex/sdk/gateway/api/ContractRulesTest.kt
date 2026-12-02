@@ -311,6 +311,94 @@ class ContractRulesTest {
   }
 
   @Test
+  fun `a venue's stream names at least one market, and a price stream its kind`() {
+    val btc = instrument {
+      base = "BTC"
+      quote = "USDT"
+      perp = InstrumentKt.perp {}
+    }
+    val prices =
+        io.plurex.sdk.execution.venues.v1.subscribeToPricesRequest {
+          venueId = "bybit"
+          instruments += btc
+          kind = io.plurex.sdk.execution.venues.v1.PriceKind.PRICE_KIND_MARK
+        }
+
+    assertThat(broken(prices)).isEmpty()
+    assertThat(broken(prices.toBuilder().clearInstruments().build()))
+        .containsExactly("instruments: repeated.min_items")
+    assertThat(broken(prices.toBuilder().clearKind().build())).containsExactly("kind: required")
+    assertThat(broken(prices.toBuilder().clearVenueId().build()))
+        .containsExactly("venue_id: required")
+  }
+
+  @Test
+  fun `a stream's message names its market and is a reset or an update`() {
+    val btc = instrument {
+      base = "BTC"
+      quote = "USDT"
+      perp = InstrumentKt.perp {}
+    }
+    val now = com.google.protobuf.Timestamp.newBuilder().setSeconds(1_800_000_000).build()
+    val removed =
+        io.plurex.sdk.execution.venues.v1.subscribeToOrderBookL2sResponse {
+          instrument = btc
+          update =
+              io.plurex.sdk.execution.venues.v1.orderBookL2 {
+                bids +=
+                    io.plurex.sdk.execution.venues.v1.orderBookLevel {
+                      price = "67250.5"
+                      size = "0"
+                    }
+                receivedAt = now
+              }
+        }
+
+    assertThat(broken(removed)).isEmpty()
+    assertThat(broken(removed.toBuilder().clearMessage().build()))
+        .containsExactly("message: required")
+    assertThat(broken(removed.toBuilder().clearInstrument().build()))
+        .containsExactly("instrument: required")
+  }
+
+  @Test
+  fun `a market's status is one of the venue's set, or the venue's own word for another`() {
+    val unnamed =
+        io.plurex.sdk.execution.venues.v1.marketStatus {
+          other = io.plurex.sdk.execution.venues.v1.MarketStatusKt.other {}
+        }
+    val named =
+        io.plurex.sdk.execution.venues.v1.marketStatus {
+          other =
+              io.plurex.sdk.execution.venues.v1.MarketStatusKt.other {
+                nativeDescription = "PreLaunch"
+              }
+        }
+
+    assertThat(broken(io.plurex.sdk.execution.venues.v1.marketStatus {}))
+        .containsExactly("status: required")
+    assertThat(broken(unnamed)).containsExactly("other.native_description: required")
+    assertThat(broken(named)).isEmpty()
+  }
+
+  @Test
+  fun `a venue's credential names its provider and the kinds of key it takes`() {
+    val credential =
+        io.plurex.sdk.execution.venues.v1.venueCredential {
+          providerId = "valr"
+          supportedCredentialTypes +=
+              io.plurex.sdk.execution.hosts.v1.CredentialType.CREDENTIAL_TYPE_API_KEY
+          required = true
+        }
+
+    assertThat(broken(credential)).isEmpty()
+    assertThat(broken(credential.toBuilder().clearProviderId().build()))
+        .containsExactly("provider_id: required")
+    assertThat(broken(credential.toBuilder().clearSupportedCredentialTypes().build()))
+        .containsExactly("supported_credential_types: repeated.min_items")
+  }
+
+  @Test
   fun `every rule in the contract can be evaluated`() {
     val files = mutableSetOf<FileDescriptor>()
     fun collect(file: FileDescriptor) {
@@ -322,6 +410,7 @@ class ContractRulesTest {
             SubscribeToOrdersResponse.getDescriptor(),
             io.plurex.sdk.execution.hosts.v1.ListMarketsResponse.getDescriptor(),
             io.plurex.sdk.paper.v1.DepositRequest.getDescriptor(),
+            io.plurex.sdk.execution.venues.v1.ListVenuesResponse.getDescriptor(),
         )
         .forEach { collect(it.file) }
     fun all(message: Descriptor): List<Descriptor> =
@@ -334,6 +423,7 @@ class ContractRulesTest {
         .containsExactly(
             "plurex/execution/hosts/v1/account_service.proto",
             "plurex/execution/hosts/v1/host_service.proto",
+            "plurex/execution/venues/v1/venue_service.proto",
             "plurex/paper/v1/paper_account_service.proto",
         )
     assertThat(messages).isNotEmpty()

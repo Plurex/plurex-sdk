@@ -36,6 +36,38 @@ Where it differs from the REST API, and why:
 
 Still to come: what only a gateway has, such as its providers.
 
+## `plurex.execution.venues.v1`
+
+Market data from execution venues: the places markets trade and prices form. It is a contract in draft: no
+gateway serves it yet.
+
+| Service | Is | Credential |
+|---|---|---|
+| `VenueService` | the venues a gateway reads, each one's markets, and what each venue reports of them | the venue's, where it takes one |
+
+- **A venue is not a host.** What a venue has is the same for everyone: what is trading and at what price.
+  Accounts and orders are a host's. One exchange is often both, and they are still two things.
+- **Nothing is kept.** A read is a request to the venue, converted. A stream is one connection to the venue,
+  converted, opened when the stream is and closed with it.
+- **A stream's markets are named when it is opened** and do not change: other markets are another stream. So
+  there is nothing to send once a stream is open.
+- **Every stream is a reset, then updates, on every venue.** A reset is a market's whole state and comes first
+  for each market; an update is each change after it; a reset can come again at any time and replaces what was
+  held. A book's update is the levels that changed, each with its new total size, where zero removes the level.
+  Every other value is whole in every message. There is no other message, and no keepalive.
+- **A stream that ends does not connect again.** It ends with a gRPC status, as an account's does. Open another,
+  which starts with a reset.
+- **There is no ticker.** A price of one kind, the best bid and ask, the statistics, the indicative funding and
+  the open interest are each a value of their own, read and streamed on their own, with their own times.
+- **A value the venue does not report is absent**, never zero and never made from another.
+- **A venue and each market say what they have**: which reads and which streams, whether each is the venue's own
+  or made by the gateway from something the venue has, and on what terms. A call a market does not have is
+  refused before anything is sent.
+- **A market has a status**, which is the venue's word on whether it is trading, and a perpetual has its funding
+  terms, so that a rate can be compared with another venue's.
+- **A venue says whether it takes a credential**, whose it is, and whether one is required. It is the key held
+  with that provider, carried as an account call's is.
+
 ## `plurex.paper.v1`
 
 What a paper account has that an exchange's account does not. It is a contract of its own, so that

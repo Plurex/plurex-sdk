@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package plurex.execution.venues.v1;
+
+import "buf/validate/validate.proto";
+import "plurex/execution/hosts/v1/common.proto";
+import "plurex/execution/hosts/v1/credentials.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.sdk.execution.venues.v1";
+
+// The credential a venue is called with, where it takes one.
+//
+// It is a plurex.execution.hosts.v1.Credential, and travels as an account call's does: in the call's
+// metadata, serialized, under the key `plurex-credential-bin`, and never in a message. On a stream it is
+// given once, for the life of the stream.
+message VenueCredential {
+  // Who the key is held with. The credential names this, and a host that takes the same keys names it too.
+  string provider_id = 1 [(buf.validate.field).required = true];
+  // The kinds of credential the venue takes.
+  repeated plurex.execution.hosts.v1.CredentialType supported_credential_types = 2 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+  // Whether a call without one is refused. Where it is not, a call is made with one or without.
+  bool required = 3;
+}
+
+// Markets of a venue that can share a stream. An exchange with a connection for each of its products has a
+// group for each.
+message StreamGroup {
+  // What a market names the group by.
+  string id = 1 [(buf.validate.field).required = true];
+  // The most markets one stream takes, of any data type. A request that names more is refused before
+  // anything is sent. Absent where the provider knows of no limit: the venue's own refusal is then the only
+  // one.
+  optional uint32 max_markets_per_stream = 2 [(buf.validate.field).uint32.gt = 0];
+}
+
+// What a venue supports, so that a program decides what to call from this alone. There is one field for each
+// call a venue may not support. True means the venue has the call, and each market's own data says whether
+// that market supports it and on what terms.
+message VenueCapabilities {
+  bool supports_get_order_book_l2 = 1;
+  bool supports_subscribe_to_order_book_l2s = 2;
+  bool supports_get_order_book_l1 = 3;
+  bool supports_subscribe_to_order_book_l1s = 4;
+  bool supports_get_recent_trades = 5;
+  bool supports_subscribe_to_trades = 6;
+  bool supports_get_price = 7;
+  bool supports_subscribe_to_prices = 8;
+  bool supports_get_market_statistics = 9;
+  bool supports_subscribe_to_market_statistics = 10;
+  bool supports_get_indicative_funding = 11;
+  bool supports_subscribe_to_indicative_fundings = 12;
+  bool supports_get_open_interest = 13;
+  bool supports_subscribe_to_open_interests = 14;
+  bool supports_list_candles = 15;
+  bool supports_subscribe_to_candles = 16;
+  bool supports_list_funding_periods = 17;
+}
+
+// Where markets trade and prices form: an exchange, or a feed of several. What it has is the same for
+// everyone. Accounts and orders are a host's, and a host's market names the venue it trades on.
+message Venue {
+  // What every request names the venue by, and what a host's market names it by.
+  string id = 1 [(buf.validate.field).required = true];
+  VenueCapabilities capabilities = 2 [(buf.validate.field).required = true];
+  // The instrument types the venue lists markets of.
+  repeated plurex.execution.hosts.v1.InstrumentType supported_instrument_types = 3 [
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+  // Absent where the venue takes no credential: one that is sent is then ignored.
+  optional VenueCredential credential = 4;
+  // The groups the venue's markets are in. Empty where the venue has no stream.
+  repeated StreamGroup stream_groups = 5;
+}
