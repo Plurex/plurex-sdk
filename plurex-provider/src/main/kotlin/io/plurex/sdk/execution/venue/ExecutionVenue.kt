@@ -1,0 +1,135 @@
+package io.plurex.sdk.execution.venue
+
+import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.MarketsQuery
+import io.plurex.sdk.execution.Page
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * One execution venue: a place markets trade and prices form. It has the calls of the contract,
+ * `plurex.execution.venues.v1`, with the same meaning.
+ *
+ * Nothing is kept but the market catalogue. A read is a request to the venue, converted. A stream
+ * is one connection to the venue, converted, opened when the flow is collected and closed when its
+ * collector goes.
+ *
+ * Every call but the catalogue's takes the caller's [Credential], or null where the caller sent
+ * none: [venue] says whether one is taken and whether one is required. A call that is refused or
+ * fails throws [ExecutionHostException], and one the venue or the market does not support throws it
+ * with [ErrorCodes.NOT_SUPPORTED] before anything is sent.
+ *
+ * A stream names its markets when it is opened: at least one, each once, all of one stream group,
+ * and no more than the group's most where it has one. It delivers a [VenueStreamMessage.Reset] for
+ * each market first, then an [VenueStreamMessage.Update] for each change, in the same form on every
+ * venue. It never ends without an error and does not connect again: whoever collects it opens
+ * another.
+ */
+interface ExecutionVenue {
+  /** The venue as it describes itself: its ID, what it supports, and the credential it takes. */
+  val venue: Venue
+
+  suspend fun listMarkets(
+      query: MarketsQuery = MarketsQuery(),
+      cursor: String? = null,
+  ): Page<VenueMarket>
+
+  suspend fun getMarket(instrument: Instrument): VenueMarket
+
+  suspend fun getOrderBookL2(instrument: Instrument, credential: Credential? = null): OrderBookL2
+
+  suspend fun getOrderBookL1(instrument: Instrument, credential: Credential? = null): OrderBookL1
+
+  /** The most recent trades, oldest first, as many as the venue gives in one answer. */
+  suspend fun getRecentTrades(instrument: Instrument, credential: Credential? = null): List<Trade>
+
+  suspend fun getPrice(
+      instrument: Instrument,
+      kind: PriceKind,
+      credential: Credential? = null,
+  ): Price
+
+  suspend fun getMarketStatistics(
+      instrument: Instrument,
+      credential: Credential? = null,
+  ): MarketStatistics
+
+  suspend fun getIndicativeFunding(
+      instrument: Instrument,
+      credential: Credential? = null,
+  ): IndicativeFunding
+
+  suspend fun getOpenInterest(instrument: Instrument, credential: Credential? = null): OpenInterest
+
+  /** Candles of one price kind and one interval. The candle now forming is not listed. */
+  suspend fun listCandles(
+      query: CandlesQuery,
+      kind: PriceKind,
+      interval: CandleInterval,
+      cursor: String? = null,
+      credential: Credential? = null,
+  ): Page<Candle>
+
+  suspend fun listFundingPeriods(
+      instrument: Instrument,
+      cursor: String? = null,
+      credential: Credential? = null,
+  ): Page<FundingPeriod>
+
+  fun subscribeToOrderBookL2s(
+      instruments: List<Instrument>,
+      credential: Credential? = null,
+  ): Flow<VenueStreamMessage<OrderBookL2>>
+
+  fun subscribeToOrderBookL1s(
+      instruments: List<Instrument>,
+      credential: Credential? = null,
+  ): Flow<VenueStreamMessage<OrderBookL1>>
+
+  /**
+   * Nothing is promised of the join between a reset's recent trades and the first update: a trade
+   * can be in both or in neither, and where a trade has an ID a collector can tell.
+   */
+  fun subscribeToTrades(
+      instruments: List<Instrument>,
+      credential: Credential? = null,
+  ): Flow<VenueStreamMessage<List<Trade>>>
+
+  fun subscribeToPrices(
+      instruments: List<Instrument>,
+      kind: PriceKind,
+      credential: Credential? = null,
+  ): Flow<VenueStreamMessage<Price>>
+
+  fun subscribeToMarketStatistics(
+      instruments: List<Instrument>,
+      credential: Credential? = null,
+  ): Flow<VenueStreamMessage<MarketStatistics>>
+
+  fun subscribeToIndicativeFundings(
+      instruments: List<Instrument>,
+      credential: Credential? = null,
+  ): Flow<VenueStreamMessage<IndicativeFunding>>
+
+  fun subscribeToOpenInterests(
+      instruments: List<Instrument>,
+      credential: Credential? = null,
+  ): Flow<VenueStreamMessage<OpenInterest>>
+
+  fun subscribeToCandles(
+      instruments: List<Instrument>,
+      kind: PriceKind,
+      interval: CandleInterval,
+      credential: Credential? = null,
+  ): Flow<VenueStreamMessage<List<Candle>>>
+}
+
+/**
+ * What a provider gives a gateway beside its hosts: the venues it reads. An exchange's provider
+ * offers the exchange's own venue.
+ */
+interface ExecutionVenueSource {
+  suspend fun venues(): List<ExecutionVenue>
+}
