@@ -24,20 +24,6 @@ dependencies {
   testRuntimeOnly(libs.junit.jupiter.engine)
 }
 
-// The live conformance test runs only when its key is in the environment, which Gradle does not
-// watch:
-// with the key there, the tests are never taken as up to date or from the cache, and what they
-// print is shown.
-val liveRun = providers.environmentVariable("PLUREX_VALR_KEY").isPresent
-
-tasks.test {
-  if (liveRun) {
-    outputs.upToDateWhen { false }
-    outputs.cacheIf { false }
-    testLogging { showStandardStreams = true }
-  }
-}
-
 // The plugin: the one jar a user mounts into a gateway. It holds the provider and the libraries
 // it brings, with their service files merged. What the gateway has already is left out, so that
 // ExecutionHost and the model are the gateway's classes: plurex-provider, the Kotlin standard

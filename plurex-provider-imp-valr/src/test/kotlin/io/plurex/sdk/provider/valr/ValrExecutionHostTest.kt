@@ -53,6 +53,9 @@ import io.plurex.sdk.execution.OrderState
 import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.OrdersScope
 import io.plurex.sdk.execution.PositionMode
+import io.plurex.sdk.execution.ProviderEnvironment
+import io.plurex.sdk.execution.ProviderSettings
+import io.plurex.sdk.execution.ProviderTarget
 import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.TransactionStreamMessage
 import io.plurex.sdk.execution.TransactionType
@@ -193,6 +196,25 @@ class ValrExecutionHostTest {
                         TransactionType.ADJUSTMENT,
                         TransactionType.OTHER),
             ))
+  }
+
+  private fun pointedAt(env: String?) =
+      ProviderSettings(VALR_ID) { name -> env.takeIf { name == "PLUREX_PROVIDER_VALR_ENV" } }
+
+  @Test
+  fun `VALR has production alone, and any other environment stops the provider`() {
+    ValrProvider(pointedAt(null)).use { provider ->
+      assertThat(provider.target).isEqualTo(ProviderTarget(VALR_ID, ProviderEnvironment.PROD))
+    }
+    ValrProvider(pointedAt("prod")).close()
+    for (other in listOf("test", "demo")) {
+      val refused = runCatching { ValrProvider(pointedAt(other)) }.exceptionOrNull()
+      assertThat(refused?.message)
+          .isEqualTo(
+              "PLUREX_PROVIDER_VALR_ENV is '$other': VALR has no $other environment. It has prod")
+    }
+    assertThat(runCatching { ValrProvider(pointedAt("live")) }.exceptionOrNull()?.message)
+        .isEqualTo("PLUREX_PROVIDER_VALR_ENV is 'live': it is one of prod, test, demo")
   }
 
   @Test

@@ -15,9 +15,12 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.ProviderEnvironment
 import io.plurex.sdk.execution.ProviderSettings
+import io.plurex.sdk.execution.ProviderTarget
 import io.plurex.sdk.provider.binance.ACCOUNT
 import io.plurex.sdk.provider.binance.BINANCE_ID
+import io.plurex.sdk.provider.binance.BinanceProvider
 import io.plurex.sdk.provider.binance.isNumber
 import io.plurex.sdk.provider.binance.recorded
 import kotlin.time.Clock
@@ -89,7 +92,7 @@ class BinanceClientTest {
         ProviderSettings(BINANCE_ID) { name ->
           mapOf(
               "PLUREX_PROVIDER_BINANCE_SPOT_REST_URL" to "https://testnet.binance.vision/",
-              "PLUREX_PROVIDER_BINANCE_PRODUCTS" to "spot, usdm")[name]
+              "PLUREX_PROVIDER_BINANCE_COMPONENTS" to "spot, usdm")[name]
         }
     val endpoints = BinanceEndpoints.from(settings)
     answer("""{"listenKey":"abc"}""")
@@ -118,15 +121,99 @@ class BinanceClientTest {
     assertThat(endpoints.spotWsApi).isEqualTo("wss://ws-api.binance.com:443/ws-api/v3")
   }
 
-  @Test
-  fun `with nothing set the provider is of production and all three APIs, and a wrong name stops it`() {
-    val nothing = ProviderSettings(BINANCE_ID) { null }
-    assertThat(BinanceEndpoints.from(nothing)).isEqualTo(BinanceEndpoints())
-    assertThat(BinanceProduct.from(nothing)).isEqualTo(BinanceProduct.entries.toSet())
+  private fun settings(vararg set: Pair<String, String>) =
+      ProviderSettings(BINANCE_ID) { name ->
+        set.toMap()[name.removePrefix("PLUREX_PROVIDER_BINANCE_")]
+      }
 
-    val wrong = ProviderSettings(BINANCE_ID) { "spot,margin" }
-    val failure = runCatching { BinanceProduct.from(wrong) }.exceptionOrNull()
-    assertThat(failure?.message.orEmpty()).contains("PLUREX_PROVIDER_BINANCE_PRODUCTS")
+  private fun refusal(vararg set: Pair<String, String>): String? =
+      runCatching { BinanceProduct.from(settings(*set)) }.exceptionOrNull()?.message
+
+  @Test
+  fun `with nothing set the provider is of production and all three APIs`() {
+    assertThat(BinanceEndpoints.from(settings())).isEqualTo(BinanceEndpoints())
+    assertThat(BinanceProduct.environment(settings())).isEqualTo(ProviderEnvironment.PROD)
+    assertThat(BinanceProduct.from(settings())).isEqualTo(BinanceProduct.entries.toSet())
+    assertThat(BinanceEndpoints.from(settings("ENV" to "prod"))).isEqualTo(BinanceEndpoints())
+  }
+
+  @Test
+  fun `the test environment is spot's test network, and has spot alone`() {
+    val test = settings("ENV" to "test")
+
+    assertThat(BinanceProduct.from(test)).isEqualTo(setOf(BinanceProduct.spot))
+    assertThat(BinanceEndpoints.from(test))
+        .isEqualTo(
+            BinanceEndpoints(
+                spotRest = "https://testnet.binance.vision",
+                spotStream = "wss://stream.testnet.binance.vision",
+                spotWsApi = "wss://ws-api.testnet.binance.vision/ws-api/v3",
+                usdmRest = null,
+                usdmStream = null,
+                coinmRest = null,
+                coinmStream = null))
+    assertThat(refusal("ENV" to "test", "COMPONENTS" to "spot,usdm"))
+        .isEqualTo(
+            "PLUREX_PROVIDER_BINANCE_COMPONENTS names 'usdm', which Binance's test environment " +
+                "does not have. It has spot")
+    // A futures API is never reached where the environment has none.
+    val reached = runCatching { BinanceEndpoints.from(test).rest(BinanceProduct.coinm) }
+    assertThat(reached.exceptionOrNull()?.message)
+        .isEqualTo("Binance has no coinm where this provider is pointed")
+  }
+
+  @Test
+  fun `the demo environment is Demo Trading, on all three APIs or those named`() {
+    val demo = settings("ENV" to "demo")
+
+    assertThat(BinanceProduct.from(demo)).isEqualTo(BinanceProduct.entries.toSet())
+    assertThat(BinanceEndpoints.from(demo))
+        .isEqualTo(
+            BinanceEndpoints(
+                spotRest = "https://demo-api.binance.com",
+                spotStream = "wss://demo-stream.binance.com",
+                spotWsApi = "wss://demo-ws-api.binance.com/ws-api/v3",
+                usdmRest = "https://demo-fapi.binance.com",
+                usdmStream = "wss://demo-fstream.binance.com",
+                coinmRest = "https://demo-dapi.binance.com",
+                coinmStream = "wss://demo-dstream.binance.com"))
+    assertThat(BinanceProduct.from(settings("ENV" to "demo", "COMPONENTS" to "usdm,coinm")))
+        .isEqualTo(setOf(BinanceProduct.usdm, BinanceProduct.coinm))
+  }
+
+  @Test
+  fun `a base URL that is set is used in place of the environment's`() {
+    val moved =
+        BinanceEndpoints.from(settings("ENV" to "demo", "USDM_REST_URL" to "https://elsewhere/"))
+
+    assertThat(moved.usdmRest).isEqualTo("https://elsewhere")
+    assertThat(moved.coinmRest).isEqualTo("https://demo-dapi.binance.com")
+  }
+
+  @Test
+  fun `an environment or a component there is none of stops the provider, saying what there is`() {
+    assertThat(refusal("ENV" to "testnet"))
+        .isEqualTo("PLUREX_PROVIDER_BINANCE_ENV is 'testnet': it is one of prod, test, demo")
+    assertThat(refusal("COMPONENTS" to "spot,margin"))
+        .isEqualTo(
+            "PLUREX_PROVIDER_BINANCE_COMPONENTS names 'margin', which is not one of " +
+                "spot, usdm, coinm")
+    assertThat(refusal("COMPONENTS" to " , "))
+        .isEqualTo("PLUREX_PROVIDER_BINANCE_COMPONENTS names no component")
+    val made = runCatching { BinanceProvider(settings("ENV" to "test", "COMPONENTS" to "coinm")) }
+    assertThat(made.exceptionOrNull()?.message.orEmpty()).contains("does not have. It has spot")
+  }
+
+  @Test
+  fun `the provider says where it is pointed`() {
+    BinanceProvider(settings("ENV" to "demo", "COMPONENTS" to "coinm,usdm")).use { provider ->
+      assertThat(provider.target)
+          .isEqualTo(ProviderTarget(BINANCE_ID, ProviderEnvironment.DEMO, listOf("usdm", "coinm")))
+    }
+    BinanceProvider(settings()).use { provider ->
+      assertThat(provider.target.toString())
+          .isEqualTo("environment prod, components spot, usdm, coinm")
+    }
   }
 
   @Test

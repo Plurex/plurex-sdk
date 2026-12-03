@@ -171,7 +171,7 @@ internal suspend fun CheckContext.restingLimitPrice(market: Market, side: OrderS
                 ?.roundTo(increment, RoundingMode.DOWN)
         OrderSide.SELL ->
             (book.ask ?: book.bid)?.multiply(BigDecimal("1.2"))?.roundTo(increment, RoundingMode.UP)
-      } ?: skip("The top of book for ${market.instrument} has no price")
+      } ?: skip(SkipClass.CIRCUMSTANCE, "The top of book for ${market.instrument} has no price")
   ensure(price.signum() > 0) {
     "The top of book for ${market.instrument} gives no price above zero"
   }
@@ -182,7 +182,9 @@ internal suspend fun CheckContext.restingLimitPrice(market: Market, side: OrderS
 internal suspend fun CheckContext.touch(market: Market, side: OrderSide): BigDecimal {
   val book = book(market)
   return (if (side == OrderSide.BUY) book.ask else book.bid)
-      ?: skip("The top of book for ${market.instrument} has no price to trade at")
+      ?: skip(
+          SkipClass.CIRCUMSTANCE,
+          "The top of book for ${market.instrument} has no price to trade at")
 }
 
 /**

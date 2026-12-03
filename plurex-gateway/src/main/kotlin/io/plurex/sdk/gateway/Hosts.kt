@@ -9,6 +9,7 @@ import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.ServiceConfigurationError
 import java.util.ServiceLoader
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.path.isDirectory
@@ -116,7 +117,9 @@ class Plugin(
               .toList()
         } catch (e: Throwable) {
           if (e is VirtualMachineError) throw e
-          throw GatewayStartException("The plugin $plugin could not be loaded: $e", e)
+          // A provider that refuses its settings says why in the cause, which is what is told.
+          val why = (e as? ServiceConfigurationError)?.cause?.message ?: e.toString()
+          throw GatewayStartException("The plugin $plugin could not be loaded: $why", e)
         }
   }
 }

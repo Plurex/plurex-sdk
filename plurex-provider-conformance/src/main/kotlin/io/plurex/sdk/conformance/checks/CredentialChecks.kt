@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance.checks
 
 import io.plurex.sdk.conformance.*
+import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -9,7 +10,8 @@ import kotlinx.coroutines.flow.Flow
 class BadCredentialCheck :
     Check("A credential no account holds is rejected", CheckScope.CREDENTIALS) {
   override suspend fun perform(context: CheckContext): String {
-    val bad = context.config.badCredential ?: skip("No bad credential was given")
+    val bad =
+        context.config.badCredential ?: skip(SkipClass.NOT_GIVEN, "No bad credential was given")
     val host = context.host
     expectError(ErrorCodes.CREDENTIAL_REJECTED, "Listing wallets") { host.listWallets(bad) }
     val instrument = context.markets.firstOrNull()?.instrument
@@ -45,9 +47,12 @@ class BadCredentialCommandCheck(private val market: Market) :
   private var taken: String? = null
 
   override suspend fun perform(context: CheckContext): String {
-    val bad = context.config.badCredential ?: skip("No bad credential was given")
+    val bad =
+        context.config.badCredential ?: skip(SkipClass.NOT_GIVEN, "No bad credential was given")
     if (LimitOrderTif.GTC !in market.orderTypes.limit.options.supportedTimeInForce)
-        skip("${market.instrument} does not declare limit orders that rest until cancelled (GTC)")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "${market.instrument} does not declare limit orders that rest until cancelled (GTC)")
     val side = context.fundedSide(market)
     val price = context.restingLimitPrice(market, side)
     val order =
@@ -86,7 +91,8 @@ class BadCredentialCommandCheck(private val market: Market) :
 class BadCredentialStreamCheck :
     Check("A credential no account holds follows no stream", CheckScope.CREDENTIALS) {
   override suspend fun perform(context: CheckContext): String {
-    val bad = context.config.badCredential ?: skip("No bad credential was given")
+    val bad =
+        context.config.badCredential ?: skip(SkipClass.NOT_GIVEN, "No bad credential was given")
     val host = context.host
     val capabilities = host.host.capabilities
     val streams =
@@ -97,7 +103,7 @@ class BadCredentialStreamCheck :
             ("The transaction stream" to { host.subscribeToTransactions(bad) }).takeIf {
               capabilities.supportsSubscribeToTransactions
             })
-    if (streams.isEmpty()) skip("The host declares no stream")
+    if (streams.isEmpty()) skip(SkipClass.NOT_DECLARED, "The host declares no stream")
     for ((what, open) in streams) {
       expectError(ErrorCodes.CREDENTIAL_REJECTED, what) { outcome(context, open) }
     }

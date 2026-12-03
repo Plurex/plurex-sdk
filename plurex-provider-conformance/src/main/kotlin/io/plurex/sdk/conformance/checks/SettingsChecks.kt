@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance.checks
 
 import io.plurex.sdk.conformance.*
+import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
 import java.math.BigDecimal
 
@@ -23,7 +24,9 @@ class LeverageSettingCheck(private val market: Market) :
     val host = context.host
     val instrument = market.instrument
     if (!host.host.readsLeverage(market))
-        skip("Neither the host nor $instrument declares that its leverage can be read")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "Neither the host nor $instrument declares that its leverage can be read")
     val spec = market.settingSpecs.leverage!!
     val initial = host.getMarketLeverage(context.credential, instrument)
     if (initial is MarketLeverageSetting.Enabled) {
@@ -77,7 +80,9 @@ class LeverageOutOfRangeCheck(private val market: Market) :
     val host = context.host
     val instrument = market.instrument
     if (!host.host.setsLeverage(market))
-        skip("Neither the host nor $instrument declares that its leverage can be set")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "Neither the host nor $instrument declares that its leverage can be set")
     val spec = market.settingSpecs.leverage!!
     // What to put back, should the host take what it says it does not.
     original =
@@ -110,7 +115,9 @@ class PositionModeSettingCheck(private val market: Market) :
     val host = context.host
     val instrument = market.instrument
     if (!host.host.readsPositionMode(market))
-        skip("Neither the host nor $instrument declares that its position mode can be read")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "Neither the host nor $instrument declares that its position mode can be read")
     val spec = market.settingSpecs.positionMode!!
     val initial = host.getMarketPositionMode(context.credential, instrument)
     ensure(initial in spec.supportedModes) {
@@ -149,11 +156,13 @@ class UnofferedPositionModeCheck(private val market: Market) :
     val host = context.host
     val instrument = market.instrument
     if (!host.host.setsPositionMode(market))
-        skip("Neither the host nor $instrument declares that its position mode can be set")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "Neither the host nor $instrument declares that its position mode can be set")
     val offered = market.settingSpecs.positionMode!!.supportedModes
     val unoffered =
         PositionMode.entries.firstOrNull { it !in offered }
-            ?: skip("$instrument offers every position mode")
+            ?: skip(SkipClass.NOTHING_TO_CHECK, "$instrument offers every position mode")
     // What to put back, should the host take what it says it does not.
     if (host.host.readsPositionMode(market))
         original = host.getMarketPositionMode(context.credential, instrument)

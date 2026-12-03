@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance.checks
 
 import io.plurex.sdk.conformance.*
+import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.name
@@ -21,6 +22,9 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
     VenueCheck(
         "The ${kind.name} stream of ${market.instrument.name()} resets, then updates",
         VenueCheckScope.STREAMS) {
+  override val id: String
+    get() = "stream-${kind.id}"
+
   override suspend fun perform(context: VenueCheckContext): String = follow(kind, context)
 
   private suspend fun <T> follow(kind: VenueStreamKind<T>, context: VenueCheckContext): String =
@@ -58,6 +62,9 @@ internal constructor(private val kind: VenueStreamKind<*>, private val markets: 
         "The ${kind.name} stream resets each of ${markets.size} markets of " +
             markets.first().streamGroup,
         VenueCheckScope.STREAMS) {
+  override val id: String
+    get() = "stream-of-several-${kind.id}"
+
   override suspend fun perform(context: VenueCheckContext): String = follow(kind, context)
 
   private suspend fun <T> follow(kind: VenueStreamKind<T>, context: VenueCheckContext): String =
@@ -83,6 +90,9 @@ class VenueStreamRequestCheck
 internal constructor(private val kind: VenueStreamKind<*>, private val market: VenueMarket) :
     VenueCheck(
         "A request the ${kind.name} stream cannot carry is refused", VenueCheckScope.STREAMS) {
+  override val id: String
+    get() = "stream-request-${kind.id}"
+
   override suspend fun perform(context: VenueCheckContext): String = ask(kind, context)
 
   private suspend fun <T> ask(kind: VenueStreamKind<T>, context: VenueCheckContext): String {
@@ -130,7 +140,7 @@ class UnsupportedVenueStreamsCheck :
         (context.markets + context.catalogue)
             .flatMap { market -> streamKindsLackedBy(venue, market).map { it to market } }
             .distinctBy { (kind, _) -> kind.name }
-    if (lacked.isEmpty()) skip("Every market supports every stream")
+    if (lacked.isEmpty()) skip(SkipClass.NOTHING_TO_CHECK, "Every market supports every stream")
     for ((kind, market) in lacked) {
       val what = "The ${kind.name} stream of ${market.instrument.name()}"
       val error =

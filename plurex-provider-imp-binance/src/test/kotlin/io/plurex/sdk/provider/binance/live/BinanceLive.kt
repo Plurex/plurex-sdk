@@ -5,36 +5,24 @@ import io.plurex.sdk.conformance.TopOfBookSource
 import io.plurex.sdk.conformance.live.Environment
 import io.plurex.sdk.conformance.live.badCredential
 import io.plurex.sdk.conformance.live.missingOrderId
-import io.plurex.sdk.conformance.live.text
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.provider.binance.BINANCE_ID
+import io.plurex.sdk.provider.binance.client.BinanceProduct
 
 /*
- * What the live conformance run of Binance's host is made of: what it reads from the environment,
- * the credential and the order ID it hands the suite as ones Binance does not know, and where it
- * reads a top of book. The variables are documented on BinanceLiveConformanceTest.
+ * What a run of Binance's host against Binance hands the suite beside its key: the credential and
+ * the order ID Binance does not know, each made here unless the environment gives another, and
+ * where it reads a top of book.
  */
 
-internal const val BINANCE_KEY = "PLUREX_BINANCE_KEY"
-internal const val BINANCE_SECRET = "PLUREX_BINANCE_SECRET"
 internal const val BINANCE_BAD_KEY = "PLUREX_BINANCE_BAD_KEY"
 internal const val BINANCE_BAD_SECRET = "PLUREX_BINANCE_BAD_SECRET"
 internal const val BINANCE_MISSING_ORDER_ID = "PLUREX_BINANCE_MISSING_ORDER_ID"
 
 /** Binance makes a key and a secret of 64 letters and digits each. */
 private const val KEY_LENGTH = 64
-
-/** An order ID as this host gives one, of an order no account under test was given. */
-private const val MISSING_ORDER_ID = "BTC-USDT-SPOT::1"
-
-/** The account under test, or a failure that names the variable that is missing. */
-internal fun Environment.binanceAccount(): Credential.ApiKey =
-    Credential.ApiKey(
-        BINANCE_ID,
-        requireNotNull(text(BINANCE_KEY)) { "$BINANCE_KEY is not set" },
-        requireNotNull(text(BINANCE_SECRET)) { "$BINANCE_SECRET is not set" })
 
 /** A key and secret formed as Binance forms them, which no account holds. */
 internal fun Environment.binanceBadCredential(account: Credential): Credential.ApiKey =
@@ -46,8 +34,18 @@ internal fun Environment.binanceBadCredential(account: Credential): Credential.A
         secret = "x".repeat(KEY_LENGTH),
         account = account)
 
-internal fun Environment.binanceMissingOrderId(): String =
-    missingOrderId(BINANCE_MISSING_ORDER_ID, MISSING_ORDER_ID)
+/**
+ * An order ID as this host gives one, of an order no account under test was given, in a market of
+ * the first of [products]: a host lists no market of a component it is not of.
+ */
+internal fun Environment.binanceMissingOrderId(products: Set<BinanceProduct>): String =
+    missingOrderId(
+        BINANCE_MISSING_ORDER_ID,
+        when {
+          BinanceProduct.spot in products -> "BTC-USDT-SPOT::1"
+          BinanceProduct.usdm in products -> "BTC-USDT-PERP::1"
+          else -> "BTC-USD-PERPINV::1"
+        })
 
 /**
  * The top of book from Binance's venue, made for the same Binance the orders go to, so that an

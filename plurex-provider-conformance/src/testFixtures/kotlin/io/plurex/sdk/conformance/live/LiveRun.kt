@@ -8,6 +8,7 @@ import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.instrumentNamed
 import io.plurex.sdk.execution.marketOrderId
 import io.plurex.sdk.execution.name
@@ -56,6 +57,8 @@ data class LiveRun(
     val allowOpenPositions: Boolean = false,
     val patience: Duration = DEFAULTS.patience,
     val pause: Duration = DEFAULTS.pause,
+    /** The kinds of instrument a market is picked for; null leaves them as the suite has them. */
+    val instrumentTypes: Set<InstrumentType>? = null,
 ) {
   /** The checks of the scopes asked for. */
   fun select(check: Check): Boolean = check.scope in scopes
@@ -82,6 +85,7 @@ data class LiveRun(
         }
     return ConformanceConfig(
         markets = listed,
+        instrumentTypes = instrumentTypes ?: DEFAULTS.instrumentTypes,
         allowOrdersToTrade = allowOrdersToTrade,
         exclusiveAccount = exclusiveAccount,
         allowOpenPositions = allowOpenPositions,

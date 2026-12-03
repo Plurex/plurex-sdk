@@ -13,6 +13,8 @@ import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.NativeFeedSignal
+import io.plurex.sdk.execution.ProviderEnvironment
+import io.plurex.sdk.execution.ProviderSettings
 import io.plurex.sdk.provider.bybit.toInstrument
 import io.plurex.sdk.provider.lib.http.HMAC_SHA256
 import io.plurex.sdk.provider.lib.http.hmacHex
@@ -40,10 +42,28 @@ private const val INSTRUMENTS_PAGE_SIZE = 1000
 private const val BYBIT = "Bybit"
 private val INSTRUMENTS_RELOAD_INTERVAL = 1.minutes
 
-enum class BybitEnv(val restBaseHost: String, val streamBaseHost: String) {
-  Prod(restBaseHost = "api.bybit.com", streamBaseHost = "stream.bybit.com"),
-  Demo(restBaseHost = "api-demo.bybit.com", streamBaseHost = "stream-demo.bybit.com"),
-  Testnet(restBaseHost = "api-testnet.bybit.com", streamBaseHost = "stream-testnet.bybit.com")
+/**
+ * The Bybits there are, each with keys of its own: production, demo trading, which has pretend
+ * funds beside a real account, and the testnet, an exchange apart. Demo trading serves private
+ * streams alone: its public data is production's, and it has no public stream.
+ */
+enum class BybitEnv(
+    val environment: ProviderEnvironment,
+    val restBaseHost: String,
+    val streamBaseHost: String,
+) {
+  Prod(ProviderEnvironment.PROD, "api.bybit.com", "stream.bybit.com"),
+  Demo(ProviderEnvironment.DEMO, "api-demo.bybit.com", "stream-demo.bybit.com"),
+  Testnet(ProviderEnvironment.TEST, "api-testnet.bybit.com", "stream-testnet.bybit.com");
+
+  companion object {
+    /** The Bybit the setting `env` names: production where it is absent. */
+    fun from(settings: ProviderSettings): BybitEnv {
+      val environment =
+          ProviderEnvironment.from(settings, "Bybit", entries.map { it.environment }.toSet())
+      return entries.first { it.environment == environment }
+    }
+  }
 }
 
 class BybitV5Client(

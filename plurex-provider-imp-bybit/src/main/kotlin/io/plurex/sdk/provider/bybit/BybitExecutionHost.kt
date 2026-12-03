@@ -38,6 +38,10 @@ import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.OrdersScope
 import io.plurex.sdk.execution.Page
 import io.plurex.sdk.execution.PositionMode
+import io.plurex.sdk.execution.ProviderEnvironment
+import io.plurex.sdk.execution.ProviderSettings
+import io.plurex.sdk.execution.ProviderTarget
+import io.plurex.sdk.execution.ProviderTargeted
 import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
@@ -63,6 +67,7 @@ import io.plurex.sdk.execution.requireSubscribeToOrders
 import io.plurex.sdk.execution.requireSubscribeToTransactions
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.execution.venue.ExecutionVenueSource
+import io.plurex.sdk.provider.bybit.client.BybitEnv
 import io.plurex.sdk.provider.bybit.client.BybitV5Client
 import io.plurex.sdk.provider.bybit.client.BybitV5ClientApi
 import io.plurex.sdk.provider.bybit.client.BybitV5MarketDataApi
@@ -363,24 +368,37 @@ class BybitExecutionHost(
  * The provider for Bybit: one host, the exchange itself, and one venue, its public market data.
  *
  * A gateway finds it by its name in `META-INF/services`, once as a source of hosts and once as a
- * source of venues, and makes it with no argument each time: it then trades on and reads Bybit's
- * production, with a client of its own that it closes when it is closed. Making it calls nobody.
- * Given clients, it leaves them to whoever made them.
+ * source of venues, and makes it with no argument each time: it then reads its settings from the
+ * gateway's environment ([ProviderSettings]). `env` says which Bybit it trades on and reads,
+ * production with nothing set. It has a client of its own that it closes when it is closed. Making
+ * it calls nobody. Given clients, it leaves them to whoever made them.
  */
 class BybitProvider
 private constructor(
     client: BybitV5ClientApi,
     marketData: BybitV5MarketDataApi,
+    environment: ProviderEnvironment,
     private val owned: BybitV5Client?,
-) : ExecutionHostSource, ExecutionVenueSource, AutoCloseable {
-  constructor() : this(BybitV5Client())
+) : ExecutionHostSource, ExecutionVenueSource, ProviderTargeted, AutoCloseable {
+  constructor() : this(ProviderSettings(BYBIT_ID))
+
+  /** The provider as [settings] say. An environment Bybit does not have is refused. */
+  constructor(settings: ProviderSettings) : this(BybitEnv.from(settings))
 
   constructor(
       client: BybitV5ClientApi,
-      marketData: BybitV5MarketDataApi
-  ) : this(client, marketData, null)
+      marketData: BybitV5MarketDataApi,
+      environment: ProviderEnvironment = ProviderEnvironment.PROD,
+  ) : this(client, marketData, environment, null)
 
-  private constructor(owned: BybitV5Client) : this(owned, owned, owned)
+  private constructor(env: BybitEnv) : this(BybitV5Client(env), env.environment)
+
+  private constructor(
+      owned: BybitV5Client,
+      environment: ProviderEnvironment,
+  ) : this(owned, owned, environment, owned)
+
+  override val target = ProviderTarget(BYBIT_ID, environment)
 
   private val host = BybitExecutionHost(client)
   private val venue = BybitExecutionVenue(marketData)

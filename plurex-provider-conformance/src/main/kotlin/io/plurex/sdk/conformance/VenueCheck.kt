@@ -84,6 +84,13 @@ class VenueCheckContext(
  * otherwise with [fail] or [skip]. A venue's checks only read, so none has anything to undo.
  */
 abstract class VenueCheck(val name: String, val scope: VenueCheckScope) {
+  /** What the check is known by in every run, whatever market it is of and however it is worded. */
+  open val id: String = checkId(this::class.simpleName)
+
+  /** The market the check is of, for a check that is made once for each market of a run. */
+  var instrument: Instrument? = null
+    internal set
+
   protected abstract suspend fun perform(context: VenueCheckContext): String
 
   suspend fun run(context: VenueCheckContext): CheckResult =
@@ -92,7 +99,7 @@ abstract class VenueCheck(val name: String, val scope: VenueCheckScope) {
       } catch (e: CheckFailed) {
         CheckResult.Failed(e.message.orEmpty(), e.cause)
       } catch (e: CheckSkipped) {
-        CheckResult.Skipped(e.message.orEmpty())
+        CheckResult.Skipped(e.message.orEmpty(), e.why)
       } catch (e: ExecutionHostException) {
         CheckResult.Failed("The venue answered ${e.error.inFull()}", e)
       }

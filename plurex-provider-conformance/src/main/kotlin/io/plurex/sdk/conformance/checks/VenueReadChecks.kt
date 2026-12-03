@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance.checks
 
 import io.plurex.sdk.conformance.*
+import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.CursorResultOrdering
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.name
@@ -97,6 +98,9 @@ class PriceReadCheck(private val market: VenueMarket, private val kind: PriceKin
     VenueCheck(
         "The ${kind.name.lowercase()} price of ${market.instrument.name()} reads as that kind",
         VenueCheckScope.OBSERVATIONS) {
+  override val id: String
+    get() = "price-read-${kind.name.lowercase()}"
+
   override suspend fun perform(context: VenueCheckContext): String {
     val of = context.following(market)
     val price = context.venue.getPrice(market.instrument, kind, context.credential)
@@ -174,6 +178,9 @@ class CandlesListingCheck(private val market: VenueMarket, private val kind: Pri
     VenueCheck(
         "The ${kind.name.lowercase()} candles of ${market.instrument.name()} list as declared",
         VenueCheckScope.CANDLES) {
+  override val id: String
+    get() = "candles-listing-${kind.name.lowercase()}"
+
   override suspend fun perform(context: VenueCheckContext): String {
     val series = market.data.candles.of(kind)!!
     val ordering = series.listByInstrument.defaultOrdering
@@ -210,6 +217,9 @@ class CandlesBeforeListingCheck(private val market: VenueMarket, private val kin
     VenueCheck(
         "The ${kind.name.lowercase()} candles of ${market.instrument.name()} list before a time",
         VenueCheckScope.CANDLES) {
+  override val id: String
+    get() = "candles-before-listing-${kind.name.lowercase()}"
+
   override suspend fun perform(context: VenueCheckContext): String {
     val series = market.data.candles.of(kind)!!
     val ordering = series.listByInstrumentBefore.defaultOrdering
@@ -307,7 +317,8 @@ class UnsupportedVenueReadsCheck :
     val described = context.described
     val credential = context.credential
     val markets = context.markets + context.catalogue
-    if (markets.isEmpty()) skip("The venue lists no market to ask it of")
+    if (markets.isEmpty())
+        skip(SkipClass.NOTHING_TO_CHECK, "The venue lists no market to ask it of")
     val reads = mutableListOf<Pair<String, suspend () -> Any?>>()
     fun lacking(
         call: VenueCall,
@@ -362,7 +373,7 @@ class UnsupportedVenueReadsCheck :
         }
       }
     }
-    if (reads.isEmpty()) skip("Every market supports every read")
+    if (reads.isEmpty()) skip(SkipClass.NOTHING_TO_CHECK, "Every market supports every read")
     for ((what, read) in reads.distinctBy { it.first }) {
       refused(ErrorCodes.NOT_SUPPORTED, what.replaceFirstChar { it.uppercase() }, read)
     }

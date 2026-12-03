@@ -38,7 +38,10 @@ import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.OrdersScope
 import io.plurex.sdk.execution.Page
 import io.plurex.sdk.execution.PositionMode
+import io.plurex.sdk.execution.ProviderEnvironment
 import io.plurex.sdk.execution.ProviderSettings
+import io.plurex.sdk.execution.ProviderTarget
+import io.plurex.sdk.execution.ProviderTargeted
 import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
@@ -402,34 +405,56 @@ class BinanceExecutionHost(
  *
  * A gateway finds it by its name in `META-INF/services`, once as a source of hosts and once as a
  * source of venues, and makes it with no argument each time: it then reads its settings from the
- * gateway's environment ([ProviderSettings]), and with none set it trades on and reads Binance's
- * production, on all three APIs, with a client of its own that it closes when it is closed. Making
- * it calls nobody. Given clients, it leaves them to whoever made them.
+ * gateway's environment ([ProviderSettings]). `env` says which Binance it trades on and reads,
+ * production with nothing set, and `components` which of the three APIs it is of, every one the
+ * environment has with nothing set. It has a client of its own that it closes when it is closed.
+ * Making it calls nobody. Given clients, it leaves them to whoever made them.
  */
 class BinanceProvider
 private constructor(
     client: BinanceClientApi,
     marketData: BinanceMarketDataApi,
     products: Set<BinanceProduct>,
+    environment: ProviderEnvironment,
     private val owned: BinanceClient?,
-) : ExecutionHostSource, ExecutionVenueSource, AutoCloseable {
+) : ExecutionHostSource, ExecutionVenueSource, ProviderTargeted, AutoCloseable {
   constructor() : this(ProviderSettings(BINANCE_ID))
 
-  /** The provider as [settings] say: where each API is reached, and which of them it is of. */
+  /**
+   * The provider as [settings] say: its environment, which of the APIs it is of, and where each is
+   * reached. An environment or a component Binance does not have there is refused.
+   */
   constructor(
       settings: ProviderSettings
-  ) : this(BinanceClient(BinanceEndpoints.from(settings)), BinanceProduct.from(settings))
+  ) : this(
+      // The components are read first: they refuse what the environment does not have.
+      BinanceProduct.from(settings),
+      BinanceProduct.environment(settings),
+      settings,
+  )
 
   constructor(
       client: BinanceClientApi,
       marketData: BinanceMarketDataApi,
       products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
-  ) : this(client, marketData, products, null)
+      environment: ProviderEnvironment = ProviderEnvironment.PROD,
+  ) : this(client, marketData, products, environment, null)
+
+  private constructor(
+      products: Set<BinanceProduct>,
+      environment: ProviderEnvironment,
+      settings: ProviderSettings,
+  ) : this(BinanceClient(BinanceEndpoints.from(settings)), products, environment)
 
   private constructor(
       owned: BinanceClient,
       products: Set<BinanceProduct>,
-  ) : this(owned, owned, products, owned)
+      environment: ProviderEnvironment,
+  ) : this(owned, owned, products, environment, owned)
+
+  override val target =
+      ProviderTarget(
+          BINANCE_ID, environment, BinanceProduct.entries.filter { it in products }.map { it.name })
 
   private val host = BinanceExecutionHost(client, marketData, products)
   private val venue = BinanceExecutionVenue(marketData, products = products)

@@ -14,7 +14,6 @@ import io.plurex.sdk.conformance.TopOfBookSource
 import io.plurex.sdk.conformance.live.Environment
 import io.plurex.sdk.conformance.live.badCredential
 import io.plurex.sdk.conformance.live.missingOrderId
-import io.plurex.sdk.conformance.live.text
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.provider.bybit.BYBIT_ID
@@ -31,14 +30,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /*
- * What the live conformance run of Bybit is made of that needs no network to check: what it reads
- * from the environment, the credential and the order ID it hands the suite as ones Bybit does not
- * know, and the reading of a ticker. The variables are documented on BybitLiveConformanceTest.
+ * What a run of Bybit's host against Bybit hands the suite beside its key, each part of which needs
+ * no network to check: the credential and the order ID Bybit does not know, each made here unless
+ * the environment gives another, and the reading of a ticker.
  */
 
-internal const val BYBIT_KEY = "PLUREX_BYBIT_KEY"
-internal const val BYBIT_SECRET = "PLUREX_BYBIT_SECRET"
-internal const val BYBIT_ENV = "PLUREX_BYBIT_ENV"
 internal const val BYBIT_BAD_KEY = "PLUREX_BYBIT_BAD_KEY"
 internal const val BYBIT_BAD_SECRET = "PLUREX_BYBIT_BAD_SECRET"
 internal const val BYBIT_MISSING_ORDER_ID = "PLUREX_BYBIT_MISSING_ORDER_ID"
@@ -52,24 +48,6 @@ private const val SECRET_LENGTH = 36
  * it gives today: its IDs rise with time.
  */
 private const val MISSING_ORDER_ID = "BTC-USDT-SPOT::1000000000000000000"
-
-/** The Bybit the run is against: production unless the environment names another. */
-internal fun Environment.bybitEnv(): BybitEnv =
-    when (val name = text(BYBIT_ENV)?.lowercase()) {
-      null,
-      "production" -> BybitEnv.Prod
-      "testnet" -> BybitEnv.Testnet
-      "demo" -> BybitEnv.Demo
-      else ->
-          throw IllegalArgumentException("$BYBIT_ENV is '$name': it is production, testnet or demo")
-    }
-
-/** The account under test, or a failure that names the variable that is missing. */
-internal fun Environment.bybitAccount(): Credential.ApiKey =
-    Credential.ApiKey(
-        BYBIT_ID,
-        requireNotNull(text(BYBIT_KEY)) { "$BYBIT_KEY is not set" },
-        requireNotNull(text(BYBIT_SECRET)) { "$BYBIT_SECRET is not set" })
 
 /** A key and secret formed as Bybit forms them, which no account holds. */
 internal fun Environment.bybitBadCredential(account: Credential): Credential.ApiKey =

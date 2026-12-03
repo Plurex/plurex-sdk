@@ -110,19 +110,57 @@ class CheckContext(
     val transactionStream: StreamObserver<TransactionStreamMessage>? = null,
 )
 
+/**
+ * Why a check was skipped. A run that skips is not a run that passes: whoever states what a run is
+ * expected to cover ([Slice]) accepts a skip by its class or by its check, and no other.
+ */
+enum class SkipClass {
+  /** The host, the venue or the market does not declare what the check is of. */
+  NOT_DECLARED,
+  /** The check lets an order trade, and the run was told that none may. */
+  TRADING_OFF,
+  /** The check cancels every order, and the account is not the run's alone. */
+  SHARED_ACCOUNT,
+  /** The run was not given what the check needs, such as a credential no account holds. */
+  NOT_GIVEN,
+  /** What is declared leaves the check nothing to try, such as no size under the least. */
+  NOTHING_TO_CHECK,
+  /** What the run met at the time, such as a book with no price, left the check unable to go on. */
+  CIRCUMSTANCE,
+}
+
 sealed interface CheckResult {
   data class Passed(val message: String) : CheckResult
 
   data class Failed(val message: String, val cause: Throwable? = null) : CheckResult
 
-  data class Skipped(val reason: String) : CheckResult
+  data class Skipped(val reason: String, val why: SkipClass = SkipClass.CIRCUMSTANCE) : CheckResult
 }
+
+/**
+ * What a check is known by whatever market it is of, made from its class's name:
+ * `RestingLimitOrderCheck` is `resting-limit-order`. [HostChecks] and [VenueChecks] list every one,
+ * and a class renamed is a check renamed.
+ */
+internal fun checkId(className: String?): String =
+    className
+        .orEmpty()
+        .removeSuffix("Check")
+        .replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), "-")
+        .lowercase()
 
 /**
  * One thing a host is held to. [perform] returns what it saw when the host does it, and says
  * otherwise with [fail] or [skip]. [rollback] undoes what the check left behind, and always runs.
  */
 abstract class Check(val name: String, val scope: CheckScope) {
+  /** What the check is known by in every run, whatever market it is of and however it is worded. */
+  open val id: String = checkId(this::class.simpleName)
+
+  /** The market the check is of, for a check that is made once for each market of a run. */
+  var instrument: Instrument? = null
+    internal set
+
   protected abstract suspend fun perform(context: CheckContext): String
 
   open suspend fun rollback(context: CheckContext) {}
@@ -133,7 +171,7 @@ abstract class Check(val name: String, val scope: CheckScope) {
       } catch (e: CheckFailed) {
         CheckResult.Failed(e.message.orEmpty(), e.cause)
       } catch (e: CheckSkipped) {
-        CheckResult.Skipped(e.message.orEmpty())
+        CheckResult.Skipped(e.message.orEmpty(), e.why)
       } catch (e: ExecutionHostException) {
         CheckResult.Failed("The host answered ${e.error.inFull()}", e)
       }
@@ -143,11 +181,12 @@ abstract class Check(val name: String, val scope: CheckScope) {
 
 class CheckFailed(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-class CheckSkipped(reason: String) : Exception(reason)
+class CheckSkipped(val why: SkipClass, reason: String) : Exception(reason)
 
 fun fail(message: String): Nothing = throw CheckFailed(message)
 
-fun skip(reason: String): Nothing = throw CheckSkipped(reason)
+/** Skips the check, saying of which class the skip is ([SkipClass]) and why in words. */
+fun skip(why: SkipClass, reason: String): Nothing = throw CheckSkipped(why, reason)
 
 inline fun ensure(holds: Boolean, message: () -> String) {
   if (!holds) fail(message())

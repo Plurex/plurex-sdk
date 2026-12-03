@@ -38,6 +38,10 @@ import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.OrdersScope
 import io.plurex.sdk.execution.Page
 import io.plurex.sdk.execution.PositionMode
+import io.plurex.sdk.execution.ProviderEnvironment
+import io.plurex.sdk.execution.ProviderSettings
+import io.plurex.sdk.execution.ProviderTarget
+import io.plurex.sdk.execution.ProviderTargeted
 import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
@@ -355,25 +359,39 @@ class ValrExecutionHost(
 /** What a call the host does not serve is refused with. */
 private fun notSupported(why: String): Nothing = throw valrError(ErrorCodes.NOT_SUPPORTED, why)
 
+/** The environments VALR has: production alone. */
+val VALR_ENVIRONMENTS: Set<ProviderEnvironment> = setOf(ProviderEnvironment.PROD)
+
 /**
  * The provider for VALR: one host and one venue, the exchange itself as somewhere to trade and as
  * somewhere prices form.
  *
  * A gateway finds it by its name in `META-INF/services` and makes it with no argument: it then
- * calls VALR's production, with a client of its own that it closes when it is closed. Making it
- * calls nobody. Given a client, it leaves that client to whoever made it.
+ * reads its settings from the gateway's environment ([ProviderSettings]). `env` can only be `prod`:
+ * VALR has no other environment, and any other is refused. It has a client of its own that it
+ * closes when it is closed. Making it calls nobody. Given a client, it leaves that client to
+ * whoever made it.
  */
 class ValrProvider
 private constructor(
     client: ValrClientApi,
     marketData: ValrMarketDataApi,
     private val owned: ValrClient?,
-) : ExecutionHostSource, ExecutionVenueSource, AutoCloseable {
-  constructor() : this(ValrClient())
+) : ExecutionHostSource, ExecutionVenueSource, ProviderTargeted, AutoCloseable {
+  constructor() : this(ProviderSettings(VALR_ID))
+
+  /** The provider as [settings] say. An environment other than production is refused. */
+  constructor(
+      settings: ProviderSettings
+  ) : this(
+      // Read before the client is made, so that a refusal leaves nothing open.
+      ProviderEnvironment.from(settings, "VALR", VALR_ENVIRONMENTS).let { ValrClient() })
 
   constructor(client: ValrClientApi, marketData: ValrMarketDataApi) : this(client, marketData, null)
 
   private constructor(owned: ValrClient) : this(owned, owned, owned)
+
+  override val target = ProviderTarget(VALR_ID, ProviderEnvironment.PROD)
 
   private val host = ValrExecutionHost(client)
   private val venue = ValrExecutionVenue(marketData)

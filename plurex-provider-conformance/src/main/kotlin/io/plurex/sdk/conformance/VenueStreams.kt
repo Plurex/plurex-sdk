@@ -241,6 +241,8 @@ internal class VenueStreamKind<T>(
     val call: VenueCall,
     val kind: PriceKind? = null,
     val interval: CandleInterval? = null,
+    /** What the kind is known by in a check's ID: its name, without a candle's interval. */
+    val id: String = name.replace(' ', '-'),
     val open: ExecutionVenue.(List<Instrument>, Credential?) -> Flow<VenueStreamMessage<T>>,
     val follower: (Following) -> StreamFollower<T>,
     /**
@@ -375,6 +377,7 @@ private val OPEN_INTEREST_STREAM =
 private fun candleStream(kind: PriceKind, interval: CandleInterval) =
     VenueStreamKind(
         name = "$interval ${kind.name.lowercase()} candle",
+        id = "${kind.name.lowercase()}-candle",
         call = VenueCall.SUBSCRIBE_TO_CANDLES,
         kind = kind,
         interval = interval,
@@ -398,6 +401,14 @@ private fun candleStream(kind: PriceKind, interval: CandleInterval) =
             else "$compared candles agree with the trades they are made from"
           }
         })
+
+/** The ID of every kind of stream there is, in the order a venue's are checked. */
+internal val STREAM_KIND_IDS: List<String> =
+    (listOf(L2_STREAM, L1_STREAM, TRADES_STREAM) +
+            PriceKind.entries.map { priceStream(it) } +
+            listOf(STATISTICS_STREAM, FUNDING_STREAM, OPEN_INTEREST_STREAM) +
+            PriceKind.entries.map { candleStream(it, CandleInterval.MINUTE_1) })
+        .map { it.id }
 
 /** The kinds of stream the venue and [market] both have. Candles are followed at one interval. */
 internal fun streamKindsOf(venue: Venue, market: VenueMarket): List<VenueStreamKind<*>> =
