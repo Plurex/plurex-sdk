@@ -22,7 +22,7 @@ written for any one.
 
 ## What is here
 
-Released at 0.3.0, to registries that are private until the kit is opened. [Releasing](#releasing) says what a
+Released at 0.3.1, to registries that are private until the kit is opened. [Releasing](#releasing) says what a
 release publishes.
 
 The gateway:
