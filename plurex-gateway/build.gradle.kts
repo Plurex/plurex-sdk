@@ -36,6 +36,7 @@ val pluginRuntime: Configuration by
 dependencies {
   "venuePluginCompileOnly"(project(":plurex-provider"))
 
+  pluginRuntime(project(":plurex-provider-imp-binance"))
   pluginRuntime(project(":plurex-provider-imp-bybit"))
   pluginRuntime(project(":plurex-provider-imp-valr"))
   pluginRuntime(project(":plurex-provider-imp-paper"))
@@ -44,6 +45,8 @@ dependencies {
   implementation(libs.grpc.services)
   implementation(libs.grpc.netty.shaded)
 
+  testPlugins(
+      project(path = ":plurex-provider-imp-binance", configuration = "shadowRuntimeElements"))
   testPlugins(project(path = ":plurex-provider-imp-bybit", configuration = "shadowRuntimeElements"))
   testPlugins(project(path = ":plurex-provider-imp-valr", configuration = "shadowRuntimeElements"))
   testPlugins(project(path = ":plurex-provider-imp-paper", configuration = "shadowRuntimeElements"))

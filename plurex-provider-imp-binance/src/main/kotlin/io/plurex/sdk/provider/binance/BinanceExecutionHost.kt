@@ -1,0 +1,444 @@
+package io.plurex.sdk.provider.binance
+
+import io.plurex.sdk.execution.CancelAllOrdersCapabilities
+import io.plurex.sdk.execution.CancelOrderCapabilities
+import io.plurex.sdk.execution.CancelOrdersCapabilities
+import io.plurex.sdk.execution.CancelResult
+import io.plurex.sdk.execution.ClosedOrdersQuery
+import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.CredentialType
+import io.plurex.sdk.execution.CursorQueryCapability
+import io.plurex.sdk.execution.CursorResultOrdering
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionHost
+import io.plurex.sdk.execution.ExecutionHostSource
+import io.plurex.sdk.execution.Fill
+import io.plurex.sdk.execution.FillsQuery
+import io.plurex.sdk.execution.GetOrderCapabilities
+import io.plurex.sdk.execution.GetOrdersCapabilities
+import io.plurex.sdk.execution.Host
+import io.plurex.sdk.execution.HostCapabilities
+import io.plurex.sdk.execution.HostKind
+import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.InstrumentType
+import io.plurex.sdk.execution.ListClosedOrdersCapabilities
+import io.plurex.sdk.execution.ListFillsCapabilities
+import io.plurex.sdk.execution.ListOpenOrdersCapabilities
+import io.plurex.sdk.execution.MarginState
+import io.plurex.sdk.execution.Market
+import io.plurex.sdk.execution.MarketLeverageSetting
+import io.plurex.sdk.execution.MarketPosition
+import io.plurex.sdk.execution.MarketState
+import io.plurex.sdk.execution.MarketsQuery
+import io.plurex.sdk.execution.NewOrder
+import io.plurex.sdk.execution.Order
+import io.plurex.sdk.execution.OrderIdentifier
+import io.plurex.sdk.execution.OrderIdentifiers
+import io.plurex.sdk.execution.OrderStreamMessage
+import io.plurex.sdk.execution.OrdersScope
+import io.plurex.sdk.execution.Page
+import io.plurex.sdk.execution.PositionMode
+import io.plurex.sdk.execution.ProviderSettings
+import io.plurex.sdk.execution.SubmitOrderCapabilities
+import io.plurex.sdk.execution.Transaction
+import io.plurex.sdk.execution.TransactionStreamMessage
+import io.plurex.sdk.execution.Wallet
+import io.plurex.sdk.execution.instrument
+import io.plurex.sdk.execution.requireApiKey
+import io.plurex.sdk.execution.requireCancelAllOrders
+import io.plurex.sdk.execution.requireCancelOrder
+import io.plurex.sdk.execution.requireCancelOrders
+import io.plurex.sdk.execution.requireGetMarketLeverage
+import io.plurex.sdk.execution.requireGetMarketPositionMode
+import io.plurex.sdk.execution.requireGetOrder
+import io.plurex.sdk.execution.requireGetOrders
+import io.plurex.sdk.execution.requireListClosedOrders
+import io.plurex.sdk.execution.requireListFills
+import io.plurex.sdk.execution.requireListOpenOrders
+import io.plurex.sdk.execution.requireListTransactions
+import io.plurex.sdk.execution.requireNoCursor
+import io.plurex.sdk.execution.requireSetMarketLeverage
+import io.plurex.sdk.execution.requireSetMarketPositionMode
+import io.plurex.sdk.execution.requireSubmitOrder
+import io.plurex.sdk.execution.requireSubscribeToOrders
+import io.plurex.sdk.execution.requireSubscribeToTransactions
+import io.plurex.sdk.execution.venue.ExecutionVenue
+import io.plurex.sdk.execution.venue.ExecutionVenueSource
+import io.plurex.sdk.provider.binance.client.BinanceClient
+import io.plurex.sdk.provider.binance.client.BinanceClientApi
+import io.plurex.sdk.provider.binance.client.BinanceEndpoints
+import io.plurex.sdk.provider.binance.client.BinanceMarketDataApi
+import io.plurex.sdk.provider.binance.client.BinanceProduct
+import io.plurex.sdk.provider.binance.client.binanceError
+import io.plurex.sdk.provider.binance.host.account.BINANCE_TRANSACTION_TYPES
+import io.plurex.sdk.provider.binance.host.account.BinanceOrderStream
+import io.plurex.sdk.provider.binance.host.account.BinanceTransactions
+import io.plurex.sdk.provider.binance.host.markets.BinanceMarkets
+import io.plurex.sdk.provider.binance.host.orders.BinanceOrders
+import io.plurex.sdk.provider.binance.host.orders.product
+import io.plurex.sdk.provider.binance.host.portfolio.BinancePortfolio
+import io.plurex.sdk.provider.binance.host.settings.BinanceSettings
+import java.math.BigDecimal
+import kotlin.time.Clock
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Binance as an execution host, over the three APIs an account of Binance's trades on: spot, and
+ * the perpetuals of USDⓈ-M and of COIN-M. It has the markets, an account's wallets, positions and
+ * margin, its orders and fills, its leverage and position mode in a futures market, the postings to
+ * its futures wallets, and its orders as they change.
+ *
+ * The three are accounts apart, each with a wallet and a key permission of its own, so a host is
+ * made for the [products] its accounts trade, and for all three unless it is told otherwise: what
+ * it lists of an account is what each of them holds, and it fails where one of them refuses the
+ * key.
+ *
+ * What Binance cannot do the capabilities say, and each is refused as not supported:
+ * - It finds an order by a client's ID, lists closed orders and lists fills only within a symbol,
+ *   so those are of one market and never of the account.
+ * - A futures API takes an order that waits on a trigger only through its algo service, where the
+ *   order has an ID and a life apart from the order it becomes, so futures markets have none.
+ * - Its account streams push changes to balances that no listing can be matched to, so there is no
+ *   transaction stream.
+ */
+class BinanceExecutionHost(
+    client: BinanceClientApi,
+    marketData: BinanceMarketDataApi,
+    private val products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
+    clock: Clock = Clock.System,
+) : ExecutionHost {
+  private val markets = BinanceMarkets(marketData, products)
+  private val settings = BinanceSettings(client)
+  private val portfolio = BinancePortfolio(client, markets, settings, products)
+  private val orders = BinanceOrders(client, markets, products, clock)
+  private val transactions = BinanceTransactions(client, markets, products, clock)
+  private val orderStream = BinanceOrderStream(client, markets, orders, products)
+  private val capabilities = capabilities(products)
+
+  override val host =
+      Host(
+          id = BINANCE_ID,
+          providerId = BINANCE_ID,
+          kind = HostKind.Exchange,
+          capabilities = capabilities,
+          supportedInstrumentTypes =
+              BinanceProduct.entries
+                  .filter { it in products }
+                  .map {
+                    when (it) {
+                      BinanceProduct.spot -> InstrumentType.SPOT
+                      BinanceProduct.usdm -> InstrumentType.PERP
+                      BinanceProduct.coinm -> InstrumentType.PERP_INV
+                    }
+                  },
+          supportedCredentialTypes = listOf(CredentialType.API_KEY),
+          venueIds = listOf(BINANCE_ID),
+      )
+
+  override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> =
+      markets.list(query, cursor)
+
+  override suspend fun getMarket(instrument: Instrument): Market = markets.get(instrument)
+
+  override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> {
+    val account = apiKey(credential)
+    requireNoCursor(cursor)
+    return Page(portfolio.wallets(account))
+  }
+
+  override suspend fun listOpenPositions(
+      credential: Credential,
+      cursor: String?,
+  ): Page<MarketPosition> {
+    val account = apiKey(credential)
+    requireNoCursor(cursor)
+    return Page(portfolio.openPositions(account))
+  }
+
+  override suspend fun listMarginStates(
+      credential: Credential,
+      cursor: String?
+  ): Page<MarginState> {
+    val account = apiKey(credential)
+    requireNoCursor(cursor)
+    return Page(portfolio.marginStates(account))
+  }
+
+  override suspend fun getMarketState(credential: Credential, instrument: Instrument): MarketState {
+    val account = apiKey(credential)
+    return portfolio.marketState(account, listed(instrument))
+  }
+
+  override suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order {
+    val account = apiKey(credential)
+    capabilities.requireGetOrder(order)
+    listed(order.instrument())
+    return this.orders.get(account, order)
+  }
+
+  override suspend fun getOrders(credential: Credential, orders: OrderIdentifiers): List<Order> {
+    val account = apiKey(credential)
+    capabilities.requireGetOrders(orders)
+    listed(orders.instrument())
+    return this.orders.getSeveral(account, orders)
+  }
+
+  override suspend fun listOpenOrders(
+      credential: Credential,
+      scope: OrdersScope,
+      cursor: String?,
+  ): Page<Order> {
+    val account = apiKey(credential)
+    capabilities.requireListOpenOrders(scope)
+    listed(scope.instrument())
+    return orders.listOpen(account, scope, cursor)
+  }
+
+  override suspend fun listClosedOrders(
+      credential: Credential,
+      query: ClosedOrdersQuery,
+      cursor: String?,
+  ): Page<Order> {
+    val account = apiKey(credential)
+    capabilities.requireListClosedOrders(query)
+    listed(query.scope.instrument())
+    return orders.listClosed(account, query, cursor)
+  }
+
+  override suspend fun listFills(
+      credential: Credential,
+      query: FillsQuery,
+      cursor: String?,
+  ): Page<Fill> {
+    val account = apiKey(credential)
+    capabilities.requireListFills(query)
+    listed(query.instrument())
+    return orders.listFills(account, query, cursor)
+  }
+
+  override suspend fun listTransactions(
+      credential: Credential,
+      cursor: String?
+  ): Page<Transaction> {
+    val account = apiKey(credential)
+    capabilities.requireListTransactions()
+    return transactions.list(account, cursor)
+  }
+
+  override suspend fun getMarketLeverage(
+      credential: Credential,
+      instrument: Instrument,
+  ): MarketLeverageSetting {
+    val account = apiKey(credential)
+    val market = listed(instrument)
+    capabilities.requireGetMarketLeverage(market)
+    return settings.leverage(account, market)
+  }
+
+  override suspend fun getMarketPositionMode(
+      credential: Credential,
+      instrument: Instrument,
+  ): PositionMode {
+    val account = apiKey(credential)
+    val market = listed(instrument)
+    capabilities.requireGetMarketPositionMode(market)
+    return settings.positionMode(account, market)
+  }
+
+  override suspend fun submitOrder(credential: Credential, order: NewOrder): Order {
+    val account = apiKey(credential)
+    capabilities.requireSubmitOrder(order)
+    listed(order.instrument)
+    return orders.submit(account, order)
+  }
+
+  override suspend fun cancelOrder(credential: Credential, order: OrderIdentifier) {
+    val account = apiKey(credential)
+    capabilities.requireCancelOrder(order)
+    listed(order.instrument())
+    orders.cancel(account, order)
+  }
+
+  override suspend fun cancelOrders(
+      credential: Credential,
+      orders: OrderIdentifiers,
+  ): List<CancelResult> {
+    val account = apiKey(credential)
+    capabilities.requireCancelOrders(orders)
+    listed(orders.instrument())
+    return this.orders.cancelSeveral(account, orders)
+  }
+
+  override suspend fun cancelAllOrders(credential: Credential, scope: OrdersScope) {
+    val account = apiKey(credential)
+    capabilities.requireCancelAllOrders(scope)
+    listed(scope.instrument())
+    orders.cancelAll(account, scope)
+  }
+
+  override suspend fun setMarketLeverage(
+      credential: Credential,
+      instrument: Instrument,
+      leverage: BigDecimal,
+  ): MarketLeverageSetting {
+    val account = apiKey(credential)
+    val market = listed(instrument)
+    capabilities.requireSetMarketLeverage(market, leverage)
+    return settings.setLeverage(account, market, leverage)
+  }
+
+  override suspend fun setMarketPositionMode(
+      credential: Credential,
+      instrument: Instrument,
+      mode: PositionMode,
+  ): PositionMode {
+    val account = apiKey(credential)
+    val market = listed(instrument)
+    capabilities.requireSetMarketPositionMode(market, mode)
+    return settings.setPositionMode(account, market, mode)
+  }
+
+  /**
+   * The credential is checked when this is called, and Binance is called when the stream is
+   * collected.
+   */
+  override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> {
+    val account = apiKey(credential)
+    capabilities.requireSubscribeToOrders()
+    return orderStream.subscribe(account)
+  }
+
+  /**
+   * Binance's account streams push a change to a balance with nothing that names the posting a
+   * listing would show for it, so there is no stream of the postings the listing holds.
+   */
+  override fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage> {
+    apiKey(credential)
+    capabilities.requireSubscribeToTransactions()
+    error("A transaction stream is declared and Binance has none")
+  }
+
+  /** The credential as Binance's client takes it, refused before any call when it is not one. */
+  private fun apiKey(credential: Credential): Credential.ApiKey = host.requireApiKey(credential)
+
+  /**
+   * The market a call names, asked of the catalogue before Binance is asked anything about it: a
+   * kind of instrument this host has none of is not supported, and a market it does not list is not
+   * found.
+   */
+  private suspend fun listed(instrument: Instrument): Market {
+    if (instrument.product() !in products)
+        throw binanceError(
+            ErrorCodes.NOT_SUPPORTED, "Binance's host has no ${instrument.type} markets")
+    return markets.get(instrument)
+  }
+
+  /** As [listed], for a call that may name no market. */
+  @JvmName("listedOrNone")
+  private suspend fun listed(instrument: Instrument?) {
+    if (instrument != null) listed(instrument)
+  }
+
+  private companion object {
+    /** Binance's listings are given newest first. */
+    val NEWEST_FIRST = CursorQueryCapability(true, CursorResultOrdering.REVERSE_CHRONOLOGICAL)
+    val NONE = CursorQueryCapability.NOT_SUPPORTED
+
+    /**
+     * What the host of [products] does. A setting is declared for a host that has futures markets,
+     * and each market says in its own specs whether it has the setting. Transactions are the
+     * postings to the futures wallets, so a host of spot alone lists none.
+     */
+    fun capabilities(products: Set<BinanceProduct>): HostCapabilities {
+      val futures = products.any { it != BinanceProduct.spot }
+      return HostCapabilities(
+          getOrder =
+              GetOrderCapabilities(
+                  supportsByClientOrderId = false, supportsByClientOrderIdForInstrument = true),
+          getOrders =
+              GetOrdersCapabilities(
+                  supportsByIds = true,
+                  supportsByClientOrderIds = false,
+                  supportsByClientOrderIdsForInstrument = true),
+          listOpenOrders =
+              ListOpenOrdersCapabilities(global = NEWEST_FIRST, byInstrument = NEWEST_FIRST),
+          listClosedOrders =
+              ListClosedOrdersCapabilities(
+                  global = NONE,
+                  byInstrument = NEWEST_FIRST,
+                  globalBefore = NONE,
+                  byInstrumentBefore = NEWEST_FIRST,
+                  globalAfter = NONE,
+                  byInstrumentAfter = NEWEST_FIRST),
+          listFills =
+              ListFillsCapabilities(
+                  byOrderId = NEWEST_FIRST, global = NONE, byInstrument = NEWEST_FIRST),
+          listTransactions = if (futures) NEWEST_FIRST else NONE,
+          submitOrder = SubmitOrderCapabilities(supportsClientOrderId = true),
+          cancelOrder =
+              CancelOrderCapabilities(
+                  supportsByClientOrderId = false, supportsByClientOrderIdForInstrument = true),
+          cancelOrders =
+              CancelOrdersCapabilities(
+                  supportsByIds = true,
+                  supportsByClientOrderIds = false,
+                  supportsByClientOrderIdsForInstrument = true),
+          cancelAllOrders =
+              CancelAllOrdersCapabilities(supportsGlobal = true, supportsByInstrument = true),
+          supportsGetMarketLeverage = futures,
+          supportsSetMarketLeverage = futures,
+          supportsGetMarketPositionMode = futures,
+          supportsSetMarketPositionMode = futures,
+          supportsSubscribeToOrders = true,
+          supportsSubscribeToTransactions = false,
+          supportedTransactionTypes = if (futures) BINANCE_TRANSACTION_TYPES else emptyList(),
+      )
+    }
+  }
+}
+
+/**
+ * The provider for Binance: one host, the exchange itself, and one venue, its public market data.
+ *
+ * A gateway finds it by its name in `META-INF/services`, once as a source of hosts and once as a
+ * source of venues, and makes it with no argument each time: it then reads its settings from the
+ * gateway's environment ([ProviderSettings]), and with none set it trades on and reads Binance's
+ * production, on all three APIs, with a client of its own that it closes when it is closed. Making
+ * it calls nobody. Given clients, it leaves them to whoever made them.
+ */
+class BinanceProvider
+private constructor(
+    client: BinanceClientApi,
+    marketData: BinanceMarketDataApi,
+    products: Set<BinanceProduct>,
+    private val owned: BinanceClient?,
+) : ExecutionHostSource, ExecutionVenueSource, AutoCloseable {
+  constructor() : this(ProviderSettings(BINANCE_ID))
+
+  /** The provider as [settings] say: where each API is reached, and which of them it is of. */
+  constructor(
+      settings: ProviderSettings
+  ) : this(BinanceClient(BinanceEndpoints.from(settings)), BinanceProduct.from(settings))
+
+  constructor(
+      client: BinanceClientApi,
+      marketData: BinanceMarketDataApi,
+      products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
+  ) : this(client, marketData, products, null)
+
+  private constructor(
+      owned: BinanceClient,
+      products: Set<BinanceProduct>,
+  ) : this(owned, owned, products, owned)
+
+  private val host = BinanceExecutionHost(client, marketData, products)
+  private val venue = BinanceExecutionVenue(marketData, products = products)
+
+  override suspend fun hosts(): List<ExecutionHost> = listOf(host)
+
+  override suspend fun venues(): List<ExecutionVenue> = listOf(venue)
+
+  override fun close() {
+    owned?.close()
+  }
+}

@@ -183,6 +183,20 @@ class PublicStreamTest {
   }
 
   @Test
+  fun `a burst longer than the buffer is delivered to a collector that takes it in its turn`() =
+      runTest {
+        val stream = Stream(this, buffer = 4, held = null)
+        // All of it has arrived before the collector, on the same thread, has had a turn.
+        listOf("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k").forEach { stream.arrives(it) }
+        runCurrent()
+
+        assertThat(stream.delivered)
+            .containsExactly("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k")
+        assertThat(stream.done).isFalse()
+        stream.collecting.cancel()
+      }
+
+  @Test
   fun `a collector that falls further behind than the buffer ends the stream as a slow consumer`() =
       runTest {
         val held = CompletableDeferred<Unit>()

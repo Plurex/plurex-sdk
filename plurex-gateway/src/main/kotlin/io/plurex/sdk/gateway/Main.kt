@@ -223,10 +223,12 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
  * class loader of its own under the gateway's, and asked for its hosts and its venues. The gateway
  * does not start when a plugin cannot be loaded, names no source or cannot list what it offers,
  * when two hosts or two venues have one ID, or when there is no host and no venue at all; it says
- * which plugin is at fault and exits with status 1. A plugin takes no configuration: each provider
- * trades on its exchange's production, and the paper provider reaches the Plurex cloud's. So a
- * gateway with the paper plugin does not start while the cloud cannot be asked for its paper hosts;
- * one without it never calls the cloud.
+ * which plugin is at fault and exits with status 1. The gateway gives a plugin no configuration. A
+ * provider reads settings of its own from the gateway's environment, each the variable
+ * `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, as `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL` is, and with
+ * none set it trades on its exchange's production; the paper provider reaches the Plurex cloud's.
+ * So a gateway with the paper plugin does not start while the cloud cannot be asked for its paper
+ * hosts; one without it never calls the cloud.
  *
  * **Venue streams.** A stream of a venue holds up to 1024 messages for a program that is not
  * keeping up. One that falls further behind has its stream ended with `SLOW_CONSUMER`, and opens

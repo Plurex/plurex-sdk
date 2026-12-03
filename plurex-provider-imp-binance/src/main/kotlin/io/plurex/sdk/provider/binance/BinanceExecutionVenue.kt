@@ -1,0 +1,480 @@
+package io.plurex.sdk.provider.binance
+
+import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.InstrumentType
+import io.plurex.sdk.execution.ListingCursors
+import io.plurex.sdk.execution.MarketsQuery
+import io.plurex.sdk.execution.Page
+import io.plurex.sdk.execution.name
+import io.plurex.sdk.execution.notACursor
+import io.plurex.sdk.execution.toCursorMillis
+import io.plurex.sdk.execution.venue.Candle
+import io.plurex.sdk.execution.venue.CandleInterval
+import io.plurex.sdk.execution.venue.CandlesQuery
+import io.plurex.sdk.execution.venue.ExecutionVenue
+import io.plurex.sdk.execution.venue.FundingPeriod
+import io.plurex.sdk.execution.venue.IndicativeFunding
+import io.plurex.sdk.execution.venue.MarketStatistics
+import io.plurex.sdk.execution.venue.OpenInterest
+import io.plurex.sdk.execution.venue.OrderBookL1
+import io.plurex.sdk.execution.venue.OrderBookL2
+import io.plurex.sdk.execution.venue.Price
+import io.plurex.sdk.execution.venue.PriceKind
+import io.plurex.sdk.execution.venue.Trade
+import io.plurex.sdk.execution.venue.Venue
+import io.plurex.sdk.execution.venue.VenueCall
+import io.plurex.sdk.execution.venue.VenueCapabilities
+import io.plurex.sdk.execution.venue.VenueMarket
+import io.plurex.sdk.execution.venue.VenueMarketCatalogue
+import io.plurex.sdk.execution.venue.VenueStreamMessage
+import io.plurex.sdk.execution.venue.requireCredential
+import io.plurex.sdk.execution.venue.requireRead
+import io.plurex.sdk.execution.venue.requireStream
+import io.plurex.sdk.provider.binance.client.BinanceMarketDataApi
+import io.plurex.sdk.provider.binance.client.BinancePremiumIndex
+import io.plurex.sdk.provider.binance.client.BinanceProduct
+import io.plurex.sdk.provider.binance.client.BinanceStreamChannel
+import io.plurex.sdk.provider.binance.client.BinanceTicker
+import io.plurex.sdk.provider.binance.client.binanceError
+import io.plurex.sdk.provider.binance.venue.BINANCE_BOOK_READ_DEPTH
+import io.plurex.sdk.provider.binance.venue.BINANCE_STREAM_GROUPS
+import io.plurex.sdk.provider.binance.venue.BinanceBookStream
+import io.plurex.sdk.provider.binance.venue.BinanceKlineStream
+import io.plurex.sdk.provider.binance.venue.BinanceMarkStream
+import io.plurex.sdk.provider.binance.venue.BinanceTickerStream
+import io.plurex.sdk.provider.binance.venue.BinanceTopStream
+import io.plurex.sdk.provider.binance.venue.BinanceTradeStream
+import io.plurex.sdk.provider.binance.venue.BinanceVenueMarkets
+import io.plurex.sdk.provider.binance.venue.product
+import io.plurex.sdk.provider.binance.venue.toBinanceInterval
+import io.plurex.sdk.provider.binance.venue.toBinanceKlineSeries
+import io.plurex.sdk.provider.binance.venue.toCandle
+import io.plurex.sdk.provider.binance.venue.toFundingPeriod
+import io.plurex.sdk.provider.binance.venue.toIndicativeFunding
+import io.plurex.sdk.provider.binance.venue.toMarketStatistics
+import io.plurex.sdk.provider.binance.venue.toOpenInterest
+import io.plurex.sdk.provider.binance.venue.toOrderBookL1
+import io.plurex.sdk.provider.binance.venue.toOrderBookL2
+import io.plurex.sdk.provider.binance.venue.toPrice
+import io.plurex.sdk.provider.binance.venue.toTrade
+import io.plurex.sdk.provider.binance.venue.toTradedPrice
+import io.plurex.sdk.provider.lib.ws.StreamProtocol
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+
+/**
+ * Binance as an execution venue, over the public market data of its three APIs: its spot markets,
+ * the perpetuals of USDⓈ-M and COIN-M and their dated futures, with what each reports. It takes no
+ * credential, and ignores one that is sent. One made for some of the three APIs is of those alone.
+ *
+ * Nothing is kept but the market catalogue. A read is one request to Binance, converted. A stream
+ * is one connection to a stream endpoint of the product its markets are of, with those markets
+ * subscribed to as it opens: what it holds of them is its own and is gone with it, and it does not
+ * connect again.
+ *
+ * Everything a market has is Binance's own, but the stream of its best bid and ask, which is the
+ * top of the partial book Binance pushes ten times a second and is declared as emulated. Binance
+ * pushes changes and not states, so a stream's reset of a market is that market's state read once
+ * as the stream opens, and for a book once more whenever what is followed comes to reach past what
+ * was read. Binance has no stream of open interest, which is read alone.
+ */
+class BinanceExecutionVenue(
+    private val client: BinanceMarketDataApi,
+    private val clock: Clock = Clock.System,
+    products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
+    private val markets: VenueMarketCatalogue =
+        VenueMarketCatalogue(load = BinanceVenueMarkets(client, clock, products)::load),
+) : ExecutionVenue {
+
+  override val venue =
+      Venue(
+          id = BINANCE_ID,
+          capabilities = CAPABILITIES,
+          supportedInstrumentTypes =
+              BinanceProduct.entries
+                  .filter { it in products }
+                  .flatMap {
+                    when (it) {
+                      BinanceProduct.spot -> listOf(InstrumentType.SPOT)
+                      BinanceProduct.usdm -> listOf(InstrumentType.PERP, InstrumentType.FUTURE)
+                      BinanceProduct.coinm ->
+                          listOf(InstrumentType.PERP_INV, InstrumentType.FUTURE_INV)
+                    }
+                  },
+          credential = null,
+          streamGroups =
+              BINANCE_STREAM_GROUPS.filter { group -> products.any { it.name == group.id } },
+      )
+
+  override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<VenueMarket> =
+      markets.list(query, cursor)
+
+  override suspend fun getMarket(instrument: Instrument): VenueMarket = markets.get(instrument)
+
+  override suspend fun getOrderBookL2(
+      instrument: Instrument,
+      credential: Credential?
+  ): OrderBookL2 {
+    val market = read(VenueCall.GET_ORDER_BOOK_L2, instrument, credential)
+    return client
+        .getDepth(market.product, market.symbol, BINANCE_BOOK_READ_DEPTH)
+        .toOrderBookL2(clock.now())
+  }
+
+  override suspend fun getOrderBookL1(
+      instrument: Instrument,
+      credential: Credential?
+  ): OrderBookL1 {
+    val market = read(VenueCall.GET_ORDER_BOOK_L1, instrument, credential)
+    return client.getTop(market.product, market.symbol).toOrderBookL1(clock.now())
+  }
+
+  override suspend fun getRecentTrades(
+      instrument: Instrument,
+      credential: Credential?
+  ): List<Trade> {
+    val market = read(VenueCall.GET_RECENT_TRADES, instrument, credential)
+    val trades = client.getRecentTrades(market.product, market.symbol, TRADES)
+    val receivedAt = clock.now()
+    return trades.map { it.toTrade(receivedAt) }
+  }
+
+  override suspend fun getPrice(
+      instrument: Instrument,
+      kind: PriceKind,
+      credential: Credential?,
+  ): Price {
+    val market = read(VenueCall.GET_PRICE, instrument, credential, kind)
+    return if (kind == PriceKind.TRADED) ticker(market).toTradedPrice(clock.now())
+    else premiumIndex(market).toPrice(kind, clock.now())
+  }
+
+  override suspend fun getMarketStatistics(
+      instrument: Instrument,
+      credential: Credential?,
+  ): MarketStatistics {
+    val market = read(VenueCall.GET_MARKET_STATISTICS, instrument, credential)
+    return ticker(market).toMarketStatistics(market, clock.now())
+  }
+
+  override suspend fun getIndicativeFunding(
+      instrument: Instrument,
+      credential: Credential?,
+  ): IndicativeFunding =
+      premiumIndex(read(VenueCall.GET_INDICATIVE_FUNDING, instrument, credential))
+          .toIndicativeFunding(clock.now())
+
+  override suspend fun getOpenInterest(
+      instrument: Instrument,
+      credential: Credential?,
+  ): OpenInterest {
+    val market = read(VenueCall.GET_OPEN_INTEREST, instrument, credential)
+    return client.getOpenInterest(market.product, market.symbol).toOpenInterest(clock.now())
+  }
+
+  /**
+   * Binance lists candles by the time the newest of a page starts at or before. So a page is asked
+   * for from the last candle that had ended, and the next from the one before the oldest it gave. A
+   * candle is listed once it ended [CANDLE_SETTLES] ago, since the trades of its last moment reach
+   * it a moment after its end.
+   */
+  override suspend fun listCandles(
+      query: CandlesQuery,
+      kind: PriceKind,
+      interval: CandleInterval,
+      cursor: String?,
+      credential: Credential?,
+  ): Page<Candle> {
+    venue.requireCredential(credential)
+    val market = markets.get(query.instrument)
+    val before = (query as? CandlesQuery.ByInstrumentBefore)?.before
+    venue.requireRead(VenueCall.LIST_CANDLES, market, kind, interval, before = before != null)
+    val settled = clock.now() - CANDLE_SETTLES
+    val ended = if (before == null) settled else minOf(before, settled)
+    val from =
+        cursor?.let { CANDLE_CURSORS.decode(it).of(market.symbol, kind.name, interval.name) }
+            ?: (ended - interval.length).toEpochMilliseconds()
+    if (from < 0) return Page(emptyList())
+    val klines = klines(market, kind, interval, endTime = from)
+    val candles =
+        klines
+            .map { it.toCandle(market, interval, kind.toBinanceKlineSeries()) }
+            .filter { it.endAt <= ended }
+            .sortedByDescending { it.startAt }
+    val next =
+        klines
+            .takeIf { it.size >= CANDLES_PAGE }
+            ?.minOf { it.openTime }
+            ?.let {
+              CANDLE_CURSORS.encode(market.symbol, kind.name, interval.name, (it - 1).toString())
+            }
+    return Page(candles, next)
+  }
+
+  /** Binance lists the rates by the time the newest of a page is at or before. */
+  override suspend fun listFundingPeriods(
+      instrument: Instrument,
+      cursor: String?,
+      credential: Credential?,
+  ): Page<FundingPeriod> {
+    val market = read(VenueCall.LIST_FUNDING_PERIODS, instrument, credential)
+    val from = cursor?.let { FUNDING_CURSORS.decode(it).of(market.symbol) }
+    val rates = client.getFundingRates(market.product, market.symbol, FUNDING_PAGE, from)
+    val periods = rates.map { it.toFundingPeriod() }.sortedByDescending { it.fundingTime }
+    val next =
+        periods
+            .takeIf { rates.size >= FUNDING_PAGE }
+            ?.last()
+            ?.let {
+              FUNDING_CURSORS.encode(
+                  market.symbol, (it.fundingTime.toEpochMilliseconds() - 1).toString())
+            }
+    return Page(periods, next)
+  }
+
+  override fun subscribeToOrderBookL2s(
+      instruments: List<Instrument>,
+      credential: Credential?,
+  ): Flow<VenueStreamMessage<OrderBookL2>> =
+      stream(
+          VenueCall.SUBSCRIBE_TO_ORDER_BOOK_L2S,
+          BinanceStreamChannel.BOOKS,
+          instruments,
+          credential) { markets ->
+            BinanceBookStream(
+                markets, clock, chained = markets.first().product != BinanceProduct.spot) {
+                  client.getDepth(it.product, it.symbol, BINANCE_BOOK_READ_DEPTH)
+                }
+          }
+
+  override fun subscribeToOrderBookL1s(
+      instruments: List<Instrument>,
+      credential: Credential?,
+  ): Flow<VenueStreamMessage<OrderBookL1>> =
+      stream(
+          VenueCall.SUBSCRIBE_TO_ORDER_BOOK_L1S,
+          BinanceStreamChannel.BOOKS,
+          instruments,
+          credential) { markets ->
+            BinanceTopStream(markets, clock) { client.getTop(it.product, it.symbol) }
+          }
+
+  override fun subscribeToTrades(
+      instruments: List<Instrument>,
+      credential: Credential?,
+  ): Flow<VenueStreamMessage<List<Trade>>> =
+      stream(VenueCall.SUBSCRIBE_TO_TRADES, BinanceStreamChannel.MARKET, instruments, credential) {
+          markets ->
+        BinanceTradeStream(markets, clock) { client.getRecentTrades(it.product, it.symbol, TRADES) }
+      }
+
+  override fun subscribeToPrices(
+      instruments: List<Instrument>,
+      kind: PriceKind,
+      credential: Credential?,
+  ): Flow<VenueStreamMessage<Price>> =
+      if (kind == PriceKind.TRADED)
+          tickers(VenueCall.SUBSCRIBE_TO_PRICES, instruments, credential, kind) {
+              _,
+              ticker,
+              receivedAt ->
+            ticker.toTradedPrice(receivedAt)
+          }
+      else
+          marks(VenueCall.SUBSCRIBE_TO_PRICES, instruments, credential, kind) { index, receivedAt ->
+            index.toPrice(kind, receivedAt)
+          }
+
+  override fun subscribeToMarketStatistics(
+      instruments: List<Instrument>,
+      credential: Credential?,
+  ): Flow<VenueStreamMessage<MarketStatistics>> =
+      tickers(VenueCall.SUBSCRIBE_TO_MARKET_STATISTICS, instruments, credential) {
+          market,
+          ticker,
+          receivedAt ->
+        ticker.toMarketStatistics(market, receivedAt)
+      }
+
+  override fun subscribeToIndicativeFundings(
+      instruments: List<Instrument>,
+      credential: Credential?,
+  ): Flow<VenueStreamMessage<IndicativeFunding>> =
+      marks(VenueCall.SUBSCRIBE_TO_INDICATIVE_FUNDINGS, instruments, credential) { index, receivedAt
+        ->
+        index.toIndicativeFunding(receivedAt)
+      }
+
+  /** Binance has no stream of open interest: no market has it, and the call is refused. */
+  override fun subscribeToOpenInterests(
+      instruments: List<Instrument>,
+      credential: Credential?,
+  ): Flow<VenueStreamMessage<OpenInterest>> =
+      stream(
+          VenueCall.SUBSCRIBE_TO_OPEN_INTERESTS,
+          BinanceStreamChannel.MARKET,
+          instruments,
+          credential) {
+            error("No market of Binance's has a stream of open interest")
+          }
+
+  override fun subscribeToCandles(
+      instruments: List<Instrument>,
+      kind: PriceKind,
+      interval: CandleInterval,
+      credential: Credential?,
+  ): Flow<VenueStreamMessage<List<Candle>>> =
+      stream(
+          VenueCall.SUBSCRIBE_TO_CANDLES,
+          BinanceStreamChannel.MARKET,
+          instruments,
+          credential,
+          kind,
+          interval) { markets ->
+            val series = kind.toBinanceKlineSeries()
+            BinanceKlineStream(markets, series, interval) { market ->
+              klines(market, kind, interval, endTime = null).map {
+                it.toCandle(market, interval, series)
+              }
+            }
+          }
+
+  /** The market of a read of [call], once the venue and the market are known to have it. */
+  private suspend fun read(
+      call: VenueCall,
+      instrument: Instrument,
+      credential: Credential?,
+      kind: PriceKind? = null,
+  ): VenueMarket {
+    venue.requireCredential(credential)
+    return markets.get(instrument).also { venue.requireRead(call, it, kind) }
+  }
+
+  private suspend fun ticker(market: VenueMarket): BinanceTicker =
+      client.getTicker(market.product, market.symbol)
+          ?: throw binanceError(
+              ErrorCodes.UPSTREAM_FAILURE, "Binance has no ticker of ${market.instrument.name()}")
+
+  private suspend fun premiumIndex(market: VenueMarket): BinancePremiumIndex =
+      client.getPremiumIndex(market.product, market.symbol)
+          ?: throw binanceError(
+              ErrorCodes.UPSTREAM_FAILURE,
+              "Binance has no mark price of ${market.instrument.name()}")
+
+  /** A page of a market's candles, oldest first: of its symbol, or of its pair for the index. */
+  private suspend fun klines(
+      market: VenueMarket,
+      kind: PriceKind,
+      interval: CandleInterval,
+      endTime: Long?,
+  ) =
+      client.getKlines(
+          kind.toBinanceKlineSeries(),
+          market.product,
+          if (kind == PriceKind.INDEX) pairOf(market.symbol) else market.symbol,
+          interval.toBinanceInterval(),
+          CANDLES_PAGE,
+          endTime)
+
+  private fun <T : Any> tickers(
+      call: VenueCall,
+      instruments: List<Instrument>,
+      credential: Credential?,
+      kind: PriceKind? = null,
+      convert: (VenueMarket, BinanceTicker, receivedAt: Instant) -> T,
+  ): Flow<VenueStreamMessage<T>> =
+      stream(call, BinanceStreamChannel.MARKET, instruments, credential, kind) { markets ->
+        BinanceTickerStream(markets, clock, { client.getTicker(it.product, it.symbol) }, convert)
+      }
+
+  private fun <T : Any> marks(
+      call: VenueCall,
+      instruments: List<Instrument>,
+      credential: Credential?,
+      kind: PriceKind? = null,
+      convert: (BinancePremiumIndex, receivedAt: Instant) -> T,
+  ): Flow<VenueStreamMessage<T>> =
+      stream(call, BinanceStreamChannel.MARKET, instruments, credential, kind) { markets ->
+        BinanceMarkStream(markets, clock, convert)
+      }
+
+  /**
+   * One stream of [call] on [instruments]: the request is held to what one stream carries before
+   * anything is opened. Then it is one connection to the product the markets are of, at the
+   * endpoint that serves [channel], spoken by [protocol].
+   */
+  private fun <T> stream(
+      call: VenueCall,
+      channel: BinanceStreamChannel,
+      instruments: List<Instrument>,
+      credential: Credential?,
+      kind: PriceKind? = null,
+      interval: CandleInterval? = null,
+      protocol: (List<VenueMarket>) -> StreamProtocol<VenueStreamMessage<T>>,
+  ): Flow<VenueStreamMessage<T>> = flow {
+    venue.requireCredential(credential)
+    val markets = venue.requireStream(call, instruments, kind, interval, ::marketOrNull)
+    emitAll(client.publicStream(markets.first().product, channel, protocol(markets)))
+  }
+
+  private suspend fun marketOrNull(instrument: Instrument): VenueMarket? =
+      try {
+        markets.get(instrument)
+      } catch (e: ExecutionHostException) {
+        if (e.error.code == ErrorCodes.NOT_FOUND) null else throw e
+      }
+
+  private companion object {
+    val CAPABILITIES =
+        VenueCapabilities(
+            supportsGetOrderBookL2 = true,
+            supportsSubscribeToOrderBookL2s = true,
+            supportsGetOrderBookL1 = true,
+            supportsSubscribeToOrderBookL1s = true,
+            supportsGetRecentTrades = true,
+            supportsSubscribeToTrades = true,
+            supportsGetPrice = true,
+            supportsSubscribeToPrices = true,
+            supportsGetMarketStatistics = true,
+            supportsSubscribeToMarketStatistics = true,
+            supportsGetIndicativeFunding = true,
+            supportsSubscribeToIndicativeFundings = true,
+            supportsGetOpenInterest = true,
+            supportsSubscribeToOpenInterests = false,
+            supportsListCandles = true,
+            supportsSubscribeToCandles = true,
+            supportsListFundingPeriods = true,
+        )
+
+    /** The most trades Binance gives in one answer, of spot's trades and of aggregate trades. */
+    const val TRADES = 1000
+
+    /** The candles of one page, and of a stream's reset. */
+    const val CANDLES_PAGE = 200
+
+    /** The rates of one page, which is the most Binance counts at its lighter limit. */
+    const val FUNDING_PAGE = 200
+
+    /** How long after its end a candle is taken as final. */
+    val CANDLE_SETTLES = 2.seconds
+
+    val CANDLE_CURSORS = ListingCursors("binance-candles", size = 4)
+    val FUNDING_CURSORS = ListingCursors("binance-funding-periods", size = 2)
+  }
+}
+
+/**
+ * The time a cursor carries, once it is known to be of the listing asked for: its other values are
+ * [listing]. One of another market, kind or interval is not a cursor of this listing.
+ */
+private fun List<String>.of(vararg listing: String): Long {
+  if (dropLast(1) != listing.toList()) throw notACursor()
+  return last().toCursorMillis()
+}

@@ -11,6 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 /**
  * One public stream of an exchange, over one socket, as a venue's market data is read: connected
@@ -48,8 +49,9 @@ fun <T> HttpClient.publicStream(
 
 /**
  * This flow, collected whatever its own collector is doing, with up to [buffer] items held for that
- * collector. When one more arrives than can be held the flow ends with [ErrorCodes.SLOW_CONSUMER].
- * However it ends, what was held is delivered first.
+ * collector. When one more arrives than can be held, and the collector still takes none once it has
+ * been given its turn, the flow ends with [ErrorCodes.SLOW_CONSUMER]. However it ends, what was
+ * held is delivered first.
  */
 internal fun <T> Flow<T>.endingWhenBehind(buffer: Int): Flow<T> {
   require(buffer > 0) { "A stream holds at least one item for its collector" }
@@ -60,10 +62,15 @@ internal fun <T> Flow<T>.endingWhenBehind(buffer: Int): Flow<T> {
         try {
           collect {
             if (held.trySend(it).isFailure) {
-              throw ExecutionHostException(
-                  ExecutionError(
-                      ErrorCodes.SLOW_CONSUMER,
-                      "The stream's reader fell more than $buffer messages behind"))
+              // A burst that was read without a pause can fill the buffer before the collector
+              // has had a turn on the thread they share: it is given one before it is behind.
+              yield()
+              if (held.trySend(it).isFailure) {
+                throw ExecutionHostException(
+                    ExecutionError(
+                        ErrorCodes.SLOW_CONSUMER,
+                        "The stream's reader fell more than $buffer messages behind"))
+              }
             }
           }
           held.close()

@@ -1,0 +1,182 @@
+package io.plurex.sdk.provider.binance.host.account
+
+import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.NativeFeedSignal
+import io.plurex.sdk.provider.binance.client.BINANCE_JSON
+import io.plurex.sdk.provider.binance.client.BinanceExecutionReport
+import io.plurex.sdk.provider.binance.client.BinanceOrder
+import io.plurex.sdk.provider.binance.client.BinanceOrderTradeUpdate
+import io.plurex.sdk.provider.binance.client.BinanceProduct
+import io.plurex.sdk.provider.binance.client.binanceError
+import io.plurex.sdk.provider.binance.client.binanceRefusal
+import io.plurex.sdk.provider.binance.client.spotWsSignature
+import io.plurex.sdk.provider.binance.host.orders.toBinanceOrder
+import io.plurex.sdk.provider.binance.venue.asObject
+import io.plurex.sdk.provider.binance.venue.long
+import io.plurex.sdk.provider.binance.venue.string
+import io.plurex.sdk.provider.lib.ws.PrivateStreamProtocol
+import io.plurex.sdk.provider.lib.ws.TextSender
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+
+/**
+ * One change to an order as a user data stream pushed it: the order after the change, on the API it
+ * is of. A futures push does not say when its order was made, and says when the change was.
+ */
+data class BinanceOrderPush(
+    val product: BinanceProduct,
+    val order: BinanceOrder,
+    /** Binance's word for what happened to the order, as `NEW`, `TRADE` or `CANCELED`. */
+    val execution: String,
+    /** Why Binance rejected the order, when it did and said why. */
+    val rejectReason: String? = null,
+)
+
+internal typealias BinanceUserSignal = NativeFeedSignal<BinanceOrderPush>
+
+/** What Binance gives as the reason of an order it did not reject. */
+private const val NO_REJECTION = "NONE"
+
+/** The request that subscribes, which the pings count on from. */
+private const val SUBSCRIPTION = 1L
+
+/**
+ * Spot's user data as it is spoken on the WebSocket API: the subscription is the first frame,
+ * signed with the account's key, and the feed is live once Binance answers it. Every report of an
+ * order after that is delivered; what else the account's stream says, of its balances, is not.
+ *
+ * Binance drops the socket, with no frame, on a key it does not know and on a signature that is not
+ * the key's, so a stream that is closed before it is live says nothing of why: whoever opens one
+ * shows the key to the REST API first, which does say.
+ */
+internal class BinanceSpotUserStream(
+    private val credential: Credential.ApiKey,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+) : PrivateStreamProtocol<BinanceUserSignal> {
+  private var asked = SUBSCRIPTION
+
+  override suspend fun opened(sender: TextSender) {
+    val timestamp = nowMillis()
+    val request = buildJsonObject {
+      put("id", SUBSCRIPTION)
+      put("method", "userDataStream.subscribe.signature")
+      putJsonObject("params") {
+        put("apiKey", credential.key)
+        put("timestamp", timestamp)
+        put("signature", spotWsSignature(credential, timestamp))
+      }
+    }
+    sender.send(request.toString())
+  }
+
+  override suspend fun received(text: String, sender: TextSender): List<BinanceUserSignal> {
+    val frame = text.frame()
+    if ("id" in frame) {
+      // An answer: to the subscription, or to a ping, which says only that the socket is alive.
+      if (frame.long("id") != SUBSCRIPTION) return emptyList()
+      val status = frame.long("status")?.toInt() ?: 0
+      if (status == 200) return listOf(NativeFeedSignal.Live)
+      val error = frame["error"].asObject()
+      throw binanceRefusal(status, error?.long("code")?.toInt(), error?.string("msg"))
+    }
+    val event = frame["event"].asObject() ?: return emptyList()
+    return when (event.string("e")) {
+      "executionReport" -> {
+        val report = event.decoded<BinanceExecutionReport>()
+        listOf(
+            NativeFeedSignal.Message(
+                BinanceOrderPush(
+                    product = BinanceProduct.spot,
+                    order = report.toBinanceOrder(),
+                    execution = report.executionType,
+                    rejectReason = report.rejectReason.stated())))
+      }
+      "eventStreamTerminated" ->
+          throw binanceError(ErrorCodes.UNAVAILABLE, "Binance ended the account's user data stream")
+      else -> emptyList()
+    }
+  }
+
+  override fun ping(): String =
+      buildJsonObject {
+            put("id", ++asked)
+            put("method", "ping")
+          }
+          .toString()
+}
+
+/**
+ * A futures account's user data, on the socket its listen key opens: there is nothing to subscribe
+ * to, so the feed is live once Binance answers the first frame sent, which asks what the socket
+ * follows. Every report of an order after that is delivered. Binance ends a listen key that was not
+ * kept alive, and says so before it closes the socket.
+ */
+internal class BinanceFuturesUserStream(private val product: BinanceProduct) :
+    PrivateStreamProtocol<BinanceUserSignal> {
+  private var asked = SUBSCRIPTION
+
+  override suspend fun opened(sender: TextSender) = sender.send(listing(SUBSCRIPTION))
+
+  override suspend fun received(text: String, sender: TextSender): List<BinanceUserSignal> {
+    val frame = text.frame()
+    if ("id" in frame) {
+      if (frame.long("id") != SUBSCRIPTION) return emptyList()
+      val error = frame["error"].asObject()
+      if (error != null) throw binanceRefusal(400, error.long("code")?.toInt(), error.string("msg"))
+      return listOf(NativeFeedSignal.Live)
+    }
+    return when (frame.string("e")) {
+      "ORDER_TRADE_UPDATE" -> {
+        val update =
+            (frame["o"].asObject() ?: throw unreadable(null)).decoded<BinanceOrderTradeUpdate>()
+        listOf(
+            NativeFeedSignal.Message(
+                BinanceOrderPush(
+                    product = product,
+                    order = update.toBinanceOrder(),
+                    execution = update.executionType,
+                    rejectReason = null)))
+      }
+      "listenKeyExpired" ->
+          throw binanceError(
+              ErrorCodes.UNAVAILABLE, "Binance ended the listen key of the account's stream")
+      else -> emptyList()
+    }
+  }
+
+  override fun ping(): String = listing(++asked)
+
+  private fun listing(id: Long): String =
+      buildJsonObject {
+            put("method", "LIST_SUBSCRIPTIONS")
+            put("id", id)
+          }
+          .toString()
+}
+
+private fun String?.stated(): String? = this?.takeUnless { it.isBlank() || it == NO_REJECTION }
+
+private fun String.frame(): JsonObject =
+    try {
+      BINANCE_JSON.parseToJsonElement(this) as? JsonObject
+    } catch (e: SerializationException) {
+      null
+    } ?: throw binanceError(ErrorCodes.UPSTREAM_FAILURE, "A frame of Binance's is not an object")
+
+private inline fun <reified T> JsonObject.decoded(): T =
+    try {
+      BINANCE_JSON.decodeFromJsonElement<T>(this)
+    } catch (e: SerializationException) {
+      throw unreadable(e)
+    } catch (e: IllegalArgumentException) {
+      throw unreadable(e)
+    }
+
+private fun unreadable(cause: Exception?) =
+    binanceError(
+        ErrorCodes.UPSTREAM_FAILURE, "An order push of Binance's cannot be read", cause = cause)
