@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance.checks
 
 import io.plurex.sdk.conformance.*
+import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
 import java.math.BigDecimal
 
@@ -51,7 +52,9 @@ class MarginStatesCheck : Check("The margin states are listed", CheckScope.PORTF
           context.host.listEvery { context.host.listMarginStates(context.credential, it) }
         } catch (e: ExecutionHostException) {
           if (e.error.code != ErrorCodes.NOT_SUPPORTED) throw e
-          skip("The host does not support the account's margin mode: ${e.error.message}")
+          skip(
+              SkipClass.CIRCUMSTANCE,
+              "The host does not support the account's margin mode: ${e.error.message}")
         }
     ensure(states.map { it.marginGroupId }.toSet().size == states.size) {
       "Two margin groups have one ID"
@@ -148,7 +151,7 @@ internal fun sameLeverage(one: MarketLeverageSetting, other: MarketLeverageSetti
 class BalanceConsistencyCheck :
     Check("The balances of the wallets and of the markets agree", CheckScope.PORTFOLIO) {
   override suspend fun perform(context: CheckContext): String {
-    if (context.markets.isEmpty()) skip("No market is checked")
+    if (context.markets.isEmpty()) skip(SkipClass.NOTHING_TO_CHECK, "No market is checked")
     var compared = 0
     for (market in context.markets) {
       val instrument = market.instrument
@@ -188,7 +191,9 @@ class UnknownInstrumentCheck :
   override suspend fun perform(context: CheckContext): String {
     val unknown =
         context.host.host.unknownInstrument()
-            ?: skip("The host lists no kind of instrument the check has an unknown one of")
+            ?: skip(
+                SkipClass.NOTHING_TO_CHECK,
+                "The host lists no kind of instrument the check has an unknown one of")
     expectError(ErrorCodes.NOT_FOUND, "Reading the market $unknown") {
       context.host.getMarket(unknown)
     }
@@ -205,14 +210,14 @@ class LeverageAcrossMarketsCheck :
   override suspend fun perform(context: CheckContext): String {
     val host = context.host
     val types = host.host.supportedInstrumentTypes.filter { it != InstrumentType.SPOT }
-    if (types.isEmpty()) skip("The host lists no derivative markets")
+    if (types.isEmpty()) skip(SkipClass.NOT_DECLARED, "The host lists no derivative markets")
     val markets =
         context
             .follow("The listing of derivative markets", enough = { it.size >= MOST_MARKETS }) {
               host.listMarkets(MarketsQuery(types = types), it)
             }
             .take(MOST_MARKETS)
-    if (markets.isEmpty()) skip("The host lists no derivative markets")
+    if (markets.isEmpty()) skip(SkipClass.NOT_DECLARED, "The host lists no derivative markets")
     for (market in markets) {
       ensure(market.instrument.type in types) {
         "Asked for markets of $types and answered with ${market.instrument}"

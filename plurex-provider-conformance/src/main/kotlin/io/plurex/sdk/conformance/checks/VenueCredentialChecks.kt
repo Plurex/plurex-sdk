@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance.checks
 
 import io.plurex.sdk.conformance.*
+import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.CredentialType
 import io.plurex.sdk.execution.ErrorCodes
@@ -55,9 +56,10 @@ class RequiredVenueCredentialCheck :
         VenueCheckScope.CREDENTIALS) {
   override suspend fun perform(context: VenueCheckContext): String {
     if (context.described.credential?.required != true)
-        skip("The venue does not require a credential")
+        skip(SkipClass.NOT_DECLARED, "The venue does not require a credential")
     val asked = listOfNotNull(context.aRead(), context.aStream())
-    if (asked.isEmpty()) skip("No market checked in has a read or a stream to ask with")
+    if (asked.isEmpty())
+        skip(SkipClass.NOTHING_TO_CHECK, "No market checked in has a read or a stream to ask with")
     for (call in asked) {
       refused(ErrorCodes.INVALID_CREDENTIAL, "${call.what}, with no credential") { call.with(null) }
     }
@@ -72,7 +74,9 @@ class RequiredVenueCredentialCheck :
 class WrongVenueCredentialCheck :
     VenueCheck("A credential the venue does not take is refused", VenueCheckScope.CREDENTIALS) {
   override suspend fun perform(context: VenueCheckContext): String {
-    val taken = context.described.credential ?: skip("The venue takes no credential")
+    val taken =
+        context.described.credential
+            ?: skip(SkipClass.NOT_DECLARED, "The venue takes no credential")
     val provider = taken.providerId
     val wrong = buildList {
       add("A key of another provider" to context.described.credentialOfAnother())
@@ -85,7 +89,8 @@ class WrongVenueCredentialCheck :
                       provider, "${Credential.PaperApiKey.PREFIX}conformance", "conformance"))
     }
     val asked = listOfNotNull(context.aRead(), context.aStream())
-    if (asked.isEmpty()) skip("No market checked in has a read or a stream to ask with")
+    if (asked.isEmpty())
+        skip(SkipClass.NOTHING_TO_CHECK, "No market checked in has a read or a stream to ask with")
     for ((which, credential) in wrong) {
       for (call in asked) {
         refused(ErrorCodes.INVALID_CREDENTIAL, "${call.what}, with ${which.lowercase()}") {
@@ -107,8 +112,10 @@ class UnrequiredVenueCredentialCheck :
         VenueCheckScope.CREDENTIALS) {
   override suspend fun perform(context: VenueCheckContext): String {
     val taken = context.described.credential
-    if (taken?.required == true) skip("The venue requires a credential")
-    val read = context.aRead() ?: skip("No market checked in has a read to ask with")
+    if (taken?.required == true) skip(SkipClass.NOT_DECLARED, "The venue requires a credential")
+    val read =
+        context.aRead()
+            ?: skip(SkipClass.NOTHING_TO_CHECK, "No market checked in has a read to ask with")
     read.with(null)
     if (taken != null) return "${read.what} is answered with no credential"
     read.with(context.described.credentialOfAnother())

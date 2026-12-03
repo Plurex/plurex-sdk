@@ -1,0 +1,119 @@
+package io.plurex.sdk.conformance
+
+import io.plurex.sdk.execution.venue.PriceKind
+
+/**
+ * One check there is, apart from any run: what it is known by ([Check.id], [VenueCheck.id]), its
+ * scope by name, whether it is made once for each market of a run, and whether it lets an order
+ * trade. It is what coverage is counted in ([ConformancePlan]).
+ */
+data class CheckKind(
+    val id: String,
+    val scope: String,
+    val perMarket: Boolean = false,
+    val trades: Boolean = false,
+)
+
+/** Every check of a host, in the order they run. An ID here is a promise: it does not change. */
+object HostChecks {
+  val KINDS: List<CheckKind> = buildList {
+    fun add(scope: CheckScope, id: String, perMarket: Boolean = false, trades: Boolean = false) =
+        add(CheckKind(id, scope.name, perMarket, trades))
+
+    add(CheckScope.DESCRIPTION, "host-description")
+    add(CheckScope.DESCRIPTION, "markets-listing")
+    add(CheckScope.DESCRIPTION, "unsupported-reads")
+
+    add(CheckScope.PORTFOLIO, "wallets")
+    add(CheckScope.PORTFOLIO, "open-positions")
+    add(CheckScope.PORTFOLIO, "margin-states")
+    add(CheckScope.PORTFOLIO, "market-state", perMarket = true)
+    add(CheckScope.PORTFOLIO, "balance-consistency")
+    add(CheckScope.PORTFOLIO, "unknown-instrument")
+    add(CheckScope.PORTFOLIO, "leverage-across-markets")
+
+    add(CheckScope.SETTINGS, "leverage-setting", perMarket = true)
+    add(CheckScope.SETTINGS, "leverage-out-of-range", perMarket = true)
+    add(CheckScope.SETTINGS, "position-mode-setting", perMarket = true)
+    add(CheckScope.SETTINGS, "unoffered-position-mode", perMarket = true)
+
+    add(CheckScope.ORDERS, "resting-limit-order", perMarket = true)
+    add(CheckScope.ORDERS, "closed-orders-listing", perMarket = true)
+    add(CheckScope.ORDERS, "get-orders", perMarket = true)
+    add(CheckScope.ORDERS, "trigger-limit-order", perMarket = true)
+    add(CheckScope.ORDERS, "hedge-mode-limit-order", perMarket = true)
+    add(CheckScope.ORDERS, "order-least-size", perMarket = true)
+    add(CheckScope.ORDERS, "order-size-increment", perMarket = true)
+    add(CheckScope.ORDERS, "order-price-increment", perMarket = true)
+    add(CheckScope.ORDERS, "order-least-value", perMarket = true)
+    add(CheckScope.ORDERS, "order-position-effect", perMarket = true)
+    add(CheckScope.ORDERS, "insufficient-funds", perMarket = true)
+    add(CheckScope.ORDERS, "duplicate-client-order-id", perMarket = true)
+    add(CheckScope.ORDERS, "cancel-by-client-order-id", perMarket = true)
+    add(CheckScope.ORDERS, "market-order-trades", perMarket = true, trades = true)
+    add(CheckScope.ORDERS, "limit-order-fills", perMarket = true, trades = true)
+    add(CheckScope.ORDERS, "hedge-mode-position", perMarket = true, trades = true)
+    add(CheckScope.ORDERS, "fills", perMarket = true, trades = true)
+    add(CheckScope.ORDERS, "cancel-orders-by-ids")
+    add(CheckScope.ORDERS, "cancel-orders-by-client-order-ids")
+    add(CheckScope.ORDERS, "cancel-orders-by-client-order-ids-for-instrument")
+    add(CheckScope.ORDERS, "cancel-all-orders-in-market", perMarket = true)
+    add(CheckScope.ORDERS, "cancel-all-orders")
+    add(CheckScope.ORDERS, "unknown-market-order")
+    add(CheckScope.ORDERS, "missing-order")
+
+    add(CheckScope.STREAMS, "order-stream")
+    add(CheckScope.STREAMS, "transaction-stream")
+
+    add(CheckScope.TRANSACTIONS, "transactions-listing")
+    add(CheckScope.TRANSACTIONS, "history-reach")
+
+    add(CheckScope.CREDENTIALS, "bad-credential")
+    add(CheckScope.CREDENTIALS, "bad-credential-command")
+    add(CheckScope.CREDENTIALS, "bad-credential-stream")
+    add(CheckScope.CREDENTIALS, "wrong-credential")
+
+    add(CheckScope.STREAMS, "orders-reported-by-stream")
+    add(CheckScope.STREAMS, "transactions-reported-by-stream")
+  }
+}
+
+/**
+ * Every check of a venue. A venue's run makes only those of what the venue and its markets declare,
+ * so a run that lacks one of these found it not declared. An ID here is a promise: it does not
+ * change.
+ */
+object VenueChecks {
+  val KINDS: List<CheckKind> = buildList {
+    fun add(scope: VenueCheckScope, id: String, perMarket: Boolean = false) =
+        add(CheckKind(id, scope.name, perMarket))
+    val prices = PriceKind.entries.map { it.name.lowercase() }
+
+    add(VenueCheckScope.DESCRIPTION, "venue-description")
+    add(VenueCheckScope.DESCRIPTION, "venue-markets-listing")
+    add(VenueCheckScope.DESCRIPTION, "venue-capabilities")
+    add(VenueCheckScope.DESCRIPTION, "venue-markets-read-back")
+    add(VenueCheckScope.DESCRIPTION, "unknown-venue-market")
+
+    add(VenueCheckScope.ORDER_BOOKS, "order-book-l2-read", perMarket = true)
+    add(VenueCheckScope.ORDER_BOOKS, "order-book-l1-read", perMarket = true)
+    add(VenueCheckScope.TRADES, "recent-trades-read", perMarket = true)
+    prices.forEach { add(VenueCheckScope.OBSERVATIONS, "price-read-$it", perMarket = true) }
+    add(VenueCheckScope.OBSERVATIONS, "market-statistics-read", perMarket = true)
+    add(VenueCheckScope.OBSERVATIONS, "indicative-funding-read", perMarket = true)
+    add(VenueCheckScope.OBSERVATIONS, "open-interest-read", perMarket = true)
+    prices.forEach { add(VenueCheckScope.CANDLES, "candles-listing-$it", perMarket = true) }
+    prices.forEach { add(VenueCheckScope.CANDLES, "candles-before-listing-$it", perMarket = true) }
+    add(VenueCheckScope.FUNDING, "funding-periods-listing", perMarket = true)
+    add(VenueCheckScope.DESCRIPTION, "unsupported-venue-reads")
+
+    STREAM_KIND_IDS.forEach { add(VenueCheckScope.STREAMS, "stream-$it", perMarket = true) }
+    STREAM_KIND_IDS.forEach { add(VenueCheckScope.STREAMS, "stream-of-several-$it") }
+    STREAM_KIND_IDS.forEach { add(VenueCheckScope.STREAMS, "stream-request-$it") }
+    add(VenueCheckScope.STREAMS, "unsupported-venue-streams")
+
+    add(VenueCheckScope.CREDENTIALS, "required-venue-credential")
+    add(VenueCheckScope.CREDENTIALS, "wrong-venue-credential")
+    add(VenueCheckScope.CREDENTIALS, "unrequired-venue-credential")
+  }
+}

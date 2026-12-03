@@ -51,10 +51,14 @@ import io.plurex.sdk.execution.OrderState
 import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.OrdersScope
 import io.plurex.sdk.execution.PositionMode
+import io.plurex.sdk.execution.ProviderEnvironment
+import io.plurex.sdk.execution.ProviderSettings
+import io.plurex.sdk.execution.ProviderTarget
 import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.TransactionType
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.provider.bybit.client.*
+import io.plurex.sdk.provider.bybit.client.BybitEnv
 import io.plurex.sdk.provider.bybit.host.markets.BybitMarkets
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.days
@@ -187,6 +191,34 @@ class BybitExecutionHostTest {
       assertThat(specs.getValue(oneWay).positionMode)
           .isEqualTo(MarketPositionModeSpec(listOf(PositionMode.NETTING), true, null))
     }
+  }
+
+  private fun pointedAt(env: String?) =
+      ProviderSettings(BYBIT_ID) { name -> env.takeIf { name == "PLUREX_PROVIDER_BYBIT_ENV" } }
+
+  @Test
+  fun `the setting env picks the Bybit the provider reaches, and production is the default`() {
+    assertThat(BybitEnv.from(pointedAt(null))).isEqualTo(BybitEnv.Prod)
+    assertThat(BybitEnv.from(pointedAt("prod"))).isEqualTo(BybitEnv.Prod)
+    assertThat(BybitEnv.from(pointedAt("test"))).isEqualTo(BybitEnv.Testnet)
+    assertThat(BybitEnv.from(pointedAt("demo"))).isEqualTo(BybitEnv.Demo)
+    assertThat(BybitEnv.Testnet.restBaseHost).isEqualTo("api-testnet.bybit.com")
+    assertThat(BybitEnv.Demo.restBaseHost).isEqualTo("api-demo.bybit.com")
+    assertThat(BybitEnv.Demo.streamBaseHost).isEqualTo("stream-demo.bybit.com")
+    BybitProvider(pointedAt("demo")).use { provider ->
+      assertThat(provider.target).isEqualTo(ProviderTarget(BYBIT_ID, ProviderEnvironment.DEMO))
+    }
+    BybitProvider(pointedAt(null)).use { provider ->
+      assertThat(provider.target.toString()).isEqualTo("environment prod")
+    }
+  }
+
+  @Test
+  fun `a value that names no environment stops the provider, saying what there is`() {
+    val refused = runCatching { BybitProvider(pointedAt("testnet")) }.exceptionOrNull()
+
+    assertThat(refused?.message)
+        .isEqualTo("PLUREX_PROVIDER_BYBIT_ENV is 'testnet': it is one of prod, test, demo")
   }
 
   @Test

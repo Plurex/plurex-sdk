@@ -435,8 +435,10 @@ class PluginsTest {
       assertThat(isServing(settings, running.port)).isTrue()
       assertThat(said)
           .containsExactly(
+              "Provider bybit from bybit.jar: environment prod",
               "Hosts from bybit.jar: bybit",
               "Venues from bybit.jar: bybit",
+              "Provider valr from valr.jar: environment prod",
               "Hosts from valr.jar: valr",
               "Venues from valr.jar: valr",
               "The gateway serves 2 host(s) and 2 venue(s) on 127.0.0.1:${running.port}, " +
@@ -448,6 +450,22 @@ class PluginsTest {
     assertThat(isServing(settings, running.port)).isFalse()
     assertThat(said.takeLast(2))
         .containsExactly("The gateway is stopping", "The gateway has stopped")
+  }
+
+  @Test
+  fun `a gateway says where each provider is pointed, and its components where it is split`() {
+    mount("binance")
+    val said = mutableListOf<String>()
+
+    startGateway(GatewaySettings(port = 0, plugins = directory), said::add) {}
+        .close(1, TimeUnit.SECONDS)
+
+    // Said once, though the provider is a source of hosts and a source of venues.
+    assertThat(said.take(3))
+        .containsExactly(
+            "Provider binance from binance.jar: environment prod, components spot, usdm, coinm",
+            "Hosts from binance.jar: binance",
+            "Venues from binance.jar: binance")
   }
 
   @Test

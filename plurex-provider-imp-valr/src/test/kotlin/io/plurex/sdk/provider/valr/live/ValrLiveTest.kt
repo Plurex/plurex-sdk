@@ -12,6 +12,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import io.plurex.sdk.conformance.TopOfBook
 import io.plurex.sdk.conformance.live.Environment
+import io.plurex.sdk.conformance.live.SliceRuns
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.marketOrderId
@@ -51,17 +52,6 @@ class ValrLiveTest {
       }
       """
           .trimIndent()
-
-  @Test
-  fun `the account is the key and secret of the environment, and both are needed`() {
-    val read = env(VALR_KEY to "the-account", VALR_SECRET to "its-secret").valrAccount()
-
-    assertThat(read).isEqualTo(account)
-    assertThat(messageOf { env(VALR_SECRET to "s").valrAccount() })
-        .isEqualTo("PLUREX_VALR_KEY is not set")
-    assertThat(messageOf { env(VALR_KEY to "k").valrAccount() })
-        .isEqualTo("PLUREX_VALR_SECRET is not set")
-  }
 
   @Test
   fun `the bad credential is formed as VALR forms a key, and is no account's`() {
@@ -179,12 +169,12 @@ class ValrLiveTest {
   }
 
   /**
-   * With no key in the environment the live test is skipped: it neither runs nor fails. With a key
-   * there this test stands aside, so that the live run is not made twice.
+   * In an ordinary build the live test is skipped: it neither runs nor fails. Run from the Gradle
+   * entry that switches it on, this test stands aside, so that the run is not made twice.
    */
   @Test
-  @DisabledIfEnvironmentVariable(named = VALR_KEY, matches = ".+")
-  fun `with no credentials in the environment the live test is skipped, not failed`() {
+  @DisabledIfEnvironmentVariable(named = SliceRuns.RUN, matches = ".+")
+  fun `in an ordinary build the live test is skipped, not failed`() {
     val listener = SummaryGeneratingListener()
     val request =
         LauncherDiscoveryRequestBuilder.request()

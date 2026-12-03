@@ -24,6 +24,10 @@ val gitVersion =
         .get()
         .trim()
 
+// The providers that have an exchange their conformance is run against.
+val liveProviders =
+    setOf("plurex-provider-imp-binance", "plurex-provider-imp-bybit", "plurex-provider-imp-valr")
+
 subprojects {
   group = "io.plurex.sdk"
   version = gitVersion
@@ -102,6 +106,41 @@ subprojects {
     }
   }
 
+  // A provider that has an exchange to be run against has two entries of its own, the same in
+  // every one: `conformance`, which runs its slices against the exchange, and
+  // `bootstrapConformance`, which makes the files their keys are kept in. Both are the provider's
+  // live conformance test, which is told what to do by the environment and does nothing in an
+  // ordinary build.
+  if (name in liveProviders) {
+    val liveRun = "PLUREX_CONFORMANCE_RUN"
+    fun live(name: String, what: String, configure: Test.() -> Unit) =
+        tasks.register<Test>(name) {
+          description = what
+          group = "verification"
+          val tests = project.the<SourceSetContainer>()["test"]
+          testClassesDirs = tests.output.classesDirs
+          classpath = tests.runtimeClasspath
+          filter { includeTestsMatching("*LiveConformanceTest") }
+          // What it finds is on the exchange, which Gradle does not watch: it is never up to date
+          // and never from the cache, and what it prints is shown.
+          outputs.upToDateWhen { false }
+          outputs.cacheIf { false }
+          testLogging { showStandardStreams = true }
+          environment("PLUREX_CONFORMANCE_ROOT", rootDir.path)
+          configure()
+        }
+    live("conformance", "Runs the provider's conformance slices against its exchange.") {
+      environment(liveRun, "slices")
+      providers.gradleProperty("slice").orNull?.let { environment("PLUREX_CONFORMANCE_SLICE", it) }
+      providers.gradleProperty("env").orNull?.let { environment("PLUREX_CONFORMANCE_ENV", it) }
+    }
+    live("bootstrapConformance", "Makes the files the provider's conformance keys are kept in.") {
+      environment(liveRun, "bootstrap")
+    }
+    // An ordinary build runs nothing against an exchange, whatever the shell it is run from has.
+    tasks.named<Test>("test") { environment(liveRun, "") }
+  }
+
   tasks.named<JacocoReport>("jacocoTestReport") {
     reports {
       xml.required = true
@@ -117,5 +156,24 @@ subprojects {
             }
         )
     )
+  }
+}
+
+// The providers' conformance statuses as the table the root CONFORMANCE.md shows: each provider's
+// plan is printed, which runs nothing against an exchange, and its first line is its status.
+tasks.register("conformanceStatus") {
+  description = "Prints each provider's overall conformance status, from its plan."
+  group = "verification"
+  val plans = liveProviders.sorted().map { it to file("$it/build/reports/conformance/plan.md") }
+  val narrowed = providers.gradleProperty("slice").isPresent || providers.gradleProperty("env").isPresent
+  dependsOn(liveProviders.map { ":$it:conformance" })
+  doLast {
+    require(!narrowed) { "conformanceStatus prints the plans: it takes no -Pslice and no -Penv" }
+    println("| Provider | Conformance status | Its plan, runs and gaps |")
+    println("|---|---|---|")
+    for ((module, plan) in plans) {
+      val status = plan.readLines().first().trim('*')
+      println("| `${module.removePrefix("plurex-provider-imp-")}` | **$status** | [$module/CONFORMANCE.md]($module/CONFORMANCE.md) |")
+    }
   }
 }

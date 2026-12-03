@@ -179,43 +179,43 @@ object Conformance {
     add(WalletsCheck())
     add(OpenPositionsCheck())
     add(MarginStatesCheck())
-    markets.forEach { add(MarketStateCheck(it)) }
+    markets.forEach { add(MarketStateCheck(it).of(it)) }
     add(BalanceConsistencyCheck())
     add(UnknownInstrumentCheck())
     add(LeverageAcrossMarketsCheck())
 
     for (market in markets) {
-      add(LeverageSettingCheck(market))
-      add(LeverageOutOfRangeCheck(market))
-      add(PositionModeSettingCheck(market))
-      add(UnofferedPositionModeCheck(market))
+      add(LeverageSettingCheck(market).of(market))
+      add(LeverageOutOfRangeCheck(market).of(market))
+      add(PositionModeSettingCheck(market).of(market))
+      add(UnofferedPositionModeCheck(market).of(market))
     }
 
     for (market in markets) {
-      add(RestingLimitOrderCheck(market))
-      add(ClosedOrdersListingCheck(market))
-      add(GetOrdersCheck(market))
-      add(TriggerLimitOrderCheck(market))
-      add(HedgeModeLimitOrderCheck(market))
-      add(OrderLeastSizeCheck(market))
-      add(OrderSizeIncrementCheck(market))
-      add(OrderPriceIncrementCheck(market))
-      add(OrderLeastValueCheck(market))
-      add(OrderPositionEffectCheck(market))
-      add(InsufficientFundsCheck(market))
-      add(DuplicateClientOrderIdCheck(market))
-      add(CancelByClientOrderIdCheck(market))
-      add(MarketOrderTradesCheck(market))
-      add(LimitOrderFillsCheck(market))
-      add(HedgeModePositionCheck(market))
-      add(FillsCheck(market))
+      add(RestingLimitOrderCheck(market).of(market))
+      add(ClosedOrdersListingCheck(market).of(market))
+      add(GetOrdersCheck(market).of(market))
+      add(TriggerLimitOrderCheck(market).of(market))
+      add(HedgeModeLimitOrderCheck(market).of(market))
+      add(OrderLeastSizeCheck(market).of(market))
+      add(OrderSizeIncrementCheck(market).of(market))
+      add(OrderPriceIncrementCheck(market).of(market))
+      add(OrderLeastValueCheck(market).of(market))
+      add(OrderPositionEffectCheck(market).of(market))
+      add(InsufficientFundsCheck(market).of(market))
+      add(DuplicateClientOrderIdCheck(market).of(market))
+      add(CancelByClientOrderIdCheck(market).of(market))
+      add(MarketOrderTradesCheck(market).of(market))
+      add(LimitOrderFillsCheck(market).of(market))
+      add(HedgeModePositionCheck(market).of(market))
+      add(FillsCheck(market).of(market))
     }
     markets.firstOrNull()?.let { market ->
       add(CancelOrdersCheck(market, CancelOrdersCheck.By.IDS))
       add(CancelOrdersCheck(market, CancelOrdersCheck.By.CLIENT_ORDER_IDS))
       add(CancelOrdersCheck(market, CancelOrdersCheck.By.CLIENT_ORDER_IDS_FOR_INSTRUMENT))
     }
-    markets.forEach { add(CancelAllOrdersInMarketCheck(it)) }
+    markets.forEach { add(CancelAllOrdersInMarketCheck(it).of(it)) }
     add(CancelAllOrdersCheck())
     add(UnknownMarketOrderCheck())
     add(MissingOrderCheck())
@@ -235,6 +235,9 @@ object Conformance {
     add(OrdersReportedByStreamCheck())
     add(TransactionsReportedByStreamCheck())
   }
+
+  /** Says which market a check that is made once for each market is of. */
+  private fun Check.of(market: Market): Check = apply { instrument = market.instrument }
 
   /** A check that throws what it should not is a failed check, not a failed run. */
   private suspend fun guarded(run: suspend () -> CheckResult): CheckResult {

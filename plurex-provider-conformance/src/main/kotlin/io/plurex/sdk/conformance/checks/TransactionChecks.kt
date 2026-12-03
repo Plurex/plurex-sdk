@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance.checks
 
 import io.plurex.sdk.conformance.*
+import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -18,7 +19,9 @@ class TransactionsListingCheck :
     val host = context.host
     val capabilities = host.host.capabilities
     if (!capabilities.listTransactions.supported)
-        skip("The host does not declare a listing of transactions (listTransactions)")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "The host does not declare a listing of transactions (listTransactions)")
     val declared = capabilities.supportedTransactionTypes
     val what = "The transaction listing"
     suspend fun list(enough: (List<Transaction>) -> Boolean = { false }) =
@@ -104,11 +107,13 @@ class HistoryReachCheck :
     val host = context.host
     val capabilities = host.host.capabilities
     if (!capabilities.listClosedOrders.global.supported)
-        skip("The host does not declare a listing of every closed order")
+        skip(SkipClass.NOT_DECLARED, "The host does not declare a listing of every closed order")
     val fills = capabilities.listFills.global.supported
     val transactions = capabilities.listTransactions.supported
     if (!fills && !transactions)
-        skip("The host declares neither a listing of every fill nor one of transactions")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "The host declares neither a listing of every fill nor one of transactions")
     val cutoff = Clock.System.now() - OLDER_THAN
     fun Order.old() = createdAt < cutoff && totalFees.any { it.value.signum() != 0 }
     val order =
@@ -117,7 +122,9 @@ class HistoryReachCheck :
               host.listClosedOrders(context.credential, ClosedOrdersQuery(OrdersScope.Global), it)
             }
             .firstOrNull { it.old() }
-            ?: skip("The account has no closed order older than $OLDER_THAN that was charged a fee")
+            ?: skip(
+                SkipClass.CIRCUMSTANCE,
+                "The account has no closed order older than $OLDER_THAN that was charged a fee")
 
     val reached = mutableListOf<String>()
     if (fills) {

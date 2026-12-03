@@ -9,6 +9,7 @@ import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder
 import io.grpc.netty.shaded.io.netty.handler.ssl.util.InsecureTrustManagerFactory
+import io.plurex.sdk.execution.ProviderTargeted
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.file.Path
@@ -125,6 +126,13 @@ fun startGateway(
             "No execution host and no execution venue was found: put a provider plugin in " +
                 "${settings.plugins}")
     for (plugin in plugins) {
+      // Where each provider is pointed comes first, so that a demo or a test account is never
+      // taken for a real one. A provider is a source of hosts and of venues, and is said once.
+      (plugin.sources + plugin.venueSources)
+          .filterIsInstance<ProviderTargeted>()
+          .map { it.target }
+          .distinct()
+          .forEach { say("Provider ${it.providerId} from ${plugin.name}: $it") }
       val offered = hosts.all.filter { it.plugin == plugin.name }.map { it.described.id }
       if (plugin.sources.isNotEmpty() && (plugin.name != Plugin.OWN || offered.isNotEmpty()))
           say("Hosts from ${plugin.name}: ${offered.joinToString().ifEmpty { "none" }}")
@@ -226,9 +234,10 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
  * which plugin is at fault and exits with status 1. The gateway gives a plugin no configuration. A
  * provider reads settings of its own from the gateway's environment, each the variable
  * `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, as `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL` is, and with
- * none set it trades on its exchange's production; the paper provider reaches the Plurex cloud's.
- * So a gateway with the paper plugin does not start while the cloud cannot be asked for its paper
- * hosts; one without it never calls the cloud.
+ * none set it trades on its exchange's production; `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`,
+ * `test` or `demo`, and one its exchange does not have stops the gateway. The paper provider
+ * reaches the Plurex cloud's. So a gateway with the paper plugin does not start while the cloud
+ * cannot be asked for its paper hosts; one without it never calls the cloud.
  *
  * **Venue streams.** A stream of a venue holds up to 1024 messages for a program that is not
  * keeping up. One that falls further behind has its stream ended with `SLOW_CONSUMER`, and opens
@@ -239,10 +248,11 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
  * `health`, this program asks a gateway with the same settings and exits with status 0 if it is
  * serving and 1 if not, which is what a container's health check runs.
  *
- * **Output.** At start it prints the hosts and the venues found, by plugin, and the address it
- * serves on, to standard output; what goes wrong goes to standard error. No credential is ever
- * printed. On `SIGTERM` or `SIGINT` it stops taking calls, gives those under way ten seconds,
- * closes its plugins and exits.
+ * **Output.** At start it prints each provider's environment, and its components where its exchange
+ * is split into them, the hosts and the venues found, by plugin, and the address it serves on, to
+ * standard output; what goes wrong goes to standard error. No credential is ever printed. On
+ * `SIGTERM` or `SIGINT` it stops taking calls, gives those under way ten seconds, closes its
+ * plugins and exits.
  */
 fun main(args: Array<String>) {
   val settings =

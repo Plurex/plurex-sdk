@@ -135,29 +135,30 @@ object VenueConformance {
 
     for (market in markets) {
       fun has(call: VenueCall, kind: PriceKind? = null) = venue.offers(market, call, kind)
-      if (has(VenueCall.GET_ORDER_BOOK_L2)) add(OrderBookL2ReadCheck(market))
-      if (has(VenueCall.GET_ORDER_BOOK_L1)) add(OrderBookL1ReadCheck(market))
-      if (has(VenueCall.GET_RECENT_TRADES)) add(RecentTradesReadCheck(market))
+      if (has(VenueCall.GET_ORDER_BOOK_L2)) add(OrderBookL2ReadCheck(market).of(market))
+      if (has(VenueCall.GET_ORDER_BOOK_L1)) add(OrderBookL1ReadCheck(market).of(market))
+      if (has(VenueCall.GET_RECENT_TRADES)) add(RecentTradesReadCheck(market).of(market))
       for (kind in PriceKind.entries) {
-        if (has(VenueCall.GET_PRICE, kind)) add(PriceReadCheck(market, kind))
+        if (has(VenueCall.GET_PRICE, kind)) add(PriceReadCheck(market, kind).of(market))
       }
-      if (has(VenueCall.GET_MARKET_STATISTICS)) add(MarketStatisticsReadCheck(market))
-      if (has(VenueCall.GET_INDICATIVE_FUNDING)) add(IndicativeFundingReadCheck(market))
-      if (has(VenueCall.GET_OPEN_INTEREST)) add(OpenInterestReadCheck(market))
+      if (has(VenueCall.GET_MARKET_STATISTICS)) add(MarketStatisticsReadCheck(market).of(market))
+      if (has(VenueCall.GET_INDICATIVE_FUNDING)) add(IndicativeFundingReadCheck(market).of(market))
+      if (has(VenueCall.GET_OPEN_INTEREST)) add(OpenInterestReadCheck(market).of(market))
       if (venue.capabilities.has(VenueCall.LIST_CANDLES)) {
         for (kind in PriceKind.entries) {
           val series = market.data.candles.of(kind) ?: continue
           if (series.supportedListIntervals.isEmpty()) continue
-          if (series.listByInstrument.supported) add(CandlesListingCheck(market, kind))
-          if (series.listByInstrumentBefore.supported) add(CandlesBeforeListingCheck(market, kind))
+          if (series.listByInstrument.supported) add(CandlesListingCheck(market, kind).of(market))
+          if (series.listByInstrumentBefore.supported)
+              add(CandlesBeforeListingCheck(market, kind).of(market))
         }
       }
-      if (has(VenueCall.LIST_FUNDING_PERIODS)) add(FundingPeriodsListingCheck(market))
+      if (has(VenueCall.LIST_FUNDING_PERIODS)) add(FundingPeriodsListingCheck(market).of(market))
     }
     add(UnsupportedVenueReadsCheck())
 
     val kinds = markets.flatMap { market -> streamKindsOf(venue, market).map { it to market } }
-    for ((kind, market) in kinds) add(VenueStreamCheck(kind, market))
+    for ((kind, market) in kinds) add(VenueStreamCheck(kind, market).of(market))
     // Several markets on one stream, once for each kind of stream in each stream group.
     for ((kind, market) in kinds.distinctBy { (kind, market) -> kind.name to market.streamGroup }) {
       val most = venue.streamGroups.find { it.id == market.streamGroup }?.maxMarketsPerStream
@@ -173,6 +174,11 @@ object VenueConformance {
     add(RequiredVenueCredentialCheck())
     add(WrongVenueCredentialCheck())
     add(UnrequiredVenueCredentialCheck())
+  }
+
+  /** Says which market a check that is made once for each market is of. */
+  private fun VenueCheck.of(market: VenueMarket): VenueCheck = apply {
+    instrument = market.instrument
   }
 
   /** A check that throws what it should not is a failed check, not a failed run. */

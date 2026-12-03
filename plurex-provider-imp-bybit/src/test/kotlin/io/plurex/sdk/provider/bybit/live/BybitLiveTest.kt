@@ -12,6 +12,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import io.plurex.sdk.conformance.TopOfBook
 import io.plurex.sdk.conformance.live.Environment
+import io.plurex.sdk.conformance.live.SliceRuns
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.marketOrderId
@@ -65,28 +66,6 @@ class BybitLiveTest {
       }
       """
           .trimIndent()
-
-  @Test
-  fun `production is the Bybit a run is against unless another is named`() {
-    assertThat(env().bybitEnv()).isEqualTo(BybitEnv.Prod)
-    assertThat(env(BYBIT_ENV to "").bybitEnv()).isEqualTo(BybitEnv.Prod)
-    assertThat(env(BYBIT_ENV to "production").bybitEnv()).isEqualTo(BybitEnv.Prod)
-    assertThat(env(BYBIT_ENV to "testnet").bybitEnv()).isEqualTo(BybitEnv.Testnet)
-    assertThat(env(BYBIT_ENV to "Demo").bybitEnv()).isEqualTo(BybitEnv.Demo)
-    assertThat(messageOf { env(BYBIT_ENV to "prod").bybitEnv() })
-        .isEqualTo("PLUREX_BYBIT_ENV is 'prod': it is production, testnet or demo")
-  }
-
-  @Test
-  fun `the account is the key and secret of the environment, and both are needed`() {
-    val read = env(BYBIT_KEY to "the-account", BYBIT_SECRET to "its-secret").bybitAccount()
-
-    assertThat(read).isEqualTo(account)
-    assertThat(messageOf { env(BYBIT_SECRET to "s").bybitAccount() })
-        .isEqualTo("PLUREX_BYBIT_KEY is not set")
-    assertThat(messageOf { env(BYBIT_KEY to "k").bybitAccount() })
-        .isEqualTo("PLUREX_BYBIT_SECRET is not set")
-  }
 
   @Test
   fun `the bad credential is formed as Bybit forms a key, and is no account's`() {
@@ -206,12 +185,12 @@ class BybitLiveTest {
   }
 
   /**
-   * With no key in the environment the live test is skipped: it neither runs nor fails. With a key
-   * there this test stands aside, so that the live run is not made twice.
+   * In an ordinary build the live test is skipped: it neither runs nor fails. Run from the Gradle
+   * entry that switches it on, this test stands aside, so that the run is not made twice.
    */
   @Test
-  @DisabledIfEnvironmentVariable(named = BYBIT_KEY, matches = ".+")
-  fun `with no credentials in the environment the live test is skipped, not failed`() {
+  @DisabledIfEnvironmentVariable(named = SliceRuns.RUN, matches = ".+")
+  fun `in an ordinary build the live test is skipped, not failed`() {
     val listener = SummaryGeneratingListener()
     val request =
         LauncherDiscoveryRequestBuilder.request()

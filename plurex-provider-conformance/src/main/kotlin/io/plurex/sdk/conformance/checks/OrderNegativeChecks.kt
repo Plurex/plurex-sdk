@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance.checks
 
 import io.plurex.sdk.conformance.*
+import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
 import java.math.BigDecimal
 import java.math.MathContext
@@ -36,7 +37,9 @@ abstract class RefusedOrderCheck(name: String) : OrderPlacingCheck(name) {
 
   protected fun requireResting(market: Market) {
     if (LimitOrderTif.GTC !in market.orderTypes.limit.options.supportedTimeInForce)
-        skip("${market.instrument} does not declare limit orders that rest until cancelled (GTC)")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "${market.instrument} does not declare limit orders that rest until cancelled (GTC)")
   }
 }
 
@@ -46,10 +49,13 @@ class OrderLeastSizeCheck(private val market: Market) :
   override suspend fun perform(context: CheckContext): String {
     requireResting(market)
     val sizes = market.orderTypes.limit.size
-    val least = sizes.min ?: skip("${market.instrument} publishes no least size")
+    val least =
+        sizes.min ?: skip(SkipClass.NOT_DECLARED, "${market.instrument} publishes no least size")
     val size = (least - sizes.increment).roundTo(sizes.increment, RoundingMode.DOWN)
     if (size.signum() <= 0)
-        skip("The least size of ${market.instrument} is its size increment: nothing is under it")
+        skip(
+            SkipClass.NOTHING_TO_CHECK,
+            "The least size of ${market.instrument} is its size increment: nothing is under it")
     val side = context.fundedSide(market)
     val price = context.restingLimitPrice(market, side)
     expectValidationFailure("A limit order of $size, under a least of $least", inOneField = true) {
@@ -87,7 +93,8 @@ class OrderPriceIncrementCheck(private val market: Market) :
     // Half an increment further from the market, so that the order would still rest.
     val half = increment.divide(BigDecimal(2))
     val price = if (side == OrderSide.BUY) onIncrement - half else onIncrement + half
-    if (price.signum() <= 0) skip("No price off the increment is above zero")
+    if (price.signum() <= 0)
+        skip(SkipClass.NOTHING_TO_CHECK, "No price off the increment is above zero")
     val size = market.smallestLimitSize(onIncrement).multiply(BigDecimal(2))
     expectValidationFailure(
         "A limit order at $price, off an increment of $increment", inOneField = true) {
@@ -107,13 +114,16 @@ class OrderLeastValueCheck(private val market: Market) :
     requireResting(market)
     val instrument = market.instrument
     val spec = market.orderTypes.limit
-    val least = spec.value.min ?: skip("$instrument publishes no least value")
+    val least =
+        spec.value.min ?: skip(SkipClass.NOT_DECLARED, "$instrument publishes no least value")
     val size = spec.size.min?.roundTo(spec.size.increment, RoundingMode.UP) ?: spec.size.increment
     val resting = context.restingLimitPrice(market, OrderSide.BUY)
     fun value(price: BigDecimal) = market.contractDetails.quoteValue(instrument, price, size)
     val atResting =
         value(resting)
-            ?: skip("The value of an order in $instrument cannot be worked out from its contract")
+            ?: skip(
+                SkipClass.CIRCUMSTANCE,
+                "The value of an order in $instrument cannot be worked out from its contract")
     // A buy rests at any price under the market, so the price is lowered until the value is short.
     val price =
         if (atResting < least) resting
@@ -124,7 +134,9 @@ class OrderLeastValueCheck(private val market: Market) :
         }
     val short = if (price.signum() > 0) value(price) else null
     if (short == null || short >= least)
-        skip("No order within the size and price rules of $instrument is worth under $least")
+        skip(
+            SkipClass.NOTHING_TO_CHECK,
+            "No order within the size and price rules of $instrument is worth under $least")
     expectValidationFailure(
         "A limit order of $size at $price, worth $short and under a least of $least",
         inOneField = false) {
@@ -191,7 +203,9 @@ class InsufficientFundsCheck(private val market: Market) :
     val sizes = market.orderTypes.limit.size
     val size =
         (market.sizeWorth(beyond, price)
-                ?: skip("The value of an order in $instrument cannot be worked out"))
+                ?: skip(
+                    SkipClass.CIRCUMSTANCE,
+                    "The value of an order in $instrument cannot be worked out"))
             .max(market.smallestLimitSize(price))
             .roundTo(sizes.increment, RoundingMode.UP)
     val order = limit(market, OrderSide.BUY, size, price)
@@ -229,7 +243,9 @@ class InsufficientFundsCheck(private val market: Market) :
           null,
           MarketLeverageSetting.Disabled -> BigDecimal.ONE
           is MarketLeverageSetting.Unknown ->
-              skip("The leverage of $instrument is not known, so nor is what the account can fund")
+              skip(
+                  SkipClass.CIRCUMSTANCE,
+                  "The leverage of $instrument is not known, so nor is what the account can fund")
         }
     val inQuote =
         when {
@@ -239,6 +255,7 @@ class InsufficientFundsCheck(private val market: Market) :
               collateral.available
           else ->
               skip(
+                  SkipClass.CIRCUMSTANCE,
                   "The collateral of $instrument is valued in ${collateral.valueAsset}, which " +
                       "cannot be measured against an order's value")
         }
@@ -255,7 +272,7 @@ class DuplicateClientOrderIdCheck(private val market: Market) :
     RefusedOrderCheck("A client order ID is taken once in ${market.instrument}") {
   override suspend fun perform(context: CheckContext): String {
     if (!context.host.host.capabilities.submitOrder.supportsClientOrderId)
-        skip("The host does not declare a client order ID on an order")
+        skip(SkipClass.NOT_DECLARED, "The host does not declare a client order ID on an order")
     val first = with(context) { rest(market) }
     context.awaitResting(first.id)
     expectError(
@@ -274,7 +291,9 @@ class UnknownMarketOrderCheck :
   override suspend fun perform(context: CheckContext): String {
     val unknown =
         context.host.host.unknownInstrument()
-            ?: skip("The host lists no kind of instrument the check has an unknown one of")
+            ?: skip(
+                SkipClass.NOTHING_TO_CHECK,
+                "The host lists no kind of instrument the check has an unknown one of")
     val order =
         NewOrder(
             instrument = unknown,

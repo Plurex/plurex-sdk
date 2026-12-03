@@ -5,6 +5,7 @@ import io.plurex.sdk.conformance.VenueCheckScope
 import io.plurex.sdk.conformance.VenueConformanceConfig
 import io.plurex.sdk.conformance.VenueConformanceReport
 import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.instrumentNamed
 import java.nio.file.Files
 import java.nio.file.Path
@@ -26,6 +27,8 @@ data class VenueLiveRun(
     /** How long a stream that has reset is waited on for an update before it is taken as quiet. */
     val quietPatience: Duration = DEFAULTS.quietPatience,
     val pause: Duration = DEFAULTS.pause,
+    /** The kinds of instrument a market is picked for; null leaves them as the suite has them. */
+    val instrumentTypes: Set<InstrumentType>? = null,
 ) {
   /** The checks of the scopes asked for. */
   fun select(check: VenueCheck): Boolean = check.scope in scopes
@@ -34,6 +37,7 @@ data class VenueLiveRun(
   fun config(): VenueConformanceConfig =
       VenueConformanceConfig(
           instruments = markets,
+          instrumentTypes = instrumentTypes ?: DEFAULTS.instrumentTypes,
           patience = patience,
           // A stream is given at least as long to open as a refusal is to come.
           streamPatience = maxOf(DEFAULTS.streamPatience, patience),

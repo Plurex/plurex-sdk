@@ -13,7 +13,6 @@ import io.plurex.sdk.conformance.TopOfBookSource
 import io.plurex.sdk.conformance.live.Environment
 import io.plurex.sdk.conformance.live.badCredential
 import io.plurex.sdk.conformance.live.missingOrderId
-import io.plurex.sdk.conformance.live.text
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.provider.valr.VALR_ID
@@ -26,13 +25,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /*
- * What the live conformance run of VALR is made of that needs no network to check: what it reads
- * from the environment, the credential and the order ID it hands the suite as ones VALR does not
- * know, and the reading of a market summary. The variables are documented on ValrLiveConformanceTest.
+ * What a run of VALR's host against VALR hands the suite beside its key, each part of which needs
+ * no network to check: the credential and the order ID VALR does not know, each made here unless
+ * the environment gives another, and the reading of a market summary.
  */
 
-internal const val VALR_KEY = "PLUREX_VALR_KEY"
-internal const val VALR_SECRET = "PLUREX_VALR_SECRET"
 internal const val VALR_BAD_KEY = "PLUREX_VALR_BAD_KEY"
 internal const val VALR_BAD_SECRET = "PLUREX_VALR_BAD_SECRET"
 internal const val VALR_MISSING_ORDER_ID = "PLUREX_VALR_MISSING_ORDER_ID"
@@ -46,13 +43,6 @@ private const val KEY_LENGTH = 64
 private const val MISSING_ORDER_ID = "BTC-USDT-SPOT::00000000-0000-4000-8000-000000000000"
 
 private const val HOST = "api.valr.com"
-
-/** The account under test, or a failure that names the variable that is missing. */
-internal fun Environment.valrAccount(): Credential.ApiKey =
-    Credential.ApiKey(
-        VALR_ID,
-        requireNotNull(text(VALR_KEY)) { "$VALR_KEY is not set" },
-        requireNotNull(text(VALR_SECRET)) { "$VALR_SECRET is not set" })
 
 /** A key and secret formed as VALR forms them, which no account holds. */
 internal fun Environment.valrBadCredential(account: Credential): Credential.ApiKey =

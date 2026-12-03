@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance.checks
 
 import io.plurex.sdk.conformance.*
+import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
 import java.math.BigDecimal
 import kotlinx.coroutines.coroutineScope
@@ -81,7 +82,9 @@ class OrderStreamCheck(private val market: Market) :
     val host = context.host
     val within = context.config.streamPatience
     if (!host.host.capabilities.supportsSubscribeToOrders)
-        skip("The host does not declare an order stream (supportsSubscribeToOrders)")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "The host does not declare an order stream (supportsSubscribeToOrders)")
     // Open before the stream is: the reset is held to holding it.
     val before = with(context) { rest(market) }
     val resting = context.awaitResting(before.id)
@@ -177,7 +180,9 @@ class TransactionStreamCheck : Check("The transaction stream opens", CheckScope.
     val host = context.host
     val within = context.config.streamPatience
     if (!host.host.capabilities.supportsSubscribeToTransactions)
-        skip("The host does not declare a transaction stream (supportsSubscribeToTransactions)")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "The host does not declare a transaction stream (supportsSubscribeToTransactions)")
     val stream = StreamObserver { host.subscribeToTransactions(context.credential) }
     stream.start(this)
     try {
@@ -209,8 +214,11 @@ class OrdersReportedByStreamCheck :
     Check("The order stream reported the orders of the run", CheckScope.STREAMS) {
   override suspend fun perform(context: CheckContext): String {
     if (!context.host.host.capabilities.supportsSubscribeToOrders)
-        skip("The host does not declare an order stream (supportsSubscribeToOrders)")
-    val stream = context.orderStream ?: skip("The run did not follow the order stream")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "The host does not declare an order stream (supportsSubscribeToOrders)")
+    val stream =
+        context.orderStream ?: skip(SkipClass.NOT_GIVEN, "The run did not follow the order stream")
     val expected = context.ledger.orders
     stream.await(context.config.streamPatience) { missing(it, expected).isEmpty() }
     val sent = stream.messages
@@ -312,8 +320,12 @@ class TransactionsReportedByStreamCheck :
     val host = context.host
     val capabilities = host.host.capabilities
     if (!capabilities.supportsSubscribeToTransactions)
-        skip("The host does not declare a transaction stream (supportsSubscribeToTransactions)")
-    val stream = context.transactionStream ?: skip("The run did not follow the transaction stream")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "The host does not declare a transaction stream (supportsSubscribeToTransactions)")
+    val stream =
+        context.transactionStream
+            ?: skip(SkipClass.NOT_GIVEN, "The run did not follow the transaction stream")
     fun posted() =
         stream.messages.filterIsInstance<TransactionStreamMessage.Posted>().map { it.transaction }
 

@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance.checks
 
 import io.plurex.sdk.conformance.*
+import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -34,7 +35,7 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
   private var before: Sides? = null
 
   protected suspend fun CheckContext.requireTrading() {
-    if (!config.allowOrdersToTrade) skip(TRADING_OFF)
+    if (!config.allowOrdersToTrade) skip(SkipClass.TRADING_OFF, TRADING_OFF)
     before = position(market)?.sides()
   }
 
@@ -58,7 +59,9 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
       val rules = spec.notional!!
       val worth =
           market.contractDetails.quoteValue(market.instrument, price, size)
-              ?: skip("The value of an order in ${market.instrument} cannot be worked out")
+              ?: skip(
+                  SkipClass.CIRCUMSTANCE,
+                  "The value of an order in ${market.instrument} cannot be worked out")
       // A notional buys at the price of the moment: a twentieth more keeps what it buys, and so
       // what is sold back, above the least size.
       val amount =
@@ -71,7 +74,10 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
       preferNotional && MarketOrderSizingType.NOTIONAL in offered -> byNotional()
       MarketOrderSizingType.SIZE in offered -> bySize()
       MarketOrderSizingType.NOTIONAL in offered -> byNotional()
-      else -> skip("${market.instrument} declares no sizing for a market order to $side")
+      else ->
+          skip(
+              SkipClass.NOT_DECLARED,
+              "${market.instrument} declares no sizing for a market order to $side")
     }
   }
 
@@ -108,6 +114,7 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
           val options = market.orderTypes.limit.options
           if (positionEffect != null && !options.supportsPositionEffect)
               skip(
+                  SkipClass.NOT_DECLARED,
                   "${market.instrument} does not declare a position effect on an order that trades")
           val tif =
               listOf(LimitOrderTif.IOC, LimitOrderTif.FOK, LimitOrderTif.GTC).first {
@@ -279,7 +286,7 @@ class MarketOrderTradesCheck(market: Market) :
       with(context) {
         requireTrading()
         if (market.orderTypes.market == null)
-            skip("${market.instrument} does not declare market orders")
+            skip(SkipClass.NOT_DECLARED, "${market.instrument} does not declare market orders")
         val before = position(market)?.sides()
         val side = fundedSide(market, book(market).ask)
         val traded = trade(tradingOrder(side, size = null), echoed = true)
@@ -339,12 +346,15 @@ class HedgeModePositionCheck(market: Market) :
   override suspend fun perform(context: CheckContext): String =
       with(context) {
         requireTrading()
-        if (!market.instrument.isDerivative()) skip("${market.instrument} has no positions")
+        if (!market.instrument.isDerivative())
+            skip(SkipClass.NOT_DECLARED, "${market.instrument} has no positions")
         // Skips before the mode is touched when no order that trades takes a position effect.
         val spec = market.orderTypes.market
         if (spec?.options?.supportsPositionEffect != true &&
             !market.orderTypes.limit.options.supportsPositionEffect)
-            skip("${market.instrument} does not declare a position effect on an order that trades")
+            skip(
+                SkipClass.NOT_DECLARED,
+                "${market.instrument} does not declare a position effect on an order that trades")
         original = enterHedging(market)
         val before = position(market)?.sides() ?: fail("${market.instrument} has no position state")
 
@@ -395,17 +405,17 @@ class FillsCheck(private val market: Market) :
     val host = context.host
     val listing = host.host.capabilities.listFills
     val instrument = market.instrument
-    if (!context.config.allowOrdersToTrade) skip(TRADING_OFF)
+    if (!context.config.allowOrdersToTrade) skip(SkipClass.TRADING_OFF, TRADING_OFF)
     if (!listing.byOrderId.supported &&
         !listing.global.supported &&
         !listing.byInstrument.supported)
-        skip("The host does not declare a listing of fills")
+        skip(SkipClass.NOT_DECLARED, "The host does not declare a listing of fills")
     val traded =
         context.ledger.orders
             .filter { it.instrument == instrument && OrderEvent.TRADED in it.events }
             .map { it.orderId }
             .distinct()
-    if (traded.isEmpty()) skip("No order of the run traded in $instrument")
+    if (traded.isEmpty()) skip(SkipClass.CIRCUMSTANCE, "No order of the run traded in $instrument")
     val orders = traded.map { context.awaitClosed(it) }
 
     fun List<Fill>.of(order: Order) = filter { it.orderId == order.id }

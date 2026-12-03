@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance.checks
 
 import io.plurex.sdk.conformance.*
+import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.minutes
@@ -37,7 +38,9 @@ abstract class OrderPlacingCheck(name: String, scope: CheckScope = CheckScope.OR
   ): Rested {
     val instrument = market.instrument
     if (LimitOrderTif.GTC !in market.orderTypes.limit.options.supportedTimeInForce)
-        skip("$instrument does not declare limit orders that rest until cancelled (GTC)")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "$instrument does not declare limit orders that rest until cancelled (GTC)")
     val onSide = side ?: fundedSide(market)
     val price = restingLimitPrice(market, onSide)
     val submitted =
@@ -194,7 +197,8 @@ class ClosedOrdersListingCheck(private val market: Market) :
                 Triple(listing.globalAfter, global, 1),
                 Triple(listing.byInstrumentAfter, own, 1))
             .filter { (capability, _, _) -> capability.supported }
-    if (declared.isEmpty()) skip("The host does not declare a listing of closed orders")
+    if (declared.isEmpty())
+        skip(SkipClass.NOT_DECLARED, "The host does not declare a listing of closed orders")
 
     val rested = with(context) { rest(market) }
     context.awaitResting(rested.id)
@@ -253,7 +257,9 @@ class GetOrdersCheck(private val market: Market) :
     if (!capability.supportsByIds &&
         !capability.supportsByClientOrderIds &&
         !capability.supportsByClientOrderIdsForInstrument)
-        skip("The host does not declare reading several orders at once (getOrders)")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "The host does not declare reading several orders at once (getOrders)")
 
     val rested = with(context) { listOf(rest(market), rest(market)) }
     rested.forEach { context.awaitResting(it.id) }
@@ -273,7 +279,10 @@ class GetOrdersCheck(private val market: Market) :
                     OrderIdentifiers.ByClientOrderIdsForInstrument(instrument, clientIds))
       }
     }
-    if (ways.isEmpty()) skip("The host reads several orders by client order ID and takes none")
+    if (ways.isEmpty())
+        skip(
+            SkipClass.NOTHING_TO_CHECK,
+            "The host reads several orders by client order ID and takes none")
 
     suspend fun read(state: OrderState) {
       for ((way, identifiers) in ways) {
@@ -309,19 +318,24 @@ class TriggerLimitOrderCheck(private val market: Market) :
     val host = context.host
     val instrument = market.instrument
     val spec =
-        market.orderTypes.triggerLimit ?: skip("$instrument does not declare trigger limit orders")
+        market.orderTypes.triggerLimit
+            ?: skip(SkipClass.NOT_DECLARED, "$instrument does not declare trigger limit orders")
     if (LimitOrderTif.GTC !in spec.options.supportedTimeInForce)
-        skip("$instrument does not declare trigger limit orders that rest until cancelled (GTC)")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "$instrument does not declare trigger limit orders that rest until cancelled (GTC)")
     val side = context.fundedSide(market)
     val conditions =
         if (side == OrderSide.BUY) spec.trigger.buyConditions else spec.trigger.sellConditions
     val condition =
         conditions.firstOrNull()
-            ?: skip("$instrument declares no trigger condition for an order to $side")
+            ?: skip(
+                SkipClass.NOT_DECLARED,
+                "$instrument declares no trigger condition for an order to $side")
     val book = context.book(market)
     val current =
         (if (side == OrderSide.BUY) book.ask ?: book.bid else book.bid ?: book.ask)
-            ?: skip("The top of book for $instrument has no price")
+            ?: skip(SkipClass.CIRCUMSTANCE, "The top of book for $instrument has no price")
     val rising = condition == TriggerCondition.REF_PRICE_GTE
     val triggerPrice =
         current
@@ -380,13 +394,17 @@ internal suspend fun CheckContext.enterHedging(market: Market): PositionMode? {
   val instrument = market.instrument
   val modes = market.settingSpecs.positionMode
   if (modes == null || PositionMode.HEDGING !in modes.supportedModes)
-      skip("$instrument does not declare the position mode HEDGING")
+      skip(SkipClass.NOT_DECLARED, "$instrument does not declare the position mode HEDGING")
   if (!host.host.readsPositionMode(market))
-      skip("The position mode of $instrument cannot be read, so the check could not put it back")
+      skip(
+          SkipClass.CIRCUMSTANCE,
+          "The position mode of $instrument cannot be read, so the check could not put it back")
   val mode = host.getMarketPositionMode(credential, instrument)
   if (mode == PositionMode.HEDGING) return null
   if (!host.host.setsPositionMode(market))
-      skip("The position mode of $instrument is $mode, and $instrument declares no setting it")
+      skip(
+          SkipClass.CIRCUMSTANCE,
+          "The position mode of $instrument is $mode, and $instrument declares no setting it")
   host.setMarketPositionMode(credential, instrument, PositionMode.HEDGING)
   return mode
 }
@@ -402,7 +420,9 @@ class HedgeModeLimitOrderCheck(private val market: Market) :
   override suspend fun perform(context: CheckContext): String {
     val instrument = market.instrument
     if (!market.orderTypes.limit.options.supportsPositionEffect)
-        skip("$instrument does not declare a position effect on limit orders")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "$instrument does not declare a position effect on limit orders")
     original = context.enterHedging(market)
     for (side in OrderSide.entries) {
       val rested = with(context) { rest(market, side, PositionEffect.OPEN) }
@@ -429,6 +449,9 @@ class HedgeModeLimitOrderCheck(private val market: Market) :
  */
 class CancelOrdersCheck(private val market: Market, private val by: By) :
     OrderPlacingCheck("Several orders are cancelled ${by.words} in ${market.instrument}") {
+  override val id: String
+    get() = "cancel-orders-by-${by.name.lowercase().replace('_', '-')}"
+
   enum class By(val words: String) {
     IDS("by ID"),
     CLIENT_ORDER_IDS("by client order ID"),
@@ -445,9 +468,12 @@ class CancelOrdersCheck(private val market: Market, private val by: By) :
           By.CLIENT_ORDER_IDS_FOR_INSTRUMENT ->
               capabilities.cancelOrders.supportsByClientOrderIdsForInstrument
         }
-    if (!declared) skip("The host does not declare cancelling several orders ${by.words}")
+    if (!declared)
+        skip(
+            SkipClass.NOT_DECLARED,
+            "The host does not declare cancelling several orders ${by.words}")
     if (by != By.IDS && !capabilities.submitOrder.supportsClientOrderId)
-        skip("The host does not declare a client order ID on an order")
+        skip(SkipClass.NOT_DECLARED, "The host does not declare a client order ID on an order")
 
     val rested = with(context) { listOf(rest(market), rest(market)) }
     rested.forEach { context.awaitResting(it.id) }
@@ -491,9 +517,13 @@ class CancelAllOrdersInMarketCheck(private val market: Market) :
   override suspend fun perform(context: CheckContext): String {
     val host = context.host
     if (!host.host.capabilities.cancelAllOrders.supportsByInstrument)
-        skip("The host does not declare cancelling every order in one market")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "The host does not declare cancelling every order in one market")
     if (!context.config.exclusiveAccount)
-        skip("The account is not the run's alone (config.exclusiveAccount is off)")
+        skip(
+            SkipClass.SHARED_ACCOUNT,
+            "The account is not the run's alone (config.exclusiveAccount is off)")
     val rested = with(context) { listOf(rest(market), rest(market)) }
     val elsewhere =
         context.markets
@@ -521,10 +551,14 @@ class CancelAllOrdersCheck : OrderPlacingCheck("Every open order is cancelled at
   override suspend fun perform(context: CheckContext): String {
     val host = context.host
     if (!host.host.capabilities.cancelAllOrders.supportsGlobal)
-        skip("The host does not declare cancelling every order of the account")
+        skip(
+            SkipClass.NOT_DECLARED,
+            "The host does not declare cancelling every order of the account")
     if (!context.config.exclusiveAccount)
-        skip("The account is not the run's alone (config.exclusiveAccount is off)")
-    if (context.markets.isEmpty()) skip("No market is checked")
+        skip(
+            SkipClass.SHARED_ACCOUNT,
+            "The account is not the run's alone (config.exclusiveAccount is off)")
+    if (context.markets.isEmpty()) skip(SkipClass.NOTHING_TO_CHECK, "No market is checked")
     val rested = with(context) { markets.map { rest(it) } }
     rested.forEach { context.awaitResting(it.id) }
 
@@ -554,9 +588,12 @@ class CancelByClientOrderIdCheck(private val market: Market) :
                       OrderIdentifier.ByClientOrderIdForInstrument(instrument, id)
                     })
                 .takeIf { capabilities.cancelOrder.supportsByClientOrderIdForInstrument })
-    if (ways.isEmpty()) skip("The host does not declare cancelling an order by its client order ID")
+    if (ways.isEmpty())
+        skip(
+            SkipClass.NOT_DECLARED,
+            "The host does not declare cancelling an order by its client order ID")
     if (!capabilities.submitOrder.supportsClientOrderId)
-        skip("The host does not declare a client order ID on an order")
+        skip(SkipClass.NOT_DECLARED, "The host does not declare a client order ID on an order")
     for ((_, identifier) in ways) {
       val rested = with(context) { rest(market) }
       context.awaitResting(rested.id)
@@ -570,7 +607,8 @@ class CancelByClientOrderIdCheck(private val market: Market) :
 /** An order the host has never held is not found, and is not taken for a closed one. */
 class MissingOrderCheck : Check("An order that does not exist is not found", CheckScope.ORDERS) {
   override suspend fun perform(context: CheckContext): String {
-    val missing = context.config.missingOrderId ?: skip("No missing order ID was given")
+    val missing =
+        context.config.missingOrderId ?: skip(SkipClass.NOT_GIVEN, "No missing order ID was given")
     val byId = OrderIdentifier.ById(missing)
     expectError(ErrorCodes.ORDER_NOT_FOUND, "Reading order $missing") {
       context.host.getOrder(context.credential, byId)

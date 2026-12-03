@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance.checks
 
 import io.plurex.sdk.conformance.*
+import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.MarketsQuery
@@ -170,7 +171,8 @@ class VenueCapabilitiesCheck :
 class VenueMarketsReadBackCheck :
     VenueCheck("A market reads back as it is listed", VenueCheckScope.DESCRIPTION) {
   override suspend fun perform(context: VenueCheckContext): String {
-    if (context.markets.isEmpty()) skip("No market was picked to check in")
+    if (context.markets.isEmpty())
+        skip(SkipClass.NOTHING_TO_CHECK, "No market was picked to check in")
     for (market in context.markets) {
       val read = context.venue.getMarket(market.instrument)
       ensure(read == market) { "${market.instrument.name()} is not read back as it is listed" }
