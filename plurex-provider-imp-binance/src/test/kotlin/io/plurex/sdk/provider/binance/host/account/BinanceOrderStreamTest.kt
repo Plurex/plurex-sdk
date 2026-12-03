@@ -1,0 +1,204 @@
+package io.plurex.sdk.provider.binance.host.account
+
+import assertk.assertThat
+import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
+import assertk.assertions.isNull
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.NativeFeedSignal
+import io.plurex.sdk.execution.Order
+import io.plurex.sdk.execution.OrderChange
+import io.plurex.sdk.execution.OrderState
+import io.plurex.sdk.execution.OrderStreamMessage
+import io.plurex.sdk.provider.binance.ACCOUNT
+import io.plurex.sdk.provider.binance.FakeBinanceClient
+import io.plurex.sdk.provider.binance.FakeBinanceExchangeInfo
+import io.plurex.sdk.provider.binance.client.BinanceProduct
+import io.plurex.sdk.provider.binance.host.markets.BinanceMarkets
+import io.plurex.sdk.provider.binance.host.orders.BinanceOrders
+import io.plurex.sdk.provider.binance.isNumber
+import io.plurex.sdk.provider.binance.recorded
+import io.plurex.sdk.provider.binance.refuse
+import io.plurex.sdk.provider.lib.ws.TextSender
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.jupiter.api.Test
+
+/**
+ * An account's order stream. Spot's frames are those its test network sent, in the order it sent
+ * them; a futures API's are as its pages give them.
+ */
+class BinanceOrderStreamTest {
+  private val binance = FakeBinanceClient()
+  private val markets = BinanceMarkets(FakeBinanceExchangeInfo())
+  private val frames = recorded("testnet-user-stream.jsonl").lines().filter { it.isNotBlank() }
+  private val sent = mutableListOf<String>()
+  private val sender = TextSender { sent += it }
+
+  /** `ORDER_TRADE_UPDATE` as Binance's page gives it, a market order filled in part. */
+  private val futuresUpdate =
+      """{"e":"ORDER_TRADE_UPDATE","E":1568879465651,"T":1568879465650,"o":{"s":"BTCUSDT",
+        "c":"TEST","S":"SELL","o":"MARKET","f":"GTC","q":"0.004","p":"0","ap":"56000","sp":"0",
+        "x":"TRADE","X":"PARTIALLY_FILLED","i":8886774,"l":"0.001","z":"0.001","L":"56000",
+        "N":"USDT","n":"0.02","T":1568879465650,"t":1,"m":false,"R":false,"wt":"CONTRACT_PRICE",
+        "ot":"MARKET","ps":"BOTH","cp":false,"rp":"0"}}"""
+
+  private fun stream(vararg products: BinanceProduct) =
+      BinanceOrderStream(
+          binance,
+          markets,
+          BinanceOrders(binance, markets, products.toSet()),
+          products.toSet(),
+          keepAlive = 20.milliseconds)
+
+  private fun errorOf(block: suspend () -> Unit) =
+      (runCatching { runBlocking { block() } }.exceptionOrNull() as? ExecutionHostException)?.error
+
+  @Test
+  fun `spot's stream subscribes with the key signed, and is live once Binance answers`() {
+    val testObj = BinanceSpotUserStream(ACCOUNT, nowMillis = { 1_700_000_000_000 })
+
+    runBlocking { testObj.opened(sender) }
+    val answered = runBlocking { testObj.received(frames[0], sender) }
+
+    assertThat(sent)
+        .containsExactly(
+            """{"id":1,"method":"userDataStream.subscribe.signature","params":{"apiKey":"key","timestamp":1700000000000,"signature":"d3f14de848b7ef46613b47bb4469308f73c43159fa92c62862a1bf5846ac0e30"}}""")
+    assertThat(answered).containsExactly(NativeFeedSignal.Live)
+    // A ping is a request of its own number, and its answer says only that the socket is alive.
+    assertThat(testObj.ping()).isEqualTo("""{"id":2,"method":"ping"}""")
+    assertThat(runBlocking { testObj.received(frames[1], sender) }).isEmpty()
+  }
+
+  @Test
+  fun `a subscription Binance refuses ends the stream with why`() {
+    val testObj = BinanceSpotUserStream(ACCOUNT)
+    val error = errorOf {
+      testObj.received(
+          """{"id":1,"status":401,"error":{"code":-2015,"msg":"Invalid API-key, IP, or permissions for action."}}""",
+          sender)
+    }
+    assertThat(error?.code).isEqualTo(ErrorCodes.CREDENTIAL_REJECTED)
+  }
+
+  @Test
+  fun `each report of an order is the order after it, and a change to a balance is not one`() {
+    val testObj = BinanceSpotUserStream(ACCOUNT)
+    val pushes =
+        frames
+            .drop(2)
+            .flatMap { runBlocking { testObj.received(it, sender) } }
+            .map { (it as NativeFeedSignal.Message).native }
+
+    // Six reports among the eleven events: placed, cancelled, and two market orders each taken
+    // and then filled.
+    assertThat(pushes.map { "${it.order.orderId} ${it.execution} ${it.order.status}" })
+        .containsExactly(
+            "332270 NEW NEW",
+            "332270 CANCELED CANCELED",
+            "332272 NEW NEW",
+            "332272 TRADE FILLED",
+            "332274 NEW NEW",
+            "332274 TRADE FILLED")
+    // The report of a cancel is made with the cancel's ID, and names the order's.
+    assertThat(pushes[1].order.clientOrderId).isEqualTo("plx-ws1")
+    assertThat(pushes[1].rejectReason).isNull()
+    assertThat(pushes[3].order.cummulativeQuoteQty).isNumber("11.079154")
+    assertThat(pushes[3].order.time).isEqualTo(1796289884150)
+  }
+
+  @Test
+  fun `the stream resets with the open orders, then tells each change, as the listings would`() {
+    binance.on("GET", BinanceProduct.spot, "v3/account") { """{"balances":[]}""" }
+    binance.on("GET", BinanceProduct.spot, "v3/openOrders") { "[]" }
+    frames.forEach { binance.pushes.trySend(it) }
+
+    val messages = runBlocking {
+      withTimeout(5000) { stream(BinanceProduct.spot).subscribe(ACCOUNT).take(7).toList() }
+    }
+
+    assertThat(messages.first()).isEqualTo(OrderStreamMessage.Reset(emptyList()))
+    val updates = messages.drop(1).map { it as OrderStreamMessage.Update }
+    assertThat(updates.map { "${it.order.id.substringAfter("::")} ${it.change}" })
+        .containsExactly(
+            "332270 Opened",
+            "332270 Cancelled",
+            "332272 Opened",
+            "332272 Filled",
+            "332274 Opened",
+            // A market order's first report says it is taken, and the second that it filled.
+            "332274 Filled",
+        )
+    val filled = updates[3].order
+    assertThat(filled.state).isEqualTo(OrderState.FILLED)
+    assertThat(filled.averagePrice).isNumber("55395.77")
+    assertThat(filled.createdAt).isEqualTo(Instant.fromEpochMilliseconds(1796289884150))
+    assertThat(filled.type).isInstanceOf(Order.Market::class)
+  }
+
+  @Test
+  fun `a key Binance refuses is told by the REST API before spot's socket is opened`() {
+    binance.on("GET", BinanceProduct.spot, "v3/account") {
+      refuse(-2015, "Invalid API-key, IP, or permissions for action.", 401)
+    }
+
+    val error = errorOf { stream(BinanceProduct.spot).subscribe(ACCOUNT).toList() }
+
+    assertThat(error?.code).isEqualTo(ErrorCodes.CREDENTIAL_REJECTED)
+    assertThat(binance.sentOnStreams).isEmpty()
+  }
+
+  @Test
+  fun `a futures stream is on the account's listen key, live once the socket answers, and kept alive`() {
+    binance.on("KEYED POST", BinanceProduct.usdm, "v1/listenKey") { """{"listenKey":"abc"}""" }
+    binance.on("KEYED PUT", BinanceProduct.usdm, "v1/listenKey") { """{"listenKey":"abc"}""" }
+    binance.on("GET", BinanceProduct.usdm, "v1/openOrders") { "[]" }
+    binance.pushes.trySend("""{"result":["abc"],"id":1}""")
+
+    val messages = runBlocking {
+      withTimeout(5000) {
+        val taken = async { stream(BinanceProduct.usdm).subscribe(ACCOUNT).take(3).toList() }
+        // The key is kept alive for as long as the stream is followed.
+        while (binance.asked("KEYED PUT", "v1/listenKey").isEmpty()) delay(5)
+        binance.pushes.trySend(futuresUpdate)
+        taken.await()
+      }
+    }
+
+    assertThat(binance.listenKeysFollowed).containsExactly("usdm:abc")
+    assertThat(binance.sentOnStreams.first())
+        .isEqualTo("""{"method":"LIST_SUBSCRIPTIONS","id":1}""")
+    val (opened, filled) = messages.drop(1).map { it as OrderStreamMessage.Update }
+    assertThat(opened.change).isEqualTo(OrderChange.Opened)
+    assertThat(filled.change).isEqualTo(OrderChange.Filled)
+    assertThat(filled.order.id).isEqualTo("BTC-USDT-PERP::8886774")
+    assertThat(filled.order.state).isEqualTo(OrderState.LIVE)
+    assertThat(filled.order.sizeTraded).isNumber("0.001")
+    assertThat(filled.order.averagePrice).isNumber("56000")
+    // A futures report does not say when its order was made: the first seen is taken as that.
+    assertThat(filled.order.createdAt).isEqualTo(Instant.fromEpochMilliseconds(1568879465650))
+  }
+
+  @Test
+  fun `a listen key Binance has ended ends the stream`() {
+    val testObj = BinanceFuturesUserStream(BinanceProduct.usdm)
+    val error = errorOf {
+      testObj.received("""{"e":"listenKeyExpired","E":1576653824250,"listenKey":"abc"}""", sender)
+    }
+    assertThat(error?.code).isEqualTo(ErrorCodes.UNAVAILABLE)
+    assertThat(
+            runBlocking {
+              testObj.received("""{"e":"ACCOUNT_UPDATE","E":1,"T":1,"a":{"m":"ORDER"}}""", sender)
+            })
+        .isEmpty()
+  }
+}

@@ -55,7 +55,9 @@ class PluginsTest {
       System.getProperty("plurex.test.plugins")
           .split(File.pathSeparator)
           .map(Path::of)
-          .associateBy { jar -> listOf("bybit", "valr", "paper").single { it in jar.name } }
+          .associateBy { jar ->
+            listOf("binance", "bybit", "valr", "paper").single { it in jar.name }
+          }
 
   private fun mount(provider: String, at: Path = directory.resolve("$provider.jar")): Path =
       built.getValue(provider).copyTo(at)
@@ -70,7 +72,7 @@ class PluginsTest {
 
   @Test
   fun `the build made a plugin jar for each provider`() {
-    assertThat(built.keys).isEqualTo(setOf("bybit", "valr", "paper"))
+    assertThat(built.keys).isEqualTo(setOf("binance", "bybit", "valr", "paper"))
     for (jar in built.values) assertThat(jar.name).contains("-plugin.jar")
   }
 
@@ -98,6 +100,7 @@ class PluginsTest {
 
   @Test
   fun `the plugins in the directory add their hosts, as each describes itself`() {
+    mount("binance")
     mount("bybit")
     mount("valr")
     directory.resolve("README.txt").writeText("Not a plugin")
@@ -105,10 +108,11 @@ class PluginsTest {
 
     val (plugins, hosts) = gather()
     try {
-      assertThat(plugins.map { it.name }).containsExactly(Plugin.OWN, "bybit.jar", "valr.jar")
+      assertThat(plugins.map { it.name })
+          .containsExactly(Plugin.OWN, "binance.jar", "bybit.jar", "valr.jar")
       assertThat(plugins.first().sources).isEmpty()
       assertThat(hosts.all.map { it.described.id to it.plugin })
-          .containsExactly("bybit" to "bybit.jar", "valr" to "valr.jar")
+          .containsExactly("binance" to "binance.jar", "bybit" to "bybit.jar", "valr" to "valr.jar")
       for (host in hosts.all) {
         assertThat(host.described.kind).isEqualTo(HostKind.Exchange)
         assertThat(host.described.supportedCredentialTypes).containsExactly(CredentialType.API_KEY)
@@ -122,6 +126,12 @@ class PluginsTest {
       assertThat(bybit.supportsSetMarketPositionMode).isTrue()
       assertThat(valr.supportsSetMarketPositionMode).isFalse()
       assertThat(hosts["bybit-paper"]).isNull()
+      // Binance finds an order by a client's ID only within a market, and says so.
+      val binance = hosts["binance"]!!.described.capabilities
+      assertThat(binance.supportsSubscribeToOrders).isTrue()
+      assertThat(binance.supportsSubscribeToTransactions).isFalse()
+      assertThat(binance.getOrder.supportsByClientOrderId).isFalse()
+      assertThat(binance.getOrder.supportsByClientOrderIdForInstrument).isTrue()
     } finally {
       plugins.forEach { it.close() }
     }

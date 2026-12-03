@@ -37,6 +37,9 @@ include("plurex-provider-lib-http")
 // error as a gRPC status, and a host reached over the contract.
 include("plurex-provider-lib-grpc")
 
+// The provider for Binance, from its REST clients up.
+include("plurex-provider-imp-binance")
+
 // The provider for Bybit, from its V5 REST client up.
 include("plurex-provider-imp-bybit")
 
