@@ -87,6 +87,14 @@ interface ExecutionHost {
    */
   suspend fun cancelAllOrders(credential: Credential, scope: OrdersScope = OrdersScope.Global)
 
+  /**
+   * Sets the multiple the account's leverage is at in one market, to a [leverage] above zero that
+   * the market's [MarketLeverageSpec] accepts: any other is refused with
+   * [ErrorCodes.VALIDATION_FAILED]. It never turns leverage off or on: there is no value that means
+   * off, and where a host has an off it is set at the host. While the account's setting reads
+   * [MarketLeverageSetting.Disabled] the set is refused with [ErrorCodes.REJECTED], and never
+   * answered as [MarketLeverageSetting.Enabled].
+   */
   suspend fun setMarketLeverage(
       credential: Credential,
       instrument: Instrument,

@@ -219,7 +219,10 @@ class ValrOrders(
     }
   }
 
-  /** The order as VALR accepted it, which is its ID and no more. */
+  /**
+   * The order as VALR accepted it, which is its ID and no more. VALR's answer carries no time, so
+   * the order has no time of its last change.
+   */
   private fun pending(order: NewOrder, nativeId: String): Order =
       Order(
           id = nativeId.toOrderId(order.instrument),
@@ -254,6 +257,7 @@ class ValrOrders(
         Order(
             id = status.orderId.toOrderId(instrument),
             createdAt = valrInstant(status.orderCreatedAt),
+            updatedAt = valrUpdatedAt(status.orderUpdatedAt),
             side = order.side,
             instrument = instrument,
             state = state,
@@ -288,6 +292,7 @@ class ValrOrders(
         Order(
             id = summary.orderId.toOrderId(instrument),
             createdAt = valrInstant(summary.orderCreatedAt),
+            updatedAt = valrUpdatedAt(summary.orderUpdatedAt),
             side = order.side,
             instrument = instrument,
             state = summary.orderStatusType.toOrderState(),

@@ -280,7 +280,9 @@ class ValrClientTest {
             .isEqualTo(ValrStatusTypes.PLACED)
         assertThat(client.orderStatusByCustomerOrderId(credential, spot, "client-1").orderId)
             .isEqualTo("order-1")
-        assertThat(client.orderHistorySummary(credential, "order-1").feeCurrency).isEqualTo("BTC")
+        val summary = client.orderHistorySummary(credential, "order-1")
+        assertThat(summary.feeCurrency).isEqualTo("BTC")
+        assertThat(summary.orderUpdatedAt).isEqualTo("2025-01-01T00:00:01.000Z")
         assertThat(
                 client
                     .conditionalOrderStatus(credential, Instrument.Perp("BTC", "USDT"), "order-2")

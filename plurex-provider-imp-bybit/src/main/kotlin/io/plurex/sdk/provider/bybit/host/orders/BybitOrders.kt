@@ -103,7 +103,8 @@ class BybitOrders(
   /**
    * Places [order] exactly as it is stated, once it has passed the rules of its market. The answer
    * is the order as Bybit accepted it, which is its ID and no more: what was asked for, pending,
-   * with nothing traded, and none of the options Bybit has not yet reported.
+   * with nothing traded, and none of the options Bybit has not yet reported. Bybit's answer carries
+   * no time, so the order has no time of its last change.
    */
   suspend fun submit(credential: Credential.ApiKey, order: NewOrder): Order {
     val instrument = order.instrument

@@ -576,6 +576,44 @@ class ValrOrdersTest {
   }
 
   @Test
+  fun `an order's last change is at VALR's own time for it, and at no time where VALR gives none`() {
+    val changedAt = placedAt + 1.minutes
+    client.orders += held("working").copy(updatedAt = changedAt)
+    client.orders += held("closed", status = ValrStatusTypes.CANCELLED).copy(updatedAt = changedAt)
+    client.orders += held("untimed")
+
+    fun read(id: String) = runBlocking {
+      testObj.get(account, OrderIdentifier.ById("BTC-USDT-SPOT::$id"))
+    }
+    val open = runBlocking { testObj.listOpen(account, OrdersScope.Global, null) }.items
+    val closed =
+        runBlocking {
+              testObj.listClosed(account, ClosedOrdersQuery(OrdersScope.ByInstrument(spot)), null)
+            }
+            .items
+
+    // The status of a working order, the history of a closed one, and each listing.
+    assertThat(read("working").updatedAt).isEqualTo(changedAt)
+    assertThat(read("closed").updatedAt).isEqualTo(changedAt)
+    assertThat(open.single { it.id.endsWith("::working") }.updatedAt).isEqualTo(changedAt)
+    assertThat(closed.single().updatedAt).isEqualTo(changedAt)
+    assertThat(read("untimed").updatedAt).isNull()
+    assertThat(open.single { it.id.endsWith("::untimed") }.updatedAt).isNull()
+  }
+
+  @Test
+  fun `a placed order's last change is what VALR then shows, and none while it shows nothing`() {
+    val changedAt = now + 1.minutes
+    client.before = { call, _ ->
+      if (call == "orderStatus") client.orders[0] = client.orders[0].copy(updatedAt = changedAt)
+    }
+
+    val shown = runBlocking { testObj.submit(account, limitOrder) }
+
+    assertThat(shown.updatedAt).isEqualTo(changedAt)
+  }
+
+  @Test
   fun `an order VALR's status no longer has is found in its history`() {
     client.orders += held("abc", status = ValrStatusTypes.CANCELLED)
     client.before = { call, _ ->

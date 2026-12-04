@@ -229,8 +229,23 @@ class BinanceOrdersTest {
     assertThat(plain.id).isEqualTo("BTC-USDT-PERP::9")
     assertThat(plain.state).isEqualTo(OrderState.PENDING)
     assertThat(plain.createdAt).isEqualTo(now)
+    // Binance's answer here has no time, and the order none of its last change.
+    assertThat(plain.updatedAt).isNull()
     assertThat(plain.reduceOnly).isEqualTo(true)
     assertThat((plain.type as Order.Limit).size).isEqualTo(BigDecimal("0.002"))
+  }
+
+  @Test
+  fun `a futures order is made and last changed when Binance says it took it`() {
+    binance.on("POST", BinanceProduct.usdm, "v1/order") {
+      """{"orderId":9,"symbol":"BTCUSDT","status":"NEW","side":"BUY","type":"LIMIT",
+        "updateTime":1566818724722}"""
+    }
+
+    val actual = runBlocking { testObj.submit(ACCOUNT, limit(perp, size = "0.002")) }
+
+    assertThat(actual.createdAt).isEqualTo(Instant.fromEpochMilliseconds(1566818724722))
+    assertThat(actual.updatedAt).isEqualTo(Instant.fromEpochMilliseconds(1566818724722))
   }
 
   @Test

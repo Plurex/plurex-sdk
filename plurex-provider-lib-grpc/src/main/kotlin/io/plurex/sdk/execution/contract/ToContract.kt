@@ -512,6 +512,7 @@ fun Order.toContract(): OrderP {
   origin?.let { b.setOrigin(it.toContract()) }
   reduceOnly?.let { b.setReduceOnly(it) }
   positionEffect?.let { b.setPositionEffect(it.toContract()) }
+  updatedAt?.let { b.setUpdatedAt(it.toContract()) }
   when (val type = type) {
     is Order.Limit ->
         b.setLimit(

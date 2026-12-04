@@ -27,6 +27,7 @@ data class FakeValrOrder(
     val stopPrice: BigDecimal? = null,
     val customerOrderId: String? = null,
     val createdAt: Instant = Instant.parse("2026-10-27T23:59:00Z"),
+    val updatedAt: Instant? = null,
     val failedReason: String? = null,
     val averagePrice: BigDecimal = BigDecimal.ZERO,
     val totalFee: BigDecimal = BigDecimal.ZERO,
@@ -47,6 +48,7 @@ data class FakeValrOrder(
           orderType = type,
           failedReason = failedReason.orEmpty(),
           orderCreatedAt = createdAt.toString(),
+          orderUpdatedAt = updatedAt?.toString(),
           stopPrice = stopPrice)
 
   fun toOpen() =
@@ -59,6 +61,7 @@ data class FakeValrOrder(
           stopPrice = stopPrice,
           currencyPair = pair,
           createdAt = createdAt.toString(),
+          updatedAt = updatedAt?.toString(),
           status = status,
           originalQuantity = quantity,
           remainingQuantity = remaining)
@@ -80,6 +83,7 @@ data class FakeValrOrder(
           orderType = type,
           failedReason = failedReason.orEmpty(),
           orderCreatedAt = createdAt.toString(),
+          orderUpdatedAt = updatedAt?.toString(),
           stopPrice = stopPrice)
 
   private companion object {

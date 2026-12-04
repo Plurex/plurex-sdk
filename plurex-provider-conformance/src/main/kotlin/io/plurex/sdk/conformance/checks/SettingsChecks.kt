@@ -71,7 +71,11 @@ class LeverageSettingCheck(private val market: Market) :
   }
 }
 
-/** A leverage outside what the market accepts is refused as a fault of the request. */
+/**
+ * A leverage outside what the market accepts, above its most or under its least, is refused as a
+ * fault of the request, and leaves the setting as it was. The one under the least is above zero: it
+ * is no way to turn leverage off, which no set does.
+ */
 class LeverageOutOfRangeCheck(private val market: Market) :
     Check("A leverage ${market.instrument} does not accept is refused", CheckScope.SETTINGS) {
   private var original: BigDecimal? = null
@@ -85,16 +89,25 @@ class LeverageOutOfRangeCheck(private val market: Market) :
             "Neither the host nor $instrument declares that its leverage can be set")
     val spec = market.settingSpecs.leverage!!
     // What to put back, should the host take what it says it does not.
-    original =
-        (host.getMarketState(context.credential, instrument).leverage()
-                as? MarketLeverageSetting.Enabled)
-            ?.leverage
+    val before = host.getMarketState(context.credential, instrument).leverage()
+    original = (before as? MarketLeverageSetting.Enabled)?.leverage
     val beyond = spec.max + spec.step.max(BigDecimal.ONE)
     expectValidationFailure("Setting a leverage of $beyond, above ${spec.max}", inOneField = true) {
       host.setMarketLeverage(context.credential, instrument, beyond)
     }
+    val under = spec.min.divide(BigDecimal(2))
+    if (under.signum() > 0) {
+      expectValidationFailure(
+          "Setting a leverage of $under, under ${spec.min}", inOneField = true) {
+            host.setMarketLeverage(context.credential, instrument, under)
+          }
+    }
+    val after = host.getMarketState(context.credential, instrument).leverage()
+    ensure(before == null || (after != null && sameLeverage(after, before))) {
+      "The leverage was $before, and after the sets that were refused it is $after"
+    }
     original = null
-    return "$beyond refused"
+    return "$beyond and $under refused"
   }
 
   override suspend fun rollback(context: CheckContext) {

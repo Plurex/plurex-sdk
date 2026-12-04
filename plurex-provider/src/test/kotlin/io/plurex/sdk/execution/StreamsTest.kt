@@ -142,6 +142,18 @@ class StreamsTest {
   }
 
   @Test
+  fun `a later time of an order's last change, and nothing else, sends nothing`() {
+    val at = live.copy(updatedAt = Instant.fromEpochMilliseconds(2))
+    val later = live.copy(updatedAt = Instant.fromEpochMilliseconds(3))
+
+    assertThat(changes(live, at)).isEmpty()
+    assertThat(changes(at, later)).isEmpty()
+    // With a change, the order sent is the one with the later time.
+    assertThat(changes(at, later.copy(state = OrderState.CANCELLED)))
+        .containsExactly(OrderChange.Cancelled)
+  }
+
+  @Test
   fun `a closed order changes no more`() {
     val cancelled = limit(OrderState.CANCELLED, traded = "0")
 

@@ -51,6 +51,7 @@ import io.plurex.sdk.provider.binance.host.pageOfWindows
 import io.plurex.sdk.provider.binance.host.rowsBetween
 import java.math.BigDecimal
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -145,9 +146,13 @@ class BinanceOrders(
             .signedSend(BinanceSend.POST, credential, product, product.path("order"), parameters)
             .read<BinanceOrder>()
     if (spot) return placed.toOrder(market)
+    // A futures API answers with the time it took the order, as the time of its last change. That
+    // is when the order was made, and the clock stands in for that alone where Binance gives none.
+    val taken = placed.updateTime?.let { Instant.fromEpochMilliseconds(it) }
     return Order(
         id = placed.orderId.toOrderId(order.instrument),
-        createdAt = clock.now(),
+        createdAt = taken ?: clock.now(),
+        updatedAt = taken,
         side = order.side,
         instrument = order.instrument,
         state = OrderState.PENDING,

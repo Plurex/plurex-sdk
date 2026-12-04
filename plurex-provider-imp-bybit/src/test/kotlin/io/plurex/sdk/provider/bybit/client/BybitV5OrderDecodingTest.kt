@@ -66,6 +66,20 @@ class BybitV5OrderDecodingTest {
   }
 
   @Test
+  fun `the time of an order's last change survives the copy to the query DTO, and is absent when Bybit sends none`() {
+    val changed =
+        json
+            .decodeFromString<BybitOrderInternal>(
+                payload.replace("\"orderId\"", "\"updatedTime\":\"5678\",\"orderId\""))
+            .toBybitV5Order(BybitProductType.linear)
+    val bare =
+        json.decodeFromString<BybitOrderInternal>(payload).toBybitV5Order(BybitProductType.linear)
+
+    assertThat(changed.updatedTime).isEqualTo("5678")
+    assertThat(bare.updatedTime).isEqualTo(null)
+  }
+
+  @Test
   fun `an empty liqPrice decodes to none`() {
     val position =
         json.decodeFromString<BybitV5Position>(

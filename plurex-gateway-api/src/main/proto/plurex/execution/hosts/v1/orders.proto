@@ -133,6 +133,9 @@ message Trigger {
 message Order {
   string id = 1 [(buf.validate.field).required = true];
   google.protobuf.Timestamp created_at = 2 [(buf.validate.field).required = true];
+  // The host's time of the order's last change; absent when the host does not report it. It is the host's
+  // own time, never the gateway's clock.
+  optional google.protobuf.Timestamp updated_at = 18;
   OrderSide side = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true

@@ -51,7 +51,8 @@ data class Trigger(
 
 /**
  * An order as the host holds it. What is null is what the host does not report, which includes the
- * options the order was submitted with.
+ * options the order was submitted with. [updatedAt] is the host's time of the order's last change:
+ * it is the host's own, and is never taken from a local clock.
  */
 data class Order(
     val id: String,
@@ -67,6 +68,7 @@ data class Order(
     val origin: OrderOrigin? = null,
     val reduceOnly: Boolean? = null,
     val positionEffect: PositionEffect? = null,
+    val updatedAt: Instant? = null,
     val type: Type,
 ) {
   sealed interface Type

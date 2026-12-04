@@ -73,6 +73,7 @@ internal fun ValrStatusOrder.toOrder(instrument: Instrument): Order? =
         side = orderSide,
         status = orderStatusType,
         createdAt = orderCreatedAt,
+        updatedAt = orderUpdatedAt,
         size = originalQuantity,
         price = originalPrice,
         stopPrice = stopPrice,
@@ -107,6 +108,7 @@ internal fun ValrOpenOrder.toOrder(instrument: Instrument): Order {
           side = side,
           status = status,
           createdAt = createdAt,
+          updatedAt = updatedAt,
           size = size,
           price = price,
           stopPrice = stopPrice,
@@ -128,6 +130,7 @@ internal fun ValrHistoryOrder.toOrder(instrument: Instrument): Order? {
       side = orderSide,
       status = orderStatusType,
       createdAt = orderCreatedAt,
+      updatedAt = orderUpdatedAt,
       size = originalQuantity,
       price = originalPrice,
       stopPrice = stopPrice,
@@ -170,8 +173,9 @@ internal fun options(type: String, instrument: Instrument): Options {
 
 /**
  * An order as the kit has it, from what each of VALR's order shapes says. VALR reports no time in
- * force, no origin and, for a stop, no price it is measured against. Null when [type] is not known.
- * A stop order with no stop price cannot be used: a trigger has a price, and none is made up.
+ * force, no origin and, for a stop, no price it is measured against. The time of its last change is
+ * VALR's own, [updatedAt], and none where VALR gives none. Null when [type] is not known. A stop
+ * order with no stop price cannot be used: a trigger has a price, and none is made up.
  */
 private fun valrOrder(
     instrument: Instrument,
@@ -180,6 +184,7 @@ private fun valrOrder(
     side: String,
     status: String,
     createdAt: String,
+    updatedAt: String?,
     size: BigDecimal,
     price: BigDecimal,
     stopPrice: BigDecimal?,
@@ -223,6 +228,7 @@ private fun valrOrder(
       totalFees = fees,
       clientOrderId = customerOrderId?.takeIf { it.isNotEmpty() },
       reduceOnly = options.reduceOnly,
+      updatedAt = valrUpdatedAt(updatedAt),
       type = orderType,
   )
 }
@@ -296,6 +302,10 @@ internal fun valrOrderSide(side: String): OrderSide =
     } catch (e: IllegalArgumentException) {
       throw valrError(ErrorCodes.UPSTREAM_FAILURE, "VALR gave an order the side $side", cause = e)
     }
+
+/** When VALR last changed an order, which is no time where it gives none or a blank one. */
+internal fun valrUpdatedAt(timestamp: String?): Instant? =
+    timestamp?.takeIf { it.isNotBlank() }?.let { valrInstant(it) }
 
 /** One of VALR's timestamps, which are ISO 8601 with a zone. */
 internal fun valrInstant(timestamp: String): Instant =

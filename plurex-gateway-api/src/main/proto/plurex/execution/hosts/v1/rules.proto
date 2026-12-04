@@ -17,4 +17,11 @@ extend buf.validate.StringRules {
     message: "value must be a decimal number"
     expression: "!rule || this.matches('^-?(?:0|[1-9][0-9]*)(?:\\\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$')"
   }];
+  // The decimal is above zero: no minus, and a digit that is not zero. It says nothing of a string that is
+  // not a decimal, which the decimal rule refuses.
+  optional bool positive = 91002 [(buf.validate.predefined).cel = {
+    id: "string.positive"
+    message: "value must be above zero"
+    expression: "!rule || !this.matches('^-|^[0.]*(?:[eE]|$)')"
+  }];
 }

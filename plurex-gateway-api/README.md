@@ -144,6 +144,7 @@ can hold it to them with protovalidate's library for their language.
 | `(buf.validate.oneof).required` | every `oneof` | one variant is set |
 | `enum.defined_only`, and never zero | every enum | a value this version of the contract names |
 | `string.decimal`, the contract's own | every price, size, amount, leverage and ratio | an exact decimal number |
+| `string.positive`, the contract's own | the leverage of a `SetMarketLeverageRequest` | a decimal above zero |
 | `string.pattern` | an asset ID, an expiry date, an option's strike | the written form the comment gives |
 | `string.min_len = 1` | an `optional` or repeated string | absent, or something; never empty |
 | `repeated.min_items = 1` | a list of IDs in a request, a list of what a market supports, a host's venues | not empty |
@@ -160,7 +161,8 @@ What the rules do not say, and why:
   submitted, a rule on the order's type refuses a trigger without one.
 - **A `message` string** may be empty.
 - **Nothing about a number's value**: that a size is positive, or a price sits on its market's tick, is the
-  host's to refuse, with an error code.
+  host's to refuse, with an error code. The one exception is a leverage to set, which is above zero:
+  `SetMarketLeverage` has no value that turns leverage off, so a zero is refused before it reaches a host.
 
 The rules bind whoever sends. A gateway checks each request it receives. It does not check what a host
 answers: a host's answers are held to the rules by its tests and by the conformance run, where every answer

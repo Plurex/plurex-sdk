@@ -154,7 +154,12 @@ data class MarketSettingSpecs(
 sealed interface MarketLeverageSetting {
   data class Enabled(val leverage: BigDecimal) : MarketLeverageSetting
 
-  /** The market offers leverage, and it is off for this account. */
+  /**
+   * The market offers leverage, and it is off for this account at the host. It is the account's
+   * state there, and is not a multiple of 1. [ExecutionHost.setMarketLeverage] cannot turn it on:
+   * while the setting is disabled a set is refused with [ErrorCodes.REJECTED], and leverage is
+   * turned on at the host.
+   */
   data object Disabled : MarketLeverageSetting
 
   /** The host cannot report it. */

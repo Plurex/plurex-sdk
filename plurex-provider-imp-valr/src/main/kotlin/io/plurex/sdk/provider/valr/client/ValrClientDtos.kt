@@ -128,6 +128,7 @@ data class ValrOpenOrder(
     val stopPrice: BigDecimal? = null,
     val currencyPair: String,
     val createdAt: String,
+    val updatedAt: String? = null,
     val status: String,
     val quantity: BigDecimal? = null,
     val originalQuantity: BigDecimal? = null,
@@ -174,6 +175,7 @@ data class ValrHistoryOrder(
     val orderType: String,
     val failedReason: String? = null,
     val orderCreatedAt: String,
+    val orderUpdatedAt: String? = null,
     val stopPrice: BigDecimal? = null
 )
 

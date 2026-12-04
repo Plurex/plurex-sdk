@@ -34,7 +34,8 @@ class BybitSettings(private val client: BybitV5ClientApi) {
 
   /**
    * Sets the leverage of both sides of the market's position to [leverage]. Bybit answers a set
-   * with nothing, so the answer is what it accepted.
+   * with nothing, so the answer is what it accepted. Bybit itself refuses the set of a portfolio
+   * margined account (110038), whose leverage reads disabled, and that is the refusal passed on.
    */
   suspend fun setLeverage(
       credential: Credential.ApiKey,
