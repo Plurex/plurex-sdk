@@ -115,8 +115,7 @@ The slices, in the order to run them:
 
 ### What is open
 
-- **Every slice, on record.** Built and verified against production. No report was kept.
-  - Needs: a production key on an account kept for testing. Steps 1 to 3.
+- Every slice run on record, on production: [issue 30](https://github.com/Plurex/plurex-sdk/issues/30).
 
 ## Every host run
 
