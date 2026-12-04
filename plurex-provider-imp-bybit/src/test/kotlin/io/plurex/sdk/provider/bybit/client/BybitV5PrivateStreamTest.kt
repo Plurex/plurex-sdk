@@ -104,6 +104,8 @@ class BybitV5PrivateStreamTest {
     assertThat(order.triggerBy).isEqualTo(BybitV5TriggerBy.UNKNOWN)
     assertThat(order.rejectReason).isEqualTo("EC_NoError")
     assertThat(order.timeInForce).isEqualTo("IOC")
+    assertThat(order.createdTime).isEqualTo("1672364262444")
+    assertThat(order.updatedTime).isEqualTo("1672364262457")
   }
 
   @Test

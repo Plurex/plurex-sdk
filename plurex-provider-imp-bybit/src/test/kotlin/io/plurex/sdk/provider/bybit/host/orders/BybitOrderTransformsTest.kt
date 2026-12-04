@@ -107,6 +107,19 @@ class BybitOrderTransformsTest {
   }
 
   @Test
+  fun `an order's last change is at Bybit's updatedTime, and at no time where Bybit gives none`() {
+    val changed = order().copy(updatedTime = "1700000000457").toOrder(perp)
+
+    assertThat(changed.updatedAt).isEqualTo(Instant.fromEpochMilliseconds(1700000000457))
+    assertThat(order().toOrder(perp).updatedAt).isNull()
+    assertThat(order().copy(updatedTime = "").toOrder(perp).updatedAt).isNull()
+    // A time that cannot be read is an answer that cannot be used.
+    val failure = runCatching { order().copy(updatedTime = "soon").toOrder(perp) }.exceptionOrNull()
+    assertThat((failure as ExecutionHostException).error.code)
+        .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+  }
+
+  @Test
   fun `an order Bybit reports without what an order has cannot be used, and nothing is made up for it`() {
     fun codeOf(order: BybitV5Order): String? =
         (runCatching { order.toOrder(perp) }.exceptionOrNull() as? ExecutionHostException)

@@ -162,7 +162,9 @@ private fun limitTif(timeInForce: String?): LimitOrderTif? =
 /**
  * An order of Binance's as the host's order in [market]. What has traded is averaged from what spot
  * says was paid for it, and is the average a futures API states. Binance reports fees with an
- * order's trades and not with the order, so an order has none here.
+ * order's trades and not with the order, so an order has none here. Its last change is at the time
+ * Binance gives for one: `updateTime` where the order is read, listed or placed on a futures API,
+ * and the time of the transaction where spot answers a placing or either stream reports a change.
  *
  * A futures order Binance made itself says so in the client ID it gave it. An order of a type the
  * host does not place, such as one its algo service made, is read as what it now is on the book.
@@ -210,6 +212,7 @@ internal fun BinanceOrder.toOrder(market: Market, createdAt: Instant? = null): O
       origin = if (spot) OrderOrigin.User else futuresOrigin(clientOrderId, kind),
       reduceOnly = if (spot) null else reduceOnly,
       positionEffect = if (spot) null else positionEffect(side, positionSide),
+      updatedAt = (updateTime ?: transactTime)?.let { Instant.fromEpochMilliseconds(it) },
       type =
           when (kind) {
             BinanceOrderType.LIMIT ->

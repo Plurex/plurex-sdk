@@ -240,8 +240,15 @@ class InsufficientFundsCheck(private val market: Market) :
     val leverage =
         when (setting) {
           is MarketLeverageSetting.Enabled -> setting.leverage
-          null,
-          MarketLeverageSetting.Disabled -> BigDecimal.ONE
+          // A market with no leverage is bought in with the collateral alone.
+          null -> BigDecimal.ONE
+          // Off for the account at the host is the account's state there, and no multiple of 1:
+          // what the account can then fund is the host's to say, and the setting does not.
+          MarketLeverageSetting.Disabled ->
+              skip(
+                  SkipClass.CIRCUMSTANCE,
+                  "The leverage of $instrument is off for the account, which does not say what " +
+                      "the account can fund")
           is MarketLeverageSetting.Unknown ->
               skip(
                   SkipClass.CIRCUMSTANCE,

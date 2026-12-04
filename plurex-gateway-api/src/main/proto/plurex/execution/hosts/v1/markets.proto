@@ -284,7 +284,9 @@ message MarketLeverageSetting {
     ];
   }
 
-  // The market offers leverage, and it is off for this account.
+  // The market offers leverage, and it is off for this account at the host. It is the account's state there,
+  // and is not a multiple of 1. SetMarketLeverage cannot turn it on: while the setting is Disabled a set is
+  // refused with REJECTED, and leverage is turned on at the host.
   message Disabled {}
 
   // The host cannot report it.

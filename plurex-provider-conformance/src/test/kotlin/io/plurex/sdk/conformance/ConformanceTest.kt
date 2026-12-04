@@ -234,7 +234,11 @@ class ConformanceTest {
           Fault.ANSWERS_FOR_AN_UNKNOWN_MARKET to "A market that does not exist is not found",
           Fault.IGNORES_THE_KINDS_OF_MARKET_ASKED_FOR to "The leverage of several markets is read",
           Fault.FORGETS_A_LEVERAGE_IT_WAS_SET to "The leverage of $PERP is read and set",
-          Fault.TAKES_ANY_LEVERAGE to "A leverage $PERP does not accept is refused",
+          Fault.TAKES_A_LEVERAGE_OVER_THE_MOST to "A leverage $PERP does not accept is refused",
+          Fault.TAKES_A_LEVERAGE_UNDER_THE_LEAST to "A leverage $PERP does not accept is refused",
+          Fault.LAST_CHANGES_AN_ORDER_BEFORE_IT_WAS_MADE to
+              "A limit order rests and is cancelled in $SPOT",
+          Fault.MOVES_AN_ORDERS_LAST_CHANGE_BACK to "A limit order rests and is cancelled in $SPOT",
           Fault.ANSWERS_ANOTHER_POSITION_MODE to "The position mode of $PERP is read and set",
           Fault.TAKES_ANY_POSITION_MODE to "A position mode $INVERSE does not offer is refused",
           Fault.KEEPS_A_CANCELLED_ORDER_OPEN to "A limit order rests and is cancelled in $SPOT",
@@ -534,6 +538,30 @@ class ConformanceTest {
     assertThat(fixture.failed).isFalse()
     assertThat(fixture.outcome).isEqualTo("$PERP at 19; put back $PERP to 10")
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+  }
+
+  @Test
+  fun `an account with leverage off reads disabled, and a set is rejected and leaves it so`() {
+    val host = FakeExecutionHost(leverageOff = true)
+    val perp = FakeExecutionHost.PERP
+    fun read() = runBlocking { host.getMarketLeverage(host.account, perp) }
+    fun codeOfSetting(leverage: String) =
+        (runCatching {
+                  runBlocking { host.setMarketLeverage(host.account, perp, BigDecimal(leverage)) }
+                }
+                .exceptionOrNull() as? ExecutionHostException)
+            ?.error
+            ?.code
+
+    assertThat(read()).isEqualTo(MarketLeverageSetting.Disabled)
+    // A leverage the market accepts is valid, and it is the account's state that refuses it.
+    assertThat(codeOfSetting("5")).isEqualTo(ErrorCodes.REJECTED)
+    // One the market does not accept is a fault of the request, whatever the account's state.
+    assertThat(codeOfSetting("0")).isEqualTo(ErrorCodes.VALIDATION_FAILED)
+    assertThat(read()).isEqualTo(MarketLeverageSetting.Disabled)
+    val state = runBlocking { host.getMarketState(host.account, perp) } as MarketState.Derivative
+    assertThat(state.leverageSetting).isEqualTo(MarketLeverageSetting.Disabled)
+    assertThat(host.leverageOf(FakeExecutionHost.PERP_MARKET)).isEqualTo(BigDecimal.TEN)
   }
 
   private fun FakeExecutionHost.place(market: Market, type: NewOrder.Type): Order = runBlocking {

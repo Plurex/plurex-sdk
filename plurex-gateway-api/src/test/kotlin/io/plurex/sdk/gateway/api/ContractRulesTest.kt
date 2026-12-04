@@ -40,6 +40,7 @@ import io.plurex.sdk.execution.hosts.v1.newOrder
 import io.plurex.sdk.execution.hosts.v1.notionalConstraints
 import io.plurex.sdk.execution.hosts.v1.order
 import io.plurex.sdk.execution.hosts.v1.orderOrigin
+import io.plurex.sdk.execution.hosts.v1.setMarketLeverageRequest
 import io.plurex.sdk.execution.hosts.v1.sizeConstraints
 import io.plurex.sdk.execution.hosts.v1.trigger
 import org.junit.jupiter.api.Test
@@ -111,6 +112,27 @@ class ContractRulesTest {
 
     assertThat(broken(order)).containsExactly("limit.price: string.decimal")
     assertThat(broken(limitOrder { limit = limit.toBuilder().setPrice("1e-8").build() })).isEmpty()
+  }
+
+  @Test
+  fun `a leverage to set is above zero, so no set turns leverage off`() {
+    fun set(leverage: String) = setMarketLeverageRequest {
+      instrument = instrument {
+        base = "BTC"
+        quote = "USDT"
+        perp = InstrumentKt.perp {}
+      }
+      this.leverage = leverage
+    }
+
+    for (refused in listOf("0", "0.0", "0e3", "-1", "-0.5", "-0")) {
+      assertThat(broken(set(refused)), name = refused).containsExactly("leverage: string.positive")
+    }
+    for (taken in listOf("1", "0.5", "10", "1e1", "0.001", "100")) {
+      assertThat(broken(set(taken)), name = taken).isEmpty()
+    }
+    // What is no number breaks the rule that it is one, and no other.
+    assertThat(broken(set("ten"))).containsExactly("leverage: string.decimal")
   }
 
   @Test

@@ -24,7 +24,9 @@ class ValrLeverageSettings(private val client: ValrClientApi) {
 
   /**
    * VALR takes leverage as a whole number, and answers that it has taken the setting and no more,
-   * so what is returned is the leverage asked for.
+   * so what is returned is the leverage asked for. An account with futures off has leverage
+   * disabled, which no set turns on: the account is asked for first, and the set is refused with
+   * [ErrorCodes.REJECTED] before VALR is asked to make it.
    */
   suspend fun set(
       credential: Credential.ApiKey,
@@ -37,6 +39,12 @@ class ValrLeverageSettings(private val client: ValrClientApi) {
         } catch (e: ArithmeticException) {
           throw invalidLeverage("VALR takes leverage as a whole number")
         }
+    if (!client.accountMarginStatus(credential).futuresEnabled)
+        throw ExecutionHostException(
+            ExecutionError(
+                ErrorCodes.REJECTED,
+                "Leverage is off for the account at VALR, which has futures off: it is turned on " +
+                    "at VALR"))
     client.setAccountLeverage(credential, instrument, ValrSetLeverageRequest(multiple))
     return MarketLeverageSetting.Enabled(leverage)
   }

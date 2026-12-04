@@ -91,6 +91,27 @@ class BinanceOrderTransformsTest {
   }
 
   @Test
+  fun `an order's last change is at Binance's own time for it, and at no time where it gives none`() {
+    // Read, an order has updateTime: when it was made, and then when it was cancelled.
+    assertThat(order("testnet-order-open.json").updatedAt)
+        .isEqualTo(Instant.fromEpochMilliseconds(1796289439263))
+    assertThat(order("testnet-order-cancelled.json").updatedAt)
+        .isEqualTo(Instant.fromEpochMilliseconds(1796289440735))
+    assertThat(order("testnet-order-cancelled.json").createdAt)
+        .isEqualTo(Instant.fromEpochMilliseconds(1796289439263))
+    // Spot's answer to a placing has the time of the transaction and no updateTime.
+    assertThat(order("testnet-market-result.json").updatedAt)
+        .isEqualTo(Instant.fromEpochMilliseconds(1796289764748))
+    // A futures order has updateTime as spot's does.
+    assertThat(BINANCE_JSON.decodeFromString<BinanceOrder>(futuresOrder).toOrder(perp).updatedAt)
+        .isEqualTo(Instant.fromEpochMilliseconds(1579276756075))
+    val untimed =
+        BinanceOrder(symbol = "BTCUSDT", orderId = 1, status = "NEW", type = "LIMIT", side = "BUY")
+    assertThat(untimed.toOrder(spot, createdAt = Instant.fromEpochMilliseconds(5)).updatedAt)
+        .isNull()
+  }
+
+  @Test
   fun `the answer to placing a market order is the order, made when Binance took it`() {
     val order = order("testnet-market-result.json")
 

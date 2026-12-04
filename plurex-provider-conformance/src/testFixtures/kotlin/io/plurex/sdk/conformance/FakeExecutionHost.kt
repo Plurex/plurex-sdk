@@ -6,7 +6,9 @@ import java.math.MathContext
 import java.math.RoundingMode
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -31,11 +33,14 @@ enum class Fault {
 
   // The settings.
   FORGETS_A_LEVERAGE_IT_WAS_SET,
-  TAKES_ANY_LEVERAGE,
+  TAKES_A_LEVERAGE_OVER_THE_MOST,
+  TAKES_A_LEVERAGE_UNDER_THE_LEAST,
   ANSWERS_ANOTHER_POSITION_MODE,
   TAKES_ANY_POSITION_MODE,
 
   // Orders that rest.
+  LAST_CHANGES_AN_ORDER_BEFORE_IT_WAS_MADE,
+  MOVES_AN_ORDERS_LAST_CHANGE_BACK,
   KEEPS_A_CANCELLED_ORDER_OPEN,
   CANCELS_A_CLOSED_ORDER_AGAIN,
   BOUNDED_CLOSED_ORDERS_MISS_THE_NEWEST,
@@ -98,6 +103,9 @@ enum class Fault {
  *
  * Without [reportsTriggerCondition] it is an exchange that does not say which way a trigger fires:
  * a trigger order reads back with no condition, which is no fault.
+ *
+ * With [leverageOff] it is an account whose leverage is off at the exchange: every market that has
+ * the setting reads it disabled, and a set is rejected, since no set turns it on.
  */
 class FakeExecutionHost(
     private val faults: Set<Fault> = emptySet(),
@@ -109,6 +117,7 @@ class FakeExecutionHost(
     btc: BigDecimal = BigDecimal("0.01"),
     private val slow: Boolean = false,
     private val reportsTriggerCondition: Boolean = true,
+    private val leverageOff: Boolean = false,
     /**
      * The key of its one account. The host takes the credentials of the provider the key names, and
      * that kind of key: a paper account's key makes it a paper host, a simulation of [ID].
@@ -185,6 +194,7 @@ class FakeExecutionHost(
         Order(
             id = "old-1",
             createdAt = then,
+            updatedAt = then,
             side = OrderSide.BUY,
             instrument = SPOT,
             state = OrderState.FILLED,
@@ -337,10 +347,7 @@ class FakeExecutionHost(
     val asset = collateralAsset(instrument)
     return MarketState.Derivative(
         instrument,
-        leverageSetting =
-            market.settingSpecs.leverage?.let {
-              MarketLeverageSetting.Enabled(leverageOf(instrument))
-            },
+        leverageSetting = market.settingSpecs.leverage?.let { leverageSetting(instrument) },
         collateral = MarketCollateral(asset, balance(asset), balance(asset)),
         position = position(instrument))
   }
@@ -348,6 +355,10 @@ class FakeExecutionHost(
   // The settings.
 
   private fun leverageOf(instrument: Instrument) = leverage[instrument] ?: BigDecimal.TEN
+
+  private fun leverageSetting(instrument: Instrument): MarketLeverageSetting =
+      if (leverageOff) MarketLeverageSetting.Disabled
+      else MarketLeverageSetting.Enabled(leverageOf(instrument))
 
   override suspend fun getMarketLeverage(
       credential: Credential,
@@ -357,7 +368,7 @@ class FakeExecutionHost(
     if (instrument == SPOT && Fault.ANSWERS_AN_UNSUPPORTED_READ in faults)
         return MarketLeverageSetting.Disabled
     capabilities.requireGetMarketLeverage(the(instrument))
-    return MarketLeverageSetting.Enabled(leverageOf(instrument))
+    return leverageSetting(instrument)
   }
 
   override suspend fun setMarketLeverage(
@@ -368,9 +379,14 @@ class FakeExecutionHost(
     known(credential)
     leverageSets += instrument to leverage
     val market = the(instrument)
-    if (has(Fault.TAKES_ANY_LEVERAGE, instrument, PERP))
-        capabilities.requireSetMarketLeverage(market, market.settingSpecs.leverage!!.min)
+    val spec = market.settingSpecs.leverage
+    val anyAbove = has(Fault.TAKES_A_LEVERAGE_OVER_THE_MOST, instrument, PERP)
+    val anyUnder = has(Fault.TAKES_A_LEVERAGE_UNDER_THE_LEAST, instrument, PERP)
+    if (spec != null && ((anyAbove && leverage > spec.max) || (anyUnder && leverage < spec.min)))
+        capabilities.requireSetMarketLeverage(market, spec.min)
     else capabilities.requireSetMarketLeverage(market, leverage)
+    // No set turns on what is off for the account: that is done at the exchange.
+    if (leverageOff) refuse(ErrorCodes.REJECTED, "Leverage is off for the account")
     if (!has(Fault.FORGETS_A_LEVERAGE_IT_WAS_SET, instrument, PERP))
         this.leverage[instrument] = leverage
     return MarketLeverageSetting.Enabled(leverage)
@@ -675,10 +691,16 @@ class FakeExecutionHost(
         if (Fault.REPORTS_ANOTHER_POSITION_EFFECT in faults && order.positionEffect != null)
             PositionEffect.CLOSE
         else order.positionEffect
+    val made = Clock.System.now()
     var accepted =
         Order(
             id = "${++lastId}",
-            createdAt = Clock.System.now(),
+            createdAt = made,
+            // It last changed when it was put on the book, a moment after it was made.
+            updatedAt =
+                if (has(Fault.LAST_CHANGES_AN_ORDER_BEFORE_IT_WAS_MADE, instrument))
+                    made - 1.seconds
+                else made + 1.milliseconds,
             side = order.side,
             instrument = instrument,
             state = if (rests) OrderState.LIVE else OrderState.CANCELLED,
@@ -742,7 +764,8 @@ class FakeExecutionHost(
               state = OrderState.FILLED,
               sizeTraded = size,
               averagePrice = beyond,
-              totalFees = listOf(fee))
+              totalFees = listOf(fee),
+              updatedAt = changedAfter(accepted))
       orders[accepted.id] = accepted
       publish(OrderChange.Opened, accepted)
       publish(OrderChange.Filled, accepted)
@@ -758,6 +781,13 @@ class FakeExecutionHost(
 
   private fun hedged(instrument: Instrument) =
       modes[instrument] == PositionMode.HEDGING && Fault.NETS_A_HEDGED_POSITION !in faults
+
+  /** When [order] changes now: this moment, and always after the change before it. */
+  private fun changedAfter(order: Order): Instant {
+    val now = Clock.System.now()
+    val before = order.updatedAt ?: return now
+    return if (now > before) now else before + 1.milliseconds
+  }
 
   /** Moves the balances and the position by one fill, records it, and returns the fee charged. */
   private fun fill(
@@ -857,7 +887,12 @@ class FakeExecutionHost(
 
   private fun cancel(order: Order) {
     if (slow) beforeCancel[order.id] = order
-    val cancelled = order.copy(state = OrderState.CANCELLED)
+    val cancelled =
+        order.copy(
+            state = OrderState.CANCELLED,
+            updatedAt =
+                if (has(Fault.MOVES_AN_ORDERS_LAST_CHANGE_BACK, order.instrument)) order.createdAt
+                else changedAfter(order))
     orders[order.id] = cancelled
     // The first order cancelled only, so that one check meets it.
     if (has(Fault.KEEPS_A_CANCELLED_ORDER_OPEN, order.instrument) && !keptOneOpen) {

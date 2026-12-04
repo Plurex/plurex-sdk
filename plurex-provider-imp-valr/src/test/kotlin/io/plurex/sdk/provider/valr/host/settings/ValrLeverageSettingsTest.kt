@@ -57,6 +57,17 @@ class ValrLeverageSettingsTest {
   }
 
   @Test
+  fun `a leverage set while futures are off is rejected, and VALR is not asked to set it`() {
+    client.marginStatus = { ValrAccountMarginStatus(marginEnabled = true, futuresEnabled = false) }
+
+    val error = errorOf { testObj.set(account, perp, BigDecimal("10")) }
+
+    assertThat(error?.code).isEqualTo(ErrorCodes.REJECTED)
+    assertThat(client.leverageSets).isEmpty()
+    assertThat(runBlocking { testObj.get(account, perp) }).isEqualTo(MarketLeverageSetting.Disabled)
+  }
+
+  @Test
   fun `the leverage of a perpetual is what VALR reports for the pair`() {
     client.leverage = { ValrAccountLeverageInformation(leverageMultiple = 15.0) }
 

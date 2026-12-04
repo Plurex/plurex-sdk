@@ -194,7 +194,7 @@ class BybitSettingsTest {
   }
 
   @Test
-  fun `a setting Bybit refuses is refused with Bybit's own code`() {
+  fun `a leverage set while it is off for the account is rejected, with Bybit's own code`() {
     client.before = { call, _ ->
       if (call == "setLeverage")
           throw bybitRetCodeError(110038, "Portfolio margin mode does not support set leverage")!!
@@ -206,6 +206,8 @@ class BybitSettingsTest {
 
     assertThat(refused.error.code).isEqualTo(ErrorCodes.REJECTED)
     assertThat(refused.error.nativeCode).isEqualTo("110038")
+    assertThat(refused.error.nativeDescription)
+        .isEqualTo("Portfolio margin mode does not support set leverage")
   }
 
   @Test

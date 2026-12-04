@@ -285,6 +285,12 @@ class GatewayTest {
     assertThat(leverage.errorDetail()!!.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
     assertThat(leverage.errorDetail()!!.issues.map { it.path }.toSet())
         .isEqualTo(setOf("instrument", "leverage"))
+    // No set turns leverage off: a leverage of zero never reaches a host.
+    val off =
+        failureOf { account.setMarketLeverage(setMarketLeverageRequest { this.leverage = "0" }) }!!
+    assertThat(off.errorDetail()!!.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
+    assertThat(off.errorDetail()!!.issues.map { it.path }.toSet())
+        .isEqualTo(setOf("instrument", "leverage"))
 
     assertThat(exchange.reached).isEmpty()
   }

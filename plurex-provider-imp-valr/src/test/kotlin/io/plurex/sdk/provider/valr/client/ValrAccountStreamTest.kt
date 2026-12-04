@@ -98,6 +98,7 @@ class ValrAccountStreamTest {
     assertThat(message.data.failedReason).isEqualTo("Post only cancelled as it would have matched")
     assertThat(message.data.customerOrderId).isEqualTo("mine")
     assertThat(message.data.stopPrice).isNull()
+    assertThat(message.data.orderUpdatedAt).isEqualTo("2026-10-30T10:04:36.819Z")
   }
 
   @Test
@@ -116,6 +117,7 @@ class ValrAccountStreamTest {
     assertThat(order.status).isEqualTo(ValrStatusTypes.PARTIALLY_FILLED)
     assertThat(order.originalQuantity).isEqualTo(BigDecimal("0.1"))
     assertThat(order.remainingQuantity).isEqualTo(BigDecimal("0.04"))
+    assertThat(order.updatedAt).isEqualTo("2026-10-30T12:07:33.001Z")
     assertThat(received("""{"type":"OPEN_ORDERS_UPDATE","data":[]}"""))
         .containsExactly(
             NativeFeedSignal.Message(ValrAccountSubMessage.OpenOrdersUpdate(emptyList())))

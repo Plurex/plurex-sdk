@@ -115,8 +115,27 @@ internal suspend fun CheckContext.ensureListedOpen(order: Order, listed: Boolean
 }
 
 /**
+ * Holds the time of an order's last change, where the host reports one, to being no earlier than
+ * when the order was created, and no earlier than the one [before] it, which is the same order as
+ * the host reported it earlier. A host that reports none is held to nothing.
+ */
+internal fun ensureLastChange(order: Order, where: String, before: Order? = null) {
+  val updatedAt = order.updatedAt ?: return
+  ensure(updatedAt >= order.createdAt) {
+    "Order ${order.id}, $where: last changed at $updatedAt, before it was created at " +
+        "${order.createdAt}"
+  }
+  val earlier = before?.updatedAt ?: return
+  ensure(updatedAt >= earlier) {
+    "Order ${order.id}, $where: last changed at $updatedAt, which is before $earlier, where its " +
+        "last change was before that"
+  }
+}
+
+/**
  * A limit order priced to rest is accepted as it was submitted, found by every read the host
- * declares, cancelled, and then found closed.
+ * declares, cancelled, and then found closed. Where the host reports when the order last changed,
+ * that is never before the order was created, and never moves back from one read to the next.
  */
 class RestingLimitOrderCheck(private val market: Market) :
     OrderPlacingCheck("A limit order rests and is cancelled in ${market.instrument}") {
@@ -129,8 +148,10 @@ class RestingLimitOrderCheck(private val market: Market) :
     val byId = OrderIdentifier.ById(rested.id)
 
     ensureEchoes(rested.submitted, rested.order, "as accepted")
+    ensureLastChange(rested.order, "as accepted")
     val resting = context.awaitResting(rested.id)
     ensureEchoes(rested.submitted, resting, "as read")
+    ensureLastChange(resting, "as read", before = rested.order)
     val clientId = rested.clientOrderId
     if (clientId != null && capabilities.getOrder.supportsByClientOrderId) {
       val found = host.getOrder(credential, OrderIdentifier.ByClientOrderId(clientId))
@@ -149,6 +170,7 @@ class RestingLimitOrderCheck(private val market: Market) :
     host.cancelOrder(credential, byId)
     val cancelled = context.awaitCancelled(rested.id)
     ensureEchoes(rested.submitted, cancelled, "as read once cancelled")
+    ensureLastChange(cancelled, "as read once cancelled", before = resting)
     context.ensureListedOpen(cancelled, listed = false)
     if (capabilities.listClosedOrders.byInstrument.supported) {
       val query = ClosedOrdersQuery(OrdersScope.ByInstrument(instrument))

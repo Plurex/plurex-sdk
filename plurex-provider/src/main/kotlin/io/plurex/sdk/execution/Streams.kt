@@ -163,7 +163,9 @@ suspend fun <T> everyPage(page: suspend (cursor: String?) -> Page<T>): List<T> =
  * [OrderState.PENDING], and one first seen rejected is only rejected; one first seen already traded
  * is opened and then filled, and one first seen cancelled is cancelled last. A push that fills and
  * cancels is filled and then cancelled. An order that is closed changes no more, and a difference
- * that nothing else names is [OrderChange.Other].
+ * that nothing else names is [OrderChange.Other]. A time of its last change that differs, with
+ * nothing else of the order, is no change to send: the stream keeps it, and the order's next update
+ * carries it.
  */
 fun orderChanges(previous: Order?, merged: MergedOrder): List<OrderChange> {
   val next = merged.order
@@ -241,9 +243,13 @@ private const val NATIVE_BUFFER = 128
 private fun feedEnded(cause: Throwable? = null) =
     ExecutionHostException(ExecutionError(ErrorCodes.UNAVAILABLE, "The host's feed ended"), cause)
 
-/** Equal orders are equal whatever the scale of their decimals. */
+/**
+ * Equal orders are equal whatever the scale of their decimals, and whenever the host says it last
+ * changed them.
+ */
 private fun Order.canonical(): Order =
     copy(
+        updatedAt = null,
         sizeTraded = sizeTraded.canonical(),
         averagePrice = averagePrice?.canonical(),
         realizedPnl = realizedPnl?.canonical(),

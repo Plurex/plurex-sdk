@@ -145,6 +145,7 @@ internal fun BybitV5Order.toOrder(instrument: Instrument): Order {
       origin = bybitOrderOrigin(createType),
       reduceOnly = reduceOnly,
       positionEffect = positionEffect(side),
+      updatedAt = updatedAtMillis()?.let { Instant.fromEpochMilliseconds(it) },
       type = type,
   )
 }
@@ -165,6 +166,15 @@ private fun BybitV5Order.fee(amount: String): BigDecimal =
 
 /** When Bybit created the order, in milliseconds. */
 internal fun BybitV5Order.createdAtMillis(): Long = bybitMillis(createdTime, "order $orderId")
+
+/**
+ * When Bybit last changed the order, in milliseconds. Null where Bybit gives no time, which is a
+ * blank one or none: the order then reports no time of its last change.
+ */
+internal fun BybitV5Order.updatedAtMillis(): Long? =
+    updatedTime
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { bybitMillis(it, "the last change of order $orderId") }
 
 /** When the execution happened, in milliseconds. */
 internal fun BybitV5Execution.executedAtMillis(): Long = bybitMillis(execTime, "execution $execId")

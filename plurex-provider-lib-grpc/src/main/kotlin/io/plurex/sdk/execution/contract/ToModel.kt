@@ -464,6 +464,7 @@ fun OrderP.toModel(): Order =
         origin = if (hasOrigin()) origin.toModel() else null,
         reduceOnly = reduceOnly.takeIf { hasReduceOnly() },
         positionEffect = if (hasPositionEffect()) positionEffect.toModel() else null,
+        updatedAt = if (hasUpdatedAt()) updatedAt.toModel() else null,
         type =
             when (typeCase) {
               OrderP.TypeCase.LIMIT ->

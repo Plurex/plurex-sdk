@@ -143,6 +143,10 @@ class BinanceOrderStreamTest {
     assertThat(filled.averagePrice).isNumber("55395.77")
     assertThat(filled.createdAt).isEqualTo(Instant.fromEpochMilliseconds(1796289884150))
     assertThat(filled.type).isInstanceOf(Order.Market::class)
+    // A report's transaction time is when its order last changed: placed, and then cancelled.
+    assertThat(updates.take(2).map { it.order.updatedAt?.toEpochMilliseconds() })
+        .containsExactly(1796289882405, 1796289883776)
+    assertThat(updates[1].order.createdAt).isEqualTo(Instant.fromEpochMilliseconds(1796289882405))
   }
 
   @Test
@@ -186,6 +190,8 @@ class BinanceOrderStreamTest {
     assertThat(filled.order.averagePrice).isNumber("56000")
     // A futures report does not say when its order was made: the first seen is taken as that.
     assertThat(filled.order.createdAt).isEqualTo(Instant.fromEpochMilliseconds(1568879465650))
+    // Its time of the trade is when the order last changed.
+    assertThat(filled.order.updatedAt).isEqualTo(Instant.fromEpochMilliseconds(1568879465650))
   }
 
   @Test

@@ -430,11 +430,17 @@ message CancelAllOrdersRequest {
 
 message CancelAllOrdersResponse {}
 
+// Sets the multiple the account's leverage is at in one market. It never turns leverage off or on: there is
+// no value that means off, and where a host has an off it is set at the host. While the account's setting
+// reads Disabled the set is refused with REJECTED, and leverage is turned on at the host.
 message SetMarketLeverageRequest {
   Instrument instrument = 1 [(buf.validate.field).required = true];
+  // A multiple above zero, within the market's MarketLeverageSpec: zero or less is refused with
+  // VALIDATION_FAILED, as is a value outside the spec's min and max or off its step.
   string leverage = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true,
+    (buf.validate.field).string.(plurex.execution.hosts.v1.positive) = true
   ];
 }
 

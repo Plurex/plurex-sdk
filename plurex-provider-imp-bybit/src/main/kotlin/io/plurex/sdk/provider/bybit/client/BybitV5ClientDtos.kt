@@ -407,6 +407,8 @@ data class BybitV5Order(
     /** The last traded price when the order was placed; blank where Bybit gives none. */
     val lastPriceOnCreated: String? = null,
     val createdTime: String,
+    /** When Bybit last changed the order, in milliseconds; blank or absent where it gives none. */
+    val updatedTime: String? = null,
     val orderStatus: BybitV5OrderStatus,
     val orderId: String,
     val symbol: String,
@@ -628,6 +630,13 @@ internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostExcep
     170213,
     175007,
     110001 -> error(ErrorCodes.ORDER_NOT_FOUND, retMsg)
+
+    // A portfolio margined account has no leverage to set: it is off for the account, at Bybit.
+    110038 ->
+        error(
+            ErrorCodes.REJECTED,
+            "Leverage is off for the account at Bybit, which margins it as a portfolio: it is " +
+                "turned on at Bybit")
 
     else -> error(ErrorCodes.REJECTED, "$retCode $retMsg")
   }
