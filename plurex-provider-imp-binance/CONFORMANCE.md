@@ -242,30 +242,10 @@ The slices, in the order to run them:
 
 ### What is open
 
-- **The host on usdm and coinm.** Never run against Binance, here or anywhere.
-  - Needs: a Demo Trading key with funds in both futures wallets. Steps 4 and 5.
-  - Covers: orders, fills, cancels, wallets, positions, margin states, leverage, position mode, income as
-    transactions, the listen key and the futures order stream.
-- **algo: trigger orders on futures.** Not built. The host declares no trigger order in a futures market.
-  - Why: Binance takes `STOP`, `TAKE_PROFIT`, `STOP_MARKET`, `TAKE_PROFIT_MARKET` and `TRAILING_STOP_MARKET` on
-    futures only through its algo order service, where an order has an ID and a life of its own.
-  - Binance's pages:
-    [New Algo
-    Order](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/New-Algo-Order)
-    (`POST /fapi/v1/algoOrder`), and the [change log](https://developers.binance.com/docs/derivatives/change-log):
-    2025-11-06 for USDⓈ-M, 2026-11-27 for COIN-M.
-  - Not confirmed: the cancel and query paths, and COIN-M's paths.
-  - To write:
-    - the client's calls to submit, cancel and read an algo order;
-    - the `ALGO_UPDATE` event read into the order stream;
-    - an order ID that says which service holds the order;
-    - the trigger order types in a futures market's declaration.
-  - Check that then runs: `trigger-limit-order`, once for each futures market.
-- **The host on PROD.** Not open: an optional confirmation. Step 8.
-- **No exchange in memory.** The module's tests run the suite against no Binance held in memory, for the host or
-  for the venue, so an ordinary build and CI run no conformance check on this plugin.
-  - Its unit tests hold the client and the host to Binance's documented answers, call by call.
-  - Bybit's and VALR's tests run the suite against an exchange in memory, for the host and the venue.
+- The host on usdm and coinm, on Demo Trading: [issue 19](https://github.com/Plurex/plurex-sdk/issues/19).
+- Trigger orders on futures, through the algo order service: [issue 20](https://github.com/Plurex/plurex-sdk/issues/20).
+- An exchange in memory, so that CI runs the suite on this plugin: [issue 28](https://github.com/Plurex/plurex-sdk/issues/28).
+- The host on PROD is not open: it is an optional confirmation. Step 8.
 
 ## Every host run
 

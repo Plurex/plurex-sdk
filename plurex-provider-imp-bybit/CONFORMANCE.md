@@ -198,13 +198,10 @@ The slices, in the order to run them:
 
 ### What is open
 
-- **The host, on record.** Built and verified against production with a production key. No report was kept.
-  - Needs: a demo trading key, or a testnet key. Steps 1 and 2, or 3 and 4.
-- **The venue on TEST.** Step 5. Not run. No gap: the venue is covered on PROD.
-- **The host on PROD.** Not open: an optional confirmation. Step 7.
-- **A trade off its price increment.** One run of `prod-venue` on 2026-12-03 failed `stream-of-several-trade`:
-  the trade stream gave a trade of `BTC-USDT-SPOT` whose price is no multiple of the increment 0.1. The run
-  before it and the run after it passed all 151. Not explained.
+- The host's slices run on record, on demo trading or the testnet: [issue 29](https://github.com/Plurex/plurex-sdk/issues/29).
+- A trade off its price increment, seen once by `prod-venue`: [issue 26](https://github.com/Plurex/plurex-sdk/issues/26).
+- The venue on TEST is no gap: the venue is covered on PROD. Step 5.
+- The host on PROD is not open: it is an optional confirmation. Step 7.
 
 ## Every host run
 
