@@ -122,8 +122,8 @@ interface ExecutionHost {
 }
 
 /**
- * What a provider gives the gateway: the hosts it offers. An exchange's provider offers one host;
- * the Plurex cloud's provider offers each paper host the cloud reports.
+ * What a provider plugin gives the gateway: the hosts it offers. An exchange's plugin offers one
+ * host; the paper plugin offers each paper host Plurex Cloud reports.
  */
 interface ExecutionHostSource {
   suspend fun hosts(): List<ExecutionHost>

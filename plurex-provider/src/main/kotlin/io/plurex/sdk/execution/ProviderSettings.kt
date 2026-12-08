@@ -1,15 +1,15 @@
 package io.plurex.sdk.execution
 
 /**
- * The settings of one provider's plugin, read from the environment of the gateway that loads it.
- * Each setting is the variable `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, with the provider's ID and
- * the setting's name in upper case and each character that is not a letter or digit replaced by an
+ * The settings of one provider plugin, read from the environment of the gateway that loads it. Each
+ * setting is the variable `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, with the provider's ID and the
+ * setting's name in upper case and each character that is not a letter or digit replaced by an
  * underscore: the setting `spot rest url` of the provider `binance` is
  * `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`.
  *
- * A provider reads its settings when it is created. A setting that is not set or is blank is
- * absent, and with nothing set, a provider connects to its exchange's production environment. Every
- * provider has the setting `env`, which says which of its exchange's environments it connects to
+ * A plugin reads its settings when it is created. A setting that is not set or is blank is absent,
+ * and with nothing set, a plugin connects to its exchange's production environment. Every plugin
+ * has the setting `env`, which says which of its exchange's environments it connects to
  * ([ProviderEnvironment]). No secret is a setting: a key comes with each call.
  */
 class ProviderSettings(
@@ -44,7 +44,7 @@ enum class ProviderEnvironment {
     get() = name.lowercase()
 
   companion object {
-    /** The setting every provider reads its environment from. */
+    /** The setting every provider plugin reads its environment from. */
     const val SETTING = "env"
 
     /**
@@ -75,9 +75,9 @@ enum class ProviderEnvironment {
 }
 
 /**
- * Where a provider is pointed: which of its exchange's environments it connects to and, when the
- * exchange is split into components, which components it covers. Each component is a surface, a key
- * or an account of its own. [components] is empty for an exchange with no such split.
+ * Where a provider plugin is pointed: which of its exchange's environments it connects to and, when
+ * the exchange is split into components, which components it covers. Each component is a surface, a
+ * key or an account of its own. [components] is empty for an exchange with no such split.
  */
 data class ProviderTarget(
     val providerId: String,

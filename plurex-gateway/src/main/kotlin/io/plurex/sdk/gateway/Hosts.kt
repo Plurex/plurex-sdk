@@ -45,8 +45,8 @@ class Plugin(
 
     /**
      * The plugins of a gateway: its own class path, and each entry of [directory], in the order of
-     * their names. A jar is a plugin. So is a directory of jars, for a provider that is not built
-     * as one file. Anything else there, and a name that starts with a dot, is not looked at.
+     * their names. A jar is a plugin. So is a directory of jars, for a provider plugin that is not
+     * built as one file. Anything else there, and a name that starts with a dot, is not looked at.
      *
      * Each plugin has a class loader of its own whose parent is [own]. So `ExecutionHost`,
      * `ExecutionVenue` and the model are the gateway's classes, as is whatever else the gateway

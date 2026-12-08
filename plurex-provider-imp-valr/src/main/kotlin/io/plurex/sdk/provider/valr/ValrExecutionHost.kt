@@ -363,8 +363,8 @@ private fun notSupported(why: String): Nothing = throw valrError(ErrorCodes.NOT_
 val VALR_ENVIRONMENTS: Set<ProviderEnvironment> = setOf(ProviderEnvironment.PROD)
 
 /**
- * The provider for VALR: one host and one venue, the exchange itself as somewhere to trade and as
- * somewhere prices form.
+ * The provider plugin for VALR: one host and one venue, the exchange itself as somewhere to trade
+ * and as somewhere prices form.
  *
  * A gateway finds it by its name in `META-INF/services` and makes it with no argument: it then
  * reads its settings from the gateway's environment ([ProviderSettings]). `env` can only be `prod`:
@@ -380,7 +380,7 @@ private constructor(
 ) : ExecutionHostSource, ExecutionVenueSource, ProviderTargeted, AutoCloseable {
   constructor() : this(ProviderSettings(VALR_ID))
 
-  /** The provider as [settings] say. An environment other than production is refused. */
+  /** The plugin as [settings] say. An environment other than production is refused. */
   constructor(
       settings: ProviderSettings
   ) : this(

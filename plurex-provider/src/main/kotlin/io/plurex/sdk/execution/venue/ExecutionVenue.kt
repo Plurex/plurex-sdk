@@ -127,8 +127,8 @@ interface ExecutionVenue {
 }
 
 /**
- * What a provider gives a gateway besides its hosts: the venues it reads. An exchange's provider
- * offers that exchange's own venue.
+ * What a provider plugin gives a gateway besides its hosts: the venues it reads. An exchange's
+ * plugin offers that exchange's own venue.
  */
 interface ExecutionVenueSource {
   suspend fun venues(): List<ExecutionVenue>

@@ -109,7 +109,7 @@ private fun FieldPathElement.written(): String =
  *
  * It changes nothing: an answer that keeps the rules is returned as [wrapped] gave it, and what
  * [wrapped] throws is thrown as it was. A gateway does not check a host's answers while it serves,
- * so this is where a provider's are checked: in its tests and its conformance runs.
+ * so this is where a provider plugin's are checked: in its tests and its conformance runs.
  */
 class ContractCheckingExecutionHost(
     private val wrapped: ExecutionHost,

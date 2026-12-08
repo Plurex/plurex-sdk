@@ -16,11 +16,12 @@ The provider plugin for VALR. Its provider, host and venue all have the ID `valr
 - The list above is the plan's own output. Every gap is a slice with no recorded run.
 - The plugin was built and verified against production, with a production key. No report was kept. The venue last passed
   at release 0.3.0, with 60 checks passed and 1 skipped, before slices recorded their results.
-- A production key would close every gap, because VALR has no other environment. None is held here.
+- A production key would close every gap, because VALR has no other environment. No key is kept in this
+  repository: to run these slices, use a key of your own.
 
 ## Environments
 
-| ENV | VALR's name for it | CONFORMANCE_STATUS |
+| ENV | VALR's name for it | Conformance status |
 |---|---|---|
 | PROD | VALR | **Not run** on record |
 
@@ -33,7 +34,7 @@ Components: **UNIFORM**. Spot and the perpetuals share one API, one key and one 
 
 - The host trades the spot pairs and perpetuals that take orders.
 - The venue reads every spot pair and perpetual VALR lists.
-- `PLUREX_PROVIDER_VALR_ENV` must be `prod` or unset. `test` and `demo` are refused when the provider is created.
+- `PLUREX_PROVIDER_VALR_ENV` must be `prod` or unset. `test` and `demo` are refused when the plugin is created.
 
 ## PROD: VALR
 
@@ -58,7 +59,7 @@ Components: **UNIFORM**. Spot and the perpetuals share one API, one key and one 
 Run conformance off production wherever you can: DEMO before TEST, either of them before PROD, and PROD only as the last
 resort or as an optional confirmation.
 
-- This section is the provider's plan. With no slice named, `./gradlew :plurex-provider-imp-valr:conformance` prints the
+- This section is the plugin's plan. With no slice named, `./gradlew :plurex-provider-imp-valr:conformance` prints the
   status above, the two tables below and the lists of how to get each key, and runs nothing.
 - A slice passes when no check failed and every skipped check is one the slice accepts, with its reason.
 - The plan is declared in [`ValrConformance.kt`](src/test/kotlin/io/plurex/sdk/provider/valr/live/ValrConformance.kt).
@@ -159,7 +160,7 @@ Each is optional. Set it in the shell, or in the environment's `conformance.<env
 
 1. Run `./gradlew :plurex-provider-imp-valr:bootstrapConformance`.
    - It creates `conformance.prod.env` at the root of the repository, or adds to it if it is already there.
-   - It writes only this provider's variables, each set to `changeme`, under the list that says how to get its key.
+   - It writes only this plugin's variables, each set to `changeme`, under the list that says how to get its key.
    - It never changes a value that is already there.
 2. For each slice you will run, replace `changeme` with the key and the secret.
 

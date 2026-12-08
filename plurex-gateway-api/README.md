@@ -6,8 +6,8 @@ them.
 
 ## `plurex.execution.hosts.v1`
 
-Trading on execution hosts, the places where orders are executed: an exchange, a broker, or a paper host that simulates
-one. The gateway serves it to your programs. It mirrors the public REST API of the Plurex platform, operation for
+Trading on execution hosts. A host is the exchange or broker that holds an account, or a paper host that simulates
+one. The gateway serves it to your programs. It mirrors the public REST API of Plurex Cloud, operation for
 operation and model for model, so what you learn on one holds on the other.
 
 | Service | Is | Credential |
@@ -53,8 +53,6 @@ Where a host's market trades, and whether it is open:
   the host's own description of some other state, which is never treated as open. A market is listed whatever its
   status. Whether the market is trading on its venue is a different status, on the venue's market, with its own set of
   values.
-
-Still to come: what only a gateway has, such as its providers.
 
 ## `plurex.execution.venues.v1`
 
@@ -105,7 +103,7 @@ What a paper account has that an exchange's account does not. It is a separate c
 - **You call it the same way as `AccountService`**: with the account's credential in the call's metadata, and no host ID
   or account ID in any request. It uses the `Instrument`, `AssetValue`, `Wallet` and error codes of
   `plurex.execution.hosts.v1`.
-- **It is served where paper hosts are**: by the Plurex cloud, and by a gateway for the paper hosts it offers.
+- **It is served where paper hosts are**: by Plurex Cloud, and by a gateway for the paper hosts it offers.
   A call with an exchange's `ApiKey` is refused with `INVALID_CREDENTIAL`.
 - **A deposit or a withdrawal returns the wallet as it is afterwards**, and appears in the account's transactions as
   `DEPOSIT` or `WITHDRAWAL`.
@@ -163,7 +161,6 @@ What the rules do not say, and why:
 - **A trigger's `condition` is `optional`, but an order you submit must state it.** `Trigger` is one message, used both
   for an order you submit and for an order you read back. On an order read back, the condition is absent when the host
   does not report it; on an order you submit, a rule on the order's type refuses a trigger without one.
-- **A `message` string** may be empty.
 - **Nothing about a number's value**: if a size is not positive, or a price is not on its market's tick, it is the host
   that refuses it, with an error code. The one exception is the leverage you set, which must be above zero:
   `SetMarketLeverage` has no value that turns leverage off, so a zero is refused before it reaches a host.

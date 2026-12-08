@@ -46,7 +46,7 @@ include("plurex-provider-imp-bybit")
 // The provider for VALR, from its REST client up.
 include("plurex-provider-imp-valr")
 
-// The provider for paper: the Plurex cloud's paper hosts, reached over the contract.
+// The provider plugin for paper: Plurex Cloud's paper hosts, reached over the contract.
 include("plurex-provider-imp-paper")
 // The gateway: every host from every provider, served as the contract.
 include("plurex-gateway")

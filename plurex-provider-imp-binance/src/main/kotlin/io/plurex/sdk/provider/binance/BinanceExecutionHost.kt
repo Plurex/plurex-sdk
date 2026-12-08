@@ -332,8 +332,7 @@ class BinanceExecutionHost(
   private suspend fun listed(instrument: Instrument): Market {
     if (instrument.product() !in products)
         throw binanceError(
-            ErrorCodes.NOT_SUPPORTED,
-            "The execution host for Binance has no ${instrument.type} markets")
+            ErrorCodes.NOT_SUPPORTED, "The host binance has no ${instrument.type} markets")
     return markets.get(instrument)
   }
 
@@ -402,7 +401,8 @@ class BinanceExecutionHost(
 }
 
 /**
- * The provider for Binance: one host, the exchange itself, and one venue, its public market data.
+ * The provider plugin for Binance: one host, the exchange itself, and one venue, its public market
+ * data.
  *
  * A gateway finds it by its name in `META-INF/services`, once as a source of hosts and once as a
  * source of venues, and makes it with no argument each time: it then reads its settings from the
@@ -422,7 +422,7 @@ private constructor(
   constructor() : this(ProviderSettings(BINANCE_ID))
 
   /**
-   * The provider as [settings] say: its environment, which of the APIs it is of, and where each is
+   * The plugin as [settings] say: its environment, which of the APIs it is of, and where each is
    * reached. An environment or a component Binance does not have there is refused.
    */
   constructor(

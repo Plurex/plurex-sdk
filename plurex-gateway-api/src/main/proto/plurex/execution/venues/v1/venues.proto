@@ -34,7 +34,7 @@ message StreamGroup {
   // The ID that a market uses to say which stream group it is in.
   string id = 1 [(buf.validate.field).required = true];
   // The most markets one stream can have, whatever its data type. A request that names more is refused before anything
-  // is sent. Absent if the provider knows of no limit; then only the venue itself can refuse too many.
+  // is sent. Absent if no limit is known; then only the venue itself can refuse too many.
   optional uint32 max_markets_per_stream = 2 [(buf.validate.field).uint32.gt = 0];
 }
 

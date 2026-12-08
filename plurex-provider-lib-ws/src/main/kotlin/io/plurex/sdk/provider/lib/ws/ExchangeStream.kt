@@ -35,7 +35,7 @@ fun interface TextSender {
 }
 
 /**
- * How a provider talks to one stream of an exchange, private or public: what to send to
+ * How a provider plugin talks to one stream of an exchange, private or public: what to send to
  * authenticate and to subscribe, and what each frame from the exchange means.
  */
 interface StreamProtocol<T> {

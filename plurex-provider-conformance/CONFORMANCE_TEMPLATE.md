@@ -1,6 +1,6 @@
 # <Exchange>: conformance
 
-<!-- This is the layout every provider's CONFORMANCE.md follows. Copy it into the provider's module and fill it in.
+<!-- This is the layout every provider plugin's CONFORMANCE.md follows. Copy it into the plugin's module and fill it in.
      Write facts as bullets and tables, one fact to a line. Say what is, not how it came to be. The status, its gaps,
      the two tables and each "Get the key" list are the plan's output, printed by ./gradlew
      :plurex-provider-imp-<provider>:conformance. Paste them in, and write none of them by hand. -->
@@ -16,7 +16,7 @@ The provider plugin for <Exchange>. Its provider, host and venue all have the ID
 
 ## Environments
 
-| ENV | <Exchange>'s name for it | CONFORMANCE_STATUS |
+| ENV | <Exchange>'s name for it | Conformance status |
 |---|---|---|
 | DEMO | <its name> | **<Verified, Partly verified or Not run>**: <which parts, and when> |
 | TEST | <its name> | |
@@ -30,7 +30,7 @@ The provider plugin for <Exchange>. Its provider, host and venue all have the ID
 
 Components: **<UNIFORM | split>**. <One line: why.>
 
-<!-- If the exchange is split into components, a table: Component | What sets it apart | Its name in the provider's
+<!-- If the exchange is split into components, a table: Component | What sets it apart | Its name in the plugin's
      `components` setting. -->
 
 ## <ENV>: <the exchange's name for it>
@@ -116,9 +116,9 @@ Each is optional, and is set in the shell or in the environment's `conformance.<
 
 ## Keys
 
-   - It creates the file of each environment the provider has, at the root of the repository, or adds to the files
+   - It creates the file of each environment the plugin has, at the root of the repository, or adds to the files
      already there.
-   - It writes only this provider's variables, each set to `changeme`, under the list that says how to get its key.
+   - It writes only this plugin's variables, each set to `changeme`, under the list that says how to get its key.
    - It never changes a value that is already there.
 2. For each slice you will run, replace `changeme` with the key and the secret.
 2. Replace `changeme` with the key and the secret, for the slices to be run.

@@ -129,12 +129,12 @@ subprojects {
           environment("PLUREX_CONFORMANCE_ROOT", rootDir.path)
           configure()
         }
-    live("conformance", "Runs the provider's conformance slices against its exchange.") {
+    live("conformance", "Runs the provider plugin's conformance slices against its exchange.") {
       environment(liveRun, "slices")
       providers.gradleProperty("slice").orNull?.let { environment("PLUREX_CONFORMANCE_SLICE", it) }
       providers.gradleProperty("env").orNull?.let { environment("PLUREX_CONFORMANCE_ENV", it) }
     }
-    live("bootstrapConformance", "Makes the files the provider's conformance keys are kept in.") {
+    live("bootstrapConformance", "Makes the files the provider plugin's conformance keys are kept in.") {
       environment(liveRun, "bootstrap")
     }
     // An ordinary build runs nothing against an exchange, whatever the shell it is run from has.
@@ -162,7 +162,7 @@ subprojects {
 // The providers' conformance statuses as the table the root CONFORMANCE.md shows: each provider's
 // plan is printed, which runs nothing against an exchange, and its first line is its status.
 tasks.register("conformanceStatus") {
-  description = "Prints each provider's overall conformance status, from its plan."
+  description = "Prints each provider plugin's overall conformance status, from its plan."
   group = "verification"
   val plans = liveProviders.sorted().map { it to file("$it/build/reports/conformance/plan.md") }
   val narrowed = providers.gradleProperty("slice").isPresent || providers.gradleProperty("env").isPresent

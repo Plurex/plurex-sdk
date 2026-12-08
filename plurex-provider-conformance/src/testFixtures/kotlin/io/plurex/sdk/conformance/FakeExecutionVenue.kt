@@ -48,8 +48,8 @@ enum class VenueFault {
 /**
  * A small exchange's market data, in memory: order books, trades, prices, statistics, funding and
  * open interest for a few markets, read and streamed as the venue contract defines them. It
- * validates each call as a provider does, with the validation `plurex-provider` provides, and
- * behaves as it declares, except for the [faults] it is given.
+ * validates each call as a provider plugin does, with the validation `plurex-provider` provides,
+ * and behaves as it declares, except for the [faults] it is given.
  *
  * Unless it is given other markets, its markets are in two stream groups. `spot` allows two markets
  * on one stream. It has two markets with everything spot has, with their best bid and ask emulated
@@ -266,7 +266,7 @@ class FakeExecutionVenue(
         page(periods, FUNDING_CURSORS, cursor, size = 5) { it.fundingTime.toEpochMilliseconds() }
       }
 
-  /** Checks a read as a provider does, and answers it from the market's state. */
+  /** Checks a read as a provider plugin does, and answers it from the market's state. */
   private fun <T> read(
       call: VenueCall,
       instrument: Instrument,
@@ -359,8 +359,8 @@ class FakeExecutionVenue(
       }
 
   /**
-   * One stream: its request checked as a provider checks it, a reset of each market from [whole],
-   * and then whatever the markets' changes send it, until its collector goes.
+   * One stream: its request checked as a provider plugin checks it, a reset of each market from
+   * [whole], and then whatever the markets' changes send it, until its collector goes.
    */
   private fun <T> stream(
       call: VenueCall,

@@ -32,8 +32,8 @@ fun lostPlace(instrument: Instrument, why: String): ExecutionHostException =
  * changed, each with its new total size, where zero removes the level.
  *
  * One translator serves one market of one stream and holds that market's book until the stream
- * ends. It is called from the stream's own coroutine and is not safe to share. Your provider parses
- * each native message and calls the function that fits it:
+ * ends. It is called from the stream's own coroutine and is not safe to share. Your provider plugin
+ * parses each native message and calls the function that fits it:
  * - [snapshot] for a whole book that the exchange sends as the base for the changes that follow;
  * - [absoluteDeltas] for levels that changed, each with its new total size;
  * - [relativeDeltas] for levels that changed, each with what its size changed by;
@@ -55,7 +55,7 @@ fun lostPlace(instrument: Instrument, why: String): ExecutionHostException =
  * A book passed to [wholeBook] is the exchange's own each time and is not repaired.
  *
  * [absoluteDeltas] and [relativeDeltas] throw [lostPlace] when the exchange sends a change before
- * any book, since there is nothing for it to change. Your provider throws it too when it sees a gap
+ * any book, since there is nothing for it to change. Your plugin throws it too when it sees a gap
  * in the exchange's own sequence numbers.
  */
 class OrderBookL2Translator(private val instrument: Instrument, private val depth: Int? = null) {

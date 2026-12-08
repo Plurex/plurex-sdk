@@ -10,8 +10,8 @@ import java.nio.file.Path
  * The keys of a run against a real exchange. Each environment has a file of its own at the
  * repository's root, `conformance.<env>.env`, which git ignores, so the environment is not in a
  * variable's name: the same names are in each file, with that environment's values. A provider
- * says which keys it has in which environment ([ProviderKeys]), and that one statement is what its
- * part of each file is written from and what a run looks its key up by.
+ * plugin says which keys it has in which environment ([ProviderKeys]), and that one statement is
+ * what its part of each file is written from and what a run looks its key up by.
  */
 
 /**
@@ -35,16 +35,16 @@ fun keyName(providerId: String, component: String? = null): String =
     }
 
 /**
- * A key that a provider's runs use in one environment, and how whoever runs them gets it, as steps
- * they can follow without searching: the page to open and the login it asks for ([page]), what to
- * choose when making the key and what never to choose ([choose]), and how to fund the account
- * ([funds]). [component] is the one component the key works for, in an environment whose key is for
- * one component only. Where a detail could not be confirmed on the exchange's own pages, the line
- * says so.
+ * A key that a provider plugin's runs use in one environment, and how whoever runs them gets it, as
+ * steps they can follow without searching: the page to open and the login it asks for ([page]),
+ * what to choose when making the key and what never to choose ([choose]), and how to fund the
+ * account ([funds]). [component] is the one component the key works for, in an environment whose
+ * key is for one component only. Where a detail could not be confirmed on the exchange's own pages,
+ * the line says so.
  *
  * It is the only place the key is described: the comment above its variables in the environment's
- * keys file, the list in the provider's `CONFORMANCE.md`, and the names a run looks the key up by
- * are all made from it.
+ * keys file, the list in the plugin's `CONFORMANCE.md`, and the names a run looks the key up by are
+ * all made from it.
  */
 data class ProviderKeys(
     val environment: ProviderEnvironment,
@@ -88,7 +88,7 @@ data class ProviderKeys(
               variables(providerId).map { "$it=$PLACEHOLDER" })
           .joinToString("\n")
 
-  /** The list as a provider's `CONFORMANCE.md` shows it, under the key's environment. */
+  /** The list as a provider plugin's `CONFORMANCE.md` shows it, under the key's environment. */
   fun markdown(providerId: String): String =
       (listOf("Get the key ($title):", "") +
               steps(providerId).mapIndexed { index, step -> "${index + 1}. $step" } +
@@ -114,7 +114,7 @@ data class ProviderKeys(
 fun keysFileHeader(environment: ProviderEnvironment): String =
     """
     # The keys for conformance runs on ${environment.name}. Git ignores this file: never commit it.
-    # Running ./gradlew :plurex-provider-imp-<provider>:bootstrapConformance adds a provider's lines
+    # Running ./gradlew :plurex-provider-imp-<provider>:bootstrapConformance adds a plugin's lines
     # and never changes a value already here. A variable left as $PLACEHOLDER counts as not set.
     # A variable already set in the process's environment is used in place of the one here.
     #
@@ -170,10 +170,10 @@ data class KeysFileMerge(
 )
 
 /**
- * A keys file with a provider's [blocks] in it. Where there is no file ([existing] is null), it is
- * [header] and then the blocks. A file that exists is never rewritten: every line stays as it is,
- * and each variable of a block that the file lacks is added at the end, with the block's comment
- * above it and the placeholder as its value.
+ * A keys file with a provider plugin's [blocks] in it. Where there is no file ([existing] is null),
+ * it is [header] and then the blocks. A file that exists is never rewritten: every line stays as it
+ * is, and each variable of a block that the file lacks is added at the end, with the block's
+ * comment above it and the placeholder as its value.
  */
 fun mergeKeysFile(header: String, blocks: List<String>, existing: String?): KeysFileMerge {
   val defined = blocks.flatMap { it.lines().mapNotNull(::variable) }
@@ -200,8 +200,8 @@ fun mergeKeysFile(header: String, blocks: List<String>, existing: String?): Keys
 
 /**
  * Makes, in [root], the keys file of each environment that [keys] has a key in, or adds what is
- * missing to a file that exists. An environment the provider has no key in is not touched. It
- * reports what it did, by file and variable name, and never prints a value.
+ * missing to a file that exists. An environment the plugin has no key in is not touched. It reports
+ * what it did, by file and variable name, and never prints a value.
  */
 fun bootstrapKeysFiles(
     root: Path,
@@ -227,7 +227,7 @@ fun bootstrapKeysFiles(
 
 /**
  * The key a run on [target] uses: `PLUREX_CONFORMANCE_<PROVIDER>_KEY` and its secret, `_SECRET`,
- * with `_PASSPHRASE` where the exchange uses one. Where the provider is split into components,
+ * with `_PASSPHRASE` where the exchange uses one. Where the exchange is split into components,
  * `PLUREX_CONFORMANCE_<PROVIDER>_<COMPONENT>_KEY` is looked for first, for a component that has a
  * key of its own.
  *

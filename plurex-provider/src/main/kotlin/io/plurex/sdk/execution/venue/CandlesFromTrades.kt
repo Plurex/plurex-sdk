@@ -42,11 +42,11 @@ enum class TradeCandleOpen {
  * flow ends.
  *
  * Whenever a market's trades are reset, [seed] is called for that market's recent candles, oldest
- * first and ending with the one now forming, which your provider reads from the venue: some trades
- * of the forming candle came before the stream, and only the venue has them. The reset sent is
- * those candles, followed by the candles made from the reset's trades that come after the last of
- * them. An exception from [seed] ends the stream. For a market the venue has no candle of yet, the
- * seed is empty, and its candles are made from its trades alone.
+ * first and ending with the one now forming, which your provider plugin reads from the venue: some
+ * trades of the forming candle came before the stream, and only the venue has them. The reset sent
+ * is those candles, followed by the candles made from the reset's trades that come after the last
+ * of them. An exception from [seed] ends the stream. For a market the venue has no candle of yet,
+ * the seed is empty, and its candles are made from its trades alone.
  *
  * Each update after that carries the candles its trades changed, oldest first: the forming candle
  * as it now is, or the next one, which means the one before is complete. A trade from before the

@@ -18,7 +18,8 @@ import io.plurex.sdk.execution.venue.VenueMarket
 
 /**
  * What a plugin that offers a venue and no host names in `META-INF/services`. The gateway's tests
- * load it from a jar of its own, as a gateway loads a provider, since no provider has a venue yet.
+ * load it from a jar of its own, as a gateway loads a provider plugin, since no provider plugin has
+ * a venue yet.
  */
 class PluggedVenueSource : ExecutionVenueSource {
   override suspend fun venues(): List<ExecutionVenue> = listOf(PluggedVenue)

@@ -5,8 +5,8 @@ import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.ProviderEnvironment
 
 /**
- * What a slice runs the suite against: a provider's venue, which only reads market data, or its
- * host, which trades.
+ * What a slice runs the suite against: a provider plugin's venue, which only reads market data, or
+ * its host, which trades.
  */
 enum class SliceTarget {
   VENUE,
@@ -42,7 +42,7 @@ data class AcceptedSkip(
 }
 
 /**
- * One run of the suite against one set-up, and what it is expected to cover. A provider's
+ * One run of the suite against one set-up, and what it is expected to cover. A provider plugin's
  * conformance is made of slices, and together they cover all of its surface ([ConformancePlan]).
  *
  * Every check selected by the slice's scopes and kinds of instrument is expected to pass. A skip is
@@ -225,7 +225,7 @@ data class Slice(
 /**
  * The classes of skip that mean a check does not apply to what was run: what it tests is not
  * declared, or what is declared leaves it nothing to try. A check that does not apply is not a gap
- * in a provider's coverage; a check skipped for any other reason was not covered.
+ * in a plugin's coverage; a check skipped for any other reason was not covered.
  */
 val DOES_NOT_APPLY: Set<SkipClass> = setOf(SkipClass.NOT_DECLARED, SkipClass.NOTHING_TO_CHECK)
 
