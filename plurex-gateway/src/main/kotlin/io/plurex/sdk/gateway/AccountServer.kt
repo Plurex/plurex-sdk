@@ -152,7 +152,7 @@ internal fun admit(hosts: GatewayHosts, rules: ContractRules): Account {
   if (credential.type !in host.described.supportedCredentialTypes)
       throw refusal(
           ErrorCodes.INVALID_CREDENTIAL,
-          "The host ${host.described.id} takes no credential of this kind")
+          "The host ${host.described.id} does not accept this kind of credential")
   return Account(host.execution, credential)
 }
 

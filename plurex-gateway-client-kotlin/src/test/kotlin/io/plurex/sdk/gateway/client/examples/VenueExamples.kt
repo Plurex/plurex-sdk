@@ -31,9 +31,9 @@ import java.math.BigDecimal
 import java.util.TreeMap
 import kotlinx.coroutines.delay
 
-// What a program that reads a venue's market data looks like, with the client and the code protoc
-// generates and nothing over them. Like the examples beside it, this is compiled with the tests and
-// never run: it is here to be read, for reviewing the venue contract's design.
+// What a program that reads a venue's market data looks like, using only the client and the code
+// protoc generates, with nothing on top. Like the other examples, it is compiled with the tests but
+// never run: it is here to be read, to review the design of the venue contract.
 
 val ethPerp: Instrument = instrument {
   base = "ETH"
@@ -42,7 +42,7 @@ val ethPerp: Instrument = instrument {
 }
 
 // ---------------------------------------------------------------------------------------------
-// 1. Venues, and the credential one takes
+// 1. Venues, and the credential a venue takes
 // ---------------------------------------------------------------------------------------------
 
 suspend fun venues(gateway: GatewayClient): List<Venue> {
@@ -58,8 +58,8 @@ suspend fun venues(gateway: GatewayClient): List<Venue> {
 
 /**
  * The calls of one venue. A venue that takes no credential is called without one. A venue that
- * takes one says whose: the key held with that provider, which is the key an account on that
- * provider's host is called with.
+ * takes one says which provider's key it takes: the same key you call an account on that provider's
+ * host with.
  */
 fun callsOf(gateway: GatewayClient, venue: Venue, keys: Map<String, ApiKeyCredential>) =
     when {
@@ -70,7 +70,7 @@ fun callsOf(gateway: GatewayClient, venue: Venue, keys: Map<String, ApiKeyCreden
     }
 
 // ---------------------------------------------------------------------------------------------
-// 2. A market: what is trading, and what the venue reports of it
+// 2. A market: what is trading, and what the venue reports about it
 // ---------------------------------------------------------------------------------------------
 
 suspend fun perpetuals(venues: VenueServiceCoroutineStub, venueId: String): List<Market> {
@@ -90,7 +90,10 @@ suspend fun perpetuals(venues: VenueServiceCoroutineStub, venueId: String): List
   return markets
 }
 
-/** A market is traded only while its venue says it is trading; a state it does not know is not. */
+/**
+ * A market counts as trading only while its venue says it is trading; a state the program does not
+ * know counts as not trading.
+ */
 fun isTrading(market: Market): Boolean =
     when (market.status.statusCase) {
       MarketStatus.StatusCase.TRADING -> true
@@ -102,7 +105,7 @@ fun isTrading(market: Market): Boolean =
       null -> false
     }
 
-/** What a program decides from a market's description alone, before it calls anything. */
+/** What a program can decide from a market's description alone, before it makes any call. */
 fun whatItHas(market: Market) {
   val data = market.data
   val bookStreams = data.hasOrderBookL2() && data.orderBookL2.hasSubscribeSource()
@@ -117,9 +120,9 @@ fun whatItHas(market: Market) {
 }
 
 /**
- * The venue's market that a host's market trades on: the venue the host's market names, and the
- * same instrument. Its book is the one an order on the host's market joins. Null when this gateway
- * has no plugin for that venue, and the ID still says where the market trades.
+ * The venue market where a host's market trades: on the venue the host's market names, with the
+ * same instrument. An order on the host's market joins this market's book. Null when this gateway
+ * has no plugin for that venue; the ID still says where the market trades.
  */
 suspend fun venueMarketOf(
     gateway: GatewayClient,
@@ -141,10 +144,10 @@ suspend fun venueMarketOf(
 // ---------------------------------------------------------------------------------------------
 
 /**
- * The indicated funding of a perpetual as a rate a year, which two venues' rates can be compared
- * by. A rate is a fraction of position value for one funding, so it means nothing without the
- * interval, which is on the market. Null where the venue gives no rate now or publishes no
- * interval.
+ * The indicated funding of a perpetual as a yearly rate, so that the rates of two venues can be
+ * compared. A rate is a fraction of position value for one funding payment, so it means nothing
+ * without the funding interval, which is given on the market. Null if the venue gives no current
+ * rate or publishes no interval.
  */
 suspend fun indicatedFundingPerYear(
     venues: VenueServiceCoroutineStub,
@@ -173,7 +176,7 @@ suspend fun indicatedFundingPerYear(
 }
 
 // ---------------------------------------------------------------------------------------------
-// 4. A book: read once, and kept from a stream
+// 4. A book: read once, and kept up to date from a stream
 // ---------------------------------------------------------------------------------------------
 
 suspend fun bestBid(
@@ -193,20 +196,24 @@ suspend fun bestBid(
         ?.let { BigDecimal(it.price) }
 
 /**
- * One market's book, kept from a stream. This is all a program writes to keep one, on any venue.
+ * One market's book, kept up to date from a stream. This is all a program has to write to keep one,
+ * on any venue.
  */
 class Book {
   val bids = TreeMap<BigDecimal, BigDecimal>(reverseOrder())
   val asks = TreeMap<BigDecimal, BigDecimal>()
 
-  /** A reset is the whole book. */
+  /** A reset carries the whole book. */
   fun reset(book: OrderBookL2) {
     bids.clear()
     asks.clear()
     update(book)
   }
 
-  /** An update is the levels that changed, each with its new total size; zero removes one. */
+  /**
+   * An update carries the levels that changed, each with its new total size; a size of zero removes
+   * the level.
+   */
   fun update(levels: OrderBookL2) {
     levels.bidsList.forEach { set(bids, it) }
     levels.asksList.forEach { set(asks, it) }
@@ -220,8 +227,8 @@ class Book {
 }
 
 /**
- * Follows the books of two markets on one stream, which is one connection to the venue. The markets
- * are named once, here, and nothing is sent afterwards.
+ * Follows the books of two markets on one stream, over one connection to the venue. The markets are
+ * named once, here, and the program sends nothing afterwards.
  */
 suspend fun followBooks(venues: VenueServiceCoroutineStub, venueId: String) {
   val books = mutableMapOf<Instrument, Book>()
@@ -237,7 +244,7 @@ suspend fun followBooks(venues: VenueServiceCoroutineStub, venueId: String) {
         when (message.messageCase) {
           SubscribeToOrderBookL2sResponse.MessageCase.RESET -> book.reset(message.reset)
           SubscribeToOrderBookL2sResponse.MessageCase.UPDATE -> book.update(message.update)
-          // A message added after this program was built: skipped.
+          // A kind of message added after this program was built: it is skipped.
           SubscribeToOrderBookL2sResponse.MessageCase.MESSAGE_NOT_SET,
           null -> {}
         }
@@ -245,13 +252,13 @@ suspend fun followBooks(venues: VenueServiceCoroutineStub, venueId: String) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// 5. An observation, and a stream that is opened again when it ends
+// 5. An observation, and reopening a stream when it ends
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Follows the mark price of two perpetuals for as long as it is collected. A stream that ends is
- * opened again: the new one starts with a reset for each market, so nothing is rebuilt by hand. A
- * reset and an update are both the whole value, so an observation needs no state at all.
+ * Follows the mark price of two perpetuals for as long as it is collected. When the stream ends it
+ * is opened again: the new one starts with a reset for each market, so you rebuild nothing by hand.
+ * A reset and an update both carry the whole value, so an observation needs no state at all.
  */
 suspend fun followMarkPrices(
     venues: VenueServiceCoroutineStub,
@@ -276,12 +283,12 @@ suspend fun followMarkPrices(
                   SubscribeToPricesResponse.MessageCase.MESSAGE_NOT_SET,
                   null -> return@collect
                 }
-            // A venue that stops reporting a price sends it as absent, and it is never zero.
+            // When a venue stops reporting a price, it sends the price as absent, never as zero.
             onPrice(message.instrument, if (price.hasPrice()) BigDecimal(price.price) else null)
           }
     } catch (ended: StatusException) {
       when (ended.errorDetail?.code) {
-        // Nothing will change by asking again.
+        // Asking again will not change the outcome.
         ErrorCodes.NOT_SUPPORTED,
         ErrorCodes.VALIDATION_FAILED,
         ErrorCodes.INVALID_CREDENTIAL -> throw ended

@@ -564,7 +564,8 @@ private fun FillsQuery.words(): String = (this as? FillsQuery.ByOrderId)?.orderI
 private fun Trigger.stated() =
     condition
         ?: throw binanceError(
-            ErrorCodes.VALIDATION_FAILED, "A trigger on an order to submit states its condition")
+            ErrorCodes.VALIDATION_FAILED,
+            "A trigger on an order you submit must state its condition")
 
 /**
  * Binance has post only as an order type on spot and as a time in force on a futures API, so it

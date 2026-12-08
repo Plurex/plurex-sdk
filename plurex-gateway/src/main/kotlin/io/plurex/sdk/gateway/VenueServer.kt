@@ -209,7 +209,7 @@ internal class VenueServer(
   private fun fellBehind() =
       refusal(
           ErrorCodes.SLOW_CONSUMER,
-          "The stream was ended: its follower fell more than $streamBuffer messages behind")
+          "The stream was ended: its reader fell more than $streamBuffer messages behind")
 
   private fun List<Instrument>.read(): List<io.plurex.sdk.execution.Instrument> = read {
     map { it.toModel() }

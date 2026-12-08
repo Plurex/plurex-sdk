@@ -28,9 +28,9 @@ enum MarketOrderTif {
   MARKET_ORDER_TIF_FOK = 2;
 }
 
-// Where an order is in its life: PENDING (accepted, not yet reported working, so nothing traded is reported),
-// LIVE (working), or the final states FILLED, CANCELLED and REJECTED. PENDING comes only before LIVE, and an
-// order need not pass through it.
+// Where an order is in its life: PENDING (accepted but not yet reported as working, so no trades are reported), LIVE
+// (working), or the final states FILLED, CANCELLED and REJECTED. PENDING comes only before LIVE, and an order may skip
+// it.
 enum OrderState {
   ORDER_STATE_UNSPECIFIED = 0;
   ORDER_STATE_PENDING = 1;
@@ -53,13 +53,13 @@ message OrderOrigin {
   // The account placed the order.
   message User {}
 
-  // The host placed the order, closing a position past its margin.
+  // The host placed the order to liquidate a position that no longer had enough margin.
   message Liquidation {}
 
-  // The host placed the order for a reason of its own that is not liquidation: a deleveraging, a forced close,
-  // a delivery, or the close of a paper position whose tenant could no longer pay for paper trading.
+  // The host placed the order for its own reason, other than liquidation: a deleveraging, a forced close, a delivery,
+  // or the close of a paper position whose owner could no longer pay for paper trading.
   message Other {
-    // The host's own name for its reason. It is for a person to read, and no program should decide by it.
+    // The host's own name for its reason. It is for people to read; your program should not make decisions based on it.
     string native_description = 1 [(buf.validate.field).required = true];
   }
 }
@@ -106,35 +106,35 @@ message MarketSizing {
   }
 }
 
-// The condition that places a trigger order: the reference price crossing price in the given direction.
+// The condition that places a trigger order: the reference price crossing the trigger's price in the given direction.
 message Trigger {
   string price = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
   ];
-  // The direction that fires the trigger. Always stated on an order submitted. Absent on an order read back
-  // when the host does not report it: a host never works it out from the order's side.
+  // The direction that fires the trigger. Always set it when you submit an order. On an order read back, it is absent
+  // when the host does not report it; it is never worked out from the order's side.
   optional TriggerCondition condition = 2 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
-  // The price the trigger watches. Required where the market's reference price policy is user selectable.
-  // Where the host selects it, leave it absent: any value is rejected, even a matching one.
+  // The price the trigger watches. Required where the market lets you choose the reference price. Where the host
+  // chooses it, leave this absent: any value is rejected, even one that matches.
   optional TriggerReferencePrice reference = 3 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
 }
 
-// An order on the account as the host reports it. The options it was submitted with (reduce only, position
-// effect, time in force, post only) are here where the host reports them, and absent where it does not: they
-// are never filled in from what was sent. A trigger's condition is absent in the same way, where the host
-// does not report which way the trigger fires.
+// An order on the account, as the host reports it. The options it was submitted with (reduce only, position effect,
+// time in force, post only) are present when the host reports them and absent when it does not; they are never copied
+// from what you sent. A trigger's condition is absent in the same way when the host does not report which way the
+// trigger fires.
 message Order {
   string id = 1 [(buf.validate.field).required = true];
   google.protobuf.Timestamp created_at = 2 [(buf.validate.field).required = true];
-  // The host's time of the order's last change; absent when the host does not report it. It is the host's
-  // own time, never the gateway's clock.
+  // The time of the order's last change, as the host reports it; absent when the host does not report it. It is the
+  // host's own time, never the gateway's clock.
   optional google.protobuf.Timestamp updated_at = 18;
   OrderSide side = 3 [
     (buf.validate.field).required = true,
@@ -155,14 +155,14 @@ message Order {
   // Absent when the host does not report it.
   optional AssetValue realized_pnl = 8;
   repeated AssetValue total_fees = 9;
-  // Absent when none was submitted or the host does not report it.
+  // Absent when you did not submit one or the host does not report it.
   optional string client_order_id = 10 [(buf.validate.field).string.min_len = 1];
   // Absent when the host does not report it.
   optional OrderOrigin origin = 11;
   // Whether the order may only reduce a position, as it was submitted; absent when the host does not report
   // it.
   optional bool reduce_only = 16;
-  // As it was submitted; absent when none was or the host does not report it.
+  // As it was submitted; absent when you did not set one or the host does not report it.
   optional PositionEffect position_effect = 17 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
@@ -208,7 +208,7 @@ message Order {
       (buf.validate.field).required = true,
       (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
     ];
-    // Its condition is absent when the host does not report it.
+    // The trigger's condition is absent when the host does not report it.
     Trigger trigger = 3 [(buf.validate.field).required = true];
     // As it was submitted; absent when the host does not report it.
     optional LimitOrderTif time_in_force = 4 [
@@ -234,7 +234,7 @@ message Order {
   message TriggerMarket {
     // The requested amount and its unit as the host accepted them; absent unless the host reports both.
     optional MarketSizing sizing = 1;
-    // Its condition is absent when the host does not report it.
+    // The trigger's condition is absent when the host does not report it.
     Trigger trigger = 2 [(buf.validate.field).required = true];
     // As it was submitted; absent when the host does not report it.
     optional MarketOrderTif time_in_force = 3 [
@@ -244,21 +244,20 @@ message Order {
   }
 }
 
-// An order to submit. It states everything about itself and nothing has a default: an order that leaves out
-// reduce_only, its time in force, for a limit, post_only or, for a trigger, its condition is refused, never
-// read as one value or another.
+// An order to submit. Nothing in it has a default: an order that leaves out reduce_only, its time in force, post_only
+// (for a limit) or its condition (for a trigger) is refused, not given a value.
 message NewOrder {
   Instrument instrument = 1 [(buf.validate.field).required = true];
   OrderSide side = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
   ];
-  // The caller's own ID for the order, accepted where the host's submit_order.client_order_id is supported.
-  // It correlates an order whose submit had no clear outcome; it is not a key for repeating a call.
+  // Your own ID for the order, accepted where the host supports submit_order.client_order_id. Use it to find an order
+  // when you cannot tell whether its submit succeeded; it is not an idempotency key for retrying a call.
   optional string client_order_id = 3 [(buf.validate.field).string.min_len = 1];
   // Whether the order may only reduce a position.
   optional bool reduce_only = 4 [(buf.validate.field).required = true];
-  // Accepted where the market's supports_position_effect is true; absent lets the host decide.
+  // Accepted where the market's supports_position_effect is true. Leave it absent to let the host decide.
   optional PositionEffect position_effect = 5 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
@@ -273,7 +272,7 @@ message NewOrder {
     TriggerMarket trigger_market = 9;
   }
 
-  // A limit order: buy or sell size at price or better.
+  // A limit order: buy or sell the given size at the given price or better.
   message Limit {
     // In native contracts; see ContractDetails.
     string size = 1 [
@@ -288,8 +287,8 @@ message NewOrder {
       (buf.validate.field).required = true,
       (buf.validate.field).enum.defined_only = true
     ];
-    // Whether the order may only add liquidity, and is refused if it would trade at once. Stated, as
-    // reduce_only is.
+    // Whether the order may only add liquidity, so it is refused if it would trade at once. You must set it, as with
+    // reduce_only.
     optional bool post_only = 4 [(buf.validate.field).required = true];
   }
 
@@ -324,7 +323,7 @@ message NewOrder {
       (buf.validate.field).enum.defined_only = true
     ];
     optional bool post_only = 4 [(buf.validate.field).required = true];
-    // Its condition is stated: see the rule above.
+    // You must set the trigger's condition; see NewOrder.
     Trigger trigger = 5 [(buf.validate.field).required = true];
   }
 
@@ -341,7 +340,7 @@ message NewOrder {
       (buf.validate.field).required = true,
       (buf.validate.field).enum.defined_only = true
     ];
-    // Its condition is stated: see the rule above.
+    // You must set the trigger's condition; see NewOrder.
     Trigger trigger = 3 [(buf.validate.field).required = true];
   }
 }
@@ -353,7 +352,7 @@ message Fill {
   // The ID of the order this execution belongs to.
   string order_id = 2 [(buf.validate.field).required = true];
   Instrument instrument = 3 [(buf.validate.field).required = true];
-  // The account's side, which is its order's side, not the taker's.
+  // The account's side: the side of its order, not the taker's side.
   OrderSide side = 4 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
@@ -378,7 +377,7 @@ message Fill {
   ];
 }
 
-// The cancel outcome for one requested identifier, which is echoed exactly as it was sent.
+// The result of cancelling one identifier you sent, which is returned exactly as you sent it.
 message CancelResult {
   string identifier = 1 [(buf.validate.field).required = true];
 
@@ -389,18 +388,17 @@ message CancelResult {
     Failed failed = 3;
   }
 
-  // The host accepted the cancel. The order may still fill: its final state comes from the order stream or
-  // GetOrder.
+  // The host accepted the cancel. The order may still fill; get its final state from the order stream or GetOrder.
   message Accepted {}
 
-  // The cancel failed, with the error a single cancel of this identifier would have failed with.
+  // The cancel failed. The error is the one you would get by cancelling this identifier on its own.
   message Failed {
     ErrorDetail error = 1 [(buf.validate.field).required = true];
   }
 }
 
-// What changed on an order. One update is sent per change, so a push that fills and cancels sends filled and
-// then cancelled with the same order. Handle a change that is not known as other.
+// What changed on an order. One update is sent per change, so a push that both fills and cancels an order sends filled
+// and then cancelled, each with the same order. Treat a kind of change you do not know as other.
 message OrderChange {
   oneof change {
     option (buf.validate.oneof).required = true;
@@ -412,8 +410,9 @@ message OrderChange {
     Other other = 5;
   }
 
-  // The order was first seen past PENDING, at most once per order; one first seen already traded is followed
-  // by filled. Live orders in the reset get no opened, and an order first seen rejected gets only rejected.
+  // The order was seen for the first time in a state after PENDING; sent at most once per order. If the order had
+  // already traded when first seen, filled follows. Live orders in the reset get no opened, and an order first seen as
+  // rejected gets only rejected.
   message Opened {}
 
   // The order traded more, or reached FILLED; the order's state says which. Executions are in ListFills.
@@ -430,7 +429,7 @@ message OrderChange {
     optional string native_code = 2 [(buf.validate.field).string.min_len = 1];
   }
 
-  // A change that nothing else names, such as an amended price or size.
+  // A change that no other kind covers, such as an amended price or size.
   message Other {
     // The host's own status for the change; absent when the host gives none.
     optional string native_type = 1 [(buf.validate.field).string.min_len = 1];
@@ -442,7 +441,7 @@ message OpenOrders {
   repeated Order orders = 1;
 }
 
-// One change to one of the account's orders, with the complete order after it.
+// One change to one of the account's orders, with the complete order as it is after the change.
 message OrderUpdate {
   OrderChange change = 1 [(buf.validate.field).required = true];
   Order order = 2 [(buf.validate.field).required = true];

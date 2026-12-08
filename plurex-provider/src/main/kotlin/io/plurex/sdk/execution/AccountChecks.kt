@@ -46,7 +46,7 @@ fun HostCapabilities.requireSetMarketLeverage(market: Market, leverage: BigDecim
   if (!spec.accepts(leverage))
       invalid(
           "leverage",
-          "Leverage ${leverage.toPlainString()} is not one ${market.instrument} accepts: from " +
+          "${market.instrument} does not accept leverage ${leverage.toPlainString()}: it accepts " +
               "${spec.min.toPlainString()} to ${spec.max.toPlainString()}, in steps of " +
               spec.step.toPlainString())
 }

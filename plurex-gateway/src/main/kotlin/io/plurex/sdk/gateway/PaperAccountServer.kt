@@ -49,8 +49,7 @@ internal class PaperAccountServer(
         val host = admitted.host as? PaperAccountHost
         if (admitted.credential !is Credential.PaperApiKey || host == null)
             throw refusal(
-                ErrorCodes.INVALID_CREDENTIAL,
-                "What a paper account has of its own is reached with a paper account's API key")
+                ErrorCodes.INVALID_CREDENTIAL, "This call needs a paper account's API key")
         try {
           PaperAccount(host, admitted.credential).ask()
         } catch (e: ExecutionHostException) {

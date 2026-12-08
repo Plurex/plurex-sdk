@@ -10,13 +10,13 @@ option java_package = "io.plurex.sdk.execution.hosts.v1";
 // What a failed call carries in the details of its gRPC status. A stream that stops ends with a status in the
 // same way: read the current state and open the stream again.
 //
-// The codes, each with the gRPC status it comes with. Codes are added over time: handle one that is not known
-// by its gRPC status. Only this list defines codes: a host's own code is in native_code.
+// The codes, each with the gRPC status it comes with. Codes are added over time: handle a code you do not know by its
+// gRPC status. Only this list defines codes; a host's own code goes in native_code.
 //
 //   INVALID_REQUEST            INVALID_ARGUMENT     The request cannot be read, such as a cursor that was not
 //                                                   issued. Nothing was sent to the host.
 //   VALIDATION_FAILED          INVALID_ARGUMENT     One or more values break a rule of the request or of the
-//                                                   market; issues names each. Nothing was sent to the host.
+//                                                   market; issues lists each one. Nothing was sent to the host.
 //   INVALID_CREDENTIAL         UNAUTHENTICATED      The credential is missing, cannot be read, or is not one
 //                                                   the host or the venue takes: of another provider, or of
 //                                                   a kind it does not take. Nothing was sent to the host.
@@ -32,13 +32,13 @@ option java_package = "io.plurex.sdk.execution.hosts.v1";
 //   DUPLICATE_CLIENT_ORDER_ID  ALREADY_EXISTS       The host holds another order with this client order ID.
 //   ORDER_ALREADY_CLOSED       FAILED_PRECONDITION  The order is filled, cancelled or rejected.
 //   INSUFFICIENT_FUNDS         FAILED_PRECONDITION  The account cannot fund the order.
-//   REJECTED                   FAILED_PRECONDITION  The request is valid, and the host or the current state of
-//                                                   the account refuses it.
+//   REJECTED                   FAILED_PRECONDITION  The request is valid, but the host refuses it, or the
+//                                                   account's current state does not allow it.
 //   CANCEL_ALL_FAILED          ABORTED              At least one cancel failed: reconcile with ListOpenOrders.
 //   RATE_LIMITED               RESOURCE_EXHAUSTED   The host rate limited the request, or will open no more
 //                                                   streams.
-//   SLOW_CONSUMER              RESOURCE_EXHAUSTED   A venue's stream ended because its reader fell too far
-//                                                   behind. Nothing was dropped before it ended.
+//   SLOW_CONSUMER              RESOURCE_EXHAUSTED   A venue's stream ended because your program read it too
+//                                                   slowly. Nothing was dropped before it ended.
 //   UNAVAILABLE                UNAVAILABLE          The gateway or the host is temporarily unavailable.
 //   VENUE_CLOSED_STREAM        UNAVAILABLE          A venue closed a stream's connection on purpose: a lifetime
 //                                                   it sets, maintenance, or a market it stopped serving.
@@ -46,18 +46,18 @@ option java_package = "io.plurex.sdk.execution.hosts.v1";
 //   UPSTREAM_FAILURE           UNKNOWN              The host failed or returned a response that cannot be used.
 //   UNEXPECTED_ERROR           INTERNAL             Unexpected failure.
 message ErrorDetail {
-  // One of the codes above; what a program acts on.
+  // One of the codes above; the value your program acts on.
   string code = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "^[A-Z][A-Z0-9_]*$"
   ];
-  // For a person, and the same text as the status message. It can change: do not read meaning from it.
+  // Text for a person to read, the same as the status message. It can change, so do not read meaning from it.
   string message = 2 [(buf.validate.field).required = true];
   // The host's own code, when the host refused and gave one.
   optional string native_code = 3 [(buf.validate.field).string.min_len = 1];
   // The host's own words, when the host refused and gave them.
   optional string native_description = 4 [(buf.validate.field).string.min_len = 1];
-  // What is wrong, one entry per fault, on a code that names them; empty otherwise.
+  // What is wrong, one entry per fault, for codes that list faults (such as VALIDATION_FAILED); empty otherwise.
   repeated Issue issues = 5;
 
   message Issue {

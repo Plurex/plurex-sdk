@@ -8,8 +8,8 @@ import "plurex/execution/hosts/v1/rules.proto";
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.hosts.v1";
 
-// An amount of one asset. The value is a decimal, as every price, size, amount, leverage and ratio in this
-// contract is: an exact number written as a string, so that no precision is lost in a float.
+// An amount of one asset. The value is a decimal, like every price, size, amount, leverage and ratio in this API: an
+// exact number written as a string, so that no precision is lost in a float.
 message AssetValue {
   // An asset ID: uppercase A-Z, 0-9 and dots, 1 to 32 characters.
   string asset = 1 [(buf.validate.field).required = true];
@@ -29,9 +29,9 @@ enum ContractType {
   CONTRACT_TYPE_QUANTO = 4;
 }
 
-// How a market's sizes are measured. Every size (orders, fills, positions, size constraints) is in native
-// contracts of contract_size units of contract_size_asset, which is not necessarily the base asset. Notional
-// amounts are in the quote asset.
+// How a market's sizes are measured. Every size (of orders, fills, positions and size constraints) is a number of the
+// market's own contracts. One contract is contract_size units of contract_size_asset, which is not always the base
+// asset. Notional amounts are in the quote asset.
 message ContractDetails {
   ContractType contract_type = 1 [
     (buf.validate.field).required = true,
@@ -46,7 +46,7 @@ message ContractDetails {
   string contract_size_asset = 4 [(buf.validate.field).required = true];
 }
 
-// The kind of an instrument, where a filter names kinds and not instruments.
+// The kind of an instrument, for filters that select by kind rather than by instrument.
 enum InstrumentType {
   INSTRUMENT_TYPE_UNSPECIFIED = 0;
   INSTRUMENT_TYPE_SPOT = 1;
@@ -143,14 +143,14 @@ enum OrderSide {
   ORDER_SIDE_SELL = 2;
 }
 
-// The order a paged listing returns its items in.
+// The sort order in which a paged listing returns its items.
 enum CursorResultOrdering {
   CURSOR_RESULT_ORDERING_UNSPECIFIED = 0;
   CURSOR_RESULT_ORDERING_CHRONOLOGICAL = 1;
   CURSOR_RESULT_ORDERING_REVERSE_CHRONOLOGICAL = 2;
 }
 
-// Whether one variant of a paged listing is supported, and its ordering when it is.
+// Whether a host supports one variant of a paged listing, and its sort order when it does.
 message CursorQueryCapability {
   bool supported = 1;
   // Absent when the variant is not supported.

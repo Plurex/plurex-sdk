@@ -10,57 +10,56 @@ import "plurex/execution/hosts/v1/rules.proto";
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.paper.v1";
 
-// What a paper account has that an exchange's account does not: its simulated funds are put in and taken out
-// by a call, and it chooses the fees it is charged.
+// What a paper account has that an exchange's account does not: you put its simulated funds in and take them out by a
+// call, and you choose the fees it is charged.
 //
-// Every call is made with the account's Credential, as a call of plurex.execution.hosts.v1.AccountService
-// is: in the call's metadata, serialized, under the key `plurex-credential-bin`, and never in a message. The
-// credential is a PaperApiKey of the paper host's provider, and no request here has a host ID or an account
-// ID.
+// Every call carries the account's Credential the way a call of plurex.execution.hosts.v1.AccountService does:
+// serialized, in the call's metadata, under the key `plurex-credential-bin`, and never in a message. The credential is
+// a PaperApiKey of the paper host's provider. No request here has a host ID or an account ID.
 //
-// It is served for paper hosts alone. Whoever serves an exchange's host does not serve it for that host: a
-// call with an exchange's API key is refused with INVALID_CREDENTIAL.
+// This service is offered for paper hosts only, never for an exchange's host: a call with an exchange's API key is
+// refused with INVALID_CREDENTIAL.
 //
-// A key is made with what it does beyond reading its account, and every key reads. Deposit and Withdraw need
-// a key made for funding, and SetFeeTier one made for settings; a key made without is refused with
-// ACCESS_DENIED, as a key made without trading is where it submits an order.
+// Every key can read its account, and is made with any permissions it has beyond that. Deposit and Withdraw need a key
+// made with funding, and SetFeeTier one made with settings. A key without them is refused with ACCESS_DENIED, as a key
+// without trading is refused when it submits an order.
 //
-// A command may change state; every other call never does and is safe to repeat. No request carries a field
-// for repeating a command safely: where the outcome of a deposit or a withdrawal is unclear, read
-// ListTransactions before sending it again.
+// A command may change state; every other call never does, and is safe to repeat. No request has a field that makes a
+// command safe to repeat: if you cannot tell whether a deposit or a withdrawal went through, read ListTransactions
+// before you send it again.
 //
-// An error is a gRPC status that carries an ErrorDetail, with the codes of plurex.execution.hosts.v1.
+// An error is a gRPC status that carries an ErrorDetail, with the same codes as plurex.execution.hosts.v1.
 service PaperAccountService {
   // Reads the fee tiers the account can be on, and the one it is on.
   rpc GetFeeSettings(GetFeeSettingsRequest) returns (GetFeeSettingsResponse);
-  // Reads the fee rates the account is charged in one market, on the tier it is on.
+  // Reads the fee rates the account is charged in one market on its current tier.
   rpc GetFeeRates(GetFeeRatesRequest) returns (GetFeeRatesResponse);
 
-  // Puts the account on a fee tier, which is charged on every fill from then on. Refused with REJECTED when
-  // the account's host offers no such tier.
+  // Puts the account on a fee tier, whose rates are charged on every fill from then on. Refused with REJECTED when the
+  // account's host offers no such tier.
   rpc SetFeeTier(SetFeeTierRequest) returns (SetFeeTierResponse);
-  // Adds simulated funds to the account, as a DEPOSIT in its transactions.
+  // Adds simulated funds to the account, recorded as a DEPOSIT in its transactions.
   rpc Deposit(DepositRequest) returns (DepositResponse);
-  // Takes simulated funds out of the account, as a WITHDRAWAL in its transactions. Refused with
-  // INSUFFICIENT_FUNDS when the account has less than the amount available.
+  // Takes simulated funds out of the account, recorded as a WITHDRAWAL in its transactions. Refused with
+  // INSUFFICIENT_FUNDS when less than the amount is available in the account.
   rpc Withdraw(WithdrawRequest) returns (WithdrawResponse);
 }
 
 // The fees charged on a fill, each as a percentage of the value traded: "0.05" is five hundredths of one
 // percent. A rate below zero is a rebate.
 message FeeRates {
-  // Charged where the fill added liquidity.
+  // Charged when the fill added liquidity.
   string maker_percent = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
   ];
-  // Charged where the fill took liquidity.
+  // Charged when the fill took liquidity.
   string taker_percent = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
   ];
-  // The decimal places a fee is rounded to, which follow the asset the fee is charged in; absent on a tier's
-  // rates, which are of no one market.
+  // The number of decimal places a fee is rounded to, which depends on the asset the fee is charged in. Absent on a
+  // tier's rates, which belong to no one market.
   optional uint32 fraction_digits = 3 [(buf.validate.field).uint32.lte = 30];
 }
 
@@ -68,19 +67,19 @@ message FeeRates {
 message InstrumentFeeRates {
   // A short name for the markets the pattern matches, such as "Perpetuals"; unique within its tier.
   string label = 1 [(buf.validate.field).required = true];
-  // A regular expression an instrument's name matches whole, as in "BTC-USDT-PERP".
+  // A regular expression that must match the whole of an instrument's name, as in "BTC-USDT-PERP".
   string instrument_pattern = 2 [(buf.validate.field).required = true];
   FeeRates rates = 3 [(buf.validate.field).required = true];
 }
 
 // One set of fees a paper host offers, which models a fee level of the exchange the host simulates.
 message FeeTier {
-  // What SetFeeTier names the tier by, which is more than zero.
+  // The number SetFeeTier names the tier by, always more than zero.
   uint32 id = 1 [(buf.validate.field).required = true];
   string name = 2 [(buf.validate.field).required = true];
   // Charged in every market that no override matches.
   FeeRates default_rates = 3 [(buf.validate.field).required = true];
-  // Charged in the markets each matches, in place of the default rates. No market is matched by two.
+  // Each is charged in the markets it matches, in place of the default rates. No market is matched by two overrides.
   repeated InstrumentFeeRates instrument_overrides = 4;
 }
 
@@ -112,26 +111,26 @@ message SetFeeTierRequest {
 }
 
 message SetFeeTierResponse {
-  // The settings as the change left them.
+  // The fee settings after the change.
   FeeSettings fee_settings = 1 [(buf.validate.field).required = true];
 }
 
 message DepositRequest {
-  // The amount to add, which is more than zero.
+  // The amount to add, which must be more than zero.
   plurex.execution.hosts.v1.AssetValue amount = 1 [(buf.validate.field).required = true];
 }
 
 message DepositResponse {
-  // The account's balance of the asset as the deposit left it.
+  // The account's balance of the asset after the deposit.
   plurex.execution.hosts.v1.Wallet wallet = 1 [(buf.validate.field).required = true];
 }
 
 message WithdrawRequest {
-  // The amount to take out, which is more than zero.
+  // The amount to take out, which must be more than zero.
   plurex.execution.hosts.v1.AssetValue amount = 1 [(buf.validate.field).required = true];
 }
 
 message WithdrawResponse {
-  // The account's balance of the asset as the withdrawal left it.
+  // The account's balance of the asset after the withdrawal.
   plurex.execution.hosts.v1.Wallet wallet = 1 [(buf.validate.field).required = true];
 }

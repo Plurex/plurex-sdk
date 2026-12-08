@@ -821,7 +821,7 @@ private fun stopType(side: OrderSide, condition: TriggerCondition?): ValrStopTyp
         null ->
             throw valrError(
                 ErrorCodes.VALIDATION_FAILED,
-                "A trigger on an order to submit states its condition")
+                "A trigger on an order you submit must state its condition")
       }
   return if ((side == OrderSide.BUY) == rising) ValrStopType.STOP_LOSS_LIMIT
   else ValrStopType.TAKE_PROFIT_LIMIT

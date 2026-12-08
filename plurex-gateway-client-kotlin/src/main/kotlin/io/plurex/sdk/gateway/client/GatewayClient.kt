@@ -10,16 +10,16 @@ import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutin
 import io.plurex.sdk.paper.v1.PaperAccountServiceGrpcKt.PaperAccountServiceCoroutineStub
 
 /**
- * A client of one gateway, or of the Plurex cloud, which serves the same contract for its paper
- * hosts, over a channel the caller owns and closes.
+ * A client of one gateway, or of the Plurex cloud, over a channel that you own and close. The cloud
+ * serves the same contract for its paper hosts.
  *
- * The hosts and their markets need no credential. A venue's market data is read through [venues],
- * with a credential only where the venue takes one. An account is read and traded through
- * [account], with the credential for it, which the caller keeps: neither this client nor a gateway
- * stores one. A paper account is funded, and its fees chosen, through [paperAccount].
+ * Reading the hosts and their markets needs no credential. You read a venue's market data through
+ * [venues], with a credential only if the venue takes one. You read and trade an account through
+ * [account], with its credential, which you keep: neither this client nor a gateway stores one. You
+ * fund a paper account, and choose its fees, through [paperAccount].
  *
- * Every request is held to the rules written in the contract before it is sent: one that breaks a
- * rule fails with `INVALID_ARGUMENT`, and the gateway is never asked.
+ * Before a request is sent, it is checked against the rules written in the contract: one that
+ * breaks a rule fails with `INVALID_ARGUMENT` and is never sent to the gateway.
  */
 class GatewayClient(channel: Channel) {
   /** The caller's channel, with every request held to the contract's rules before it is sent. */
@@ -29,30 +29,30 @@ class GatewayClient(channel: Channel) {
   val hosts: HostServiceCoroutineStub = HostServiceCoroutineStub(checked)
 
   /**
-   * The venues the gateway reads, their markets, and what each venue reports of them, for the
+   * The venues the gateway reads, their markets, and what each venue reports about them, for the
    * venues that take no credential or do not require one.
    */
   val venues: VenueServiceCoroutineStub = VenueServiceCoroutineStub(checked)
 
   /**
-   * The same, with [credential] carried on every call, for a venue that takes one. A venue says
-   * which provider's key it takes, and that is what the credential names. A venue that takes none
-   * ignores it.
+   * The same, for a venue that takes a credential, with [credential] carried on every call. A venue
+   * says which provider's key it takes, and the credential names that provider. A venue that takes
+   * none ignores it.
    */
   fun venues(credential: AccountCredential): VenueServiceCoroutineStub =
       VenueServiceCoroutineStub(checked).withInterceptors(carrying(credential))
 
   /**
-   * The account [credential] is the key to, on the host of the provider it names. Every call on
-   * what this returns carries the credential in its metadata, and in no message.
+   * The account that [credential] is the key to, on the host of the provider the credential names.
+   * Every call on what this returns carries the credential in its metadata, never in a message.
    */
   fun account(credential: AccountCredential): AccountServiceCoroutineStub =
       AccountServiceCoroutineStub(checked).withInterceptors(carrying(credential))
 
   /**
-   * What only a paper account has, for the account [credential] is the key to: its simulated funds
-   * put in and taken out, and the fees it is charged. It is served where paper hosts are. The type
-   * of [credential] is what keeps an exchange's key from being sent here.
+   * The calls only a paper account has, for the account that [credential] is the key to: adding and
+   * removing its simulated funds, and choosing the fees it is charged. It is served wherever paper
+   * hosts are. The type of [credential] stops an exchange's key from being sent here.
    */
   fun paperAccount(credential: PaperApiKeyCredential): PaperAccountServiceCoroutineStub =
       PaperAccountServiceCoroutineStub(checked).withInterceptors(carrying(credential))
@@ -65,7 +65,8 @@ class GatewayClient(channel: Channel) {
 
   companion object {
     /**
-     * The metadata a credential travels in, as a serialized `plurex.execution.hosts.v1.Credential`.
+     * The metadata entry a credential is sent in, as a serialized
+     * `plurex.execution.hosts.v1.Credential`.
      */
     val CREDENTIAL: Metadata.Key<ByteArray> =
         Metadata.Key.of("plurex-credential-bin", Metadata.BINARY_BYTE_MARSHALLER)
