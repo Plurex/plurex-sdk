@@ -4,6 +4,9 @@
 # jar and its checksum attached. The tag is the record of a release, not its trigger: pushing a tag by hand
 # publishes nothing.
 #
+# It builds the Python package `plurex` at the same version too, and keeps its sdist and wheel as the run's
+# artifact `python-package`. They go to no index.
+#
 # The job signs in to Google with GitHub's OIDC token, so there is no stored credential. Google accepts that
 # token only from the `release` environment, and GitHub lets that environment run only from main, so a run
 # from any other branch stops at the sign-in.
@@ -92,9 +95,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+
       # Everything is built before anything is pushed, so a build failure publishes nothing. The image -all is
-      # the plain image and the plugin jars that installPlugins gathers.
-      - name: Build the jars and the gateway's images
+      # the plain image and the plugin jars that installPlugins gathers. The Python package takes its version
+      # from the tag as the jars do, and the two files it must have made are named, so that a version it read
+      # differently stops the release here.
+      - name: Build the jars, the gateway's images and the Python package
         env:
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
         run: |
@@ -102,6 +111,18 @@ jobs:
           docker build -t "$IMAGE_REGISTRY/gateway:$VERSION" gateway
           docker build -t "$IMAGE_REGISTRY/gateway:$VERSION-all" -f gateway/Dockerfile.all \
             --build-arg "GATEWAY_IMAGE=$IMAGE_REGISTRY/gateway:$VERSION" gateway
+          python -m pip install build
+          python -m build gateway-client-python
+          ls "gateway-client-python/dist/plurex-$VERSION.tar.gz" \
+            "gateway-client-python/dist/plurex-$VERSION-py3-none-any.whl"
+
+      # The Python package is kept with the run and goes to no index: publishing it is not done here.
+      - name: Keep the Python package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-package
+          path: gateway-client-python/dist/
+          if-no-files-found: error
 
       # The jars first: an image is what a user runs, and it is not offered before what it loads is there.
       - name: Publish the jars

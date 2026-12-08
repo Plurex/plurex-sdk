@@ -1,0 +1,113 @@
+# plurex
+
+The Python client of the Plurex SDK.
+
+Plurex is one trading API for many exchanges and brokers. You run the gateway on your own machine, and your program
+calls it over gRPC. This package holds the Python code generated from the API, and a thin layer over it that does
+three things:
+
+- it sends your credential with each call on an account;
+- it checks each request against the rules of the API before sending it;
+- it reads the error that a failed call carries.
+
+It needs Python 3.11 or later.
+
+## Install
+
+```
+pip install plurex
+```
+
+## A first call
+
+Start a gateway first. The [Plurex SDK](https://github.com/Plurex/plurex-sdk#starting-a-gateway) says how. Your
+program connects to it at `localhost:7070`.
+
+A host is an exchange or a broker that holds accounts and executes their orders. Listing the hosts of a gateway needs
+no API key:
+
+```python
+import grpc
+
+from plurex import GatewayClient
+from plurex.execution.hosts.v1.host_service_pb2 import ListHostsRequest
+
+with grpc.insecure_channel("localhost:7070") as channel:
+    gateway = GatewayClient(channel)
+    for host in gateway.hosts.ListHosts(ListHostsRequest()).items:
+        print(host.id)
+```
+
+You make the channel and you close it. `GatewayClient` also takes a `grpc.aio.Channel`. With that channel you `await`
+each call.
+
+`GatewayClient` gives you the services of the API:
+
+| You use | For |
+|---|---|
+| `gateway.hosts` | the hosts, and the markets of each |
+| `gateway.venues` | the venues, their markets and their market data |
+| `gateway.venues_with(credential)` | the same, for a venue that takes an API key |
+| `gateway.account(credential)` | reading and trading one account |
+| `gateway.paper_account(credential)` | adding and removing the funds of a paper account, and choosing its fees |
+
+The requests and responses are in `plurex.execution.hosts.v1`, `plurex.execution.venues.v1` and `plurex.paper.v1`.
+
+## The credential
+
+A credential is an API key, its secret, and the ID of the provider the key is held with, such as `bybit`. A call on an
+account carries the credential of that account. You keep the credential. The gateway does not store it.
+
+```python
+import os
+
+from plurex.execution.hosts.v1.account_service_pb2 import ListWalletsRequest
+from plurex.execution.hosts.v1.credentials_pb2 import Credential
+
+credential = Credential(
+    provider_id="bybit",
+    api_key=Credential.ApiKey(key=os.environ["BYBIT_KEY"], secret=os.environ["BYBIT_SECRET"]),
+)
+
+account = gateway.account(credential)
+for wallet in account.ListWallets(ListWalletsRequest()).items:
+    print(wallet.asset, wallet.available)
+```
+
+- The provider of the credential chooses the host, and the key chooses the account. Each host says which provider's
+  keys it takes, in `provider_id`.
+- For a paper account, set `paper_api_key=Credential.PaperApiKey(...)` in place of `api_key`. A paper API key starts
+  with `plxp_`.
+- Printing a `Credential` shows its secret. Do not log a credential.
+
+## Reading an error
+
+A call that fails raises `grpc.RpcError`. `error_detail` reads the error the gateway put in it. The error has a code
+for your program to act on, and a message for a person to read.
+
+```python
+import grpc
+
+from plurex import ErrorCodes, error_detail
+from plurex.execution.hosts.v1.host_service_pb2 import ListMarketsRequest
+
+try:
+    gateway.hosts.ListMarkets(ListMarketsRequest(host_id="no-such-host"))
+except grpc.RpcError as failed:
+    error = error_detail(failed)
+    if error is not None and error.code == ErrorCodes.NOT_FOUND:
+        print(error.message)
+    else:
+        raise
+```
+
+- `error_detail` returns `None` when the failure carries no error, for example when the gateway cannot be reached.
+- `ErrorCodes` lists the codes. A later version of the API can add a code. When your program meets a code it does not
+  know, act on the gRPC status of the failure, `failed.code()`.
+- A request that breaks a rule of the API is not sent. The call still raises `grpc.RpcError`, with the gRPC status
+  `INVALID_ARGUMENT` and the code `VALIDATION_FAILED`. `error.issues` lists each field at fault and what is wrong
+  with it.
+
+## Licence
+
+Apache License 2.0. Copyright 2026 Plurex Technologies Ltd.
