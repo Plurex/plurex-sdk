@@ -146,7 +146,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
   `_SECRET`.
 - A key for one component is `PLUREX_CONFORMANCE_<PROVIDER>_<COMPONENT>_KEY` and `_SECRET`. It is used in preference to
   the provider's plain key.
-- `./gradlew :plurex-provider-imp-<provider>:bootstrapConformance` creates the files, or adds to them:
+- `./gradlew :provider-imp-<provider>:bootstrapConformance` creates the files, or adds to them:
   - only that plugin's variables, for each environment it has, each set to `changeme`;
   - above them, as a comment, the list of how to get the key;
   - it never changes a value that is already there, and never prints a value.
@@ -162,7 +162,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 
 | Command | What it does |
 |---|---|
-| `./gradlew :plurex-provider-imp-<provider>:conformance` | prints the plan: the status, the gaps, the coverage, each slice's last result and how to get each key. Runs nothing |
+| `./gradlew :provider-imp-<provider>:conformance` | prints the plan: the status, the gaps, the coverage, each slice's last result and how to get each key. Runs nothing |
 | `... :conformance -Pslice=<name>` | runs one slice. If its key is not set, fails before making any call, and names the file and the variables |
 | `... :conformance -Penv=<prod\|test\|demo>` | runs every slice of that environment whose key is set, and says which it left out and why |
 | `./gradlew conformanceStatus` | prints the table of [the provider plugins' status](#the-provider-plugins-status) |
@@ -192,15 +192,15 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 - A venue's slice reads `PLUREX_VENUE_CONFORMANCE_MARKETS`, `_SCOPES`, `_PATIENCE_SECONDS`, `_QUIET_SECONDS` and
   `_PAUSE_MILLIS`.
 - The full list:
-  [`SliceRuns`](plurex-provider-conformance/src/testFixtures/kotlin/io/plurex/sdk/conformance/live/SliceRun.kt).
+  [`SliceRuns`](provider-conformance/src/testFixtures/kotlin/io/plurex/sdk/conformance/live/SliceRun.kt).
 
 ## The provider plugins' status
 
 | Provider | Conformance status | Its plan, runs and gaps |
 |---|---|---|
-| `binance` | **Gaps** | [plurex-provider-imp-binance/CONFORMANCE.md](plurex-provider-imp-binance/CONFORMANCE.md) |
-| `bybit` | **Gaps** | [plurex-provider-imp-bybit/CONFORMANCE.md](plurex-provider-imp-bybit/CONFORMANCE.md) |
-| `valr` | **Gaps** | [plurex-provider-imp-valr/CONFORMANCE.md](plurex-provider-imp-valr/CONFORMANCE.md) |
+| `binance` | **Gaps** | [provider-imp-binance/CONFORMANCE.md](provider-imp-binance/CONFORMANCE.md) |
+| `bybit` | **Gaps** | [provider-imp-bybit/CONFORMANCE.md](provider-imp-bybit/CONFORMANCE.md) |
+| `valr` | **Gaps** | [provider-imp-valr/CONFORMANCE.md](provider-imp-valr/CONFORMANCE.md) |
 
 - The table is the output of `./gradlew conformanceStatus`, which prints each plugin's plan and takes each plugin's
   status from it. It runs nothing against an exchange. Paste the output here when a slice's result changes.
@@ -215,7 +215,7 @@ of mind.
   expects `NOT_SUPPORTED`. It tries no undeclared command (a cancel variant, a setting change, a client order ID, an
   order type, a time in force or post only), because a host that wrongly accepted one would change the account. Position
   effect and reduce only are the exceptions. The plugins here refuse these through the shared helpers in
-  `plurex-provider`, but nothing makes a plugin use them, and the gateway itself refuses nothing.
+  `provider`, but nothing makes a plugin use them, and the gateway itself refuses nothing.
 - **Some declarations are never exercised.** No check submits a post only order or a trigger market order. Limit orders
   that are fill or kill or immediate or cancel are used only to make an order trade.
 - **The suite's own report says "conforms" whatever was skipped.** `Conformance.assess` says "conforms" when nothing
@@ -234,7 +234,7 @@ of mind.
 
 ## Adding a provider plugin
 
-1. Copy [`CONFORMANCE_TEMPLATE.md`](plurex-provider-conformance/CONFORMANCE_TEMPLATE.md) to the plugin's module
+1. Copy [`CONFORMANCE_TEMPLATE.md`](provider-conformance/CONFORMANCE_TEMPLATE.md) to the plugin's module
    as `CONFORMANCE.md`.
 2. Have the plugin read `ProviderSettings`, take its environment from `ProviderEnvironment.from`, and implement
    `ProviderTargeted` to say where it is pointed.

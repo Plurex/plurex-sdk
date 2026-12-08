@@ -1,7 +1,7 @@
 # The contracts are linted, and a breaking change fails the build.
 version: v2
 modules:
-  - path: plurex-gateway-api/src/main/proto
+  - path: gateway-api/src/main/proto
 deps:
   - buf.build/bufbuild/protovalidate
 lint:
