@@ -52,8 +52,8 @@ class GatewayVenues private constructor(private val byId: Map<String, OfferedVen
             val faults = rules.broken(venue.contract)
             if (faults.isNotEmpty())
                 throw GatewayStartException(
-                    "The plugin ${plugin.name} describes its venue ${venue.described.id} as the " +
-                        "contract cannot carry it: " +
+                    "The plugin ${plugin.name} describes its venue ${venue.described.id} in a " +
+                        "way the contract cannot carry: " +
                         faults.joinToString("; ") { "${it.path}: ${it.message}" })
             val other = byId.put(venue.described.id, venue)
             if (other != null)

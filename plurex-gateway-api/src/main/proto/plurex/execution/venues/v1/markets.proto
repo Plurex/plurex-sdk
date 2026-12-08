@@ -11,20 +11,20 @@ import "plurex/execution/venues/v1/data.proto";
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.venues.v1";
 
-// How a market has one read or one stream. A program can use both alike: an emulated one answers in the same
-// shape. It is said because an emulated one is later than what it is made from by the gateway's own work, and
-// a stream of it costs a connection of the kind it is made from.
+// Where a market's read or stream comes from. Your program can use both alike: an emulated one answers in the same
+// shape. This is shown because an emulated one arrives later than the data the gateway makes it from, and a stream of
+// it uses a connection of the kind it is made from.
 enum DataSource {
   DATA_SOURCE_UNSPECIFIED = 0;
   // The venue has it, and the gateway converts it.
   DATA_SOURCE_NATIVE = 1;
-  // The venue does not have it, and the gateway makes it from something the venue does have: the best bid and
-  // ask from a book, a candle from trades. What it is made from settles it exactly; nothing is estimated.
+  // The venue does not have it, so the gateway makes it from something the venue does have: the best bid and ask from a
+  // book, a candle from trades. It is computed exactly from that data; nothing is estimated.
   DATA_SOURCE_EMULATED = 2;
 }
 
-// Whether a market is trading on its venue. It is the venue's word, the same for everyone: whether a host
-// takes orders on the market is that host's to say.
+// Whether a market is trading on its venue. This is what the venue says, and it is the same for everyone. Whether a
+// host takes orders on the market is for that host to say.
 message MarketStatus {
   oneof status {
     option (buf.validate.oneof).required = true;
@@ -36,7 +36,7 @@ message MarketStatus {
     Other other = 5;
   }
 
-  // Orders are matching.
+  // Orders are being matched.
   message Trading {}
 
   // Matching has stopped and is expected to start again.
@@ -45,17 +45,18 @@ message MarketStatus {
   // A dated contract has stopped trading and is being settled.
   message Settling {}
 
-  // The market is gone, where the venue still lists it.
+  // The market is gone, but the venue still lists it.
   message Delisted {}
 
-  // A state that is none of the others. It is never to be read as trading.
+  // A state that is none of the others. Never treat it as trading.
   message Other {
-    // The venue's own word for it.
+    // The venue's own name for the state.
     string native_description = 1 [(buf.validate.field).required = true];
   }
 }
 
-// The grid a venue quotes a market on, for reading its book. These are not order rules, which a host gives.
+// The price and size steps a venue quotes a market in, for reading its book. They are not the rules for your orders; a
+// host gives those.
 message MarketIncrements {
   // A price on the venue is a whole multiple of this, in quote per base.
   string price = 1 [
@@ -69,13 +70,13 @@ message MarketIncrements {
   ];
 }
 
-// How a perpetual is funded, as its venue reports it now. A venue can change them.
+// How a perpetual is funded, as its venue currently reports it. A venue can change these terms.
 //
-// A funding rate is everywhere in this contract a fraction of position value for one funding, and positive
-// when longs pay shorts.
+// Everywhere in this API, a funding rate is a fraction of position value for one funding, and is positive when longs
+// pay shorts.
 message FundingTerms {
-  // The time between fundings, for reading a rate: a rate over 8 hours is not one over 1. Absent where the
-  // venue publishes none. When the next funding falls is in IndicativeFunding, and nowhere else.
+  // The time between fundings, which you need to read a rate: a rate over 8 hours is not a rate over 1 hour. Absent
+  // where the venue publishes none. The time of the next funding is given only in IndicativeFunding.
   optional google.protobuf.Duration interval = 1;
   // The highest rate one funding can have; absent where the venue publishes none.
   optional string rate_cap = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
@@ -83,78 +84,78 @@ message FundingTerms {
   optional string rate_floor = 3 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
 }
 
-// A market's book by price level: GetOrderBookL2 and SubscribeToOrderBookL2s.
+// How a market offers its book by price level: GetOrderBookL2 and SubscribeToOrderBookL2s.
 message OrderBookL2Spec {
-  // How GetOrderBookL2 is made; absent where the market does not have it.
+  // Whether GetOrderBookL2 is native or emulated; absent where the market does not have it.
   optional DataSource get_source = 1 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
-  // The most levels of each side a read returns; absent where the read returns the whole book.
+  // The most levels a read returns on each side; absent where the read returns the whole book.
   optional uint32 get_depth = 2 [(buf.validate.field).uint32.gt = 0];
-  // How SubscribeToOrderBookL2s is made; absent where the market does not have it.
+  // Whether SubscribeToOrderBookL2s is native or emulated; absent where the market does not have it.
   optional DataSource subscribe_source = 3 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
-  // The most levels of each side the stream keeps; absent where it keeps the whole book.
+  // The most levels the stream keeps on each side; absent where it keeps the whole book.
   optional uint32 subscribe_depth = 4 [(buf.validate.field).uint32.gt = 0];
 }
 
-// A market's best bid and ask: GetOrderBookL1 and SubscribeToOrderBookL1s.
+// How a market offers its best bid and ask: GetOrderBookL1 and SubscribeToOrderBookL1s.
 message OrderBookL1Spec {
-  // How GetOrderBookL1 is made; absent where the market does not have it.
+  // Whether GetOrderBookL1 is native or emulated; absent where the market does not have it.
   optional DataSource get_source = 1 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
-  // How SubscribeToOrderBookL1s is made; absent where the market does not have it.
+  // Whether SubscribeToOrderBookL1s is native or emulated; absent where the market does not have it.
   optional DataSource subscribe_source = 2 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
 }
 
-// A market's trades: GetRecentTrades and SubscribeToTrades.
+// How a market offers its trades: GetRecentTrades and SubscribeToTrades.
 message TradesSpec {
-  // How GetRecentTrades is made; absent where the market does not have it.
+  // Whether GetRecentTrades is native or emulated; absent where the market does not have it.
   optional DataSource get_source = 1 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
-  // How SubscribeToTrades is made; absent where the market does not have it.
+  // Whether SubscribeToTrades is native or emulated; absent where the market does not have it.
   optional DataSource subscribe_source = 2 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
-  // Whether a trade says which side took.
+  // Whether each trade says which side was the taker.
   bool supports_taker_side = 3;
   // Whether a trade has the venue's ID.
   bool supports_trade_id = 4;
 }
 
-// One kind of a market's price: GetPrice and SubscribeToPrices of that kind.
+// How a market offers one kind of price: GetPrice and SubscribeToPrices of that kind.
 message PriceSpec {
-  // How GetPrice is made; absent where the market does not have it.
+  // Whether GetPrice is native or emulated; absent where the market does not have it.
   optional DataSource get_source = 1 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
-  // How SubscribeToPrices is made; absent where the market does not have it.
+  // Whether SubscribeToPrices is native or emulated; absent where the market does not have it.
   optional DataSource subscribe_source = 2 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
 }
 
-// The kinds of price a market has. An absent kind is one the venue does not report for it.
+// The kinds of price a market has. If a kind is absent, the venue does not report it for this market.
 message PricesSpec {
   optional PriceSpec traded = 1;
   optional PriceSpec mark = 2;
   optional PriceSpec index = 3;
 }
 
-// A market's statistics: GetMarketStatistics and SubscribeToMarketStatistics.
+// How a market offers its statistics: GetMarketStatistics and SubscribeToMarketStatistics.
 message StatisticsSpec {
   // The window the venue's statistics cover.
   StatisticsWindow window = 1 [(buf.validate.field).required = true];
@@ -164,52 +165,52 @@ message StatisticsSpec {
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
   ];
-  // How GetMarketStatistics is made; absent where the market does not have it.
+  // Whether GetMarketStatistics is native or emulated; absent where the market does not have it.
   optional DataSource get_source = 3 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
-  // How SubscribeToMarketStatistics is made; absent where the market does not have it.
+  // Whether SubscribeToMarketStatistics is native or emulated; absent where the market does not have it.
   optional DataSource subscribe_source = 4 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
 }
 
-// A perpetual's indicated funding: GetIndicativeFunding and SubscribeToIndicativeFundings.
+// How a perpetual market offers its indicated funding: GetIndicativeFunding and SubscribeToIndicativeFundings.
 message IndicativeFundingSpec {
-  // How GetIndicativeFunding is made; absent where the market does not have it.
+  // Whether GetIndicativeFunding is native or emulated; absent where the market does not have it.
   optional DataSource get_source = 1 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
-  // How SubscribeToIndicativeFundings is made; absent where the market does not have it.
+  // Whether SubscribeToIndicativeFundings is native or emulated; absent where the market does not have it.
   optional DataSource subscribe_source = 2 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
 }
 
-// A market's open interest: GetOpenInterest and SubscribeToOpenInterests.
+// How a market offers its open interest: GetOpenInterest and SubscribeToOpenInterests.
 message OpenInterestSpec {
-  // What the venue counts this market's open interest in.
+  // The unit the venue counts this market's open interest in.
   OpenInterestUnit unit = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
   ];
-  // How GetOpenInterest is made; absent where the market does not have it.
+  // Whether GetOpenInterest is native or emulated; absent where the market does not have it.
   optional DataSource get_source = 2 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
-  // How SubscribeToOpenInterests is made; absent where the market does not have it.
+  // Whether SubscribeToOpenInterests is native or emulated; absent where the market does not have it.
   optional DataSource subscribe_source = 3 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
 }
 
-// The candles of one price kind: ListCandles and SubscribeToCandles of that kind.
+// How a market offers candles of one price kind: ListCandles and SubscribeToCandles of that kind.
 message CandleSeriesSpec {
   // ListCandles by instrument: the newest candles.
   plurex.execution.hosts.v1.CursorQueryCapability list_by_instrument = 1 [(buf.validate.field).required = true];
@@ -220,7 +221,7 @@ message CandleSeriesSpec {
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
   ];
-  // How SubscribeToCandles is made; absent where the market does not have it.
+  // Whether SubscribeToCandles is native or emulated; absent where the market does not have it.
   optional DataSource subscribe_source = 4 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
@@ -232,20 +233,20 @@ message CandleSeriesSpec {
   ];
 }
 
-// The kinds of price a market has candles of. An absent kind is one the venue has no candles of.
+// The price kinds a market has candles for. If a kind is absent, the venue has no candles for it.
 message CandlesSpec {
   optional CandleSeriesSpec traded = 1;
   optional CandleSeriesSpec mark = 2;
   optional CandleSeriesSpec index = 3;
 }
 
-// A perpetual's finalized funding rates: ListFundingPeriods.
+// How a perpetual market offers its finalized funding rates: ListFundingPeriods.
 message FundingPeriodsSpec {
   plurex.execution.hosts.v1.CursorQueryCapability list_by_instrument = 1 [(buf.validate.field).required = true];
 }
 
-// What one market has of each read and each stream, and on what terms. An absent data type is one the market
-// does not have. No data type is on every market.
+// Which reads and streams one market has, and on what terms. If a data type is absent, the market does not have it. No
+// data type is available on every market.
 message MarketData {
   optional OrderBookL2Spec order_book_l2 = 1;
   optional OrderBookL1Spec order_book_l1 = 2;
@@ -258,18 +259,18 @@ message MarketData {
   optional FundingPeriodsSpec funding_periods = 9;
 }
 
-// A market of a venue: what is trading there, and what the venue reports of it. How it can be traded is on
-// the market of a host that trades it, which names this venue and has the same instrument.
+// A market on a venue: what is trading there, and what the venue reports about it. How you can trade it is given on the
+// market of a host that trades it; that market names this venue and has the same instrument.
 message Market {
   plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
-  // The canonical symbol of the instrument, for a person to read and for ListMarkets to search.
+  // The instrument's canonical symbol, for people to read and for searching with ListMarkets.
   string symbol = 2 [(buf.validate.field).required = true];
   plurex.execution.hosts.v1.ContractDetails contract_details = 3 [(buf.validate.field).required = true];
   MarketStatus status = 4 [(buf.validate.field).required = true];
   MarketIncrements increments = 5 [(buf.validate.field).required = true];
   // Absent on a market that is not a perpetual.
   optional FundingTerms funding_terms = 6;
-  // The venue's stream group this market is in. One stream takes markets of one group only.
+  // The venue's stream group this market is in. One stream can take markets from only one group.
   string stream_group = 7 [(buf.validate.field).required = true];
   MarketData data = 8 [(buf.validate.field).required = true];
 }

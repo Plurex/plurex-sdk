@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 import kotlinx.coroutines.runBlocking
 
-/** What a gateway is run with. Every setting has a default; see [main]. */
+/** The settings a gateway runs with. Every setting has a default; see [main]. */
 data class GatewaySettings(
     val port: Int = 7070,
     val address: String = "127.0.0.1",
@@ -29,9 +29,10 @@ data class GatewaySettings(
     get() = tlsCertChain != null
 
   init {
-    if (port !in 0..65535) throw GatewayStartException("$PORT is a port, from 0 to 65535")
+    if (port !in 0..65535)
+        throw GatewayStartException("$PORT must be a port number from 0 to 65535")
     if ((tlsCertChain == null) != (tlsPrivateKey == null))
-        throw GatewayStartException("$TLS_CERT_CHAIN and $TLS_PRIVATE_KEY are set together")
+        throw GatewayStartException("Set both $TLS_CERT_CHAIN and $TLS_PRIVATE_KEY, or neither")
   }
 
   companion object {
@@ -50,7 +51,8 @@ data class GatewaySettings(
       return GatewaySettings(
           port =
               set(PORT)?.let {
-                it.toIntOrNull() ?: throw GatewayStartException("$PORT is a port, from 0 to 65535")
+                it.toIntOrNull()
+                    ?: throw GatewayStartException("$PORT must be a port number from 0 to 65535")
               } ?: defaults.port,
           address = set(ADDRESS) ?: defaults.address,
           plugins = set(PLUGINS)?.let(Path::of) ?: defaults.plugins,
@@ -123,7 +125,7 @@ fun startGateway(
     val venues = runBlocking { GatewayVenues.gather(plugins) }
     if (hosts.all.isEmpty() && venues.all.isEmpty())
         throw GatewayStartException(
-            "No execution host and no execution venue was found: put a provider plugin in " +
+            "No execution host or execution venue was found. Put a provider plugin in " +
                 "${settings.plugins}")
     for (plugin in plugins) {
       // Where each provider is pointed comes first, so that a demo or a test account is never
@@ -150,9 +152,9 @@ fun startGateway(
             settings.tlsCertChain.toFile(), settings.tlsPrivateKey.toFile())
     else if (!address.isLoopbackAddress)
         warn(
-            "The gateway serves in plaintext on ${settings.address}, which is not this machine " +
-                "alone. Every call carries its account's secret: let nothing reach this address " +
-                "from outside the machine, or set ${GatewaySettings.TLS_CERT_CHAIN} and " +
+            "The gateway serves in plaintext on ${settings.address}, which is not limited to " +
+                "this machine. Every call carries its account's secret: block this address " +
+                "from other machines, or set ${GatewaySettings.TLS_CERT_CHAIN} and " +
                 "${GatewaySettings.TLS_PRIVATE_KEY}")
     val server =
         try {
@@ -202,57 +204,59 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
 
 /**
  * Runs a gateway: one process that serves the contracts `plurex.execution.hosts.v1` and
- * `plurex.execution.venues.v1` over gRPC, with the hosts and the venues its provider plugins add.
- * It keeps no state and no store, holds no credential beyond the call that carries it, decides
- * nothing about an order, keeps no market data beyond the stream that carries it and sends no
+ * `plurex.execution.venues.v1` over gRPC, with the hosts and venues that its provider plugins add.
+ * It keeps no state and no store. It holds a credential only for the call that carries it, and
+ * market data only for the stream that carries it. It decides nothing about an order, and sends no
  * telemetry.
  *
- * It is set by environment variables alone:
+ * It is configured by environment variables alone:
  *
- * | Variable                         | Default     | Is                                            |
+ * | Variable                         | Default     | Meaning                                       |
  * |----------------------------------|-------------|-----------------------------------------------|
  * | `PLUREX_GATEWAY_PORT`            | `7070`      | the port to listen on                         |
- * | `PLUREX_GATEWAY_ADDRESS`         | `127.0.0.1` | the address to bind                           |
+ * | `PLUREX_GATEWAY_ADDRESS`         | `127.0.0.1` | the address to bind to                        |
  * | `PLUREX_GATEWAY_PLUGINS`         | `/plugins`  | the directory the provider plugins are in     |
  * | `PLUREX_GATEWAY_TLS_CERT_CHAIN`  | none        | a certificate chain, as a PEM file            |
  * | `PLUREX_GATEWAY_TLS_PRIVATE_KEY` | none        | the chain's private key, as a PKCS#8 PEM file |
  *
  * **The address.** Every call on an account carries the account's secret in its metadata, so a
- * gateway is reached on the machine it runs on, or over TLS, and by no other way. It therefore
- * binds the loopback address unless told otherwise, and serves in plaintext unless both TLS
- * variables are set, when it serves TLS. Bound in plaintext to any other address it says so on
- * standard error and serves: that is how it runs in a container, whose own network is the machine,
- * with the port published to the host's loopback alone.
+ * gateway should be reached only from the machine it runs on, or over TLS. By default, therefore,
+ * it binds the loopback address, and it serves in plaintext unless both TLS variables are set, in
+ * which case it serves TLS. If it is bound in plaintext to any other address, it says so on
+ * standard error and serves anyway. That is how it runs in a container: the container's own network
+ * counts as the machine, and the port is published only to the loopback address of the machine the
+ * container runs on.
  *
- * **Plugins.** A provider plugin is a jar in the plugins directory that names its
- * `ExecutionHostSource` in `META-INF/services/io.plurex.sdk.execution.ExecutionHostSource`, its
- * `ExecutionVenueSource` in `META-INF/services/io.plurex.sdk.execution.venue.ExecutionVenueSource`,
- * or both; or a directory of jars there, one of which does. Each is loaded once, at start, in a
- * class loader of its own under the gateway's, and asked for its hosts and its venues. The gateway
- * does not start when a plugin cannot be loaded, names no source or cannot list what it offers,
- * when two hosts or two venues have one ID, or when there is no host and no venue at all; it says
- * which plugin is at fault and exits with status 1. The gateway gives a plugin no configuration. A
- * provider reads settings of its own from the gateway's environment, each the variable
- * `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, as `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL` is, and with
- * none set it trades on its exchange's production; `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`,
- * `test` or `demo`, and one its exchange does not have stops the gateway. The paper provider
- * reaches the Plurex cloud's. So a gateway with the paper plugin does not start while the cloud
- * cannot be asked for its paper hosts; one without it never calls the cloud.
+ * **Plugins.** A provider plugin is a jar in the plugins directory, or a directory of jars there.
+ * It names its `ExecutionHostSource` in
+ * `META-INF/services/io.plurex.sdk.execution.ExecutionHostSource`, its `ExecutionVenueSource` in
+ * `META-INF/services/io.plurex.sdk.execution.venue.ExecutionVenueSource`, or both; in a directory,
+ * one jar names them. The gateway loads each plugin once, when it starts. It does not start if a
+ * plugin cannot be loaded, names no source, or cannot list its hosts and venues; if two hosts or
+ * two venues have the same ID; or if there are no hosts and no venues at all. It then says which
+ * plugin is at fault and exits with status 1. The gateway passes no configuration to a plugin. Each
+ * plugin reads its own settings from environment variables named
+ * `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, such as `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`. If you
+ * set none of them, it trades on its exchange's production environment.
+ * `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`, `test` or `demo`; a value the exchange does not have
+ * stops the gateway from starting. The paper plugin gets its paper hosts from the Plurex cloud. So
+ * a gateway with the paper plugin does not start if it cannot get them; a gateway without it never
+ * calls the cloud.
  *
- * **Venue streams.** A stream of a venue holds up to 1024 messages for a program that is not
- * keeping up. One that falls further behind has its stream ended with `SLOW_CONSUMER`, and opens
- * another: no message is ever left out of a stream that goes on.
+ * **Venue streams.** A venue's stream holds up to 1024 messages for a program that is not keeping
+ * up. If the program falls further behind, its stream is ended with `SLOW_CONSUMER`, and the
+ * program opens another. A stream that carries on never leaves out a message.
  *
- * **Health.** The standard gRPC health service answers `SERVING` once the hosts and the venues are
- * gathered, for the server as a whole and for each service by name. Run with the one argument
- * `health`, this program asks a gateway with the same settings and exits with status 0 if it is
- * serving and 1 if not, which is what a container's health check runs.
+ * **Health.** Once the hosts and venues are gathered, the standard gRPC health service answers
+ * `SERVING`, for the server as a whole and for each service by name. Run with the single argument
+ * `health`, this program asks a gateway with the same settings whether it is serving, and exits
+ * with status 0 if it is and 1 if not. This is what a container's health check runs.
  *
- * **Output.** At start it prints each provider's environment, and its components where its exchange
- * is split into them, the hosts and the venues found, by plugin, and the address it serves on, to
- * standard output; what goes wrong goes to standard error. No credential is ever printed. On
- * `SIGTERM` or `SIGINT` it stops taking calls, gives those under way ten seconds, closes its
- * plugins and exits.
+ * **Output.** At start it prints to standard output each provider's environment (and its
+ * components, where its exchange is split into them), the hosts and venues each plugin found, and
+ * the address it serves on. Problems are reported on standard error. No credential is ever printed.
+ * On `SIGTERM` or `SIGINT` it stops taking calls, gives calls under way ten seconds to finish,
+ * closes its plugins and exits.
  */
 fun main(args: Array<String>) {
   val settings =
@@ -264,7 +268,8 @@ fun main(args: Array<String>) {
       }
   if (args.contentEquals(arrayOf("health"))) exitProcess(if (isServing(settings)) 0 else 1)
   if (args.isNotEmpty()) {
-    System.err.println("The gateway takes no argument but health, and is set by its environment")
+    System.err.println(
+        "The gateway takes no argument other than health. Set it up with environment variables")
     exitProcess(2)
   }
   val running =

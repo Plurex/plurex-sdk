@@ -6,8 +6,8 @@ import io.grpc.protobuf.StatusProto
 import io.plurex.sdk.execution.hosts.v1.ErrorDetail
 
 /**
- * The codes an [ErrorDetail] carries, as the contract lists them in `errors.proto`. A code that is
- * not here was added after this client was built: handle it by the gRPC status it came with.
+ * The codes an [ErrorDetail] carries, as listed in the contract's `errors.proto`. A code not listed
+ * here was added after this client was built: handle it by the gRPC status it came with.
  */
 object ErrorCodes {
   const val INVALID_REQUEST = "INVALID_REQUEST"
@@ -33,7 +33,7 @@ object ErrorCodes {
   const val UNEXPECTED_ERROR = "UNEXPECTED_ERROR"
 }
 
-/** The error a refusal carries; null when the status has none, as one raised by the network. */
+/** The error a refusal carries; null when the status carries none, as with a network error. */
 val StatusException.errorDetail: ErrorDetail?
   get() =
       StatusProto.fromThrowable(this)

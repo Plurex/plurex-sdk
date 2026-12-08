@@ -11,14 +11,14 @@ import "plurex/execution/hosts/v1/rules.proto";
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.venues.v1";
 
-// What a venue reports of its markets. Every value here is read and streamed in the same shape.
+// The data a venue reports about its markets. Each value has the same shape whether you read it or stream it.
 //
-// Each value has two times. observed_at is the venue's own time for it, absent where the venue gives none.
-// received_at is when the gateway had it.
+// Each value has two times. observed_at is the venue's own time for it, and is absent where the venue gives none.
+// received_at is when the gateway received it.
 //
 // A value the venue does not report is absent. Absent never means zero, and nothing is made up for it.
 
-// What a price is a price of. A venue reports each kind or does not; one kind is never made from another.
+// The kind of a price. A venue either reports each kind or does not; one kind is never derived from another.
 enum PriceKind {
   PRICE_KIND_UNSPECIFIED = 0;
   // The price of the last trade.
@@ -45,7 +45,7 @@ enum CandleInterval {
   CANDLE_INTERVAL_DAY_1 = 11;
 }
 
-// What an open interest is counted in.
+// The unit an open interest is counted in.
 enum OpenInterestUnit {
   OPEN_INTEREST_UNIT_UNSPECIFIED = 0;
   // Native contracts; see ContractDetails.
@@ -54,7 +54,7 @@ enum OpenInterestUnit {
   OPEN_INTEREST_UNIT_QUOTE_ASSET = 3;
 }
 
-// A field of MarketStatistics, where a market says which of them its venue gives.
+// A field of MarketStatistics. A market uses these values to say which fields its venue gives.
 enum StatisticsField {
   STATISTICS_FIELD_UNSPECIFIED = 0;
   STATISTICS_FIELD_OPEN = 1;
@@ -65,7 +65,7 @@ enum StatisticsField {
   STATISTICS_FIELD_VOLUME_QUOTE = 6;
 }
 
-// The stretch of time a venue's statistics cover. Two venues' "24 hours" are not the same by assumption.
+// The period of time a venue's statistics cover. Do not assume that two venues mean the same by "24 hours".
 message StatisticsWindow {
   oneof window {
     option (buf.validate.oneof).required = true;
@@ -74,14 +74,14 @@ message StatisticsWindow {
     CalendarDay calendar_day = 2;
   }
 
-  // The time up to now, of this length.
+  // A period of this length, ending now.
   message Rolling {
     google.protobuf.Duration length = 1 [(buf.validate.field).required = true];
   }
 
   // The calendar day so far.
   message CalendarDay {
-    // The IANA time zone the day is a day of, such as "UTC" or "Asia/Singapore".
+    // The IANA time zone the day is counted in, such as "UTC" or "Asia/Singapore".
     string time_zone = 1 [(buf.validate.field).required = true];
   }
 }
@@ -92,7 +92,7 @@ message OrderBookLevel {
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
   ];
-  // Zero only in an update, where it says the level is gone.
+  // Zero only in a stream's update, where it means the level has been removed.
   string size = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
@@ -101,11 +101,11 @@ message OrderBookLevel {
 
 // Levels of a market's book, by price.
 //
-// Read, and in a stream's reset, it is the whole book to the market's declared depth: bids from the highest
+// From a read, and in a stream's reset, it is the whole book to the depth the market declares: bids from the highest
 // price down, asks from the lowest up.
 //
-// In a stream's update it is only the levels that changed, each with its new total size. A size of zero
-// removes the level. A level it does not name is as it was.
+// In a stream's update it is only the levels that changed, each with its new total size. A size of zero removes the
+// level. A level it does not include is unchanged.
 message OrderBookL2 {
   repeated OrderBookLevel bids = 1;
   repeated OrderBookLevel asks = 2;
@@ -114,8 +114,8 @@ message OrderBookL2 {
   google.protobuf.Timestamp received_at = 4 [(buf.validate.field).required = true];
 }
 
-// The top of a market's book: the best bid and the best ask, each with the total size at its price. It is
-// whole in every message.
+// The top of a market's book: the best bid and the best ask, each with the total size at its price. Every message gives
+// all of it, not only what changed.
 message OrderBookL1 {
   // Absent when there is no bid.
   optional OrderBookLevel bid = 1;
@@ -128,7 +128,7 @@ message OrderBookL1 {
 
 // One trade on a venue.
 message Trade {
-  // The venue's own ID for the trade; absent where the venue gives none. The market says whether it does.
+  // The venue's own ID for the trade; absent where the venue gives none. Each market says whether its venue gives one.
   optional string id = 1 [(buf.validate.field).string.min_len = 1];
   string price = 2 [
     (buf.validate.field).required = true,
@@ -139,12 +139,12 @@ message Trade {
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
   ];
-  // The side of the order that took; absent where the venue does not say. The market says whether it does.
+  // The taker's side; absent where the venue does not say. Each market says whether its venue does.
   optional plurex.execution.hosts.v1.OrderSide taker_side = 4 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
-  // When the trade happened, by the venue.
+  // When the trade happened, by the venue's clock.
   google.protobuf.Timestamp observed_at = 5 [(buf.validate.field).required = true];
   google.protobuf.Timestamp received_at = 6 [(buf.validate.field).required = true];
 }
@@ -160,15 +160,15 @@ message Price {
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
   ];
-  // In quote per base; absent when the venue reports none now.
+  // In quote per base; absent when the venue does not currently report one.
   optional string price = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
   // Absent where the venue gives no time.
   optional google.protobuf.Timestamp observed_at = 3;
   google.protobuf.Timestamp received_at = 4 [(buf.validate.field).required = true];
 }
 
-// What a venue reports of a market over its window. A field is absent when the venue does not give it; the
-// market says which it gives.
+// The statistics a venue reports for a market over its window. A field is absent when the venue does not give it; the
+// market says which fields its venue gives.
 message MarketStatistics {
   StatisticsWindow window = 1 [(buf.validate.field).required = true];
   // The price at the start of the window.
@@ -186,13 +186,13 @@ message MarketStatistics {
   google.protobuf.Timestamp received_at = 9 [(buf.validate.field).required = true];
 }
 
-// The funding rate a venue indicates for a perpetual's next funding. It is a forecast and changes until that
-// funding falls; what was paid is in ListFundingPeriods.
+// The funding rate a venue indicates for a perpetual's next funding. It is a forecast and changes until that funding
+// happens; the rates actually paid are in ListFundingPeriods.
 message IndicativeFunding {
-  // A fraction of position value for one funding, as 0.0001 is one basis point. Positive: longs pay shorts.
-  // Absent when the venue indicates none now.
+  // A fraction of position value for one funding: 0.0001 is one basis point. When positive, longs pay shorts. Absent
+  // when the venue currently indicates none.
   optional string rate = 1 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
-  // When the next funding falls; absent when the venue does not say.
+  // When the next funding happens; absent when the venue does not say.
   optional google.protobuf.Timestamp next_funding_time = 2;
   // Absent where the venue gives no time.
   optional google.protobuf.Timestamp observed_at = 3;
@@ -201,7 +201,7 @@ message IndicativeFunding {
 
 // The open interest of a market.
 message OpenInterest {
-  // Absent when the venue reports none now.
+  // Absent when the venue does not currently report one.
   optional string amount = 1 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
   OpenInterestUnit unit = 2 [
     (buf.validate.field).required = true,
@@ -212,8 +212,7 @@ message OpenInterest {
   google.protobuf.Timestamp received_at = 4 [(buf.validate.field).required = true];
 }
 
-// The open, high, low and close of a market's price over one interval, from start_at up to and not including
-// end_at.
+// The open, high, low and close of a market's price over one interval, from start_at up to but not including end_at.
 message Candle {
   google.protobuf.Timestamp start_at = 1 [(buf.validate.field).required = true];
   google.protobuf.Timestamp end_at = 2 [(buf.validate.field).required = true];
@@ -241,19 +240,19 @@ message Candle {
 
 // Candles of one market, of one price kind and one interval, oldest first.
 //
-// In a stream's reset it is the recent candles, ending with the one now forming.
+// In a stream's reset it is the recent candles, ending with the one still forming.
 //
-// In a stream's update, a candle with the start_at of the last one held replaces it, and a candle with a
-// later start_at follows it, which completes the one before.
+// In a stream's update, a candle with the same start_at as your last candle replaces it. A candle with a later start_at
+// comes after it, and means the one before is complete.
 message Candles {
   repeated Candle candles = 1;
 }
 
 // The funding rate a venue finalized for a perpetual at one funding time. It never changes.
 message FundingPeriod {
-  // When the funding fell: the end of the period.
+  // When the funding happened: the end of the period.
   google.protobuf.Timestamp funding_time = 1 [(buf.validate.field).required = true];
-  // A fraction of position value for this funding, as 0.0001 is one basis point. Positive: longs paid shorts.
+  // A fraction of position value for this funding: 0.0001 is one basis point. When positive, longs paid shorts.
   string rate = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true

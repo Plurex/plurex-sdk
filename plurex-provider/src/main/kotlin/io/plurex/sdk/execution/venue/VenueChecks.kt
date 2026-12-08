@@ -137,7 +137,7 @@ suspend fun Venue.requireStream(
 ): List<VenueMarket> {
   if (!call.onVenue(capabilities)) notSupported("The venue $id does not support ${call.described}")
   if (instruments.isEmpty())
-      invalid(listOf(ExecutionError.Issue("instruments", "A stream names at least one market")))
+      invalid(listOf(ExecutionError.Issue("instruments", "A stream must name at least one market")))
   val invalid = mutableListOf<ExecutionError.Issue>()
   val unsupported = mutableListOf<ExecutionError.Issue>()
   val markets = mutableListOf<VenueMarket>()
@@ -164,13 +164,14 @@ suspend fun Venue.requireStream(
       invalid +=
           ExecutionError.Issue(
               "instruments",
-              "One stream takes markets of one stream group, and these are of ${groups.joinToString()}")
+              "A stream takes markets of only one stream group, but these are of " +
+                  groups.joinToString())
   val most = streamGroups.firstOrNull { it.id == groups.singleOrNull() }?.maxMarketsPerStream
   if (most != null && instruments.size > most)
       invalid +=
           ExecutionError.Issue(
               "instruments",
-              "One stream of ${groups.single()} on $id takes at most $most markets, and " +
+              "A stream of ${groups.single()} on $id takes at most $most markets, but " +
                   "${instruments.size} were named")
   if (invalid.isNotEmpty()) invalid(invalid + unsupported)
   if (unsupported.isNotEmpty())

@@ -16,42 +16,42 @@ option java_package = "io.plurex.sdk.execution.hosts.v1";
 
 // Reading and trading one account on its host.
 //
-// Every call is made with a Credential, which names its provider and holds the key to the account, and with
-// nothing else: no request here has a host ID or an account ID. The call goes to the host that takes that
-// provider's credentials, and a provider has at most one. The credential travels in the call's metadata,
-// serialized, under the key `plurex-credential-bin`, and never in a message. A paper account and a live
-// account are called in the same way, so a program moves from one to the other by changing its credential.
+// Every call is made with a Credential alone, which names its provider and holds the key to the account: no request
+// here has a host ID or an account ID. The call goes to the host that takes that provider's credentials; a provider has
+// at most one host. The credential goes in the call's metadata, serialized, under the key `plurex-credential-bin`, and
+// never in a message. Calls to a paper account and to a live account are the same, so you move a program from one to
+// the other by changing its credential.
 //
-// A command may change state; every other call never does and is safe to repeat. No request carries a field
-// for repeating a command safely.
+// A command may change state; every other call never does, and is safe to repeat. No request has a field, such as an
+// idempotency key, that makes repeating a command safe.
 //
-// A listing is paged: follow next_cursor until it is absent. An empty page with a cursor is not the end, and
-// the pages are live reads, not one snapshot.
+// A listing is paged: follow next_cursor until it is absent. An empty page with a cursor is not the end. Each page is
+// read live when you ask for it, so the pages together are not one snapshot.
 //
 // A stream that stops ends with a gRPC status that carries an ErrorDetail: read the current state and open
 // the stream again.
 service AccountService {
   // Reads one order.
   rpc GetOrder(GetOrderRequest) returns (GetOrderResponse);
-  // Reads the orders named, which a host may answer in one call. An identifier the host does not know is left
-  // out, so an answer shorter than the request is not an error.
+  // Reads the orders you name; a host may answer them all in one call. An identifier the host does not know is left out
+  // of the answer, so an answer shorter than the request is not an error.
   rpc GetOrders(GetOrdersRequest) returns (GetOrdersResponse);
   // Lists the account's open orders.
   rpc ListOpenOrders(ListOpenOrdersRequest) returns (ListOpenOrdersResponse);
-  // Lists the account's closed orders: filled, cancelled and rejected. Where a variant is bounded by a time,
-  // the time is whichever the host keeps for an order and the boundary is approximate: orders near it can be
+  // Lists the account's closed orders: filled, cancelled and rejected. Where the request is bounded by a time, the time
+  // compared is whichever one the host keeps for an order, and the boundary is approximate: orders near it can be
   // missing or repeated, so remove duplicates by order ID.
   rpc ListClosedOrders(ListClosedOrdersRequest) returns (ListClosedOrdersResponse);
   // Lists the account's executions.
   rpc ListFills(ListFillsRequest) returns (ListFillsResponse);
-  // Lists the postings to the account's balances.
+  // Lists the postings to the account's balances: each entry that changed a balance.
   rpc ListTransactions(ListTransactionsRequest) returns (ListTransactionsResponse);
   // Lists the account's balances.
   rpc ListWallets(ListWalletsRequest) returns (ListWalletsResponse);
   // Lists the account's open positions.
   rpc ListOpenPositions(ListOpenPositionsRequest) returns (ListOpenPositionsResponse);
-  // Lists the totals of each of the account's margin groups. Refused with NOT_SUPPORTED where the account's
-  // margin mode is one the host does not support.
+  // Lists the totals for each of the account's margin groups. Refused with NOT_SUPPORTED when the host does not support
+  // the account's margin mode.
   rpc ListMarginStates(ListMarginStatesRequest) returns (ListMarginStatesResponse);
   // Reads the account's state in one market.
   rpc GetMarketState(GetMarketStateRequest) returns (GetMarketStateResponse);
@@ -60,28 +60,28 @@ service AccountService {
   // Reads the account's position mode in one market.
   rpc GetMarketPositionMode(GetMarketPositionModeRequest) returns (GetMarketPositionModeResponse);
 
-  // Submits an order, and answers once the host has accepted or refused it. A refusal is an error. An
-  // acceptance is the order as accepted, which is PENDING until the host has reported it working.
+  // Submits an order and answers once the host has accepted or refused it. A refusal comes back as an error. An
+  // acceptance returns the accepted order, which is PENDING until the host reports it working.
   rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
-  // Cancels one order. An answer means the host accepted the cancel; the order may still fill, and its final
-  // state comes from the order stream or GetOrder.
+  // Cancels one order. A successful answer means the host accepted the cancel. The order may still fill; get its final
+  // state from the order stream or GetOrder.
   rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
-  // Cancels the orders named, with an outcome for each. Some may fail while others succeed, so a failed
-  // cancel is in the response and is not an error of the call.
+  // Cancels the orders you name and gives an outcome for each. Some may fail while others succeed, so a failed cancel
+  // is reported in the response, not as an error of the call.
   rpc CancelOrders(CancelOrdersRequest) returns (CancelOrdersResponse);
-  // Cancels every open order in scope. An answer means the host accepted a cancel for every order that was
-  // open in scope; one may still fill, and one placed meanwhile is not covered. Refused with CANCEL_ALL_FAILED
-  // when a cancel failed: reconcile with ListOpenOrders.
+  // Cancels every open order in scope: the whole account or one market. A successful answer means the host accepted a
+  // cancel for every order open in that scope. One may still fill, and an order placed meanwhile is not included.
+  // Refused with CANCEL_ALL_FAILED if any cancel failed: reconcile with ListOpenOrders.
   rpc CancelAllOrders(CancelAllOrdersRequest) returns (CancelAllOrdersResponse);
   // Sets the account's leverage in one market.
   rpc SetMarketLeverage(SetMarketLeverageRequest) returns (SetMarketLeverageResponse);
   // Sets the account's position mode in one market.
   rpc SetMarketPositionMode(SetMarketPositionModeRequest) returns (SetMarketPositionModeResponse);
 
-  // Follows the account's orders: a reset with the open orders, then an update for each change.
+  // Follows the account's orders: first a reset that holds all open orders, then an update for each change.
   rpc SubscribeToOrders(SubscribeToOrdersRequest) returns (stream SubscribeToOrdersResponse);
-  // Follows the postings to the account's balances: opened, then each posting. There is no reset: read what
-  // came before with ListTransactions.
+  // Follows the account's transactions, the postings to its balances: first an Opened message, then each new one. There
+  // is no reset: read earlier ones with ListTransactions.
   rpc SubscribeToTransactions(SubscribeToTransactionsRequest) returns (stream SubscribeToTransactionsResponse);
 }
 
@@ -94,17 +94,17 @@ message GetOrderRequest {
     ByClientOrderIdForInstrument by_client_order_id_for_instrument = 3;
   }
 
-  // The order with the host's ID.
+  // The order with the ID the host gave it.
   message ById {
     string order_id = 1 [(buf.validate.field).required = true];
   }
 
-  // The order with the caller's ID.
+  // The order with the client order ID you gave it.
   message ByClientOrderId {
     string client_order_id = 1 [(buf.validate.field).required = true];
   }
 
-  // The order with the caller's ID in one market.
+  // The order with the client order ID you gave it, in one market.
   message ByClientOrderIdForInstrument {
     Instrument instrument = 1 [(buf.validate.field).required = true];
     string client_order_id = 2 [(buf.validate.field).required = true];
@@ -124,7 +124,7 @@ message GetOrdersRequest {
     ByClientOrderIdsForInstrument by_client_order_ids_for_instrument = 3;
   }
 
-  // The orders with the host's IDs.
+  // The orders with the IDs the host gave them.
   message ByIds {
     repeated string order_ids = 1 [
       (buf.validate.field).repeated.min_items = 1,
@@ -132,7 +132,7 @@ message GetOrdersRequest {
     ];
   }
 
-  // The orders with the caller's IDs.
+  // The orders with the client order IDs you gave them.
   message ByClientOrderIds {
     repeated string client_order_ids = 1 [
       (buf.validate.field).repeated.min_items = 1,
@@ -140,7 +140,7 @@ message GetOrdersRequest {
     ];
   }
 
-  // The orders with the caller's IDs in one market.
+  // The orders with the client order IDs you gave them, in one market.
   message ByClientOrderIdsForInstrument {
     Instrument instrument = 1 [(buf.validate.field).required = true];
     repeated string client_order_ids = 2 [
@@ -162,7 +162,7 @@ message ListOpenOrdersRequest {
     ByInstrument by_instrument = 2;
   }
 
-  // next_cursor of the previous page, valid only with the same request; absent for the first page.
+  // next_cursor of the previous page, valid only if the rest of the request is unchanged; absent for the first page.
   optional string cursor = 3 [(buf.validate.field).string.min_len = 1];
 
   // Every open order of the account.
@@ -192,7 +192,7 @@ message ListClosedOrdersRequest {
     ByInstrumentAfter by_instrument_after = 6;
   }
 
-  // next_cursor of the previous page, valid only with the same request; absent for the first page.
+  // next_cursor of the previous page, valid only if the rest of the request is unchanged; absent for the first page.
   optional string cursor = 7 [(buf.validate.field).string.min_len = 1];
 
   // Every closed order of the account.
@@ -241,7 +241,7 @@ message ListFillsRequest {
     ByInstrument by_instrument = 3;
   }
 
-  // next_cursor of the previous page, valid only with the same request; absent for the first page.
+  // next_cursor of the previous page, valid only if the rest of the request is unchanged; absent for the first page.
   optional string cursor = 4 [(buf.validate.field).string.min_len = 1];
 
   // The executions of one order.
@@ -352,17 +352,17 @@ message CancelOrderRequest {
     ByClientOrderIdForInstrument by_client_order_id_for_instrument = 3;
   }
 
-  // The order with the host's ID.
+  // The order with the ID the host gave it.
   message ById {
     string order_id = 1 [(buf.validate.field).required = true];
   }
 
-  // The order with the caller's ID.
+  // The order with the client order ID you gave it.
   message ByClientOrderId {
     string client_order_id = 1 [(buf.validate.field).required = true];
   }
 
-  // The order with the caller's ID in one market.
+  // The order with the client order ID you gave it, in one market.
   message ByClientOrderIdForInstrument {
     Instrument instrument = 1 [(buf.validate.field).required = true];
     string client_order_id = 2 [(buf.validate.field).required = true];
@@ -380,7 +380,7 @@ message CancelOrdersRequest {
     ByClientOrderIdsForInstrument by_client_order_ids_for_instrument = 3;
   }
 
-  // The orders with the host's IDs.
+  // The orders with the IDs the host gave them.
   message ByIds {
     repeated string order_ids = 1 [
       (buf.validate.field).repeated.min_items = 1,
@@ -388,7 +388,7 @@ message CancelOrdersRequest {
     ];
   }
 
-  // The orders with the caller's IDs.
+  // The orders with the client order IDs you gave them.
   message ByClientOrderIds {
     repeated string client_order_ids = 1 [
       (buf.validate.field).repeated.min_items = 1,
@@ -396,7 +396,7 @@ message CancelOrdersRequest {
     ];
   }
 
-  // The orders with the caller's IDs in one market.
+  // The orders with the client order IDs you gave them, in one market.
   message ByClientOrderIdsForInstrument {
     Instrument instrument = 1 [(buf.validate.field).required = true];
     repeated string client_order_ids = 2 [
@@ -430,13 +430,13 @@ message CancelAllOrdersRequest {
 
 message CancelAllOrdersResponse {}
 
-// Sets the multiple the account's leverage is at in one market. It never turns leverage off or on: there is
-// no value that means off, and where a host has an off it is set at the host. While the account's setting
-// reads Disabled the set is refused with REJECTED, and leverage is turned on at the host.
+// Sets the account's leverage multiple in one market. It never turns leverage on or off: no value means off, and where
+// a host lets leverage be turned off, that is done at the host. While the account's setting reads Disabled, this call
+// is refused with REJECTED; turn leverage on at the host.
 message SetMarketLeverageRequest {
   Instrument instrument = 1 [(buf.validate.field).required = true];
-  // A multiple above zero, within the market's MarketLeverageSpec: zero or less is refused with
-  // VALIDATION_FAILED, as is a value outside the spec's min and max or off its step.
+  // A multiple above zero, within the market's MarketLeverageSpec. A value of zero or less, outside the spec's min and
+  // max, or not on its step is refused with VALIDATION_FAILED.
   string leverage = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true,
@@ -484,6 +484,6 @@ message SubscribeToTransactionsResponse {
     Transaction transaction = 2;
   }
 
-  // The host's own feed is open: every posting from here on is sent.
+  // The host's feed is open: you are sent every posting from this message on.
   message Opened {}
 }

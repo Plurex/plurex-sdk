@@ -9,11 +9,11 @@ import "plurex/execution/hosts/v1/common.proto";
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.hosts.v1";
 
-// The kind of a posting to an account balance. A type never mixes profit with principal, so that summing an
-// account's transactions by type answers a real question.
+// The kind of a posting to an account balance. No type mixes profit with principal, so summing an account's
+// transactions by type gives a meaningful total.
 enum TransactionType {
   TRANSACTION_TYPE_UNSPECIFIED = 0;
-  // A fee charged on a fill, or a maker rebate paid on it, which has a positive amount.
+  // A fee charged on a fill, or a maker rebate paid on a fill. A rebate has a positive amount.
   TRANSACTION_TYPE_TRADING_FEE = 1;
   // A perpetual funding payment.
   TRANSACTION_TYPE_FUNDING_PAYMENT = 2;
@@ -23,10 +23,9 @@ enum TransactionType {
   TRANSACTION_TYPE_FINANCING = 4;
   // A fee charged on liquidation.
   TRANSACTION_TYPE_LIQUIDATION_FEE = 5;
-  // Profit or loss realized on a contract, whether at a reducing fill, a periodic settlement or expiry.
+  // Profit or loss realized on a contract: at a fill that reduces the position, at a periodic settlement, or at expiry.
   TRANSACTION_TYPE_SETTLEMENT = 6;
-  // One asset leg of a spot fill, the base or quote amount exchanged; a fill's legs share its fill ID and
-  // group ID.
+  // One leg of a spot fill: the base or the quote amount exchanged. The legs of a fill share its fill ID and group ID.
   TRANSACTION_TYPE_TRADE = 7;
   // A rebate paid separately from fills.
   TRANSACTION_TYPE_REBATE = 8;
@@ -57,8 +56,8 @@ message Transaction {
   optional string order_id = 6 [(buf.validate.field).string.min_len = 1];
   // Absent when the host does not report it.
   optional string fill_id = 7 [(buf.validate.field).string.min_len = 1];
-  // The host's ID for the position the posting belongs to; in hedging mode each side of a market has its
-  // own. Absent when the host does not report it.
+  // The host's ID for the position the posting belongs to. In hedging mode, each side of a market has its own ID.
+  // Absent when the host does not report it.
   optional string position_id = 8 [(buf.validate.field).string.min_len = 1];
   // Groups the postings from one host record, such as a fill's settlement and fee; absent when the host does
   // not report it.

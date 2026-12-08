@@ -10,7 +10,7 @@ import "plurex/execution/hosts/v1/rules.proto";
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.hosts.v1";
 
-// One side of a market position. A side that is empty is not reported.
+// One side (long or short) of the account's position in a market. An empty side is not reported.
 message Position {
   // More than zero, in native contracts (see ContractDetails); the side gives the direction.
   string size = 1 [
@@ -24,16 +24,16 @@ message Position {
   // The profit or loss if the position closed at mark_price, in the settlement asset; absent when the host
   // does not report it.
   optional AssetValue unrealized_pnl = 4;
-  // The estimated mark price at which the position is liquidated; absent when the host does not report it or
-  // no price would liquidate it.
+  // The estimated mark price at which the position would be liquidated; absent when the host does not report it or no
+  // price would liquidate it.
   optional string liquidation_price = 5 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
-  // The host's ID for this side's position, the one a transaction's position_id names; absent when the host
-  // does not report it.
+  // The host's ID for this side's position, the same ID a transaction gives in position_id; absent when the host does
+  // not report it.
   optional string id = 6 [(buf.validate.field).string.min_len = 1];
 }
 
-// The account's position in one market, as a long side and a short side. A side is absent when it is empty.
-// Netting reports at most one side, hedging can report both.
+// The account's position in one market, as a long side and a short side. A side is absent when it is empty. In netting
+// mode at most one side is reported; in hedging mode both can be.
 message MarketPosition {
   Instrument instrument = 1 [(buf.validate.field).required = true];
   optional Position long_side = 2;
@@ -53,16 +53,16 @@ message AssetBalance {
   ];
 }
 
-// One margin group's totals, valued in value_asset. A margin group is a set of positions and debts and the
-// collateral they are measured against together. An account can have any number of them, groups can overlap,
-// and their totals do not add up.
+// One margin group's totals, valued in value_asset. A margin group is a set of positions and debts, with the collateral
+// their margin is measured against. An account can have any number of groups, groups can overlap, and their totals
+// cannot be added together.
 message MarginState {
-  // Identifies this group within the account while it exists; opaque.
+  // Identifies this group within the account for as long as the group exists. Treat it as opaque.
   string margin_group_id = 1 [(buf.validate.field).required = true];
-  // The asset every amount here is valued in; it need not be held.
+  // The asset every amount here is valued in. The account need not hold it.
   string value_asset = 2 [(buf.validate.field).required = true];
-  // The value the host tests this group's margin against: collateral at the host's valuation plus unrealized
-  // profit and loss.
+  // The value the host checks this group's margin against: the collateral as the host values it, plus unrealized profit
+  // and loss.
   string collateral_value = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
@@ -75,13 +75,13 @@ message MarginState {
   // The equity below which the host may start closing the group's positions; absent when the host does not
   // report it.
   optional string maintenance_margin = 5 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
-  // The maintenance requirement as a fraction of equity, 1 or more when the host may start closing positions;
-  // absent when the host does not report it.
+  // The maintenance requirement as a fraction of equity; at 1 or more, the host may start closing positions. Absent
+  // when the host does not report it.
   optional string maintenance_margin_usage = 6 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
 }
 
 // The collateral a new order in a market draws on, valued in value_asset. Other markets can draw on the same
-// collateral, so totals do not add up across markets.
+// collateral, so totals cannot be added across markets.
 message MarketCollateral {
   string value_asset = 1 [(buf.validate.field).required = true];
   string total = 2 [
@@ -94,7 +94,7 @@ message MarketCollateral {
   ];
 }
 
-// The account's state in one market, shaped by the kind of market.
+// The account's state in one market. Its form depends on the kind of market.
 message MarketState {
   Instrument instrument = 1 [(buf.validate.field).required = true];
 
@@ -129,7 +129,7 @@ message MarketState {
   }
 }
 
-// The account's balance of one asset in one host wallet.
+// The account's balance of one asset in one of the host's wallets.
 message Wallet {
   // The host's wallet identifier; absent when the host has one unnamed wallet per asset.
   optional string id = 1 [(buf.validate.field).string.min_len = 1];

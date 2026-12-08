@@ -158,7 +158,7 @@ private class Faults {
         if (order.side == OrderSide.BUY) support.buyConditions else support.sellConditions
     val condition = trigger.condition
     if (condition == null)
-        add("$at.trigger.condition", "A trigger on an order to submit states its condition")
+        add("$at.trigger.condition", "A trigger on an order you submit must state its condition")
     else if (condition !in conditions)
         add(
             "$at.trigger.condition",
@@ -169,7 +169,7 @@ private class Faults {
           if (reference != null)
               add(
                   "$at.trigger.reference",
-                  "The host chooses the trigger's reference price in this market: leave it absent")
+                  "In this market the host chooses the trigger's reference price, so do not set it")
       is TriggerReferencePricePolicy.UserSelectable ->
           if (reference == null)
               add(

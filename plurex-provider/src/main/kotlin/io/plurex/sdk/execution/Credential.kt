@@ -17,9 +17,9 @@ sealed class Credential(val providerId: String, val key: String, val secret: Str
   abstract val type: CredentialType
 
   init {
-    require(providerId.isNotBlank()) { "A credential names its provider" }
-    require(key.isNotBlank()) { "An API key has a key" }
-    require(secret.isNotBlank()) { "An API key has a secret" }
+    require(providerId.isNotBlank()) { "A credential must name its provider" }
+    require(key.isNotBlank()) { "An API key must have a key" }
+    require(secret.isNotBlank()) { "An API key must have a secret" }
   }
 
   /** Everything that makes two credentials the same one, secret included. */
@@ -42,7 +42,7 @@ sealed class Credential(val providerId: String, val key: String, val secret: Str
 
     init {
       require(passphrase == null || passphrase.isNotBlank()) {
-        "A passphrase is absent or not blank"
+        "A passphrase, if given, must not be blank"
       }
     }
 
@@ -56,7 +56,7 @@ sealed class Credential(val providerId: String, val key: String, val secret: Str
       get() = CredentialType.PAPER_API_KEY
 
     init {
-      require(key.startsWith(PREFIX)) { "A paper API key starts $PREFIX" }
+      require(key.startsWith(PREFIX)) { "A paper API key must start with $PREFIX" }
     }
 
     companion object {

@@ -5,12 +5,12 @@ import io.plurex.sdk.execution.hosts.v1.CredentialKt
 import io.plurex.sdk.execution.hosts.v1.credential
 
 /**
- * A key and its secret, and the provider they are held with: an exchange, or a paper host. An
- * account is called with it, on the host that names that provider as the one whose credentials it
- * takes, and so is a venue that names it. The caller keeps it. It never prints its secret.
+ * A key and its secret, and the provider they belong to: an exchange, or a paper host. You call an
+ * account with it, on the host that takes that provider's credentials; a venue that names that
+ * provider is called with it too. You keep it. Printing it never shows its secret.
  *
- * An exchange's key and a paper account's key are kinds of their own, so that one is never taken
- * for the other: [ApiKeyCredential] and [PaperApiKeyCredential].
+ * An exchange's key and a paper account's key have separate types, [ApiKeyCredential] and
+ * [PaperApiKeyCredential], so that one is never mistaken for the other.
  */
 sealed class AccountCredential(
     val providerId: String,
@@ -18,9 +18,9 @@ sealed class AccountCredential(
     protected val secret: String
 ) {
   init {
-    require(providerId.isNotBlank()) { "A credential names its provider" }
-    require(key.isNotBlank()) { "An API key has a key" }
-    require(secret.isNotBlank()) { "An API key has a secret" }
+    require(providerId.isNotBlank()) { "A credential must name its provider" }
+    require(key.isNotBlank()) { "An API key must have a key" }
+    require(secret.isNotBlank()) { "An API key must have a secret" }
   }
 
   /** The credential as the contract carries it, secret and all. */
@@ -38,7 +38,7 @@ sealed class AccountCredential(
 
 /**
  * An exchange's API key, as made at the exchange, for a host that trades real money. [passphrase]
- * is for the exchanges that give a key one beside its secret.
+ * is for exchanges that give a key a passphrase as well as a secret.
  */
 class ApiKeyCredential(
     providerId: String,
@@ -47,7 +47,9 @@ class ApiKeyCredential(
     private val passphrase: String? = null,
 ) : AccountCredential(providerId, key, secret) {
   init {
-    require(passphrase == null || passphrase.isNotBlank()) { "A passphrase is absent or not blank" }
+    require(passphrase == null || passphrase.isNotBlank()) {
+      "A passphrase, if given, must not be blank"
+    }
   }
 
   override fun toProto(): Credential {
@@ -66,11 +68,13 @@ class ApiKeyCredential(
   override fun parts(): List<Any?> = super.parts() + passphrase
 }
 
-/** A paper account's API key, as Plurex issued it, for a paper host. Its key starts `plxp_`. */
+/**
+ * A paper account's API key, as issued by Plurex, for a paper host. Its key starts with `plxp_`.
+ */
 class PaperApiKeyCredential(providerId: String, key: String, secret: String) :
     AccountCredential(providerId, key, secret) {
   init {
-    require(key.startsWith(PREFIX)) { "A paper API key starts $PREFIX" }
+    require(key.startsWith(PREFIX)) { "A paper API key must start with $PREFIX" }
   }
 
   override fun toProto(): Credential {

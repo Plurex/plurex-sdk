@@ -177,8 +177,8 @@ class GatewayHosts private constructor(private val byId: Map<String, OfferedHost
             val faults = rules.broken(host.contract)
             if (faults.isNotEmpty())
                 throw GatewayStartException(
-                    "The plugin ${plugin.name} describes its host ${host.described.id} as the " +
-                        "contract cannot carry it: " +
+                    "The plugin ${plugin.name} describes its host ${host.described.id} in a " +
+                        "way the contract cannot carry: " +
                         faults.joinToString("; ") { "${it.path}: ${it.message}" })
             val other = byId.put(host.described.id, host)
             if (other != null)

@@ -73,9 +73,9 @@ import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 import io.plurex.sdk.gateway.client.errorDetail
 import java.math.BigDecimal
 
-// What a program written against the gateway's API looks like today, with the client and the code
-// protoc generates and nothing over them. These are compiled with the tests and never run: they
-// are here to be read, for reviewing the API's design.
+// What a program written against the gateway's API looks like today, using only the client and the
+// code protoc generates, with nothing on top. These examples are compiled with the tests but never
+// run: they are here to be read, to review the API's design.
 
 // ---------------------------------------------------------------------------------------------
 // 1. Connecting, and the credential
@@ -113,7 +113,7 @@ suspend fun hosts(gateway: GatewayClient): List<Host> {
   return hosts
 }
 
-/** Branching on a capability, with no code for any one exchange. */
+/** Branching on a capability, with no code specific to any one exchange. */
 fun describe(host: Host): String {
   val can = host.capabilities
   val kind =
@@ -132,8 +132,8 @@ fun describe(host: Host): String {
 }
 
 /**
- * The key an account on [host] is called with: the one held with the provider the host names. A
- * venue that names the same provider takes the same key.
+ * The key to call an account on [host] with: the one belonging to the provider that the host names.
+ * A venue that names the same provider takes the same key.
  */
 fun keyOf(host: Host, keys: Map<String, AccountCredential>): AccountCredential? =
     keys[host.providerId]
@@ -170,7 +170,10 @@ suspend fun btcPerpOn(gateway: GatewayClient, host: String): Market =
             })
         .market
 
-/** A host takes orders on a market only while it says so; a state it does not know is not that. */
+/**
+ * A host takes orders on a market only while it says it does; a state the program does not know
+ * counts as not taking orders.
+ */
 fun takesOrders(market: Market): Boolean =
     when (market.status.statusCase) {
       MarketStatus.StatusCase.OPEN -> true
@@ -363,7 +366,7 @@ suspend fun cancelOne(account: AccountServiceCoroutineStub, id: String) {
   account.cancelOrder(cancelOrderRequest { byId = CancelOrderRequestKt.byId { orderId = id } })
 }
 
-/** Each identifier gets its own outcome, so one failing does not fail the call. */
+/** Each identifier gets its own outcome, so one that fails does not fail the whole call. */
 suspend fun cancelMany(account: AccountServiceCoroutineStub, ids: List<String>): List<String> =
     account
         .cancelOrders(
@@ -478,7 +481,7 @@ suspend fun settings(account: AccountServiceCoroutineStub): String {
 // 10. Streams
 // ---------------------------------------------------------------------------------------------
 
-/** The open orders first, then each change with the whole order after it. */
+/** First the open orders, then each change, with the whole order as it is after the change. */
 suspend fun followOrders(account: AccountServiceCoroutineStub) {
   val open = mutableMapOf<String, Order>()
   account.subscribeToOrders(subscribeToOrdersRequest {}).collect { line ->

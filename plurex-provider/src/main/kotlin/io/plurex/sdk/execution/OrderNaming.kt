@@ -82,7 +82,7 @@ fun orderAlreadyClosed(what: String, state: OrderState): ExecutionError =
 /** The refusal of a cursor the listing did not give out. */
 fun notACursor(cause: Throwable? = null): ExecutionHostException =
     ExecutionHostException(
-        ExecutionError(ErrorCodes.INVALID_REQUEST, "Not a cursor of this listing"), cause)
+        ExecutionError(ErrorCodes.INVALID_REQUEST, "This cursor is not from this listing"), cause)
 
 /**
  * The cancel of [identifier] as one result of several: accepted, or failed as the single cancel

@@ -1002,7 +1002,7 @@ private fun BybitV5NewOrder.triggered(trigger: Trigger): BybitV5NewOrder =
                 null ->
                     throw bybitError(
                         ErrorCodes.VALIDATION_FAILED,
-                        "A trigger on an order to submit states its condition")
+                        "A trigger on an order you submit must state its condition")
               },
           triggerBy =
               when (trigger.reference) {

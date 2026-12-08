@@ -10,7 +10,7 @@ import "plurex/execution/hosts/v1/rules.proto";
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.hosts.v1";
 
-// Rules for a price input: an order's price, or a trigger's.
+// Rules for a price you send: an order's price or a trigger price.
 message PriceConstraints {
   // A valid price is a whole multiple of this, in quote per base.
   string increment = 1 [
@@ -30,8 +30,8 @@ message SizeConstraints {
   optional string min = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
 }
 
-// Rules for the notional input, in quote. The size received is the notional divided by the fill price, and can
-// fall below the market's minimum size.
+// Rules for the notional you send, in quote. The size you get is the notional divided by the fill price, and can be
+// below the market's minimum size.
 message NotionalConstraints {
   // A valid notional is a whole multiple of this; absent when the host publishes none.
   optional string increment = 1 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
@@ -39,7 +39,8 @@ message NotionalConstraints {
   optional string min = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
 }
 
-// Rules for an order's value, in quote, computed from its price and size per ContractDetails. Never sent.
+// Rules for an order's value, in quote. The value is computed from the order's price and size, as ContractDetails
+// describes, and you never send it.
 message ValueConstraints {
   // The smallest accepted value, inclusive; absent when the host publishes none.
   optional string min = 1 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
@@ -91,7 +92,7 @@ message MarketOrderSizingSupport {
   ];
 }
 
-// Whether a trigger order chooses its reference price or the host fixes it.
+// Whether you choose a trigger order's reference price, or the host fixes it.
 message TriggerReferencePricePolicy {
   oneof policy {
     option (buf.validate.oneof).required = true;
@@ -100,7 +101,7 @@ message TriggerReferencePricePolicy {
     HostSelected host_selected = 2;
   }
 
-  // Each trigger order must set a reference from prices.
+  // Each trigger order must set a reference price, chosen from prices.
   message UserSelectable {
     repeated TriggerReferencePrice prices = 1 [
       (buf.validate.field).repeated.min_items = 1,
@@ -109,7 +110,7 @@ message TriggerReferencePricePolicy {
     ];
   }
 
-  // The host fixes the reference price triggers watch on this market; orders must not send a reference.
+  // The host fixes the reference price that triggers watch on this market. Orders must not set a reference price.
   message HostSelected {
     // The reference price the host uses; absent when the host does not disclose it.
     optional TriggerReferencePrice price = 1 [
@@ -141,8 +142,8 @@ message LimitOrderSpec {
   LimitOrderOptionSupport options = 4 [(buf.validate.field).required = true];
 }
 
-// The rules for market orders on a market: the sizing types per side, the constraints for each and the
-// supported options.
+// The rules for market orders on a market: the sizing types for each side, the constraints for each sizing type, and
+// the supported options.
 message MarketOrderSpec {
   option (buf.validate.message).cel = {
     id: "market_order.size_constraints"
@@ -236,7 +237,7 @@ message MarketLeverageSpec {
   ];
   // Whether GetMarketLeverage is supported on this market.
   bool supports_get = 4;
-  // What a SetMarketLeverage affects; absent means leverage cannot be set here.
+  // What a call to SetMarketLeverage affects; if absent, leverage cannot be set on this market.
   optional MarketSettingEffectScope set_effect_scope = 5 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
@@ -252,15 +253,14 @@ message MarketPositionModeSpec {
   ];
   // Whether GetMarketPositionMode is supported on this market.
   bool supports_get = 2;
-  // What a SetMarketPositionMode affects; absent means the mode cannot be set here.
+  // What a call to SetMarketPositionMode affects; if absent, the mode cannot be set on this market.
   optional MarketSettingEffectScope set_effect_scope = 3 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
 }
 
-// What a market accepts for each setting an account has in it. An absent setting is one the market does not
-// have.
+// What a market accepts for each setting an account has in it. If a setting is absent, the market does not have it.
 message MarketSettingSpecs {
   optional MarketLeverageSpec leverage = 1;
   optional MarketPositionModeSpec position_mode = 2;
@@ -284,20 +284,20 @@ message MarketLeverageSetting {
     ];
   }
 
-  // The market offers leverage, and it is off for this account at the host. It is the account's state there,
-  // and is not a multiple of 1. SetMarketLeverage cannot turn it on: while the setting is Disabled a set is
-  // refused with REJECTED, and leverage is turned on at the host.
+  // The market offers leverage, but it is off for this account at the host. This is the account's state at the host,
+  // not a multiple of 1. SetMarketLeverage cannot turn it on: while the setting is Disabled, a call to
+  // SetMarketLeverage is refused with REJECTED. You turn leverage on at the host.
   message Disabled {}
 
-  // The host cannot report it.
+  // The host cannot report the account's leverage.
   message Unknown {
     // The host's own words for why; absent when it gives none.
     optional string native_description = 1 [(buf.validate.field).string.min_len = 1];
   }
 }
 
-// Whether a host takes orders on a market. It is the host's word, for the accounts it holds: whether the
-// market is trading on its venue is that venue's to say.
+// Whether a host takes orders on a market, as the host reports it for the accounts it holds. Whether the market is
+// trading on its venue is for the venue to say.
 message MarketStatus {
   oneof status {
     option (buf.validate.oneof).required = true;
@@ -311,35 +311,35 @@ message MarketStatus {
   // The host takes orders.
   message Open {}
 
-  // The host takes only an order that closes or reduces a position.
+  // The host takes only orders that close or reduce a position.
   message ClosingOnly {}
 
-  // The host takes no order.
+  // The host takes no orders.
   message Closed {}
 
-  // A state that is none of the others. It is never to be read as open.
+  // A state that is none of the others. Never treat it as open.
   message Other {
-    // The host's own word for it.
+    // The host's own name for the state.
     string native_description = 1 [(buf.validate.field).required = true];
   }
 }
 
-// A market a host lists, with its contract details, order rules and account settings. A market is listed
-// whether or not the host takes orders on it now, which its status says.
+// A market a host lists, with its contract details, order rules and account settings. A market is listed whether or not
+// the host takes orders on it now; its status says which.
 message Market {
   Instrument instrument = 1 [(buf.validate.field).required = true];
-  // The canonical symbol of the instrument, for a person to read and for ListMarkets to search.
+  // The instrument's canonical symbol, for people to read and for searching with ListMarkets.
   string symbol = 2 [(buf.validate.field).required = true];
   ContractDetails contract_details = 3 [(buf.validate.field).required = true];
   OrderTypes order_types = 4 [(buf.validate.field).required = true];
   MarketSettingSpecs setting_specs = 5 [(buf.validate.field).required = true];
-  // The venue this market trades on, by the venue's ID, and one of the host's venue_ids. That venue's market
-  // of the same instrument is where this market's data is read: its book is the one an order here joins. It
-  // is stated, and never to be inferred from a host and a venue having one name. The gateway lists that venue
-  // only where its plugin is mounted, and the ID says where the market trades either way.
+  // The ID of the venue this market trades on; it is one of the host's venue_ids. This market's data is that of the
+  // venue's market in the same instrument, and an order here joins that market's book. Take the venue from this field;
+  // never assume it from a host and a venue having the same name. The gateway lists that venue only if its plugin is
+  // loaded, but the ID says where the market trades either way.
   //
-  // It does not say what an account is marked at or what it pays in funding. Those are the host's to say,
-  // whatever the venue reports.
+  // It does not say what price an account is marked at, or what it pays in funding. Those come from the host, whatever
+  // the venue reports.
   string venue_id = 6 [(buf.validate.field).required = true];
   MarketStatus status = 7 [(buf.validate.field).required = true];
 }
