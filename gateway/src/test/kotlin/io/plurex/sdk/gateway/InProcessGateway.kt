@@ -30,7 +30,12 @@ import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutin
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
@@ -46,8 +51,65 @@ class FixedVenueSource(private val venues: List<ExecutionVenue>) : ExecutionVenu
 }
 
 /**
+ * A source that answers as a test tells it, and counts how often it is asked. Until it is told
+ * otherwise it is not ready, and throws [away].
+ */
+class ScriptedSource(@Volatile var away: String = "Nobody answered") : ExecutionHostSource {
+  /** What it answers; null while it is not ready. */
+  @Volatile var answer: List<ExecutionHost>? = null
+  val asked = AtomicInteger()
+
+  override suspend fun hosts(): List<ExecutionHost> {
+    asked.incrementAndGet()
+    return answer ?: error(away)
+  }
+}
+
+/** The same, of venues. */
+class ScriptedVenueSource(@Volatile var away: String = "Nobody answered") : ExecutionVenueSource {
+  @Volatile var answer: List<ExecutionVenue>? = null
+  val asked = AtomicInteger()
+
+  override suspend fun venues(): List<ExecutionVenue> {
+    asked.incrementAndGet()
+    return answer ?: error(away)
+  }
+}
+
+/**
+ * The waits between a gateway's tries, each held until a test lets it go, so that no test sleeps.
+ * Asked in [context], a source is asked again on the thread that lets its wait go, and has answered
+ * or failed, and is waiting again, by the time [letGo] returns.
+ */
+class HeldWaits {
+  val context = Dispatchers.Unconfined
+
+  /** How long each wait was to be, in the order they began. */
+  val waits = CopyOnWriteArrayList<Duration>()
+
+  /** How many waits were ended by the asking being ended. */
+  val cancelled = AtomicInteger()
+  private val gate = Channel<Unit>()
+
+  val wait: suspend (Duration) -> Unit = { duration ->
+    waits += duration
+    try {
+      gate.receive()
+    } catch (e: CancellationException) {
+      cancelled.incrementAndGet()
+      throw e
+    }
+  }
+
+  /** Ends the wait that began first, and answers whether there was one. */
+  fun letGo(): Boolean = gate.trySend(Unit).isSuccess
+}
+
+/**
  * A gateway over [hosts] and [venues], served in this process. Every call runs on one thread, so
- * that a host made for one thread, as the fake is, is called from one.
+ * that a host made for one thread, as the fake is, is called from one. [others] are plugins beside
+ * the one that offers [hosts] and [venues]; a source of theirs that is not ready is asked again
+ * after [waits].
  */
 class InProcessGateway(
     vararg hosts: ExecutionHost,
@@ -55,17 +117,27 @@ class InProcessGateway(
     hostsPageSize: Int = 100,
     venuesPageSize: Int = 100,
     venueStreamBuffer: Int = Gateway.VENUE_STREAM_BUFFER,
+    others: List<Plugin> = emptyList(),
+    waits: HeldWaits = HeldWaits(),
 ) : AutoCloseable {
   /** What the gateway logged of failures nobody expected. */
   val logged = CopyOnWriteArrayList<String>()
   private val thread = Executors.newSingleThreadExecutor()
   val dispatcher = thread.asCoroutineDispatcher()
+  /** What the gateway said of a source that answered late, and of one that was not ready. */
+  val said = CopyOnWriteArrayList<String>()
+  val warned = CopyOnWriteArrayList<String>()
   private val plugins =
-      listOf(Plugin("test", listOf(FixedSource(hosts.toList())), listOf(FixedVenueSource(venues))))
+      listOf(
+          Plugin("test", listOf(FixedSource(hosts.toList())), listOf(FixedVenueSource(venues)))) +
+          others
+  private val sources =
+      GatewaySources(plugins, said::add, warned::add, waits.context, waits.wait) { 0.0 }
+          .also { it.gather() }
   val gateway =
       Gateway(
-          runBlocking { GatewayHosts.gather(plugins) },
-          runBlocking { GatewayVenues.gather(plugins) },
+          sources.hosts,
+          sources.venues,
           dispatcher,
           logged::add,
           hostsPageSize,
@@ -74,6 +146,10 @@ class InProcessGateway(
   private val name = InProcessServerBuilder.generateName()
   private val server: Server = gateway.serveOn(InProcessServerBuilder.forName(name)).build().start()
   val channel: ManagedChannel = InProcessChannelBuilder.forName(name).build()
+
+  init {
+    sources.keepAsking()
+  }
 
   /** The stubs as protoc generates them, with nothing of the Kotlin client between. */
   val hosts = HostServiceCoroutineStub(channel)
@@ -108,6 +184,7 @@ class InProcessGateway(
   fun <T> onHostThread(read: () -> T): T = runBlocking(dispatcher) { read() }
 
   override fun close() {
+    sources.close()
     channel.shutdownNow()
     server.shutdownNow()
     server.awaitTermination(5, TimeUnit.SECONDS)

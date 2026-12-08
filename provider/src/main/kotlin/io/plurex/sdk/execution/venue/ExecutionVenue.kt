@@ -131,5 +131,17 @@ interface ExecutionVenue {
  * plugin offers that exchange's own venue.
  */
 interface ExecutionVenueSource {
+  /**
+   * The venues this plugin offers. The gateway asks for them when it starts, and does not ask again
+   * once it has an answer.
+   *
+   * Throw an exception when the venues cannot be listed now, for example when the provider cannot
+   * be reached. The gateway then starts without them, prints the exception's message, and asks
+   * again after one second, then after longer waits, up to one minute apart. When this answers, the
+   * gateway adds the venues.
+   *
+   * Answer or throw quickly. Limit any call to the provider to a few seconds: until this answers or
+   * throws, the gateway prints nothing about this plugin.
+   */
   suspend fun venues(): List<ExecutionVenue>
 }

@@ -15,14 +15,12 @@ import assertk.assertions.isTrue
 import io.grpc.ManagedChannel
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder
-import io.plurex.sdk.conformance.FakeExecutionHost
 import io.plurex.sdk.execution.CredentialType
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.ExecutionHostSource
 import io.plurex.sdk.execution.HostKind
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.execution.venue.ExecutionVenue
-import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import io.plurex.sdk.execution.venue.VenueCredential
 import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutineStub
 import io.plurex.sdk.execution.venues.v1.listVenuesRequest
@@ -67,7 +65,7 @@ class PluginsTest {
 
   private fun gather(): Pair<List<Plugin>, GatewayHosts> {
     val plugins = Plugin.find(directory)
-    return plugins to runBlocking { GatewayHosts.gather(plugins) }
+    return plugins to GatewaySources(plugins).also { it.gather() }.hosts
   }
 
   @Test
@@ -233,7 +231,7 @@ class PluginsTest {
             Plugin("spot.jar", listOf(FixedSource(listOf(spot)))),
             Plugin("futures.jar", listOf(FixedSource(listOf(futures)))))
 
-    val failure = failureOf { runBlocking { GatewayHosts.gather(plugins) } }
+    val failure = failureOf { GatewaySources(plugins).gather() }
 
     assertThat(failure.message!!).contains("the provider exchange:")
     assertThat(failure.message!!).contains("exchange-spot from spot.jar")
@@ -261,37 +259,11 @@ class PluginsTest {
   }
 
   @Test
-  fun `a plugin that cannot list its hosts stops the gateway, which names it`() {
-    val failing =
-        object : ExecutionHostSource {
-          override suspend fun hosts(): List<ExecutionHost> = error("Nobody answered")
-        }
-    val closed = mutableListOf<String>()
-    val closing =
-        object : ExecutionHostSource, AutoCloseable {
-          override suspend fun hosts(): List<ExecutionHost> = listOf(FakeExecutionHost())
-
-          override fun close() {
-            closed += "closed"
-          }
-        }
-    val plugins = listOf(Plugin("good.jar", listOf(closing)), Plugin("bad.jar", listOf(failing)))
-
-    val failure = failureOf { runBlocking { GatewayHosts.gather(plugins) } }
-
-    assertThat(failure.message!!).contains("bad.jar")
-    plugins.forEach { it.close() }
-    assertThat(closed).containsExactly("closed")
-  }
-
-  @Test
   fun `a host described as the contract cannot carry it stops the gateway, named`() {
     val takesNothing = ScriptedHost("takes-nothing", takes = emptyList())
 
     val failure = failureOf {
-      runBlocking {
-        GatewayHosts.gather(listOf(Plugin("odd.jar", listOf(FixedSource(listOf(takesNothing))))))
-      }
+      GatewaySources(listOf(Plugin("odd.jar", listOf(FixedSource(listOf(takesNothing)))))).gather()
     }
 
     assertThat(failure.message!!).contains("odd.jar")
@@ -343,8 +315,9 @@ class PluginsTest {
 
     val plugins = Plugin.find(directory)
     try {
-      val hosts = runBlocking { GatewayHosts.gather(plugins) }
-      val venues = runBlocking { GatewayVenues.gather(plugins) }
+      val sources = GatewaySources(plugins).also { it.gather() }
+      val hosts = sources.hosts
+      val venues = sources.venues
       assertThat(hosts.all.map { it.plugin to it.described.id })
           .containsExactly("bybit.jar" to "bybit")
       assertThat(venues.all.map { it.plugin to it.described.id })
@@ -367,29 +340,13 @@ class PluginsTest {
   }
 
   @Test
-  fun `a plugin that cannot list its venues stops the gateway, which names it`() {
-    val failing =
-        object : ExecutionVenueSource {
-          override suspend fun venues(): List<ExecutionVenue> = error("The exchange is away")
-        }
-
-    val failure = failureOf {
-      runBlocking { GatewayVenues.gather(listOf(Plugin("bad.jar", emptyList(), listOf(failing)))) }
-    }
-
-    assertThat(failure.message!!).contains("bad.jar")
-    assertThat(failure.cause).isNotNull().isInstanceOf(IllegalStateException::class)
-  }
-
-  @Test
   fun `a venue described as the contract cannot carry it stops the gateway, named`() {
     val takesNoKind = StubVenue("odd", VenueCredential("odd", emptyList(), required = true))
 
     val failure = failureOf {
-      runBlocking {
-        GatewayVenues.gather(
-            listOf(Plugin("odd.jar", emptyList(), listOf(FixedVenueSource(listOf(takesNoKind))))))
-      }
+      GatewaySources(
+              listOf(Plugin("odd.jar", emptyList(), listOf(FixedVenueSource(listOf(takesNoKind))))))
+          .gather()
     }
 
     assertThat(failure.message!!).contains("odd.jar")

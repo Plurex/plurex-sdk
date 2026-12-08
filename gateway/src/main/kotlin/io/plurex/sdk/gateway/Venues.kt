@@ -1,12 +1,12 @@
 package io.plurex.sdk.gateway
 
-import io.plurex.sdk.execution.contract.toContract
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.execution.venue.Venue
 import io.plurex.sdk.execution.venues.v1.Venue as VenueP
-import kotlin.coroutines.cancellation.CancellationException
 
-/** One venue a gateway offers: the venue, as it described itself at start, and where it is from. */
+/**
+ * One venue a gateway offers: the venue, as it described itself when asked, and where it is from.
+ */
 class OfferedVenue(
     val execution: ExecutionVenue,
     val described: Venue,
@@ -14,56 +14,47 @@ class OfferedVenue(
     val plugin: String,
 )
 
-/** The venues a gateway offers, by ID. They are gathered once, at start, and do not change. */
-class GatewayVenues private constructor(private val byId: Map<String, OfferedVenue>) {
-  /** Every venue, in the order of their IDs. */
-  val all: List<OfferedVenue> = byId.values.toList()
+/**
+ * The venues a gateway offers, by ID. They only grow: the venues of a source are added when it
+ * answers, which [GatewaySources] sees to, and a venue that is listed does not change and does not
+ * leave. Made as it is here, it has no venue: what a gateway offers when no plugin adds one.
+ */
+class GatewayVenues {
+  private class Listed(val all: List<OfferedVenue>, val byId: Map<String, OfferedVenue>)
 
-  operator fun get(venueId: String): OfferedVenue? = byId[venueId]
+  private val rules = ContractRules()
+  @Volatile private var listed = Listed(emptyList(), emptyMap())
 
-  companion object {
-    /** No venue: what a gateway offers when no plugin adds one. */
-    val NONE = GatewayVenues(emptyMap())
+  /**
+   * Every venue, in the order they were added: the venues of one addition are in the order of their
+   * IDs, and come after every venue that was there before. A venue keeps its place, which is what a
+   * cursor of `ListVenues` counts on.
+   */
+  val all: List<OfferedVenue>
+    get() = listed.all
 
-    /**
-     * Asks every source of venues of every plugin for its venues. A plugin that fails to list them,
-     * a venue whose description the contract cannot carry, and two venues with one ID each stop the
-     * gateway, named.
-     */
-    suspend fun gather(plugins: List<Plugin>): GatewayVenues {
-      val rules = ContractRules()
-      val byId = sortedMapOf<String, OfferedVenue>()
-      for (plugin in plugins) {
-        for (source in plugin.venueSources) {
-          val offered =
-              try {
-                source.venues().map { venue ->
-                  val described = venue.venue
-                  OfferedVenue(venue, described, described.toContract(), plugin.name)
-                }
-              } catch (e: CancellationException) {
-                throw e
-              } catch (e: Throwable) {
-                if (e is VirtualMachineError) throw e
-                throw GatewayStartException(
-                    "The plugin ${plugin.name} could not list its venues: $e", e)
-              }
-          for (venue in offered) {
-            val faults = rules.broken(venue.contract)
-            if (faults.isNotEmpty())
-                throw GatewayStartException(
-                    "The plugin ${plugin.name} describes its venue ${venue.described.id} in a " +
-                        "way the contract cannot carry: " +
-                        faults.joinToString("; ") { "${it.path}: ${it.message}" })
-            val other = byId.put(venue.described.id, venue)
-            if (other != null)
-                throw GatewayStartException(
-                    "Two venues have the ID ${venue.described.id}: one from ${other.plugin}, " +
-                        "one from ${plugin.name}")
-          }
-        }
-      }
-      return GatewayVenues(byId)
+  operator fun get(venueId: String): OfferedVenue? = listed.byId[venueId]
+
+  /**
+   * Adds [offered], all of them or none, and answers null; or adds nothing and answers why. A venue
+   * whose description the contract cannot carry, and a venue with the ID of another, are each
+   * refused, named.
+   */
+  @Synchronized
+  internal fun add(offered: List<OfferedVenue>): String? {
+    val byId = listed.byId.toMutableMap()
+    for (venue in offered) {
+      val faults = rules.broken(venue.contract)
+      if (faults.isNotEmpty())
+          return "The plugin ${venue.plugin} describes its venue ${venue.described.id} in a way " +
+              "the contract cannot carry: " +
+              faults.joinToString("; ") { "${it.path}: ${it.message}" }
+      val other = byId.put(venue.described.id, venue)
+      if (other != null)
+          return "Two venues have the ID ${venue.described.id}: one from ${other.plugin}, one " +
+              "from ${venue.plugin}"
     }
+    listed = Listed(listed.all + offered.sortedBy { it.described.id }, byId)
+    return null
   }
 }

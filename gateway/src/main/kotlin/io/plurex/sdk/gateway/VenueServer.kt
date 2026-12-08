@@ -87,7 +87,7 @@ import kotlinx.coroutines.launch
 internal class Asked(val venue: ExecutionVenue, val credential: Credential?)
 
 /**
- * `VenueService`: the venues gathered at start, the markets each lists, and what each reads and
+ * `VenueService`: the venues a gateway has so far, the markets each lists, and what each reads and
  * follows. Each call goes to the venue its request names. Nothing is kept between calls, and a
  * stream's buffer is its own and ends with it.
  *
@@ -108,7 +108,11 @@ internal class VenueServer(
     private val streamBuffer: Int,
     context: CoroutineContext,
 ) : VenueServiceCoroutineImplBase(context) {
-  /** A cursor is the ID of the last venue of the page before, and the venues are in ID order. */
+  /**
+   * A cursor is the ID of the last venue of the page before. The venues are in the order they were
+   * added, and one that is added while a listing is read comes after them all, so the listing
+   * reaches it and gives none twice.
+   */
   private val cursors = ListingCursors("ListVenues", 1)
 
   private fun venue(id: String): OfferedVenue =
@@ -223,7 +227,7 @@ internal class VenueServer(
             if (!request.hasCursor()) 0
             else {
               val after = cursors.decode(request.cursor).single()
-              // The venues do not change, so a cursor that was issued names one of them.
+              // A venue that is listed stays, in its place, so a cursor that was issued names one.
               val last = all.indexOfFirst { it.described.id == after }
               if (last < 0) throw refusal(ErrorCodes.INVALID_REQUEST, "The cursor was not issued")
               last + 1

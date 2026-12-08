@@ -37,9 +37,10 @@ const val PLUREX_CLOUD_PORT = 443
  * when it is closed. Making it calls nobody. Given a channel, it leaves that channel to whoever
  * made it.
  *
- * Plurex Cloud is asked for its hosts once, when the gateway starts. If it does not answer within
- * [patience], there are no hosts to offer, which the gateway does not start on: whoever mounted
- * this expects paper.
+ * When the gateway asks for its hosts, this plugin asks Plurex Cloud for them. If Plurex Cloud does
+ * not answer within [patience], or cannot be reached, this throws, and the gateway asks again
+ * later. Meanwhile the gateway serves its other hosts, and serves the paper hosts once Plurex Cloud
+ * has listed them.
  */
 class PaperProvider
 private constructor(
@@ -70,7 +71,8 @@ private constructor(
   }
 
   private companion object {
-    val PATIENCE = 30.seconds
+    // The gateway asks again, so a try that fails costs little, and a short one is said sooner.
+    val PATIENCE = 10.seconds
 
     /**
      * A channel to Plurex Cloud. It connects when it is first called. It tells Plurex Cloud it is

@@ -3,7 +3,6 @@ package io.plurex.sdk.gateway
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.ExecutionHostSource
 import io.plurex.sdk.execution.Host
-import io.plurex.sdk.execution.contract.toContract
 import io.plurex.sdk.execution.hosts.v1.Host as HostP
 import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import java.net.URLClassLoader
@@ -11,7 +10,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.ServiceConfigurationError
 import java.util.ServiceLoader
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.name
@@ -124,7 +122,7 @@ class Plugin(
   }
 }
 
-/** One host a gateway offers: the host, as it described itself at start, and where it is from. */
+/** One host a gateway offers: the host, as it described itself when asked, and where it is from. */
 class OfferedHost(
     val execution: ExecutionHost,
     val described: Host,
@@ -133,68 +131,60 @@ class OfferedHost(
 )
 
 /**
- * The hosts a gateway offers, by ID and by the provider whose credentials each takes. They are
- * gathered once, at start, and do not change.
+ * The hosts a gateway offers, by ID and by the provider whose credentials each takes. They only
+ * grow: the hosts of a source are added when it answers, which [GatewaySources] sees to, and a host
+ * that is listed does not change and does not leave.
  */
-class GatewayHosts private constructor(private val byId: Map<String, OfferedHost>) {
-  /** Every host, in the order of their IDs. */
-  val all: List<OfferedHost> = byId.values.toList()
+class GatewayHosts internal constructor() {
+  private class Listed(
+      val all: List<OfferedHost>,
+      val byId: Map<String, OfferedHost>,
+      val byProvider: Map<String, OfferedHost>,
+  )
 
-  private val byProvider: Map<String, OfferedHost> = all.associateBy { it.described.providerId }
+  private val rules = ContractRules()
+  @Volatile private var listed = Listed(emptyList(), emptyMap(), emptyMap())
 
-  operator fun get(hostId: String): OfferedHost? = byId[hostId]
+  /**
+   * Every host, in the order they were added: the hosts of one addition are in the order of their
+   * IDs, and come after every host that was there before. A host keeps its place, which is what a
+   * cursor of `ListHosts` counts on.
+   */
+  val all: List<OfferedHost>
+    get() = listed.all
+
+  operator fun get(hostId: String): OfferedHost? = listed.byId[hostId]
 
   /** The one host that takes the credentials of [providerId], which an account call goes to. */
-  fun ofProvider(providerId: String): OfferedHost? = byProvider[providerId]
+  fun ofProvider(providerId: String): OfferedHost? = listed.byProvider[providerId]
 
-  companion object {
-    /**
-     * Asks every source of every plugin for its hosts. A plugin that fails to list them, a host
-     * whose description the contract cannot carry, two hosts with one ID, and two hosts that take
-     * one provider's credentials each stop the gateway, named: a call on an account is routed by
-     * its credential's provider alone.
-     */
-    suspend fun gather(plugins: List<Plugin>): GatewayHosts {
-      val rules = ContractRules()
-      val byId = sortedMapOf<String, OfferedHost>()
-      val byProvider = mutableMapOf<String, OfferedHost>()
-      for (plugin in plugins) {
-        for (source in plugin.sources) {
-          val offered =
-              try {
-                source.hosts().map { host ->
-                  val described = host.host
-                  OfferedHost(host, described, described.toContract(), plugin.name)
-                }
-              } catch (e: CancellationException) {
-                throw e
-              } catch (e: Throwable) {
-                if (e is VirtualMachineError) throw e
-                throw GatewayStartException(
-                    "The plugin ${plugin.name} could not list its hosts: $e", e)
-              }
-          for (host in offered) {
-            val faults = rules.broken(host.contract)
-            if (faults.isNotEmpty())
-                throw GatewayStartException(
-                    "The plugin ${plugin.name} describes its host ${host.described.id} in a " +
-                        "way the contract cannot carry: " +
-                        faults.joinToString("; ") { "${it.path}: ${it.message}" })
-            val other = byId.put(host.described.id, host)
-            if (other != null)
-                throw GatewayStartException(
-                    "Two hosts have the ID ${host.described.id}: one from ${other.plugin}, " +
-                        "one from ${plugin.name}")
-            val sharing = byProvider.put(host.described.providerId, host)
-            if (sharing != null)
-                throw GatewayStartException(
-                    "Two hosts take the credentials of the provider " +
-                        "${host.described.providerId}: ${sharing.described.id} from " +
-                        "${sharing.plugin}, and ${host.described.id} from ${plugin.name}")
-          }
-        }
-      }
-      return GatewayHosts(byId)
+  /**
+   * Adds [offered], all of them or none, and answers null; or adds nothing and answers why. A host
+   * whose description the contract cannot carry, a host with the ID of another, and a host that
+   * takes the credentials of the provider of another are each refused, named: a call on an account
+   * is routed by its credential's provider alone.
+   */
+  @Synchronized
+  internal fun add(offered: List<OfferedHost>): String? {
+    val byId = listed.byId.toMutableMap()
+    val byProvider = listed.byProvider.toMutableMap()
+    for (host in offered) {
+      val faults = rules.broken(host.contract)
+      if (faults.isNotEmpty())
+          return "The plugin ${host.plugin} describes its host ${host.described.id} in a way " +
+              "the contract cannot carry: " +
+              faults.joinToString("; ") { "${it.path}: ${it.message}" }
+      val other = byId.put(host.described.id, host)
+      if (other != null)
+          return "Two hosts have the ID ${host.described.id}: one from ${other.plugin}, one " +
+              "from ${host.plugin}"
+      val sharing = byProvider.put(host.described.providerId, host)
+      if (sharing != null)
+          return "Two hosts take the credentials of the provider ${host.described.providerId}: " +
+              "${sharing.described.id} from ${sharing.plugin}, and ${host.described.id} from " +
+              host.plugin
     }
+    listed = Listed(listed.all + offered.sortedBy { it.described.id }, byId, byProvider)
+    return null
   }
 }

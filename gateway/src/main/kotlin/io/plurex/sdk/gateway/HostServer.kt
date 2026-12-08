@@ -16,7 +16,7 @@ import io.plurex.sdk.execution.hosts.v1.listHostsResponse
 import io.plurex.sdk.execution.hosts.v1.listMarketsResponse
 import kotlin.coroutines.CoroutineContext
 
-/** `HostService`: the hosts gathered at start, and the markets each lists. */
+/** `HostService`: the hosts a gateway has so far, and the markets each lists. */
 internal class HostServer(
     private val hosts: GatewayHosts,
     private val rules: ContractRules,
@@ -24,7 +24,11 @@ internal class HostServer(
     private val pageSize: Int,
     context: CoroutineContext,
 ) : HostServiceCoroutineImplBase(context) {
-  /** A cursor is the ID of the last host of the page before, and the hosts are in ID order. */
+  /**
+   * A cursor is the ID of the last host of the page before. The hosts are in the order they were
+   * added, and one that is added while a listing is read comes after them all, so the listing
+   * reaches it and gives none twice.
+   */
   private val cursors = ListingCursors("ListHosts", 1)
 
   private fun host(id: String): OfferedHost =
@@ -38,7 +42,7 @@ internal class HostServer(
             if (!request.hasCursor()) 0
             else {
               val after = cursors.decode(request.cursor).single()
-              // The hosts do not change, so a cursor that was issued names one of them.
+              // A host that is listed stays, in its place, so a cursor that was issued names one.
               val last = all.indexOfFirst { it.described.id == after }
               if (last < 0) throw refusal(ErrorCodes.INVALID_REQUEST, "The cursor was not issued")
               last + 1

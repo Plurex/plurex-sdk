@@ -24,7 +24,7 @@ import kotlin.coroutines.EmptyCoroutineContext
  */
 class Gateway(
     val hosts: GatewayHosts,
-    val venues: GatewayVenues = GatewayVenues.NONE,
+    val venues: GatewayVenues = GatewayVenues(),
     context: CoroutineContext = EmptyCoroutineContext,
     log: (String) -> Unit = { System.err.println(it) },
     hostsPageSize: Int = 100,
