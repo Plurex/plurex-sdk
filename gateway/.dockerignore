@@ -1,3 +1,4 @@
-# The image is made of the distribution and nothing else.
+# An image is made of the distribution, and for the image -all the plugin jars, and nothing else.
 *
 !build/install/plurex-gateway
+!build/install/plugins

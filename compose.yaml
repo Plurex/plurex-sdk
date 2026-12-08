@@ -1,0 +1,22 @@
+# Starts a gateway with a provider plugin for each exchange: Binance, Bybit and VALR.
+#
+#   docker compose up
+#
+# Your program then connects to localhost:7070. The image holds no key: each call carries its own.
+#
+# The image is the gateway's image `-all`. Until its registry is open, set PLUREX_GATEWAY_IMAGE to
+# where you pull it from, or build it as gateway/Dockerfile.all says and tag it as below.
+services:
+  gateway:
+    image: ${PLUREX_GATEWAY_IMAGE:-gateway:0.4.0-all}
+    # Only this machine reaches the port: every call carries its account's secret, in plaintext.
+    ports:
+      - "127.0.0.1:7070:7070"
+    # A provider plugin's settings, passed on when they are set where you run Compose. With none
+    # set, each plugin uses its exchange's production environment. PLUREX_PROVIDER_<PROVIDER>_ENV
+    # is prod, test or demo.
+    environment:
+      - PLUREX_PROVIDER_BINANCE_ENV
+      - PLUREX_PROVIDER_BYBIT_ENV
+      - PLUREX_PROVIDER_VALR_ENV
+    # The image declares its own health check, which Compose runs: `docker compose ps` shows it.

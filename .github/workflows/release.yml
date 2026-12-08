@@ -1,13 +1,14 @@
 # A release is made by running this workflow on main and choosing which part of the version to bump. It builds
-# the gateway's image and every module's jars at the next version, pushes them to Artifact Registry, and only
-# then pushes the tag <major>.<minor>.<patch> and creates the GitHub release, with each provider's plugin jar
-# attached. The tag is the record of a release, not its trigger: pushing a tag by hand publishes nothing.
+# the gateway's two images and every module's jars at the next version, pushes them to Artifact Registry, and
+# only then pushes the tag <major>.<minor>.<patch> and creates the GitHub release, with each provider's plugin
+# jar and its checksum attached. The tag is the record of a release, not its trigger: pushing a tag by hand
+# publishes nothing.
 #
 # The job signs in to Google with GitHub's OIDC token, so there is no stored credential. Google accepts that
 # token only from the `release` environment, and GitHub lets that environment run only from main, so a run
 # from any other branch stops at the sign-in.
 #
-# Both registries hold a version once: the image's tag and a jar's version cannot be written again.
+# Both registries hold a version once: an image's tag and a jar's version cannot be written again.
 name: Release
 
 on:
@@ -91,15 +92,18 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      # Everything is built before anything is pushed, so a build failure publishes nothing.
-      - name: Build the jars and the gateway's image
+      # Everything is built before anything is pushed, so a build failure publishes nothing. The image -all is
+      # the plain image and the plugin jars that installPlugins gathers.
+      - name: Build the jars and the gateway's images
         env:
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
         run: |
-          ./gradlew assemble :gateway:installDist
+          ./gradlew assemble shadowJar :gateway:installDist :gateway:installPlugins
           docker build -t "$IMAGE_REGISTRY/gateway:$VERSION" gateway
+          docker build -t "$IMAGE_REGISTRY/gateway:$VERSION-all" -f gateway/Dockerfile.all \
+            --build-arg "GATEWAY_IMAGE=$IMAGE_REGISTRY/gateway:$VERSION" gateway
 
-      # The jars first: the image is what a user runs, and it is not offered before what it loads is there.
+      # The jars first: an image is what a user runs, and it is not offered before what it loads is there.
       - name: Publish the jars
         env:
           PLUREX_SDK_MAVEN_URL: ${{ vars.MAVEN_REGISTRY }}
@@ -108,19 +112,27 @@ jobs:
           ./gradlew publishAllPublicationsToReleaseRepository
           echo "- jars of group \`io.plurex.sdk\` at \`$VERSION\` in \`$PLUREX_SDK_MAVEN_URL\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Push the gateway's image
+      - name: Push the gateway's images
         env:
           TOKEN: ${{ steps.auth.outputs.access_token }}
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
         run: |
           echo "$TOKEN" | docker login "${IMAGE_REGISTRY%%/*}" --username oauth2accesstoken --password-stdin
           docker push "$IMAGE_REGISTRY/gateway:$VERSION"
+          docker push "$IMAGE_REGISTRY/gateway:$VERSION-all"
           echo "- \`$IMAGE_REGISTRY/gateway:$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`$IMAGE_REGISTRY/gateway:$VERSION-all\`" >> "$GITHUB_STEP_SUMMARY"
 
+      # Each plugin jar goes with its checksum, in a file named for it, as sha256sum writes it and
+      # `sha256sum -c` reads it. It is made here, from the file that is uploaded.
       - name: Push the tag and create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          for jar in provider-imp-*/build/libs/*-"$VERSION"-plugin.jar; do
+            (cd "$(dirname "$jar")" && sha256sum "$(basename "$jar")" > "$(basename "$jar").sha256")
+          done
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" --silent
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$VERSION" \
-            provider-imp-*/build/libs/*-"$VERSION"-plugin.jar
+            provider-imp-*/build/libs/*-"$VERSION"-plugin.jar \
+            provider-imp-*/build/libs/*-"$VERSION"-plugin.jar.sha256
