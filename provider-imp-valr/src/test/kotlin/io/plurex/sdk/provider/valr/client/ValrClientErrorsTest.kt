@@ -198,11 +198,11 @@ class ValrClientErrorsTest {
   }
 
   @Test
-  fun `a request that cannot be exchanged is an upstream failure`() {
+  fun `a request that cannot be exchanged is unavailable`() {
     runBlocking {
       HttpClient(MockEngine { throw IOException("connection reset") }).use { http ->
         val error = errorOf { ValrClient(httpClient = http).currencyPairs() }
-        assertThat(error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+        assertThat(error.code).isEqualTo(ErrorCodes.UNAVAILABLE)
       }
     }
   }

@@ -12,9 +12,9 @@ val testPlugins: Configuration by
       isTransitive = false
     }
 
-// The plugin jars the image `-all` holds: one for each provider that is an exchange. The paper
-// plugin is not among them, because a gateway that has it asks Plurex Cloud for the paper hosts
-// when it starts, and does not start without an answer.
+// The plugin jars the image `-all` holds: one for each provider, the paper plugin among them. A
+// gateway starts whether or not Plurex Cloud can be reached, and lists the paper hosts when it
+// answers.
 val imagePlugins: Configuration by
     configurations.creating {
       isCanBeConsumed = false
@@ -67,6 +67,7 @@ dependencies {
   imagePlugins(project(path = ":provider-imp-binance", configuration = "shadowRuntimeElements"))
   imagePlugins(project(path = ":provider-imp-bybit", configuration = "shadowRuntimeElements"))
   imagePlugins(project(path = ":provider-imp-valr", configuration = "shadowRuntimeElements"))
+  imagePlugins(project(path = ":provider-imp-paper", configuration = "shadowRuntimeElements"))
 
   testPlugins(project(path = ":provider-imp-binance", configuration = "shadowRuntimeElements"))
   testPlugins(project(path = ":provider-imp-bybit", configuration = "shadowRuntimeElements"))

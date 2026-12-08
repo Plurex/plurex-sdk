@@ -11,6 +11,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -241,6 +242,85 @@ class MarketCatalogueTest {
       assertThat(catalogue.list().items).containsExactly(btcSpot)
       assertThat(loads).isEqualTo(2)
       assertThat(catalogue.list().items).containsExactly(btcPerp)
+    }
+  }
+
+  @Test
+  fun `markets are held through failed reloads for two intervals, then refused until one succeeds`() {
+    val time = TestTimeSource()
+    var away = false
+    var loads = 0
+    val catalogue =
+        MarketCatalogue(refreshInterval = 1.hours, timeSource = time) {
+          loads++
+          if (away) throw IllegalStateException("The exchange is away")
+          if (loads == 1) listOf(btcSpot) else listOf(btcPerp)
+        }
+
+    runBlocking {
+      assertThat(catalogue.list().items).containsExactly(btcSpot)
+      away = true
+      time += 1.hours
+      assertThat(catalogue.list().items).containsExactly(btcSpot)
+      time += 1.hours
+      assertThat(catalogue.get(btcSpot.instrument)).isEqualTo(btcSpot)
+
+      // Older than two intervals: neither listed nor found, and not said to be missing.
+      time += 1.seconds
+      val refused = runCatching { catalogue.list() }.exceptionOrNull() as ExecutionHostException
+      assertThat(refused.error)
+          .isEqualTo(
+              ExecutionError(
+                  ErrorCodes.UNAVAILABLE,
+                  "The host's list of markets is too old to use and cannot be read again yet"))
+      assertThat(refused.cause?.message).isEqualTo("The exchange is away")
+      assertThat(codeOf { catalogue.get(btcSpot.instrument) }).isEqualTo(ErrorCodes.UNAVAILABLE)
+      assertThat(codeOf { catalogue.get(btcPerp.instrument) }).isEqualTo(ErrorCodes.UNAVAILABLE)
+      assertThat(loads).isEqualTo(6)
+
+      // It heals with the first reload that succeeds, and holds what that gave as long again.
+      away = false
+      assertThat(catalogue.list().items).containsExactly(btcPerp)
+      away = true
+      time += 2.hours
+      assertThat(catalogue.list().items).containsExactly(btcPerp)
+      time += 1.seconds
+      assertThat(codeOf { catalogue.list() }).isEqualTo(ErrorCodes.UNAVAILABLE)
+    }
+  }
+
+  @Test
+  fun `markets are held for two minutes at least, however short the interval`() {
+    val time = TestTimeSource()
+    var loads = 0
+    val catalogue =
+        MarketCatalogue(refreshInterval = 10.seconds, timeSource = time) {
+          if (++loads > 1) throw IllegalStateException("The exchange is away")
+          listOf(btcSpot)
+        }
+
+    runBlocking {
+      catalogue.list()
+      time += 2.minutes
+      assertThat(catalogue.list().items).containsExactly(btcSpot)
+      time += 1.seconds
+      assertThat(codeOf { catalogue.list() }).isEqualTo(ErrorCodes.UNAVAILABLE)
+    }
+  }
+
+  @Test
+  fun `markets a catalogue starts with are held for two intervals from when it was made`() {
+    val time = TestTimeSource()
+    val catalogue =
+        MarketCatalogue(refreshInterval = 1.hours, timeSource = time, startWith = listOf(btcSpot)) {
+          throw IllegalStateException("The exchange is away")
+        }
+
+    runBlocking {
+      time += 2.hours
+      assertThat(catalogue.list().items).containsExactly(btcSpot)
+      time += 1.seconds
+      assertThat(codeOf { catalogue.list() }).isEqualTo(ErrorCodes.UNAVAILABLE)
     }
   }
 

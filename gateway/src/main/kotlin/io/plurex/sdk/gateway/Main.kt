@@ -14,6 +14,9 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+import java.util.logging.Filter
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 import kotlin.system.exitProcess
@@ -134,8 +137,8 @@ fun startGateway(
 
 /**
  * Starts a gateway over [plugins], which it closes when it is closed or does not start. [context]
- * is what the plugins are asked in, [wait] waits between two tries, and [jitter] shortens a wait,
- * each as [GatewaySources] takes it.
+ * is what the plugins are asked in, [wait] waits between two tries, [tryLimit] is how long one try
+ * has, and [jitter] shortens a wait, each as [GatewaySources] takes it.
  */
 internal fun startGateway(
     settings: GatewaySettings,
@@ -144,9 +147,10 @@ internal fun startGateway(
     warn: (String) -> Unit,
     context: CoroutineContext = Dispatchers.Default,
     wait: suspend (Duration) -> Unit = { delay(it) },
+    tryLimit: Duration = GatewaySources.TRY_LIMIT,
     jitter: () -> Double = { Random.nextDouble() },
 ): RunningGateway {
-  val sources = GatewaySources(plugins, say, warn, context, wait, jitter)
+  val sources = GatewaySources(plugins, say, warn, context, wait, tryLimit, jitter)
   try {
     sources.gather()
     val hosts = sources.hosts
@@ -240,6 +244,32 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
 }
 
 /**
+ * What gRPC's own library logs that a gateway does not print: the warning, with a stack trace, that
+ * a channel writes each time the name of the server it calls cannot be resolved. A provider plugin
+ * that calls over gRPC, as the paper plugin does, fails its call for the same reason, and the
+ * gateway says so in a line of its own, once. Nothing else that library logs is held back.
+ */
+internal object QuietNameResolution {
+  /** The logger of a gRPC channel, held here so that what is set on it stays set. */
+  val logger: Logger = Logger.getLogger("io.grpc.internal.ManagedChannelImpl")
+
+  private const val UNRESOLVED = "[{0}] Failed to resolve name."
+
+  /** Sets it, once: a second call changes nothing. */
+  @Synchronized
+  fun set() {
+    val before = logger.filter
+    if (before is Quiet) return
+    logger.filter = Quiet(before)
+  }
+
+  private class Quiet(private val before: Filter?) : Filter {
+    override fun isLoggable(record: LogRecord): Boolean =
+        record.message?.startsWith(UNRESOLVED) != true && (before?.isLoggable(record) ?: true)
+  }
+}
+
+/**
  * Runs a gateway: one process that serves the contracts `plurex.execution.hosts.v1` and
  * `plurex.execution.venues.v1` over gRPC, with the hosts and venues that its provider plugins add.
  * It keeps no state and no store. It holds a credential only for the call that carries it, and
@@ -276,7 +306,8 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
  * `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`. If you set none of them, it trades on its exchange's
  * production environment. `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`, `test` or `demo`; a value the
  * exchange does not have stops the gateway from starting. The paper plugin gets its paper hosts
- * from Plurex Cloud; a gateway without it never calls Plurex Cloud.
+ * from Plurex Cloud, with a request that carries no key; a gateway without it never calls Plurex
+ * Cloud.
  *
  * **A provider that cannot be reached.** The gateway does not wait for a plugin that cannot list
  * its hosts or venues, and does not stop because of it. It starts and serves the hosts and venues
@@ -284,7 +315,12 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
  * after one second, then after longer waits, up to one minute apart. When the plugin answers, the
  * gateway adds its hosts and venues and prints them. Nothing is restarted. A host or venue that is
  * listed stays listed. If a plugin answers late with an ID that another plugin already has, the
- * gateway does not add that plugin's hosts or venues, and says so.
+ * gateway does not add that plugin's hosts or venues, and says so. A plugin that has not answered
+ * 30 seconds after it was asked is not ready either, and is asked again.
+ *
+ * While a plugin is not ready, a call for a host, a venue or a provider that is not listed fails
+ * with `UNAVAILABLE`, and its message names that plugin. Once every plugin has answered, such a
+ * call fails with `NOT_FOUND`.
  *
  * **Venue streams.** A venue's stream holds up to 1024 messages for a program that is not keeping
  * up. If the program falls further behind, its stream is ended with `SLOW_CONSUMER`, and the
@@ -317,6 +353,7 @@ fun main(args: Array<String>) {
         "The gateway takes no argument other than health. Set it up with environment variables")
     exitProcess(2)
   }
+  QuietNameResolution.set()
   val running =
       try {
         startGateway(settings)

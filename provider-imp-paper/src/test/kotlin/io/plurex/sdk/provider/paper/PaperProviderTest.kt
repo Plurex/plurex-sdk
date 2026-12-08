@@ -6,12 +6,14 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isInstanceOf
 import io.grpc.ManagedChannel
+import io.grpc.ManagedChannelBuilder
 import io.grpc.Server
 import io.grpc.inprocess.InProcessChannelBuilder
 import io.grpc.inprocess.InProcessServerBuilder
 import io.plurex.sdk.conformance.FakeExecutionHost
 import io.plurex.sdk.conformance.FakePaperHost
 import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Host
 import io.plurex.sdk.execution.MarketStatus
@@ -19,6 +21,7 @@ import io.plurex.sdk.execution.PaperAccountHost
 import io.plurex.sdk.execution.contract.RemoteExecutionHost
 import io.plurex.sdk.execution.contract.RemotePaperExecutionHost
 import io.plurex.sdk.execution.contract.toContract
+import io.plurex.sdk.execution.contract.toStatusException
 import io.plurex.sdk.execution.hosts.v1.Host as HostP
 import io.plurex.sdk.execution.hosts.v1.HostServiceGrpcKt.HostServiceCoroutineImplBase
 import io.plurex.sdk.execution.hosts.v1.ListHostsRequest
@@ -26,6 +29,7 @@ import io.plurex.sdk.execution.hosts.v1.ListHostsResponse
 import io.plurex.sdk.execution.hosts.v1.ListMarketsRequest
 import io.plurex.sdk.execution.hosts.v1.ListMarketsResponse
 import io.plurex.sdk.execution.hosts.v1.Market as MarketP
+import java.net.ServerSocket
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -163,6 +167,38 @@ class PaperProviderTest {
       val refused = runCatching { provider.hosts() }.exceptionOrNull() as ExecutionHostException
 
       assertThat(refused.error.code).isEqualTo(ErrorCodes.UNAVAILABLE)
+    }
+  }
+
+  @Test
+  fun `a cloud that cannot be reached has no hosts to offer, and says where it was called`() {
+    runBlocking {
+      // A port that nothing listens on, on this machine.
+      val port = ServerSocket(0).use { it.localPort }
+      val nobody = ManagedChannelBuilder.forAddress("127.0.0.1", port).usePlaintext().build()
+      channel = nobody
+
+      val refused =
+          runCatching { PaperProvider(nobody).hosts() }.exceptionOrNull() as ExecutionHostException
+
+      assertThat(refused.error.code).isEqualTo(ErrorCodes.UNAVAILABLE)
+      assertThat(refused.error.message)
+          .isEqualTo("Plurex Cloud cannot be reached at 127.0.0.1:$port")
+    }
+  }
+
+  @Test
+  fun `a cloud that answers that it is unavailable is passed on as it answered`() {
+    runBlocking {
+      val provider =
+          PaperProvider(
+              cloud {
+                throw ExecutionError(ErrorCodes.UNAVAILABLE, "Back soon").toStatusException()
+              })
+
+      val refused = runCatching { provider.hosts() }.exceptionOrNull() as ExecutionHostException
+
+      assertThat(refused.error).isEqualTo(ExecutionError(ErrorCodes.UNAVAILABLE, "Back soon"))
     }
   }
 

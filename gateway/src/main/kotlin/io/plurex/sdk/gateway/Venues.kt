@@ -19,7 +19,9 @@ class OfferedVenue(
  * answers, which [GatewaySources] sees to, and a venue that is listed does not change and does not
  * leave. Made as it is here, it has no venue: what a gateway offers when no plugin adds one.
  */
-class GatewayVenues {
+class GatewayVenues internal constructor(private val waiting: () -> List<Waiting>) {
+  constructor() : this({ emptyList() })
+
   private class Listed(val all: List<OfferedVenue>, val byId: Map<String, OfferedVenue>)
 
   private val rules = ContractRules()
@@ -34,6 +36,23 @@ class GatewayVenues {
     get() = listed.all
 
   operator fun get(venueId: String): OfferedVenue? = listed.byId[venueId]
+
+  /**
+   * The venue [venueId], which a call asks for. One that is not listed is refused: with
+   * `NOT_FOUND`, or with `UNAVAILABLE` while a plugin has yet to list its venues, as [notListed]
+   * says.
+   */
+  internal fun required(venueId: String): OfferedVenue {
+    // Who is waiting is read first: a venue is listed before its plugin stops waiting, so a venue
+    // that is not found once nobody was waiting is not coming.
+    val waiting = waiting()
+    return this[venueId]
+        ?: throw notListed(
+            "This gateway offers no venue $venueId",
+            "The venue $venueId is not listed on this gateway yet.",
+            "venues",
+            waiting)
+  }
 
   /**
    * Adds [offered], all of them or none, and answers null; or adds nothing and answers why. A venue

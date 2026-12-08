@@ -135,7 +135,8 @@ class OfferedHost(
  * grow: the hosts of a source are added when it answers, which [GatewaySources] sees to, and a host
  * that is listed does not change and does not leave.
  */
-class GatewayHosts internal constructor() {
+class GatewayHosts
+internal constructor(@PublishedApi internal val waiting: () -> List<Waiting> = { emptyList() }) {
   private class Listed(
       val all: List<OfferedHost>,
       val byId: Map<String, OfferedHost>,
@@ -157,6 +158,22 @@ class GatewayHosts internal constructor() {
 
   /** The one host that takes the credentials of [providerId], which an account call goes to. */
   fun ofProvider(providerId: String): OfferedHost? = listed.byProvider[providerId]
+
+  /**
+   * The host a call asks for, which [find] looks up. One that is not listed is refused, and
+   * [nothing] says what is not there: with `NOT_FOUND`, or with `UNAVAILABLE` while a plugin has
+   * yet to list its hosts, as [notListed] says.
+   */
+  internal inline fun required(
+      nothing: String,
+      notYet: String,
+      find: GatewayHosts.() -> OfferedHost?
+  ): OfferedHost {
+    // Who is waiting is read first: a host is listed before its plugin stops waiting, so a host
+    // that is not found once nobody was waiting is not coming.
+    val waiting = waiting()
+    return find() ?: throw notListed(nothing, notYet, "hosts", waiting)
+  }
 
   /**
    * Adds [offered], all of them or none, and answers null; or adds nothing and answers why. A host
