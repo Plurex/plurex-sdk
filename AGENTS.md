@@ -8,9 +8,15 @@ contributor follows when writing here.
 Text the public reads is written in three phases.
 
 1. **Write** it with the code in front of you, so it is true.
-2. **Rewrite** it for the reader, by a different model that sees only the public text and this section.
+2. **Rewrite** it for the reader, by a different model that sees only the public text and this section. Text it
+   cannot understand it leaves as it is, and says what it could not tell.
 3. **Check** the rewrite against the code. Change only what is untrue, by the smallest change that makes it true. If
    that is not enough, it goes back to phase two.
+
+Text the rewriter could not understand lacks a fact, and rewording does not supply one. It is written again by an
+agent that has this section, what the rewriter could not tell, and the code: where the text is shown, what brings it
+up and what is beside it. The new text then goes through phase two, read by a model that has not seen it. What the
+code cannot settle, such as the name of a thing, is the owner's to decide.
 
 **The reader** is a trader who writes their own trading programs. They know trading and programming. They know
 nothing about how Plurex is built, and do not need to.
