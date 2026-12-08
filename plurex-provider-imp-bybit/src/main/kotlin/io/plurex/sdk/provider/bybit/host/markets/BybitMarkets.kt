@@ -82,7 +82,7 @@ internal fun bybitHostStatus(word: String?): MarketStatus =
 
 private fun BybitInstrument.toMarket(productType: BybitProductType): Market {
   val instrument =
-      toInstrument(productType) ?: throw unusable("is not a market of the kind it is listed as")
+      toInstrument(productType) ?: throw unusable("is not the kind of market it is listed as")
   val isSpot = instrument.type == InstrumentType.SPOT
   val isDerivative = !isSpot
   // Only the USDT perpetuals can hold both sides of a position at once.
@@ -199,7 +199,7 @@ internal fun BybitInstrument.contractDetails(productType: BybitProductType): Con
               contractSize = BigDecimal.ONE,
               contractSizeAsset = quoteCoin,
           )
-      BybitProductType.option -> throw unusable("is an option, which this host lists none of")
+      BybitProductType.option -> throw unusable("is an option, and this host lists no options")
     }
 
 /** A market Bybit lists without what a market has: an answer that cannot be used. */

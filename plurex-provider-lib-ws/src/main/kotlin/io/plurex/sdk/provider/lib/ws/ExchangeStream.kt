@@ -35,40 +35,41 @@ fun interface TextSender {
 }
 
 /**
- * One stream of an exchange as its provider speaks it, private or public: what is sent to
- * authenticate and to subscribe, and what each frame the exchange sends means.
+ * How a provider talks to one stream of an exchange, private or public: what to send to
+ * authenticate and to subscribe, and what each frame from the exchange means.
  */
 interface StreamProtocol<T> {
   /**
-   * Called once the socket is connected and before a frame is read: sends what opens the
-   * conversation, which is the authentication where the exchange takes it as a frame, and the
-   * subscription where it takes one unasked.
+   * Called once the socket is connected, before any frame is read. Sends what opens the
+   * conversation: the authentication, if the exchange takes it as a frame, and the subscription, if
+   * the exchange takes one straight away.
    */
   suspend fun opened(sender: TextSender) {}
 
   /**
-   * One text frame the exchange sent. Returns what the stream delivers for it, none for a frame
-   * that is the exchange's side of the conversation, and sends what answers it, as a subscription
-   * answers an authentication that was accepted. Throws [ExecutionHostException] to end the stream,
-   * as when the exchange refuses the credential or a subscription.
+   * Called with each text frame the exchange sends. Returns what the stream delivers for that
+   * frame, or none for a frame that is only the exchange's side of the conversation. Also sends any
+   * answer the frame needs, as a subscription answers an accepted authentication. Throws
+   * [ExecutionHostException] to end the stream, as when the exchange refuses the credential or a
+   * subscription.
    */
   suspend fun received(text: String, sender: TextSender): List<T>
 
-  /** The text of a ping, which the exchange answers with a frame of its own. */
+  /** The text to send as a ping. The exchange answers it with a frame of its own. */
   fun ping(): String
 
   /**
-   * The socket could not be opened, and [cause] is why. Returns what the stream ends with when the
-   * exchange refused the connection request itself, as one that authenticates the handshake refuses
-   * a credential; null, as it is unless a protocol says otherwise, ends the stream with
-   * [ErrorCodes.UNAVAILABLE].
+   * Called when the socket could not be opened, with the reason in [cause]. If the exchange refused
+   * the connection request itself, as an exchange that authenticates the handshake refuses a
+   * credential, returns what the stream ends with. Returning null, the default, ends the stream
+   * with [ErrorCodes.UNAVAILABLE].
    */
   fun refused(cause: Exception): ExecutionHostException? = null
 
   /**
-   * The exchange closed the socket, and the connection did not fail. Returns what the stream ends
-   * with when the close itself says something, as when an exchange closes on a credential it does
-   * not take; null, as it is unless a protocol says otherwise, ends the stream with
+   * Called when the exchange closed the socket and the connection did not fail. If the close itself
+   * means something, as when an exchange closes the socket on a credential it does not accept,
+   * returns what the stream ends with. Returning null, the default, ends the stream with
    * [ErrorCodes.UNAVAILABLE].
    */
   fun closed(): ExecutionHostException? = null

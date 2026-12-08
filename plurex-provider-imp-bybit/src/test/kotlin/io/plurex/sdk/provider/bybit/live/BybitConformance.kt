@@ -67,11 +67,12 @@ private fun host(
         }
 
 private const val TEST_KEY =
-    "a testnet key, $VARIABLES in conformance.test.env, with test coins in the unified account"
+    "a testnet key, as $VARIABLES in conformance.test.env, with test coins in " +
+        "the unified account"
 private const val DEMO_KEY =
-    "a Demo Trading key, $VARIABLES in conformance.demo.env, with demo funds"
+    "a Demo Trading key, as $VARIABLES in conformance.demo.env, with demo funds"
 private const val PROD_KEY =
-    "a production key, $VARIABLES in conformance.prod.env, on an account kept for testing"
+    "a production key, as $VARIABLES in conformance.prod.env, on an account kept " + "for testing"
 
 /**
  * Demo trading's batch cancel is listed for linear contracts and options alone, and the suite
@@ -101,22 +102,22 @@ internal val BYBIT_PLAN =
             venue(
                 "prod-venue",
                 ProviderEnvironment.PROD,
-                "public market data takes no key, so production costs nothing; demo trading " +
-                    "serves no public stream, and the testnet's books are its own"),
+                "public market data needs no key, so production costs nothing; demo trading " +
+                    "has no public streams, and the testnet's books are its own"),
             host(
                 "prod-host",
                 ProviderEnvironment.PROD,
                 trade = false,
                 PROD_KEY,
-                whyProduction =
-                    "it repeats, on real funds, what demo trading or the testnet covers"),
+                whyProduction = "it repeats on real funds what demo trading or the testnet covers"),
         ))
 
 private const val CHOOSE =
-    "Choose System-generated API Keys, which are HMAC. Permissions: read and write; orders and " +
-        "positions, for spot and for derivatives; the wallet, to read. Never withdrawal, and no " +
-        "transfer. The labels of the boxes, and what the page says of binding an IP address: " +
-        "not confirmed."
+    "Choose System-generated API Keys, which are HMAC keys. Permissions: read " +
+        "and write; orders and positions, for spot and for derivatives; and the " +
+        "wallet, read only. Never give withdrawal, and do not give transfer. Not " +
+        "confirmed: the exact labels of the boxes, and what the page says about " +
+        "binding an IP address."
 
 /**
  * The keys Bybit's slices are run with, and how each is had. What Bybit's own pages could not be
@@ -128,39 +129,39 @@ internal val BYBIT_KEYS =
             ProviderEnvironment.TEST,
             "Bybit, the testnet",
             page =
-                "Open https://testnet.bybit.com/app/user/api-management, logged in to an account " +
-                    "registered on testnet.bybit.com. That it is an account apart from " +
-                    "bybit.com's: not confirmed on Bybit's pages.",
+                "Open https://testnet.bybit.com/app/user/api-management while logged in to " +
+                    "an account registered on testnet.bybit.com. Not confirmed on Bybit's pages: " +
+                    "that this account is separate from your bybit.com account.",
             choose = CHOOSE,
             funds =
-                "Funds: test coins, asked for on the testnet's Assets page once in 24 hours, in " +
-                    "the unified trading account: " +
+                "Funds: test coins in the unified trading account. You can request them on " +
+                    "the testnet's Assets page once every 24 hours: " +
                     "https://www.bybit.com/en/help-center/article/How-to-Request-Test-Coins-on-Testnet. " +
-                    "That page could not be reached to confirm it."),
+                    "That page could not be reached to confirm this."),
         ProviderKeys(
             ProviderEnvironment.DEMO,
             "Bybit, demo trading",
             page =
-                "Log in to https://www.bybit.com/, switch to Demo Trading, hover over the user's " +
-                    "avatar and click API. Not from the testnet's demo trading: " +
-                    "https://bybit-exchange.github.io/docs/v5/demo.",
+                "Log in to https://www.bybit.com/, switch to Demo Trading, hover over your " +
+                    "avatar and click API. Make the key there, not in the testnet's demo " +
+                    "trading: https://bybit-exchange.github.io/docs/v5/demo.",
             choose = CHOOSE,
             funds =
-                "Funds: POST /v5/account/demo-apply-money on api-demo.bybit.com adds BTC, ETH, " +
-                    "USDT or USDC to the demo account, once a minute. A button for it in the " +
-                    "demo account's pages: not confirmed."),
+                "Funds: POST /v5/account/demo-apply-money on api-demo.bybit.com adds BTC, " +
+                    "ETH, USDT or USDC to the demo account, at most once a minute. Whether the " +
+                    "demo account's pages have a button for it: not confirmed."),
         ProviderKeys(
             ProviderEnvironment.PROD,
             "Bybit, production: REAL FUNDS, the last resort",
             page =
-                "Open https://www.bybit.com/app/user/api-management, logged in to an account " +
-                    "kept for testing.",
+                "Open https://www.bybit.com/app/user/api-management while logged in to an " +
+                    "account you keep for testing.",
             choose = CHOOSE,
             funds =
-                "Funds: small, in the unified trading account. Spot: at least 5 USDT or USDC. A " +
-                    "linear perpetual: at least 5 of its settlement asset, and collateral for " +
-                    "the least order with a fifth to spare. An inverse perpetual: a balance of " +
-                    "its coin that does the same."),
+                "Funds: a small amount, in the unified trading account. Spot: at least 5 " +
+                    "USDT or USDC. A linear perpetual: at least 5 of its settlement asset, and " +
+                    "enough collateral for the smallest order with a fifth to spare. An inverse " +
+                    "perpetual: enough of its coin to do the same."),
     )
 
 /** Bybit's plan, and a slice of it run on Bybit's own host and venue. */

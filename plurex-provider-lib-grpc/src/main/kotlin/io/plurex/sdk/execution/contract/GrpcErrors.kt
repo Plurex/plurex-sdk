@@ -39,15 +39,21 @@ private val GRPC_STATUS_OF: Map<String, Status.Code> =
     )
 
 /**
- * The gRPC status the error code [code] comes with. A code the contract does not list comes with
+ * The gRPC status that goes with the error code [code]. A code that the contract does not list gets
  * `UNKNOWN`.
  */
 fun grpcStatusOf(code: String): Status.Code = GRPC_STATUS_OF[code] ?: Status.Code.UNKNOWN
 
-/** The error as a call fails with it: its gRPC status, with the error itself in the details. */
+/**
+ * The exception a call fails with for this error: its gRPC status, with the error itself in the
+ * status details.
+ */
 fun ExecutionError.toStatusException(): StatusException = toContract().toStatusException()
 
-/** The error as a call fails with it: its gRPC status, with the error itself in the details. */
+/**
+ * The exception a call fails with for this error: its gRPC status, with the error itself in the
+ * status details.
+ */
 fun ErrorDetailP.toStatusException(): StatusException =
     StatusProto.toStatusException(
         com.google.rpc.Status.newBuilder()
@@ -59,8 +65,8 @@ fun ErrorDetailP.toStatusException(): StatusException =
 fun ExecutionHostException.toStatusException(): StatusException = error.toStatusException()
 
 /**
- * The error a failed call carries, its code kept as it was sent, whether or not this build knows
- * it. Null when the status carries none, as one the network raised does.
+ * The error that a failed call carries, with its code as it was sent, whether or not this build
+ * knows that code. Null when the status carries no error, as when the network raised it.
  */
 fun Throwable.errorDetail(): ExecutionError? =
     StatusProto.fromThrowable(this)
@@ -70,9 +76,10 @@ fun Throwable.errorDetail(): ExecutionError? =
         ?.toModel()
 
 /**
- * A failed call as a host throws it. A status that carries an error is that error. One that carries
- * none was raised between here and whoever was called, and is read by its gRPC status: the other
- * side could not be reached, did not answer in time, or failed.
+ * The exception a host throws for this failed call. If the status carries an error, the exception
+ * has that error. If it carries no error, the status was raised somewhere between this client and
+ * the other side, and its gRPC status says what happened: the other side could not be reached, did
+ * not answer in time, or failed.
  */
 fun StatusException.toExecutionHostException(): ExecutionHostException = failedCall(this, status)
 

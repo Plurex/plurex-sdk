@@ -6,9 +6,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 
 /**
- * An instrument's name, `BASE-QUOTE-TYPE`: `BTC-USDT-PERP`, `BTC-USD-FUTINV_20261225`. It is what a
- * market search is matched against, and what a host can put in an ID of its own to say which market
- * the ID belongs to. [instrumentNamed] reads it back.
+ * An instrument's name, in the form `BASE-QUOTE-TYPE`, such as `BTC-USDT-PERP` or
+ * `BTC-USD-FUTINV_20261225`. A market search is matched against it, and a host can put it in an ID
+ * of its own to show which market the ID belongs to. [instrumentNamed] reads it back.
  */
 fun Instrument.name(): String = "$base-$quote-${typeName()}"
 
@@ -23,7 +23,7 @@ internal fun Instrument.typeName(): String =
           "OPT_${expiry.compact()}_${strike.stripTrailingZeros().toPlainString()}_$right"
     }
 
-/** The instrument [name] is the [Instrument.name] of, or null when it is the name of none. */
+/** The instrument whose [Instrument.name] is [name], or null when no instrument has that name. */
 fun instrumentNamed(name: String): Instrument? {
   val parts = name.split("-")
   if (parts.size != 3 || parts.any { it.isEmpty() }) return null

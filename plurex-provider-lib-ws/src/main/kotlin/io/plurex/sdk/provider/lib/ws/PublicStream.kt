@@ -14,25 +14,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
 /**
- * One public stream of an exchange, over one socket, as a venue's market data is read: connected
- * when it is collected, and closed when the collector goes. [protocol] subscribes the markets the
- * stream was opened for, authenticates where the exchange asks it of a public stream, and reads the
- * frames, and what it reads from them is what the stream delivers. [request] is added to the
- * connection request, for an exchange that authenticates the handshake.
+ * One public stream of an exchange, over one socket, for reading a venue's market data. The socket
+ * connects when the flow is collected and closes when collection stops. [protocol] subscribes to
+ * the markets the stream was opened for, authenticates if the exchange requires it on a public
+ * stream, and reads the frames; the stream delivers what it reads from them. [request] is added to
+ * the connection request, for an exchange that authenticates the handshake.
  *
- * A ping goes out every [pingInterval], so that a live socket always has frames coming back however
- * quiet its markets are, and a socket with no frame for [staleAfter] is taken for dead: a
- * connection that is half open never fails on its own.
+ * A ping is sent every [pingInterval], so that a live socket always gets frames back, however quiet
+ * its markets are. A socket that receives no frame for [staleAfter] is treated as dead, because a
+ * half open connection never fails on its own.
  *
- * The socket is read whatever its collector is doing, so that a slow collector is not taken for a
- * quiet socket, and up to [buffer] of what was read is held for it. A collector that falls further
- * behind than that ends the stream with [ErrorCodes.SLOW_CONSUMER], after what was held: nothing is
- * left out in the middle of a stream.
+ * The socket is read even while the collector is busy, so that a slow collector is not mistaken for
+ * a quiet socket. Up to [buffer] items that were read are held for the collector. If the collector
+ * falls further behind than that, the stream delivers what was held and then ends with
+ * [ErrorCodes.SLOW_CONSUMER], so nothing is skipped in the middle of a stream.
  *
- * The stream never ends without an error, and it does not connect again: whoever collects it opens
- * another. It ends with [ErrorCodes.UNAVAILABLE] when the socket cannot be opened, is closed, fails
- * or goes quiet, unless [protocol] reads something else in how it was not opened or was closed, and
- * with whatever [protocol] throws, as when the exchange refuses a market.
+ * The stream never ends without an error, and it does not reconnect: whoever collects it opens a
+ * new one. It ends with [ErrorCodes.UNAVAILABLE] when the socket cannot be opened, is closed, fails
+ * or goes quiet, unless [protocol] finds another cause in why it could not be opened or why it was
+ * closed. It also ends with whatever [protocol] throws, as when the exchange refuses a market.
  *
  * This client needs ktor's `WebSockets` plugin installed.
  */

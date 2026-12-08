@@ -106,7 +106,7 @@ class BinanceClient(
                 .oneOrListed<BinanceBookTicker>()
                 .firstOrNull { it.symbol == symbol }
                 ?: throw binanceError(
-                    ErrorCodes.UPSTREAM_FAILURE, "Binance has no best bid and ask of $symbol")
+                    ErrorCodes.UPSTREAM_FAILURE, "Binance has no best bid and ask for $symbol")
         BinanceTop(
             bid = ticker.bidPrice?.let { price -> ticker.bidQty?.let { price to it } }.resting(),
             ask = ticker.askPrice?.let { price -> ticker.askQty?.let { price to it } }.resting(),
@@ -294,7 +294,8 @@ class BinanceClient(
         is JsonObject ->
             if (answer.isEmpty()) emptyList() else listOf(json.decodeFromJsonElement(answer))
         else ->
-            throw binanceError(ErrorCodes.UPSTREAM_FAILURE, "An answer of Binance's cannot be read")
+            throw binanceError(
+                ErrorCodes.UPSTREAM_FAILURE, "A response from Binance cannot be read")
       }
 
   /**
@@ -317,10 +318,10 @@ class BinanceClient(
       json.decodeFromString<T>(text)
     } catch (e: SerializationException) {
       throw binanceError(
-          ErrorCodes.UPSTREAM_FAILURE, "An answer of Binance's cannot be read", cause = e)
+          ErrorCodes.UPSTREAM_FAILURE, "A response from Binance cannot be read", cause = e)
     } catch (e: IllegalArgumentException) {
       throw binanceError(
-          ErrorCodes.UPSTREAM_FAILURE, "An answer of Binance's cannot be read", cause = e)
+          ErrorCodes.UPSTREAM_FAILURE, "A response from Binance cannot be read", cause = e)
     }
   }
 
@@ -332,7 +333,7 @@ class BinanceClient(
 /** A level of a book from its row: a price, then the size at it. */
 internal fun List<BigDecimal>.toLevel(): Pair<BigDecimal, BigDecimal> {
   if (size < 2)
-      throw binanceError(ErrorCodes.UPSTREAM_FAILURE, "A level of Binance's book has no size")
+      throw binanceError(ErrorCodes.UPSTREAM_FAILURE, "A level in Binance's order book has no size")
   return this[0] to this[1]
 }
 
@@ -358,10 +359,10 @@ internal fun JsonArray.toKline(): BinanceKline {
     )
   } catch (e: NumberFormatException) {
     throw binanceError(
-        ErrorCodes.UPSTREAM_FAILURE, "A candle of Binance's cannot be read", cause = e)
+        ErrorCodes.UPSTREAM_FAILURE, "A candle from Binance cannot be read", cause = e)
   } catch (e: NullPointerException) {
     throw binanceError(
-        ErrorCodes.UPSTREAM_FAILURE, "A candle of Binance's cannot be read", cause = e)
+        ErrorCodes.UPSTREAM_FAILURE, "A candle from Binance cannot be read", cause = e)
   }
 }
 

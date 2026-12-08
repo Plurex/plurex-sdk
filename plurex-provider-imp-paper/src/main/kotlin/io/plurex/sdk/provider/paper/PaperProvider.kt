@@ -61,7 +61,7 @@ private constructor(
         throw ExecutionHostException(
             ExecutionError(
                 ErrorCodes.UNAVAILABLE,
-                "The Plurex cloud did not list its paper hosts within $patience"))
+                "The Plurex cloud did not list its paper trading hosts within $patience"))
       }
 
   override fun close() {

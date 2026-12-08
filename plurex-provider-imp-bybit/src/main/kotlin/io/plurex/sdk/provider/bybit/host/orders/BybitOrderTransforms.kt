@@ -61,7 +61,8 @@ internal fun Instrument.categoryOrNull(): BybitProductType? =
 /** Bybit's category for the instrument; a kind of instrument this host has none of is refused. */
 internal fun Instrument.category(): BybitProductType =
     categoryOrNull()
-        ?: throw bybitError(ErrorCodes.NOT_SUPPORTED, "Bybit's host has no $type markets")
+        ?: throw bybitError(
+            ErrorCodes.NOT_SUPPORTED, "The execution host for Bybit has no $type markets")
 
 internal fun OrderSide.toBybitSide(): BybitSideV5 =
     when (this) {
@@ -162,7 +163,8 @@ private fun BybitV5Order.limitPrice(): BigDecimal =
 private fun BybitV5Order.fee(amount: String): BigDecimal =
     amount.toBigDecimalOrNull()
         ?: throw bybitError(
-            ErrorCodes.UPSTREAM_FAILURE, "Bybit reported order $orderId with the fee '$amount'")
+            ErrorCodes.UPSTREAM_FAILURE,
+            "Bybit reported order $orderId with the fee '$amount', which is not a number")
 
 /** When Bybit created the order, in milliseconds. */
 internal fun BybitV5Order.createdAtMillis(): Long = bybitMillis(createdTime, "order $orderId")
@@ -185,7 +187,9 @@ internal fun BybitV5Execution.executedAtMillis(): Long = bybitMillis(execTime, "
  */
 internal fun bybitMillis(time: String, of: String): Long =
     time.toLongOrNull()
-        ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "Bybit gave $of the time '$time'")
+        ?: throw bybitError(
+            ErrorCodes.UPSTREAM_FAILURE,
+            "Bybit reported the time of $of as '$time', which cannot be read")
 
 /**
  * An order on one side of a hedged position opens it or closes it, by the side it trades; an order

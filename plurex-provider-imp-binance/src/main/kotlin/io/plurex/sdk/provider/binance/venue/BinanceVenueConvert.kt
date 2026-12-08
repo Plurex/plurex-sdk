@@ -187,8 +187,8 @@ internal fun BinanceKline.toCandle(
   if (openTime % interval.length.inWholeMilliseconds != 0L)
       throw binanceError(
           ErrorCodes.UPSTREAM_FAILURE,
-          "A candle of ${market.instrument.name()} starts at $startAt, which no $interval " +
-              "candle does")
+          "A candle for ${market.instrument.name()} starts at $startAt, where no " +
+              "$interval candle can start")
   val traded = series == BinanceKlineSeries.TRADED
   val details = market.contractDetails
   val sizedIn = details.contractSizeAsset

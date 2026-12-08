@@ -53,7 +53,7 @@ internal class ValrTradeStream(
           json.parseToJsonElement(text) as? JsonObject
         } catch (e: SerializationException) {
           null
-        } ?: throw valrError(ErrorCodes.UPSTREAM_FAILURE, "A frame of VALR's is not an object")
+        } ?: throw valrError(ErrorCodes.UPSTREAM_FAILURE, "A frame from VALR is not an object")
     return when (frame.string("type")) {
       event.name -> pushed(frame)
       ValrTradeStreamFrame.SUBSCRIBED -> subscribed(frame.string("message").orEmpty())
@@ -66,8 +66,8 @@ internal class ValrTradeStream(
       ValrTradeStreamFrame.PUBLIC_WEBSOCKET_TIMEOUT_EXCEEDED ->
           throw valrError(
               ErrorCodes.VENUE_CLOSED_STREAM,
-              "VALR closed the trade stream, as it does one opened without a key after fifteen " +
-                  "minutes",
+              "VALR closed the trade stream, as it does fifteen minutes after one is opened " +
+                  "without an API key",
               nativeCode = ValrTradeStreamFrame.PUBLIC_WEBSOCKET_TIMEOUT_EXCEEDED)
       ValrTradeStreamFrame.RATE_LIMIT_EXCEEDED ->
           throw valrError(ErrorCodes.RATE_LIMITED, "VALR rate limited the trade stream")
@@ -111,7 +111,7 @@ internal class ValrTradeStream(
   private fun unreadable(cause: Exception? = null) =
       valrError(
           ErrorCodes.UPSTREAM_FAILURE,
-          "A push of VALR's ${event.name} cannot be read",
+          "A message of type ${event.name} from VALR cannot be read",
           cause = cause)
 
   /**
@@ -124,7 +124,7 @@ internal class ValrTradeStream(
     return if (refused != null)
         valrError(
             ErrorCodes.VENUE_CLOSED_STREAM,
-            "VALR refused to stream ${event.name} of ${pairs[refused]?.name() ?: refused}",
+            "VALR refused to stream ${event.name} for ${pairs[refused]?.name() ?: refused}",
             nativeDescription = description)
     else
         valrError(
@@ -141,7 +141,7 @@ internal class ValrTradeStream(
       if (signed && !authenticated)
           valrError(
               ErrorCodes.CREDENTIAL_REJECTED,
-              "VALR closed the trade stream before it had authenticated it")
+              "VALR closed the trade stream before authenticating it")
       else null
 
   private companion object {

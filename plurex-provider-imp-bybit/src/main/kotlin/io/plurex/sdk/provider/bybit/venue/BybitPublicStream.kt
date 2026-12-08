@@ -41,8 +41,9 @@ internal fun requireTopicsFit(topic: String, markets: List<VenueMarket>) {
   val characters = markets.sumOf { topic.length + 1 + it.symbol.length + 3 } + 1
   if (characters > BYBIT_TOPICS_MOST_CHARACTERS) {
     val message =
-        "One stream of Bybit's takes $BYBIT_TOPICS_MOST_CHARACTERS characters of topics, and " +
-            "these ${markets.size} markets come to $characters: name fewer on one stream"
+        "One Bybit stream takes at most $BYBIT_TOPICS_MOST_CHARACTERS characters of " +
+            "topics, and these ${markets.size} markets come to $characters: name fewer " +
+            "markets on one stream"
     throw ExecutionHostException(
         ExecutionError(
             ErrorCodes.VALIDATION_FAILED,
@@ -89,7 +90,7 @@ internal abstract class BybitPublicStream<T>(
           json.parseToJsonElement(text) as? JsonObject
         } catch (e: SerializationException) {
           null
-        } ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A frame of Bybit's is not an object")
+        } ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A frame from Bybit is not an object")
     val pushed = frame.string("topic")
     if (pushed != null) {
       val market = bySymbol[pushed.removePrefix("$topic.")] ?: return emptyList()
@@ -131,18 +132,20 @@ internal abstract class BybitPublicStream<T>(
     throw if (refused.isNotEmpty())
         bybitError(
             ErrorCodes.VENUE_CLOSED_STREAM,
-            "Bybit refused to stream $topic of $named",
+            "Bybit refused to stream $topic for $named",
             retMsg = said.takeIf { it.isNotBlank() })
     else
         bybitError(
             ErrorCodes.UPSTREAM_FAILURE,
-            "Bybit refused the subscription to $topic of $named",
+            "Bybit refused the subscription to $topic for $named",
             retMsg = said.takeIf { it.isNotBlank() })
   }
 
   private fun unreadable(topic: String, cause: Exception) =
       bybitError(
-          ErrorCodes.UPSTREAM_FAILURE, "A push of Bybit's $topic cannot be read", cause = cause)
+          ErrorCodes.UPSTREAM_FAILURE,
+          "An update from Bybit on $topic cannot be read",
+          cause = cause)
 }
 
 /** Whether Bybit's words name [topic] itself, and not a topic it is the start of. */

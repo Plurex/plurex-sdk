@@ -180,7 +180,7 @@ class FakeValrMarketData(private val clock: Clock = Clock.System) : ValrMarketDa
     return summary(listed(pair))
         ?: throw valrError(
             ErrorCodes.NOT_FOUND,
-            "VALR did not find it (status 404)",
+            "VALR did not find what was requested (status 404)",
             nativeCode = "-111",
             nativeDescription = "Market summary not found")
   }
@@ -315,7 +315,7 @@ class FakeValrMarketData(private val clock: Clock = Clock.System) : ValrMarketDa
         if (listed == null || listed.symbol in refused)
             throw valrError(
                 ErrorCodes.VENUE_CLOSED_STREAM,
-                "VALR refused to stream ${event.name} of ${pair.name()}",
+                "VALR refused to stream ${event.name} for ${pair.name()}",
                 nativeDescription =
                     "Channel ${event.name}, pair ${pair.toValrSymbol()} combination invalid")
         emit(ValrTradeStreamMessage.Subscribed(pair))

@@ -154,12 +154,12 @@ class BinanceClientTest {
                 coinmStream = null))
     assertThat(refusal("ENV" to "test", "COMPONENTS" to "spot,usdm"))
         .isEqualTo(
-            "PLUREX_PROVIDER_BINANCE_COMPONENTS names 'usdm', which Binance's test environment " +
-                "does not have. It has spot")
+            "PLUREX_PROVIDER_BINANCE_COMPONENTS names 'usdm', but Binance's test environment " +
+                "does not have it. It has spot")
     // A futures API is never reached where the environment has none.
     val reached = runCatching { BinanceEndpoints.from(test).rest(BinanceProduct.coinm) }
     assertThat(reached.exceptionOrNull()?.message)
-        .isEqualTo("Binance has no coinm where this provider is pointed")
+        .isEqualTo("Binance has no coinm in the environment chosen for this provider")
   }
 
   @Test
@@ -201,7 +201,7 @@ class BinanceClientTest {
     assertThat(refusal("COMPONENTS" to " , "))
         .isEqualTo("PLUREX_PROVIDER_BINANCE_COMPONENTS names no component")
     val made = runCatching { BinanceProvider(settings("ENV" to "test", "COMPONENTS" to "coinm")) }
-    assertThat(made.exceptionOrNull()?.message.orEmpty()).contains("does not have. It has spot")
+    assertThat(made.exceptionOrNull()?.message.orEmpty()).contains("does not have it. It has spot")
   }
 
   @Test

@@ -47,7 +47,7 @@ internal class BybitV5PrivateStream(
           json.parseToJsonElement(text) as? JsonObject
         } catch (e: SerializationException) {
           null
-        } ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A frame of Bybit's is not an object")
+        } ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A frame from Bybit is not an object")
     val signals = mutableListOf<NativeFeedSignal<BybitV5AccountSubMessage>>()
     when (payload.string("op")) {
       // The answer to a ping, which says only that the socket is alive.
@@ -56,7 +56,7 @@ internal class BybitV5PrivateStream(
         if (payload.string("success") != "true")
             throw bybitError(
                 ErrorCodes.CREDENTIAL_REJECTED,
-                "Bybit refused the private stream's authentication",
+                "Bybit refused to authenticate the private stream",
                 retMsg = payload.string("ret_msg")?.takeIf { it.isNotBlank() })
         sender.send(
             json.encodeToString(BybitV5InternalSubRequest(args = listOf(BybitV5Topic.ORDER))))
@@ -76,7 +76,7 @@ internal class BybitV5PrivateStream(
             json.decodeFromString<BybitV5AccountSubMessage>(text)
           } catch (e: SerializationException) {
             throw bybitError(
-                ErrorCodes.UPSTREAM_FAILURE, "An order push of Bybit's cannot be read", cause = e)
+                ErrorCodes.UPSTREAM_FAILURE, "An order update from Bybit cannot be read", cause = e)
           }
       signals += NativeFeedSignal.Message(message)
     }

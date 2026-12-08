@@ -3,12 +3,12 @@ package io.plurex.sdk.execution
 import java.util.Base64
 
 /**
- * The cursors of one listing of a host that pages its exchange itself. A cursor is the listing's
- * own name and what its next page is asked for by, encoded, so that only what the listing gave out
- * reads back as a cursor of it. A string from anywhere else, another listing's cursor among them,
- * is refused as a cursor that was not issued, before the exchange is asked anything.
+ * The cursors of one listing, for a host that pages through its exchange's results itself. A cursor
+ * encodes the listing's name and what is needed to ask for the next page, so that only a cursor
+ * this listing gave out decodes as one of its own. Any other string, including another listing's
+ * cursor, is refused as a cursor that was not issued, before the exchange is asked anything.
  *
- * A cursor holds [size] values, each of one line and none of them empty.
+ * A cursor holds [size] values; each is a single line, and none is empty.
  */
 class ListingCursors(private val listing: String, private val size: Int) {
 
@@ -24,7 +24,7 @@ class ListingCursors(private val listing: String, private val size: Int) {
   }
 
   /**
-   * The values of [cursor]. Throws with `INVALID_REQUEST` when this listing did not give it out.
+   * The values held in [cursor]. Throws with `INVALID_REQUEST` when this listing did not issue it.
    */
   fun decode(cursor: String): List<String> {
     val read =
@@ -48,15 +48,15 @@ class ListingCursors(private val listing: String, private val size: Int) {
   }
 }
 
-/** A cursor's value as a count of what was read, which is never negative. */
+/** A cursor value read as a count of what has been read so far, which is never negative. */
 fun String.toCursorCount(): Int = toIntOrNull()?.takeIf { it >= 0 } ?: throw notACursor()
 
 /** A cursor's value as a time, in milliseconds. */
 fun String.toCursorMillis(): Long = toLongOrNull() ?: throw notACursor()
 
 /**
- * Holds a listing that is one page to having been asked with no cursor: it gives none out, so any
- * cursor is one it did not give, and is refused before the exchange is called.
+ * For a listing that is always one page: requires that it was asked for with no cursor. Such a
+ * listing never gives out a cursor, so any cursor is refused, before the exchange is called.
  */
 fun requireNoCursor(cursor: String?) {
   if (cursor != null) throw notACursor()

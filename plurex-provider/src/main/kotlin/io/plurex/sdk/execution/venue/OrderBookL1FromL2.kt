@@ -20,11 +20,11 @@ fun OrderBookL2.toOrderBookL1(): OrderBookL1 =
     OrderBookL1(bids.firstOrNull(), asks.firstOrNull(), observedAt, receivedAt)
 
 /**
- * A stream of best bids and asks made from a stream of books. It keeps the book of each market, and
- * that is all it keeps: it is gone with the flow.
+ * A stream of best bids and asks made from a stream of books. It keeps only the book of each
+ * market, and drops it when the flow ends.
  *
- * A market's best bid and ask is reset whenever its book is, and updated only when a change to the
- * book changed the best bid or the best ask, in price or in size. A change deeper in the book sends
+ * A market's best bid and ask is reset whenever its book is, and updated only when a book change
+ * alters the best bid or the best ask, in price or in size. A change deeper in the book sends
  * nothing. Each message carries the times of the book message it was made from.
  */
 fun Flow<VenueStreamMessage<OrderBookL2>>.toOrderBookL1s(): Flow<VenueStreamMessage<OrderBookL1>> =

@@ -4,14 +4,14 @@ import java.math.BigDecimal
 import java.math.MathContext
 import kotlin.time.Instant
 
-/** One side of a market position. [size] is more than zero, in contracts. */
+/** One side of a position in a market. [size] is in contracts and always more than zero. */
 data class Position(
     val size: BigDecimal,
     val entryPrice: BigDecimal? = null,
     val markPrice: BigDecimal? = null,
     val unrealizedPnl: AssetValue? = null,
     val liquidationPrice: BigDecimal? = null,
-    /** The host's ID for this side's position, the one a transaction names. */
+    /** The host's ID for this side's position, as named in a transaction. */
     val id: String? = null,
 )
 
@@ -25,7 +25,10 @@ data class MarketPosition(
 
 data class AssetBalance(val available: BigDecimal)
 
-/** One margin group's totals, valued in [valueAsset]. Groups can overlap and do not add up. */
+/**
+ * The totals of one margin group, valued in [valueAsset]. Groups can overlap, so their totals do
+ * not add up.
+ */
 data class MarginState(
     val marginGroupId: String,
     val valueAsset: String,
@@ -36,9 +39,9 @@ data class MarginState(
 )
 
 /**
- * [MarginState.maintenanceMarginUsage] from the margin an account must maintain and the equity it
- * has, each in one unit: [maintenance] over [equity], none when nothing is to be maintained, and
- * held at 1 once the equity no longer exceeds it.
+ * [MarginState.maintenanceMarginUsage], from the margin an account must maintain and the equity it
+ * has, both in the same unit: [maintenance] divided by [equity], zero when [maintenance] is zero,
+ * and 1 once the equity no longer exceeds the maintenance margin.
  */
 fun maintenanceMarginUsage(maintenance: BigDecimal, equity: BigDecimal): BigDecimal =
     when {
@@ -54,7 +57,7 @@ data class MarketCollateral(
     val available: BigDecimal,
 )
 
-/** An account's state in one market, shaped by the kind of market. */
+/** An account's state in one market, in a shape that depends on the kind of market. */
 sealed interface MarketState {
   val instrument: Instrument
 
@@ -107,7 +110,7 @@ enum class TransactionType {
   OTHER,
 }
 
-/** One posting to an account's balance. What is null is what the host does not report. */
+/** One posting to an account's balance. A field is null when the host does not report it. */
 data class Transaction(
     val id: String,
     val effectiveAt: Instant,
@@ -122,7 +125,9 @@ data class Transaction(
     val description: String? = null,
 )
 
-/** One message of the transaction stream: opened once, then each posting. */
+/**
+ * One message of the transaction stream: first a single opened message, then one for each posting.
+ */
 sealed interface TransactionStreamMessage {
   /** The host's own feed is open: every posting from here on is sent. */
   data object Opened : TransactionStreamMessage

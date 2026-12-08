@@ -332,7 +332,8 @@ class BinanceExecutionHost(
   private suspend fun listed(instrument: Instrument): Market {
     if (instrument.product() !in products)
         throw binanceError(
-            ErrorCodes.NOT_SUPPORTED, "Binance's host has no ${instrument.type} markets")
+            ErrorCodes.NOT_SUPPORTED,
+            "The execution host for Binance has no ${instrument.type} markets")
     return markets.get(instrument)
   }
 

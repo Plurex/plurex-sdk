@@ -51,8 +51,8 @@ enum class BinanceProduct(internal val api: String, internal val version: String
                         "${settings.variable(COMPONENTS)} names '$name', which is not one of " +
                             entries.joinToString())
             require(component in has) {
-              "${settings.variable(COMPONENTS)} names '$name', which $BINANCE's " +
-                  "${environment.setting} environment does not have. It has " +
+              "${settings.variable(COMPONENTS)} names '$name', but $BINANCE's " +
+                  "${environment.setting} environment does not have it. It has " +
                   has.joinToString()
             }
             component
@@ -94,7 +94,7 @@ data class BinanceEndpoints(
     val coinmStream: String? = "wss://dstream.binance.com",
 ) {
   private fun had(url: String?, product: BinanceProduct): String =
-      checkNotNull(url) { "Binance has no $product where this provider is pointed" }
+      checkNotNull(url) { "Binance has no $product in the environment chosen for this provider" }
 
   internal fun rest(product: BinanceProduct): String =
       when (product) {

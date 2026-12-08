@@ -291,7 +291,7 @@ class SliceTest {
     // What waits on a slice not yet run is one gap, named for the slice and what it needs.
     val notRun = gaps.single { it.where.startsWith("not run") }
     assertThat(notRun.where).isEqualTo("not run: `test-host-trade`")
-    assertThat(notRun.why.endsWith("wait on it. Needs a key")).isTrue()
+    assertThat(notRun.why.endsWith("wait on this slice. It needs a key")).isTrue()
     assertThat(notRun.checks.single().startsWith("host: ORDERS ")).isTrue()
     assertThat(gaps.size).isEqualTo(3)
     assertThat(plan.markdown(results)).contains("- **slice `test-host`:**")

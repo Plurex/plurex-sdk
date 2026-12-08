@@ -16,18 +16,20 @@ import kotlinx.coroutines.launch
  * stream, which is opened and then each posting.
  */
 
-/** What a host's own feed delivers to [orderStream] and to [transactionStream]. */
+/**
+ * What a host's own feed from its exchange delivers to [orderStream] and to [transactionStream].
+ */
 sealed interface NativeFeedSignal<out NATIVE> {
-  /** The feed is live: anything the account does from here on is pushed. */
+  /** The feed is live: anything the account does from now on is pushed. */
   data object Live : NativeFeedSignal<Nothing>
 
   data class Message<NATIVE>(val native: NATIVE) : NativeFeedSignal<NATIVE>
 }
 
 /**
- * One order after a native message, as the host has merged it. [order] is the whole order after the
- * message; [rejection] and [nativeType] say what the order cannot: why the host rejected it, and
- * the host's own status for a change that nothing else names.
+ * One order as the host has merged it after a native message. [order] is the whole order after the
+ * message. [rejection] and [nativeType] hold what [order] cannot: why the host rejected the order,
+ * and the host's own status for a change that nothing else describes.
  */
 data class MergedOrder(
     val order: Order,
@@ -36,23 +38,24 @@ data class MergedOrder(
 )
 
 /**
- * Merges one native message into the orders it changes. [cached] is the stream's own copy of an
- * order that is open, null when the stream has not seen the order or has seen it close. What is
- * returned is applied in order, so several entries for one order, as two fills are, are each
- * compared with the one before.
+ * Merges one native message into the orders it changes. [cached] is the stream's copy of an open
+ * order, or null when the stream has not seen the order or has seen it close. The entries returned
+ * are applied in order, so several entries for one order, such as two fills, are each compared with
+ * the entry before.
  */
 fun interface OrderMerger<NATIVE> {
   suspend fun merge(message: NATIVE, cached: (orderId: String) -> Order?): List<MergedOrder>
 }
 
 /**
- * The order stream of a host that follows an exchange's own feed. It waits for [native] to be live,
- * reads the open orders with [openOrders] and sends them as the reset, and then merges each native
- * message with [merger] and sends an update for each change [orderChanges] finds in it. A native
- * message that arrives before the reset is merged after it.
+ * The order stream of a host that follows its exchange's own feed. It waits until [native] is live,
+ * reads the open orders with [openOrders] and sends them first, as the reset. Then it merges each
+ * native message with [merger] and sends an update for each change that [orderChanges] finds. A
+ * native message that arrives before the reset is merged after the reset is sent.
  *
- * The stream fails with what [native], [openOrders] or [merger] fails with. A stream that stops
- * ends with an error, so when [native] ends with none this fails with [ErrorCodes.UNAVAILABLE].
+ * The stream fails with whatever [native], [openOrders] or [merger] fails with. The stream never
+ * ends without an error, so when [native] ends without one, the stream fails with
+ * [ErrorCodes.UNAVAILABLE].
  */
 fun <NATIVE> orderStream(
     native: Flow<NativeFeedSignal<NATIVE>>,
@@ -87,12 +90,13 @@ fun <NATIVE> orderStream(
 }
 
 /**
- * The transaction stream of a host that follows an exchange's own feed. It sends opened once
- * [native] is live, and then each posting [transactions] reads from a native message. A native
- * message that arrives before the feed is live is sent after opened.
+ * The transaction stream of a host that follows its exchange's own feed. It sends the opened
+ * message once [native] is live, and then each posting that [transactions] reads from a native
+ * message. A native message that arrives before the feed is live is sent after the opened message.
  *
- * The stream fails with what [native] or [transactions] fails with. A stream that stops ends with
- * an error, so when [native] ends with none this fails with [ErrorCodes.UNAVAILABLE].
+ * The stream fails with whatever [native] or [transactions] fails with. The stream never ends
+ * without an error, so when [native] ends without one, the stream fails with
+ * [ErrorCodes.UNAVAILABLE].
  */
 fun <NATIVE> transactionStream(
     native: Flow<NativeFeedSignal<NATIVE>>,
@@ -147,7 +151,10 @@ private suspend fun <T> Flow<T>.readAhead(handle: suspend (T) -> Unit) = corouti
   }
 }
 
-/** Every item of a paged listing, following its cursor to the end: the open orders of a reset. */
+/**
+ * Every item of a paged listing, following its cursor to the end, such as the open orders for a
+ * reset.
+ */
 suspend fun <T> everyPage(page: suspend (cursor: String?) -> Page<T>): List<T> = buildList {
   var cursor: String? = null
   do {
@@ -160,12 +167,12 @@ suspend fun <T> everyPage(page: suspend (cursor: String?) -> Page<T>): List<T> =
 /**
  * The changes between the stream's copy of an order, [previous], and the order after a native
  * message, in the order they are sent. An order opens at most once, when it is first seen past
- * [OrderState.PENDING], and one first seen rejected is only rejected; one first seen already traded
- * is opened and then filled, and one first seen cancelled is cancelled last. A push that fills and
- * cancels is filled and then cancelled. An order that is closed changes no more, and a difference
- * that nothing else names is [OrderChange.Other]. A time of its last change that differs, with
- * nothing else of the order, is no change to send: the stream keeps it, and the order's next update
- * carries it.
+ * [OrderState.PENDING]. An order first seen rejected is only rejected; one first seen already
+ * traded is opened and then filled; and one first seen cancelled is cancelled last. A push that
+ * both fills and cancels an order gives a fill and then a cancel. A closed order has no further
+ * changes, and a difference that no other change describes is [OrderChange.Other]. When only the
+ * time of the last change differs, there is no change to send: the stream keeps the new time, and
+ * the order's next update carries it.
  */
 fun orderChanges(previous: Order?, merged: MergedOrder): List<OrderChange> {
   val next = merged.order

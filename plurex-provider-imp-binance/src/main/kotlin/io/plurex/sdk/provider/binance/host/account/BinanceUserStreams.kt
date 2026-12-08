@@ -144,7 +144,7 @@ internal class BinanceFuturesUserStream(private val product: BinanceProduct) :
       }
       "listenKeyExpired" ->
           throw binanceError(
-              ErrorCodes.UNAVAILABLE, "Binance ended the listen key of the account's stream")
+              ErrorCodes.UNAVAILABLE, "Binance ended the listen key for the account's stream")
       else -> emptyList()
     }
   }
@@ -166,7 +166,7 @@ private fun String.frame(): JsonObject =
       BINANCE_JSON.parseToJsonElement(this) as? JsonObject
     } catch (e: SerializationException) {
       null
-    } ?: throw binanceError(ErrorCodes.UPSTREAM_FAILURE, "A frame of Binance's is not an object")
+    } ?: throw binanceError(ErrorCodes.UPSTREAM_FAILURE, "A frame from Binance is not an object")
 
 private inline fun <reified T> JsonObject.decoded(): T =
     try {
@@ -179,4 +179,6 @@ private inline fun <reified T> JsonObject.decoded(): T =
 
 private fun unreadable(cause: Exception?) =
     binanceError(
-        ErrorCodes.UPSTREAM_FAILURE, "An order push of Binance's cannot be read", cause = cause)
+        ErrorCodes.UPSTREAM_FAILURE,
+        "An order update that Binance pushed cannot be read",
+        cause = cause)

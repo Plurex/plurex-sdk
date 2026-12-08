@@ -6,12 +6,12 @@ enum class CredentialType {
 }
 
 /**
- * A key and its secret, and the provider they are held with: an exchange, or a paper host. An
- * account is called with it, on the host that takes that provider's credentials, and so is a venue
- * that takes them. Whoever calls keeps it. It never prints its secret.
+ * A key and its secret, and the provider they belong to: an exchange, or a paper host. Each call on
+ * an account carries it, to the host that takes that provider's credentials, and so does each call
+ * to a venue that takes them. The caller keeps it. It never prints its secret.
  *
- * An exchange's key and a paper account's key are kinds of their own, so that one is never taken
- * for the other.
+ * An exchange's key and a paper account's key are separate types, so that one is never mistaken for
+ * the other.
  */
 sealed class Credential(val providerId: String, val key: String, val secret: String) {
   abstract val type: CredentialType
@@ -32,8 +32,8 @@ sealed class Credential(val providerId: String, val key: String, val secret: Str
   override fun hashCode(): Int = parts().hashCode()
 
   /**
-   * An exchange's API key, as made at the exchange, for a host that trades real money. [passphrase]
-   * is for the exchanges that give a key one beside its secret.
+   * An exchange's API key, as created at the exchange, for a host that trades real money.
+   * [passphrase] is for exchanges that issue a passphrase with a key, as well as its secret.
    */
   class ApiKey(providerId: String, key: String, secret: String, val passphrase: String? = null) :
       Credential(providerId, key, secret) {
@@ -49,7 +49,9 @@ sealed class Credential(val providerId: String, val key: String, val secret: Str
     override fun parts(): List<Any?> = super.parts() + passphrase
   }
 
-  /** A paper account's API key, as Plurex issued it, for a paper host. Its key starts `plxp_`. */
+  /**
+   * A paper account's API key, as issued by Plurex, for a paper host. The key starts with `plxp_`.
+   */
   class PaperApiKey(providerId: String, key: String, secret: String) :
       Credential(providerId, key, secret) {
     override val type

@@ -1,8 +1,8 @@
 package io.plurex.sdk.execution
 
 /**
- * Why a call was refused or failed. [code] is what a program acts on, one of [ErrorCodes];
- * [message] is for a person and can change.
+ * Why a call was refused or failed. [code] is one of [ErrorCodes], and is what a program should act
+ * on; [message] is for a person to read and can change.
  */
 data class ExecutionError(
     val code: String,
@@ -11,10 +11,10 @@ data class ExecutionError(
     val nativeCode: String? = null,
     /** The host's own words, when the host refused and gave them. */
     val nativeDescription: String? = null,
-    /** What is wrong, one entry per fault, on a code that names them. */
+    /** What is wrong, one entry per fault, when the code is one that lists faults. */
     val issues: List<Issue> = emptyList(),
 ) {
-  /** One fault. [path] is the field at fault, null when the fault is not in one field. */
+  /** One fault. [path] is the field at fault, or null when the fault is not in a single field. */
   data class Issue(val path: String?, val message: String)
 }
 
