@@ -14,8 +14,12 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
+import kotlin.random.Random
 import kotlin.system.exitProcess
-import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 
 /** The settings a gateway runs with. Every setting has a default; see [main]. */
 data class GatewaySettings(
@@ -63,12 +67,15 @@ data class GatewaySettings(
   }
 }
 
-/** A gateway that is serving. Closing it stops it, and closes its plugins. */
+/**
+ * A gateway that is serving. Closing it stops it, and the asking of its plugins, and closes them.
+ */
 class RunningGateway
 internal constructor(
     private val gateway: Gateway,
     private val server: Server,
     private val plugins: List<Plugin>,
+    private val sources: GatewaySources,
     private val say: (String) -> Unit,
 ) : AutoCloseable {
   /** The port it listens on, which is the one it was given unless that was 0. */
@@ -84,7 +91,8 @@ internal constructor(
 
   /**
    * Stops taking calls, gives those under way [grace] to end, a stream among them, and then ends
-   * them; then closes each plugin, and with it each source that is [AutoCloseable].
+   * them; then stops asking the plugins that have not answered, and closes each plugin, and with it
+   * each source that is [AutoCloseable].
    */
   @Synchronized
   fun close(grace: Long, unit: TimeUnit) {
@@ -102,6 +110,7 @@ internal constructor(
       server.shutdownNow()
       Thread.currentThread().interrupt()
     }
+    sources.close()
     plugins.forEach { it.close() }
     say("The gateway has stopped")
   }
@@ -110,20 +119,39 @@ internal constructor(
 }
 
 /**
- * Starts a gateway: finds its plugins, gathers their hosts and venues, and serves. Throws
- * [GatewayStartException], with nothing left running, when a plugin or a setting is at fault. [say]
- * is given what a gateway reports of itself as it starts and stops.
+ * Starts a gateway: finds its plugins, asks each for its hosts and venues, and serves. It does not
+ * wait for a plugin that does not answer at once: it serves what it has, goes on asking, and adds
+ * that plugin's hosts and venues when it answers, as [GatewaySources] says. Throws
+ * [GatewayStartException], with nothing left running, when a plugin or a setting is at fault, or
+ * there is no plugin to ask. [say] is given what a gateway reports of itself as it starts and
+ * stops, and [warn] its problems.
  */
 fun startGateway(
     settings: GatewaySettings,
     say: (String) -> Unit = ::println,
     warn: (String) -> Unit = { System.err.println(it) },
+): RunningGateway = startGateway(settings, Plugin.find(settings.plugins), say, warn)
+
+/**
+ * Starts a gateway over [plugins], which it closes when it is closed or does not start. [context]
+ * is what the plugins are asked in, [wait] waits between two tries, and [jitter] shortens a wait,
+ * each as [GatewaySources] takes it.
+ */
+internal fun startGateway(
+    settings: GatewaySettings,
+    plugins: List<Plugin>,
+    say: (String) -> Unit,
+    warn: (String) -> Unit,
+    context: CoroutineContext = Dispatchers.Default,
+    wait: suspend (Duration) -> Unit = { delay(it) },
+    jitter: () -> Double = { Random.nextDouble() },
 ): RunningGateway {
-  val plugins = Plugin.find(settings.plugins)
+  val sources = GatewaySources(plugins, say, warn, context, wait, jitter)
   try {
-    val hosts = runBlocking { GatewayHosts.gather(plugins) }
-    val venues = runBlocking { GatewayVenues.gather(plugins) }
-    if (hosts.all.isEmpty() && venues.all.isEmpty())
+    sources.gather()
+    val hosts = sources.hosts
+    val venues = sources.venues
+    if (hosts.all.isEmpty() && venues.all.isEmpty() && !sources.waiting)
         throw GatewayStartException(
             "No execution host or execution venue was found. Put a provider plugin in " +
                 "${settings.plugins}")
@@ -136,10 +164,17 @@ fun startGateway(
           .distinct()
           .forEach { say("Provider ${it.providerId} from ${plugin.name}: $it") }
       val offered = hosts.all.filter { it.plugin == plugin.name }.map { it.described.id }
-      if (plugin.sources.isNotEmpty() && (plugin.name != Plugin.OWN || offered.isNotEmpty()))
+      // A plugin that has yet to answer is said when it does, or when it is found not ready.
+      if (offered.isNotEmpty() ||
+          plugin.sources.isNotEmpty() &&
+              plugin.name != Plugin.OWN &&
+              !sources.waitingForHosts(plugin.name))
           say("Hosts from ${plugin.name}: ${offered.joinToString().ifEmpty { "none" }}")
       val read = venues.all.filter { it.plugin == plugin.name }.map { it.described.id }
-      if (plugin.venueSources.isNotEmpty() && (plugin.name != Plugin.OWN || read.isNotEmpty()))
+      if (read.isNotEmpty() ||
+          plugin.venueSources.isNotEmpty() &&
+              plugin.name != Plugin.OWN &&
+              !sources.waitingForVenues(plugin.name))
           say("Venues from ${plugin.name}: ${read.joinToString().ifEmpty { "none" }}")
     }
 
@@ -164,13 +199,15 @@ fun startGateway(
               "The gateway could not serve on ${settings.address}:${settings.port}: $e", e)
         }
     gateway.serving()
-    val running = RunningGateway(gateway, server, plugins, say)
+    val running = RunningGateway(gateway, server, plugins, sources, say)
     say(
         "The gateway serves ${hosts.all.size} host(s) and ${venues.all.size} venue(s) on " +
             "${settings.address}:${running.port}, " +
             if (settings.tls) "over TLS" else "in plaintext")
+    sources.keepAsking()
     return running
   } catch (e: Throwable) {
+    sources.close()
     plugins.forEach { it.close() }
     throw e
   }
@@ -231,26 +268,34 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
  * It names its `ExecutionHostSource` in
  * `META-INF/services/io.plurex.sdk.execution.ExecutionHostSource`, its `ExecutionVenueSource` in
  * `META-INF/services/io.plurex.sdk.execution.venue.ExecutionVenueSource`, or both; in a directory,
- * one jar names them. The gateway loads each plugin once, when it starts. It does not start if a
- * plugin cannot be loaded, names no source, or cannot list its hosts and venues; if two hosts or
- * two venues have the same ID; or if there are no hosts and no venues at all. It then says which
- * plugin is at fault and exits with status 1. The gateway passes no configuration to a plugin. Each
- * plugin reads its own settings from environment variables named
- * `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, such as `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`. If you
- * set none of them, it trades on its exchange's production environment.
- * `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`, `test` or `demo`; a value the exchange does not have
- * stops the gateway from starting. The paper plugin gets its paper hosts from Plurex Cloud. So a
- * gateway with the paper plugin does not start if it cannot get them; a gateway without it never
- * calls Plurex Cloud.
+ * one jar names them. The gateway loads each plugin once, when it starts. It does not start in any
+ * of these cases: a plugin cannot be loaded or names no source; two hosts or two venues have the
+ * same ID; or it has no host and no venue, and no plugin that has yet to answer. It says what is at
+ * fault and exits with status 1. The gateway passes no configuration to a plugin. Each plugin reads
+ * its own settings from environment variables named `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, such as
+ * `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`. If you set none of them, it trades on its exchange's
+ * production environment. `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`, `test` or `demo`; a value the
+ * exchange does not have stops the gateway from starting. The paper plugin gets its paper hosts
+ * from Plurex Cloud; a gateway without it never calls Plurex Cloud.
+ *
+ * **A provider that cannot be reached.** The gateway does not wait for a plugin that cannot list
+ * its hosts or venues, and does not stop because of it. It starts and serves the hosts and venues
+ * it has. On standard error it says which plugin is not ready and why. It asks that plugin again
+ * after one second, then after longer waits, up to one minute apart. When the plugin answers, the
+ * gateway adds its hosts and venues and prints them. Nothing is restarted. A host or venue that is
+ * listed stays listed. If a plugin answers late with an ID that another plugin already has, the
+ * gateway does not add that plugin's hosts or venues, and says so.
  *
  * **Venue streams.** A venue's stream holds up to 1024 messages for a program that is not keeping
  * up. If the program falls further behind, its stream is ended with `SLOW_CONSUMER`, and the
  * program opens another. A stream that carries on never leaves out a message.
  *
- * **Health.** Once the hosts and venues are gathered, the standard gRPC health service answers
- * `SERVING`, for the server as a whole and for each service by name. Run with the single argument
- * `health`, this program asks a gateway with the same settings whether it is serving, and exits
- * with status 0 if it is and 1 if not. This is what a container's health check runs.
+ * **Health.** Once the gateway is listening, the standard gRPC health service answers `SERVING`,
+ * for the server as a whole and for each service by name. This means the gateway is serving. It
+ * does not mean every provider can be reached: a gateway with a plugin that is not ready is still
+ * healthy. Run with the single argument `health`, this program asks a gateway with the same
+ * settings whether it is serving, and exits with status 0 if it is and 1 if not. This is what a
+ * container's health check runs.
  *
  * **Output.** At start it prints to standard output each provider plugin's environment (and its
  * components, where its exchange is split into them), the hosts and venues each plugin found, and
