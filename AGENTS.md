@@ -33,18 +33,36 @@ nothing about how Plurex is built, and do not need to.
 
 **The names:**
 
-- "Plurex Cloud" is the service we run at `app.plurex.io`. It is a name: capitalised, with no article. Never "the
-  cloud", "the Plurex cloud" or "hosted".
-- "The gateway" is what the reader runs.
+The words are decided in `Plurex/plurex-home`, `docs/language.md`; this is a copy of the ones this repository's text
+uses, and it follows that page.
+
 - "Plurex", or "the Plurex platform", is the whole: the API, Plurex Cloud, the gateway and the SDK.
+- "Plurex Technologies Ltd" is the company. It is written in full, exactly so, where the law looks for a person: a
+  copyright notice, a licence, terms, a privacy policy, an invoice, a footer. Everywhere else the text says "Plurex",
+  and "we" where the company speaks.
+- "Plurex Cloud" is the service we run at `app.plurex.io`. It is a name: capitalised, with no article. Never "the
+  cloud", "our cloud", "the Plurex cloud" or "the hosted service". "Hosted" is not used of it, because a host is
+  something else.
+- "The gateway" is the process the reader runs, on their own machine, with their own keys.
+- "The API" is the one gRPC API that Plurex Cloud and the gateway both serve, as `.proto` files. It is "the contract"
+  where the files are the subject, and "the API" in running prose and wherever a futures contract is near.
+- "The Plurex SDK" is this repository: the contract, the gateway, the provider plugins, the clients and the
+  conformance suite. "The SDK" after the first use. Never "the kit".
+- A "program" is what the reader writes against the API. Never "a bot" or "an algo".
 - A "provider" is the company or service a key is held with, such as Binance, and the ID that names it. It is never
   the code.
-- A "provider plugin" is the code that adds a provider to a gateway. Write it in full where a page introduces it, in
-  headings and in messages, and "the plugin" afterwards on the same page. Kotlin names such as `ProviderSettings` stay.
-- A "host" is the exchange or broker that holds the account.
-- A "venue" is where a market trades.
-- "The contract" is the `.proto` API in a README. In a proto comment, and wherever a futures contract is near, it is
-  "this API".
+- A "provider plugin" is the code that connects a gateway to one provider. Write it in full where a page introduces
+  it, in headings and in messages, and "the plugin" afterwards on the same page. Kotlin names such as
+  `ProviderSettings` stay.
+- A "host" is the exchange or broker that holds an account and executes its orders. A "paper host" is a host that
+  Plurex Cloud serves, which behaves as a real host does; the real one is its "model host". Never a testnet.
+- A "venue" is where a market trades and its price forms.
+- A "market" is one instrument as it trades. Never "a pair", "a symbol" or "a ticker".
+- An "account" is what a host holds for its owner. It is real at an exchange or broker and paper at a paper host.
+- A "credential" is a key, its secret and its provider. An "API key" is an exchange's or broker's. A "paper API key"
+  is ours.
+- "Capabilities" are what a host, a venue or a market says it supports.
+- "The conformance suite" is the checks a provider plugin is held to.
 
 **Examples**, before and after:
 
