@@ -7,9 +7,9 @@ import java.math.BigDecimal
 import kotlin.time.Duration
 
 /**
- * How a market has one read or one stream. A program uses both alike. An emulated one is made by
- * the venue's provider from something the venue does have, which settles it exactly: the best bid
- * and ask from a book, a candle from trades.
+ * Where a market's read or stream comes from. A trading program uses both kinds the same way. An
+ * emulated one is made by the venue's provider from something the venue does have, which determines
+ * it exactly: the best bid and ask from a book, a candle from trades.
  */
 enum class DataSource {
   NATIVE,
@@ -17,11 +17,11 @@ enum class DataSource {
 }
 
 /**
- * Whether a market is trading on its venue. A state the provider does not know is [Other], and is
- * never to be read as trading.
+ * Whether a market is trading on its venue. A state the provider does not know is [Other], and must
+ * never be read as trading.
  */
 sealed interface VenueMarketStatus {
-  /** Orders are matching. */
+  /** Orders are being matched. */
   data object Trading : VenueMarketStatus
 
   /** Matching has stopped and is expected to start again. */
@@ -30,19 +30,23 @@ sealed interface VenueMarketStatus {
   /** A dated contract has stopped trading and is being settled. */
   data object Settling : VenueMarketStatus
 
-  /** The market is gone, where the venue still lists it. */
+  /** The market is gone, though the venue still lists it. */
   data object Delisted : VenueMarketStatus
 
-  /** A state that is none of the others, in the venue's own word. */
+  /** A state that is none of the others, as the venue names it. */
   data class Other(val nativeDescription: String) : VenueMarketStatus
 }
 
-/** The grid a venue quotes a market on, for reading its book. Not order rules. */
+/**
+ * The increments a venue quotes a market in, for reading its book. They are not the rules an order
+ * must follow.
+ */
 data class MarketIncrements(val price: BigDecimal, val size: BigDecimal)
 
 /**
- * How a perpetual is funded, as its venue reports it now. Each is null where the venue publishes
- * none. A rate is a fraction of position value for one funding, positive when longs pay shorts.
+ * How a perpetual is funded, as its venue reports it now. Each field is null where the venue
+ * publishes none. A rate is a fraction of position value for one funding, positive when longs pay
+ * shorts.
  */
 data class FundingTerms(
     val interval: Duration? = null,
@@ -50,7 +54,10 @@ data class FundingTerms(
     val rateFloor: BigDecimal? = null,
 )
 
-/** A null source is a read or a stream the market does not have. A null depth is the whole book. */
+/**
+ * A null source means the market does not have that read or stream. A null depth means the whole
+ * book.
+ */
 data class OrderBookL2Spec(
     val getSource: DataSource? = null,
     val getDepth: Int? = null,
@@ -130,8 +137,8 @@ data class CandlesSpec(
 data class FundingPeriodsSpec(val listByInstrument: CursorQueryCapability)
 
 /**
- * What one market has of each read and each stream, and on what terms. A null data type is one the
- * market does not have. No data type is on every market.
+ * Which reads and streams one market has, and on what terms. A null data type means the market does
+ * not have it. No data type is certain to be on every market.
  */
 data class VenueMarketData(
     val orderBookL2: OrderBookL2Spec? = null,
@@ -146,8 +153,8 @@ data class VenueMarketData(
 )
 
 /**
- * A market of a venue: what is trading there, and what the venue reports of it. How it can be
- * traded is on the market of a host that trades it.
+ * A market of a venue: what trades there, and what the venue reports about it. How it can be traded
+ * is described on the market of a host that trades it.
  */
 data class VenueMarket(
     val instrument: Instrument,

@@ -232,8 +232,10 @@ class ConformancePlan(
           add(
               Gap(
                   "not run: ${waiting.joinToString { "`$it`" }}",
-                  "${counted(group.size)} wait on ${if (waiting.size == 1) "it" else "them"}" +
-                      if (needs.isEmpty()) "" else ". Needs $needs",
+                  "${counted(group.size)} wait on " +
+                      (if (waiting.size == 1) "this slice" else "these slices") +
+                      if (needs.isEmpty()) ""
+                      else ". ${if (waiting.size == 1) "It needs" else "They need"} $needs",
                   surfaces(group, named = false)))
         }
     val uncovered = open.filter { it.coverage == Coverage.NOT_COVERED }

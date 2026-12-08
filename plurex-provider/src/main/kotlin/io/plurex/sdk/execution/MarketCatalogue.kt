@@ -11,17 +11,17 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * A host's markets, held in memory, for a host that serves [ExecutionHost.listMarkets] and
- * [ExecutionHost.getMarket] itself. What it does is [InstrumentCatalogue]'s.
+ * [ExecutionHost.getMarket] itself. It works as [InstrumentCatalogue] describes.
  */
 class MarketCatalogue(
     refreshInterval: Duration = 1.hours,
     pageSize: Int = 100,
     timeSource: TimeSource = TimeSource.Monotonic,
-    /** The markets to hold until the first load that succeeds. Empty is none. */
+    /** The markets to hold until the first successful load. Empty means none. */
     startWith: List<Market> = emptyList(),
     /**
-     * Told the markets of each load that succeeds, in the order they are listed in. Keeping them is
-     * its caller's own business: what it throws is not the load's failure, and is not passed on.
+     * Called with the markets of each successful load, in the order they are listed. Storing them
+     * is up to the caller; anything it throws does not fail the load, and is not passed on.
      */
     onLoaded: suspend (List<Market>) -> Unit = {},
     load: suspend () -> List<Market>,
@@ -38,21 +38,23 @@ class MarketCatalogue(
     )
 
 /**
- * Markets held in memory, one for each instrument: what [MarketCatalogue] is for a host's markets,
- * and [io.plurex.sdk.execution.venue.VenueMarketCatalogue] for a venue's.
+ * Markets held in memory, one for each instrument. [MarketCatalogue] is the version for a host's
+ * markets, and [io.plurex.sdk.execution.venue.VenueMarketCatalogue] the version for a venue's.
  *
- * The markets are loaded on first use, and again by the first call that arrives once the refresh
- * interval has passed. A reload that fails leaves the markets already held in place, and the next
- * call tries again; a first load that fails throws what the loader threw.
+ * The markets are loaded on first use, and loaded again by the first call after the refresh
+ * interval has passed. If a reload fails, the markets already held stay in place and the next call
+ * tries again. If the first load fails, it throws what the loader threw.
  *
- * A catalogue can be given markets to start with, such as those its caller kept from an earlier
- * run. It then has markets before any load succeeds, so one started while its exchange cannot be
- * reached still lists and finds them, and a first load that fails throws nothing. They are never
- * taken as fresh: the first use still loads, and what it loads replaces them. Each load's markets
- * are told to the catalogue's caller as the catalogue takes them, for the caller to keep.
+ * A catalogue can be given markets to start with, such as those its caller saved from an earlier
+ * run. It then has markets before any load succeeds: if it starts while its exchange cannot be
+ * reached, it still lists and finds them, and a failed first load throws nothing. Starting markets
+ * are never treated as fresh: the first use still loads, and what it loads replaces them. The
+ * markets of each load are passed to the caller as the catalogue takes them, so the caller can save
+ * them.
  *
- * Markets are listed by kind of instrument, spot first, then by base, by quote and by what else
- * tells two instruments apart. Two markets with one instrument are held as the last of them.
+ * Markets are sorted by kind of instrument, spot first, then by base, by quote, and by whatever
+ * else tells two instruments apart. When two markets have the same instrument, only the last one is
+ * kept.
  */
 abstract class InstrumentCatalogue<M : Any>
 internal constructor(
@@ -79,9 +81,9 @@ internal constructor(
   private var held: Held? = startWith.takeIf { it.isNotEmpty() }?.let { Held(listed(it), null) }
 
   /**
-   * One page of the markets [query] selects. A base or a quote is matched exactly; types select a
-   * market of any of them, and none selects every type; a search is split on whitespace, and a
-   * market is selected when every word is in its [Instrument.name], whatever the case.
+   * One page of the markets that [query] selects. A base or a quote must match exactly. Types
+   * select markets of any of the given types, and no types selects every type. A search is split on
+   * whitespace, and selects a market when every word is in its [Instrument.name], ignoring case.
    */
   suspend fun list(query: MarketsQuery = MarketsQuery(), cursor: String? = null): Page<M> {
     val after = cursor?.let { cursorKey(it) }

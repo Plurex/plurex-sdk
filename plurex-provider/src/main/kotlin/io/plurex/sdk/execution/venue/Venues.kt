@@ -4,8 +4,8 @@ import io.plurex.sdk.execution.CredentialType
 import io.plurex.sdk.execution.InstrumentType
 
 /**
- * The credential a venue is called with, where it takes one: who the key is held with, the kinds of
- * key, and whether a call without one is refused.
+ * The credential a venue is called with, if it takes one: who the key is held with, the kinds of
+ * key it takes, and whether a call without one is refused.
  */
 data class VenueCredential(
     val providerId: String,
@@ -14,14 +14,14 @@ data class VenueCredential(
 )
 
 /**
- * Markets of a venue that can share a stream. [maxMarketsPerStream] is null where the provider
- * knows of no limit, and the venue's own refusal is then the only one.
+ * Markets of a venue that can share one stream. [maxMarketsPerStream] is null when the provider
+ * knows of no limit; the venue's own refusal is then the only limit.
  */
 data class StreamGroup(val id: String, val maxMarketsPerStream: Int? = null)
 
 /**
- * What a venue supports, one entry for each call it may not support. True means the venue has the
- * call, and each market's own [VenueMarketData] says whether that market supports it.
+ * What a venue supports, with one entry for each call it might not support. True means the venue
+ * has the call; each market's own [VenueMarketData] then says whether that market supports it.
  */
 data class VenueCapabilities(
     val supportsGetOrderBookL2: Boolean = false,

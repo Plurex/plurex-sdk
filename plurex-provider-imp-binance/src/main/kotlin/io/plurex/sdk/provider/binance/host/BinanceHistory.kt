@@ -47,7 +47,8 @@ internal suspend fun <R> rowsBetween(
   if (oldest <= from && newest >= to)
       throw binanceError(
           ErrorCodes.UPSTREAM_FAILURE,
-          "Binance holds more than $limit rows between $from and $to, and lists no more of them")
+          "Binance has more than $limit rows between $from and $to, and will not list " +
+              "the rest")
   val before = if (oldest > from) rowsBetween(from, oldest, limit, read) else emptyList()
   val after = if (newest < to) rowsBetween(newest, to, limit, read) else emptyList()
   return (before + rows + after).distinctBy { it.id }
@@ -123,6 +124,7 @@ internal suspend fun <R> pageBack(
       reached.lastOrNull()
           ?: throw binanceError(
               ErrorCodes.UPSTREAM_FAILURE,
-              "Binance holds more than $limit rows at ${position.at}, and lists no more of them")
+              "Binance has more than $limit rows at ${position.at}, and will not list the " +
+                  "rest")
   return reached to cursors.encode(scope, timeOf(oldest).toString(), numberOf(oldest).toString())
 }

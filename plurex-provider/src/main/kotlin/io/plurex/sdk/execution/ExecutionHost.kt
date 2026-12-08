@@ -4,18 +4,21 @@ import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
 
 /**
- * One execution host: a place orders are executed, an exchange or a simulation of one. It has the
- * calls of the contract, `plurex.execution.hosts.v1`, with the same meaning.
+ * One execution host: a place where orders are executed, either an exchange or a simulation of one.
+ * It has the same calls as the contract, `plurex.execution.hosts.v1`, with the same meaning.
  *
- * A call on an account takes that account's [Credential]. A host keeps none. A call that is refused
- * or fails throws [ExecutionHostException], and one the host does not support throws it with
- * [ErrorCodes.NOT_SUPPORTED]: [host] says beforehand what is supported.
+ * A call on an account takes that account's [Credential]; a host keeps no credentials. A call that
+ * is refused or fails throws [ExecutionHostException]. A call the host does not support throws it
+ * with [ErrorCodes.NOT_SUPPORTED]; [host] says in advance what is supported.
  *
- * A listing is paged: follow [Page.nextCursor] until it is null. The pages are live reads, not one
- * snapshot.
+ * Listings are paged: follow [Page.nextCursor] until it is null. Each page is read live, so the
+ * pages together are not one snapshot.
  */
 interface ExecutionHost {
-  /** The host as it describes itself: its ID, its kind, and what it supports and takes. */
+  /**
+   * The host as it describes itself: its ID, its kind, what it supports and which credentials it
+   * takes.
+   */
   val host: Host
 
   suspend fun listMarkets(
@@ -27,7 +30,7 @@ interface ExecutionHost {
 
   suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order
 
-  /** Reads several orders. One that is not known is left out. */
+  /** Reads several orders. An order the host does not know is left out of the result. */
   suspend fun getOrders(credential: Credential, orders: OrderIdentifiers): List<Order>
 
   suspend fun listOpenOrders(
@@ -70,7 +73,7 @@ interface ExecutionHost {
 
   /**
    * Submits an order, and returns once the host has accepted or refused it. A refusal throws. An
-   * acceptance is the order as accepted, which is [OrderState.PENDING] until the host has reported
+   * acceptance returns the order as accepted, which is [OrderState.PENDING] until the host reports
    * it working.
    */
   suspend fun submitOrder(credential: Credential, order: NewOrder): Order
@@ -82,18 +85,19 @@ interface ExecutionHost {
   suspend fun cancelOrders(credential: Credential, orders: OrderIdentifiers): List<CancelResult>
 
   /**
-   * Cancels every open order in scope. Returning means the host accepted a cancel for every order
-   * that was open in scope. Throws with [ErrorCodes.CANCEL_ALL_FAILED] when a cancel failed.
+   * Cancels every open order in scope. When it returns, the host has accepted a cancel for every
+   * order that was open in scope. Throws with [ErrorCodes.CANCEL_ALL_FAILED] when any cancel
+   * failed.
    */
   suspend fun cancelAllOrders(credential: Credential, scope: OrdersScope = OrdersScope.Global)
 
   /**
-   * Sets the multiple the account's leverage is at in one market, to a [leverage] above zero that
-   * the market's [MarketLeverageSpec] accepts: any other is refused with
-   * [ErrorCodes.VALIDATION_FAILED]. It never turns leverage off or on: there is no value that means
-   * off, and where a host has an off it is set at the host. While the account's setting reads
-   * [MarketLeverageSetting.Disabled] the set is refused with [ErrorCodes.REJECTED], and never
-   * answered as [MarketLeverageSetting.Enabled].
+   * Sets the account's leverage multiple in one market to [leverage], which must be above zero and
+   * accepted by the market's [MarketLeverageSpec]; any other value is refused with
+   * [ErrorCodes.VALIDATION_FAILED]. It never turns leverage on or off: no value means off, and
+   * where a host has an off setting, it is changed at the host. While the account's setting is
+   * [MarketLeverageSetting.Disabled], the call is refused with [ErrorCodes.REJECTED], and is never
+   * answered with [MarketLeverageSetting.Enabled].
    */
   suspend fun setMarketLeverage(
       credential: Credential,
@@ -107,16 +111,19 @@ interface ExecutionHost {
       mode: PositionMode,
   ): PositionMode
 
-  /** Follows the account's orders: a reset with the open orders, then an update for each change. */
+  /**
+   * Follows the account's orders: first a reset with the open orders, then an update for each
+   * change.
+   */
   fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage>
 
-  /** Follows the postings to the account's balances: opened, then each posting. */
+  /** Follows the postings to the account's balances: first an opened message, then each posting. */
   fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage>
 }
 
 /**
- * What a provider gives a gateway: the hosts it offers. An exchange's provider offers one; the
- * cloud's offers each paper host the cloud reports.
+ * What a provider gives the gateway: the hosts it offers. An exchange's provider offers one host;
+ * the Plurex cloud's provider offers each paper host the cloud reports.
  */
 interface ExecutionHostSource {
   suspend fun hosts(): List<ExecutionHost>

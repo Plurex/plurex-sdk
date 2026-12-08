@@ -39,9 +39,9 @@ sealed interface MarketSizing {
 }
 
 /**
- * [condition] is always stated on an order submitted. On an order read back it is null when the
- * host does not report which way the trigger fires: a host never works it out from the order's
- * side. [reference] is null when the host chooses the price the trigger is measured against.
+ * [condition] is always set on a submitted order. On an order read back, it is null when the host
+ * does not report which way the trigger fires; a host never infers it from the order's side.
+ * [reference] is null when the host chooses which price the trigger is measured against.
  */
 data class Trigger(
     val price: BigDecimal,
@@ -50,9 +50,9 @@ data class Trigger(
 )
 
 /**
- * An order as the host holds it. What is null is what the host does not report, which includes the
- * options the order was submitted with. [updatedAt] is the host's time of the order's last change:
- * it is the host's own, and is never taken from a local clock.
+ * An order as the host holds it. A field is null when the host does not report it, including any of
+ * the options the order was submitted with. [updatedAt] is the time of the order's last change as
+ * the host reports it, never a time taken from a local clock.
  */
 data class Order(
     val id: String,
@@ -149,7 +149,7 @@ data class Fill(
     val role: TradeRole? = null,
 )
 
-/** How one order is named, to read it or to cancel it. */
+/** How one order is identified, to read it or to cancel it. */
 sealed interface OrderIdentifier {
   data class ById(val orderId: String) : OrderIdentifier
 
@@ -161,7 +161,10 @@ sealed interface OrderIdentifier {
   ) : OrderIdentifier
 }
 
-/** How several orders are named, to read them or to cancel them. Each names at least one. */
+/**
+ * How several orders are identified, to read them or to cancel them. Each one identifies at least
+ * one order.
+ */
 sealed interface OrderIdentifiers {
   data class ByIds(val orderIds: List<String>) : OrderIdentifiers
 
@@ -212,7 +215,7 @@ sealed interface CancelResult {
   data class Failed(override val identifier: String, val error: ExecutionError) : CancelResult
 }
 
-/** What changed on an order. Handle a change that is not known as [Other]. */
+/** What changed on an order. Treat a change of a kind you do not know as [Other]. */
 sealed interface OrderChange {
   data object Opened : OrderChange
 

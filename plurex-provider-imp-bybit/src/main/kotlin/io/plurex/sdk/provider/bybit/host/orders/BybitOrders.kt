@@ -915,7 +915,7 @@ private fun requirePostOnlyRests(type: NewOrder.Type) {
       throw ExecutionHostException(
           ExecutionError(
               code = ErrorCodes.VALIDATION_FAILED,
-              message = "Bybit takes a post only order only as one good till cancelled",
+              message = "On Bybit, a post only order must be good till cancelled",
               issues =
                   listOf(
                       ExecutionError.Issue(

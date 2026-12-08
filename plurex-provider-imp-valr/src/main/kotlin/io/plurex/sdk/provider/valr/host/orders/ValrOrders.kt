@@ -164,7 +164,7 @@ class ValrOrders(
         accepted(credential, order, created.anyId) { taken(credential, order, created.anyId) }
       }
       is NewOrder.TriggerMarket ->
-          throw valrError(ErrorCodes.NOT_SUPPORTED, "VALR takes no trigger market orders")
+          throw valrError(ErrorCodes.NOT_SUPPORTED, "VALR does not accept trigger market orders")
     }
   }
 
@@ -341,7 +341,7 @@ class ValrOrders(
               ExecutionError(ErrorCodes.INSUFFICIENT_FUNDS, "VALR found insufficient balance")
           clientOrderId != null && hasOpenOrder(credential, clientOrderId) ->
               duplicate(clientOrderId)
-          else -> ExecutionError(ErrorCodes.REJECTED, "VALR failed the order")
+          else -> ExecutionError(ErrorCodes.REJECTED, "VALR reported the order as failed")
         }
     return ExecutionHostException(error.copy(nativeDescription = words))
   }
@@ -860,9 +860,9 @@ private fun duplicate(clientOrderId: String): ExecutionError =
         "An open order already has the client order ID $clientOrderId")
 
 private fun unknownType(type: String): ExecutionHostException =
-    valrError(ErrorCodes.UPSTREAM_FAILURE, "VALR gave an order the type $type")
+    valrError(ErrorCodes.UPSTREAM_FAILURE, "VALR reported an order with an unknown type: $type")
 
 private fun byClientOrderIdAlone(what: String): ExecutionHostException =
     valrError(
         ErrorCodes.NOT_SUPPORTED,
-        "VALR's host does not support $what by its client order ID without its market")
+        "VALR does not support $what by its client order ID unless you name its market")

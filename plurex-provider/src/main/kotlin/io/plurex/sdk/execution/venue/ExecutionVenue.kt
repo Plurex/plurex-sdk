@@ -9,23 +9,23 @@ import io.plurex.sdk.execution.Page
 import kotlinx.coroutines.flow.Flow
 
 /**
- * One execution venue: a place markets trade and prices form. It has the calls of the contract,
- * `plurex.execution.venues.v1`, with the same meaning.
+ * One execution venue: a place where markets trade and prices form. It has the calls of the
+ * contract `plurex.execution.venues.v1`, with the same meaning.
  *
- * Nothing is kept but the market catalogue. A read is a request to the venue, converted. A stream
- * is one connection to the venue, converted, opened when the flow is collected and closed when its
- * collector goes.
+ * Nothing is kept but the market catalogue. A read makes one request to the venue and converts the
+ * answer. A stream is one connection to the venue, its messages converted, opened when the flow is
+ * collected and closed when collection stops.
  *
- * Every call but the catalogue's takes the caller's [Credential], or null where the caller sent
- * none: [venue] says whether one is taken and whether one is required. A call that is refused or
- * fails throws [ExecutionHostException], and one the venue or the market does not support throws it
- * with [ErrorCodes.NOT_SUPPORTED] before anything is sent.
+ * Every call except the catalogue's takes the caller's [Credential], or null when the caller sent
+ * none. [venue] says whether a credential is taken and whether one is required. A call that is
+ * refused or fails throws [ExecutionHostException]. A call the venue or the market does not support
+ * throws it with [ErrorCodes.NOT_SUPPORTED] before anything is sent.
  *
- * A stream names its markets when it is opened: at least one, each once, all of one stream group,
- * and no more than the group's most where it has one. It delivers a [VenueStreamMessage.Reset] for
- * each market first, then an [VenueStreamMessage.Update] for each change, in the same form on every
- * venue. It never ends without an error and does not connect again: whoever collects it opens
- * another.
+ * A stream names its markets when it is opened: at least one, each only once, all from one stream
+ * group (markets that can share a stream), and no more than the group's limit, if any. It first
+ * delivers a [VenueStreamMessage.Reset] for each market, then an [VenueStreamMessage.Update] for
+ * each change, in the same form on every venue. It never ends except with an error, and it does not
+ * reconnect: whoever collects it opens a new one.
  */
 interface ExecutionVenue {
   /** The venue as it describes itself: its ID, what it supports, and the credential it takes. */
@@ -89,8 +89,8 @@ interface ExecutionVenue {
   ): Flow<VenueStreamMessage<OrderBookL1>>
 
   /**
-   * Nothing is promised of the join between a reset's recent trades and the first update: a trade
-   * can be in both or in neither, and where a trade has an ID a collector can tell.
+   * Nothing is promised about where a reset's recent trades meet the first update: a trade can be
+   * in both, or in neither. Where trades have IDs, a collector can tell.
    */
   fun subscribeToTrades(
       instruments: List<Instrument>,
@@ -127,8 +127,8 @@ interface ExecutionVenue {
 }
 
 /**
- * What a provider gives a gateway beside its hosts: the venues it reads. An exchange's provider
- * offers the exchange's own venue.
+ * What a provider gives a gateway besides its hosts: the venues it reads. An exchange's provider
+ * offers that exchange's own venue.
  */
 interface ExecutionVenueSource {
   suspend fun venues(): List<ExecutionVenue>

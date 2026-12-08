@@ -182,7 +182,8 @@ class ValrExecutionVenue(
   private suspend fun futuresInfo(market: VenueMarket): ValrFuturesInfo =
       client.futuresInfo().firstOrNull { it.currencyPair == market.symbol }
           ?: throw valrError(
-              ErrorCodes.UPSTREAM_FAILURE, "VALR is not funding ${market.instrument.name()} now")
+              ErrorCodes.UPSTREAM_FAILURE,
+              "VALR's futures information does not include ${market.instrument.name()}")
 
   /**
    * One page of candles, newest first, a hundred at most. VALR counts the candle now forming among
@@ -238,7 +239,7 @@ class ValrExecutionVenue(
           PriceKind.MARK ->
               client.markPriceBuckets(market.instrument, seconds, newest + interval.length)
           PriceKind.INDEX ->
-              throw valrError(ErrorCodes.NOT_SUPPORTED, "VALR has no candles of an index price")
+              throw valrError(ErrorCodes.NOT_SUPPORTED, "VALR has no index price candles")
         }
     return buckets
         .map { it.toCandle(market, interval) }

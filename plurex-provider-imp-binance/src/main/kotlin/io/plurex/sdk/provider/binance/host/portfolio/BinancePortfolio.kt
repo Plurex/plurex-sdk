@@ -238,7 +238,7 @@ private fun BinanceFuturesAccount.asOne(group: String): MarginState {
 private fun BigDecimal?.stated(what: String): BigDecimal =
     this
         ?: throw binanceError(
-            ErrorCodes.UPSTREAM_FAILURE, "Binance stated no total $what for the account")
+            ErrorCodes.UPSTREAM_FAILURE, "Binance gave no total $what for the account")
 
 /**
  * The position Binance lists for a symbol: one row for both sides when the account is not hedged,

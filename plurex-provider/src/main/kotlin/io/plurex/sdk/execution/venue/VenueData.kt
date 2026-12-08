@@ -16,7 +16,7 @@ import kotlin.time.Instant
  * A value the venue does not report is null. Null never means zero, and nothing is made up for it.
  */
 
-/** What a price is a price of. One kind is never made from another. */
+/** What a price is a price of. One kind is never derived from another. */
 enum class PriceKind {
   TRADED,
   MARK,
@@ -54,7 +54,7 @@ enum class StatisticsField {
 
 /** The stretch of time a venue's statistics cover. */
 sealed interface StatisticsWindow {
-  /** The time up to now, of this length. */
+  /** The period of this length that ends now. */
   data class Rolling(val length: Duration) : StatisticsWindow
 
   /** The calendar day so far, in the IANA [timeZone]. */
@@ -67,11 +67,11 @@ data class OrderBookLevel(val price: BigDecimal, val size: BigDecimal)
 /**
  * Levels of a market's book, by price.
  *
- * Read, and in a stream's reset, it is the whole book to the market's declared depth: bids from the
- * highest price down, asks from the lowest up.
+ * From a read, and in a stream's reset, it is the whole book to the market's declared depth: bids
+ * from the highest price down, asks from the lowest up.
  *
  * In a stream's update it is only the levels that changed, each with its new total size. A size of
- * zero removes the level. A level it does not name is as it was.
+ * zero removes the level. A level it does not name is unchanged.
  */
 data class OrderBookL2(
     val bids: List<OrderBookLevel>,
@@ -80,7 +80,10 @@ data class OrderBookL2(
     val receivedAt: Instant,
 )
 
-/** The best bid and the best ask, each with the total size at its price. Whole in every message. */
+/**
+ * The best bid and the best ask, each with the total size at its price. Every message carries it
+ * whole.
+ */
 data class OrderBookL1(
     val bid: OrderBookLevel?,
     val ask: OrderBookLevel?,
@@ -94,7 +97,7 @@ data class Trade(
     val price: BigDecimal,
     val size: BigDecimal,
     val takerSide: OrderSide?,
-    /** When the trade happened, by the venue. */
+    /** When the trade happened, according to the venue. */
     val observedAt: Instant,
     val receivedAt: Instant,
 )
@@ -107,7 +110,10 @@ data class Price(
     val receivedAt: Instant,
 )
 
-/** What a venue reports of a market over its window. A field the venue does not give is null. */
+/**
+ * What a venue reports about a market over its statistics window. A field the venue does not give
+ * is null.
+ */
 data class MarketStatistics(
     val window: StatisticsWindow,
     val open: BigDecimal? = null,
@@ -122,7 +128,7 @@ data class MarketStatistics(
 
 /**
  * The funding rate a venue indicates for a perpetual's next funding: a forecast, which changes
- * until that funding falls. [rate] is a fraction of position value for one funding, positive when
+ * until that funding happens. [rate] is a fraction of position value for one funding, positive when
  * longs pay shorts.
  */
 data class IndicativeFunding(
@@ -178,14 +184,14 @@ sealed interface CandlesQuery {
 }
 
 /**
- * One message of a venue's stream, of one market. A [Reset] comes first for each market of the
- * stream and is that market's whole state; an [Update] is each change after it; a [Reset] can come
- * again at any time, and replaces what was held for that market.
+ * One message of a venue's stream, for one market. For each market, a [Reset] comes first and
+ * carries that market's whole state, and an [Update] carries each change after it. A [Reset] can
+ * come again at any time, and replaces what was held for that market.
  *
- * For a book an update is the levels that changed. For trades a reset is the recent trades and an
- * update the new ones, oldest first. For candles a reset is the recent candles, oldest first and
- * ending with the one now forming, and an update is that candle changed or the next one, which
- * completes the one before. Every other value is whole in both.
+ * For a book, an update is the levels that changed. For trades, a reset is the recent trades and an
+ * update the new ones, oldest first. For candles, a reset is the recent candles, oldest first and
+ * ending with the one now forming; an update is that candle, changed, or the next one, which means
+ * the one before is complete. For every other value, both carry it whole.
  */
 sealed interface VenueStreamMessage<out T> {
   val instrument: Instrument

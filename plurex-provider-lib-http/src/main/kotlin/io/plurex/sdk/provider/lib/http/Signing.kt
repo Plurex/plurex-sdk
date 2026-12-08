@@ -3,13 +3,13 @@ package io.plurex.sdk.provider.lib.http
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-/** The HMAC algorithms exchanges sign requests with, by the names the JDK has them under. */
+/** HMAC algorithms that exchanges sign requests with, by their names in the JDK. */
 const val HMAC_SHA256 = "HmacSHA256"
 const val HMAC_SHA512 = "HmacSHA512"
 
 /**
- * What an exchange's request is signed with: the HMAC of [message] under [secret], by [algorithm],
- * in lower case hex.
+ * A request signature for an exchange: the HMAC of [message] with the key [secret], using
+ * [algorithm], as lower case hex.
  */
 fun hmacHex(algorithm: String, secret: String, message: String): String {
   val mac = Mac.getInstance(algorithm)

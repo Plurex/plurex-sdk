@@ -27,8 +27,8 @@ import io.plurex.sdk.provider.valr.client.ValrClient
 private val TYPES = setOf(InstrumentType.SPOT, InstrumentType.PERP)
 
 private const val KEY =
-    "a production key, PLUREX_CONFORMANCE_VALR_KEY and _SECRET in conformance.prod.env, on an " +
-        "account kept for testing"
+    "a production key, as PLUREX_CONFORMANCE_VALR_KEY and _SECRET in " +
+        "conformance.prod.env, on an account kept for testing"
 
 private const val ONLY = "VALR has no other environment"
 
@@ -75,17 +75,17 @@ internal val VALR_KEYS =
             "VALR, production, the only environment it has: REAL FUNDS",
             page =
                 "Log in to valr.com on an account that holds nothing else, with two-factor " +
-                    "authentication on: a key cannot be made without it. API Keys is in the " +
+                    "authentication on: you cannot make a key without it. API Keys is in the " +
                     "account's drop-down menu.",
             choose =
-                "Tick View access alone for the venue's slice; View access and Trade for the " +
-                    "host's. Never Withdraw, and not Transfer or Link Bank Account. A " +
-                    "restriction to an IP address: not confirmed.",
+                "For the venue's slice, tick View access only. For the host's slices, tick " +
+                    "View access and Trade. Never tick Withdraw, and do not tick Transfer or " +
+                    "Link Bank Account. Restricting the key to an IP address: not confirmed.",
             funds =
-                "Funds, for the host's slices: small. Spot: at least 5 of the quote asset (ZAR, " +
-                    "USDT or USDC), in a market of BTC, ETH, SOL, BNB, XRP or DOGE. A " +
-                    "perpetual: at least 5 of its settlement or quote asset, and collateral for " +
-                    "the least order with a fifth to spare."))
+                "Funds, for the host's slices: a small amount. Spot: at least 5 of the quote " +
+                    "asset (ZAR, USDT or USDC), in a market for BTC, ETH, SOL, BNB, XRP or DOGE. " +
+                    "A perpetual: at least 5 of its settlement or quote asset, and enough " +
+                    "collateral for the smallest order with a fifth to spare."))
 
 /** VALR's plan, and a slice of it run on VALR's own host and venue. */
 internal val VALR_CONFORMANCE =

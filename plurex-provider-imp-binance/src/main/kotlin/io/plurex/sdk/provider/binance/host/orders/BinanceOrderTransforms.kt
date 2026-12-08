@@ -53,7 +53,8 @@ internal fun Instrument.productOrNull(): BinanceProduct? =
 /** The API an instrument trades on; a kind of instrument this host has none of is refused. */
 internal fun Instrument.product(): BinanceProduct =
     productOrNull()
-        ?: throw binanceError(ErrorCodes.NOT_SUPPORTED, "Binance's host has no $type markets")
+        ?: throw binanceError(
+            ErrorCodes.NOT_SUPPORTED, "The execution host for Binance has no $type markets")
 
 /**
  * An order's ID as the host gives it: the market's name and Binance's own number for the order,
@@ -81,7 +82,9 @@ private fun orderSide(side: String): OrderSide =
     when (side) {
       BinanceSide.BUY -> OrderSide.BUY
       BinanceSide.SELL -> OrderSide.SELL
-      else -> throw binanceError(ErrorCodes.UPSTREAM_FAILURE, "An order of Binance's is to $side")
+      else ->
+          throw binanceError(
+              ErrorCodes.UPSTREAM_FAILURE, "Binance reported an order with an unknown side: $side")
     }
 
 /**
@@ -102,7 +105,8 @@ internal fun binanceOrderState(status: String): OrderState =
       BinanceOrderStatus.REJECTED -> OrderState.REJECTED
       else ->
           throw binanceError(
-              ErrorCodes.UPSTREAM_FAILURE, "An order of Binance's has the status $status")
+              ErrorCodes.UPSTREAM_FAILURE,
+              "Binance reported an order with an unknown status: $status")
     }
 
 /**
@@ -179,7 +183,8 @@ internal fun BinanceOrder.toOrder(market: Market, createdAt: Instant? = null): O
   val made =
       createdAt
           ?: (time ?: transactTime ?: updateTime)?.let { Instant.fromEpochMilliseconds(it) }
-          ?: throw binanceError(ErrorCodes.UPSTREAM_FAILURE, "Binance gave order $orderId no time")
+          ?: throw binanceError(
+              ErrorCodes.UPSTREAM_FAILURE, "Binance gave no time for order $orderId")
   val kind = origType ?: type
   fun trigger() =
       Trigger(
@@ -277,7 +282,7 @@ internal fun BinanceAccountTrade.toFill(market: Market): Fill {
             false -> OrderSide.SELL
             null ->
                 throw binanceError(
-                    ErrorCodes.UPSTREAM_FAILURE, "Binance gave trade $id of $symbol no side")
+                    ErrorCodes.UPSTREAM_FAILURE, "Binance gave no side for trade $id in $symbol")
           },
       executedAt = Instant.fromEpochMilliseconds(time),
       price = price,

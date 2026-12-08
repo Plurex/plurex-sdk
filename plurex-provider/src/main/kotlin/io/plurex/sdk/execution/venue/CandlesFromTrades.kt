@@ -25,45 +25,46 @@ import kotlinx.coroutines.flow.takeWhile
  */
 
 /**
- * How a candle made from trades opens. It is the venue's own convention, the one its listed candles
- * keep, so that a candle made here is the candle the venue would list.
+ * How a candle made from trades opens. Set it to the venue's own convention, the one its listed
+ * candles follow, so that a candle made here is the candle the venue would list.
  */
 enum class TradeCandleOpen {
   /** At the price of its first trade. */
   FIRST_TRADE,
 
-  /** At the close of the candle before it, which its high and low then include. */
+  /** At the close of the candle before it. Its high and low then include that price. */
   PREVIOUS_CLOSE,
 }
 
 /**
- * A stream of candles made from a stream of trades, of one [interval], for [markets], which are the
- * markets of the trade stream. It keeps the candle now forming for each market, and that is all it
- * keeps: it is gone with the flow.
+ * A stream of candles of one [interval], made from a stream of trades, for [markets], the markets
+ * of the trade stream. For each market it keeps only the candle now forming, and drops it when the
+ * flow ends.
  *
- * Whenever a market's trades are reset, [seed] is asked for that market's recent candles, oldest
- * first and ending with the one now forming, which the provider reads from the venue: some of that
- * candle's trades came before the stream, and only the venue has them. The reset that is sent is
- * those candles, and then the candles of the reset's trades that fall after the last of them. What
- * [seed] throws ends the stream. A market the venue has no candle of yet is seeded with none, and
- * its candles are made from its trades alone.
+ * Whenever a market's trades are reset, [seed] is called for that market's recent candles, oldest
+ * first and ending with the one now forming, which your provider reads from the venue: some trades
+ * of the forming candle came before the stream, and only the venue has them. The reset sent is
+ * those candles, followed by the candles made from the reset's trades that come after the last of
+ * them. An exception from [seed] ends the stream. For a market the venue has no candle of yet, the
+ * seed is empty, and its candles are made from its trades alone.
  *
- * Each update after that carries the candles its trades touched, oldest first: the forming candle
- * as it now is, or the next one, which completes the one before. A trade from before the forming
- * candle is passed over. Nothing is promised of a trade that falls in the forming candle and
- * arrives while the seed is being read: it can be counted in the seed and again from the stream.
- * From the next candle on, each is exactly its trades.
+ * Each update after that carries the candles its trades changed, oldest first: the forming candle
+ * as it now is, or the next one, which means the one before is complete. A trade from before the
+ * forming candle is ignored. No promise is made about a trade in the forming candle that arrives
+ * while the seed is being read: it can be counted both in the seed and from the stream. From the
+ * next candle on, each candle is made exactly from its own trades.
  *
- * A candle opens by [open]. Volume and turnover are filled only in the unit the seed's forming
- * candle reports them in, and only where a trade's size is known in that unit: the asset a contract
- * is sized in, and on a spot or a linear market the quote asset, as price times size. In any other
- * unit, and for a market seeded with no candle, they are absent.
+ * A candle opens as [open] says. Volume and turnover are filled in only in the unit the seed's
+ * forming candle reports them in, and only where a trade's size is known in that unit: the asset a
+ * contract is sized in, and, on a spot or linear market, the quote asset, as price times size. In
+ * any other unit, and for a market whose seed was empty, they are absent.
  *
- * Where [tickAfter] is given, an interval that has had no trade when it is [tickAfter] old is sent
- * as a flat candle at the close before it, with no volume, so that the candle before it is seen to
- * complete on time on a quiet market. This is for a venue whose own candles fill a quiet interval
- * so. The first trade of such an interval opens it afresh, by [open]. A market that has no candle
- * yet has none made this way. With [tickAfter] null a candle is sent only when a trade is.
+ * When [tickAfter] is given, an interval with no trade by the time it is [tickAfter] old is sent as
+ * a flat candle at the previous close, with no volume. On a quiet market, this shows the candle
+ * before it completing on time. It is for a venue whose own candles fill a quiet interval this way.
+ * The first trade in such an interval opens it again, as [open] says. No flat candle is made for a
+ * market that has no candle yet. When [tickAfter] is null, a candle is sent only when a trade
+ * arrives.
  */
 fun Flow<VenueStreamMessage<List<Trade>>>.toCandles(
     markets: List<VenueMarket>,

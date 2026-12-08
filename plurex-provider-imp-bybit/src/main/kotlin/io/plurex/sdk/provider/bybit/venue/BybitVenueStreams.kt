@@ -67,7 +67,8 @@ internal class BybitBookStream(markets: List<VenueMarket>, private val clock: Cl
         val last = book.lastUpdate
         if (last != null && update != last + 1)
             throw lostPlace(
-                market.instrument, "change $update to Bybit's book came after change $last")
+                market.instrument,
+                "Bybit's order book went from update $last to update $update, out of sequence")
         listOfNotNull(book.translator.absoluteDeltas(levels)).also { book.lastUpdate = update }
       }
       else -> throw unknownPush(market, push.type)
@@ -176,7 +177,7 @@ internal class BybitTickerStream<T : Any>(
   ): List<VenueStreamMessage<T>> {
     val data =
         frame["data"] as? JsonObject
-            ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A ticker of Bybit's has no fields")
+            ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A ticker from Bybit has no fields")
     val before = held[market.instrument]
     val whole =
         when (frame.string("type")) {
@@ -185,7 +186,7 @@ internal class BybitTickerStream<T : Any>(
                   (before
                           ?: throw lostPlace(
                               market.instrument,
-                              "a change to Bybit's ticker came before the ticker"))
+                              "a delta to Bybit's ticker came before its snapshot"))
                       .ticker + data)
           else -> data
         }
@@ -269,5 +270,5 @@ private suspend fun <R> List<VenueMarket>.together(
 private fun unknownPush(market: VenueMarket, type: String) =
     bybitError(
         ErrorCodes.UPSTREAM_FAILURE,
-        "Bybit pushed a '$type' of ${market.instrument.name()}, which is neither a whole state " +
-            "nor a change to one")
+        "Bybit pushed a '$type' for ${market.instrument.name()}, which is neither a " +
+            "snapshot nor a delta")

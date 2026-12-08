@@ -50,15 +50,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 /**
- * A venue that is somewhere else, reached over the contract: every call is the contract's call of
- * the same name on [channel], which the caller owns and closes. [venue] is the venue this stands
- * for, as whoever serves it describes it.
+ * A venue that is served somewhere else, reached over the contract: each of its functions makes the
+ * contract's call of the same name on [channel], which you own and close. [venue] is the venue this
+ * stands in for, as its server describes it.
  *
- * The credential of a call, where one is given and [venue] takes one, travels in the call's
- * metadata and in no message. One [venue] does not take is refused here with
- * [ErrorCodes.INVALID_CREDENTIAL], as is a call without one where one is required, and nothing is
- * sent. A venue that takes none is sent none, whatever was given. A call that fails throws
- * [ExecutionHostException] with the error its status carried.
+ * If a call is given a credential and [venue] accepts one, the credential is sent in the call's
+ * metadata, never in a message. A credential that [venue] does not accept is refused here with
+ * [ErrorCodes.INVALID_CREDENTIAL], and so is a call without one where one is required; in both
+ * cases nothing is sent. A venue that accepts no credential at all is sent none, even if one was
+ * given. A call that fails throws [ExecutionHostException] with the error its status carried.
  */
 class RemoteExecutionVenue(channel: Channel, override val venue: Venue) : ExecutionVenue {
   private val venues = VenueServiceCoroutineStub(channel)
@@ -353,8 +353,8 @@ class RemoteExecutionVenue(channel: Channel, override val venue: Venue) : Execut
 }
 
 /**
- * The venues a server of the contract offers, each reached over [channel], which the caller owns
- * and closes.
+ * The venues that a server of the contract offers, each reached over [channel], which you own and
+ * close.
  */
 class RemoteExecutionVenueSource(private val channel: Channel) : ExecutionVenueSource {
   override suspend fun venues(): List<ExecutionVenue> {

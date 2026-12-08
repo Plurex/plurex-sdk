@@ -203,8 +203,8 @@ internal class BinanceBookStream(
           if (book.joined || readAgain)
               throw lostPlace(
                   market.instrument,
-                  "changes ${event.first} to ${event.last} of Binance's book came after " +
-                      "change ${book.at}")
+                  "after update ${book.at}, Binance's order book sent updates ${event.first} " +
+                      "to ${event.last}, so the updates between were missed")
           // The book that was read is older than the stream: one that reaches the event is read.
           val reach = if (chained) event.previous ?: (event.first - 1) else event.first - 1
           messages += readAgain(book, from = reach)
@@ -225,7 +225,8 @@ internal class BinanceBookStream(
       if (depth.lastUpdateId >= from) return book.reset(depth)
     }
     throw lostPlace(
-        book.market.instrument, "Binance's read of the book stayed behind its stream of changes")
+        book.market.instrument,
+        "Binance's snapshot of the order book stayed behind its stream of updates")
   }
 
   private companion object {

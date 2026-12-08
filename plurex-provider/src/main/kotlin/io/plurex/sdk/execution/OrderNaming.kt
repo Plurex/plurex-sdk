@@ -9,7 +9,7 @@ package io.plurex.sdk.execution
 private const val ORDER_ID_SEPARATOR = "::"
 
 /**
- * An order's ID as a host gives it when its exchange finds an order only within a market: the
+ * The order ID a host gives when its exchange can find an order only within its market: the
  * market's name, then the exchange's own ID, as in `BTC-USDT-PERP::1234`. Whoever holds the ID
  * treats it as opaque.
  */
@@ -17,7 +17,7 @@ data class MarketOrderId(val instrument: Instrument, val nativeId: String) {
   override fun toString(): String = "${instrument.name()}$ORDER_ID_SEPARATOR$nativeId"
 }
 
-/** What [id] says, or null when it does not read as a [MarketOrderId]. */
+/** [id] read as a [MarketOrderId], or null when it does not have that form. */
 fun marketOrderId(id: String): MarketOrderId? {
   val at = id.indexOf(ORDER_ID_SEPARATOR)
   if (at < 0) return null
@@ -30,7 +30,7 @@ fun marketOrderId(id: String): MarketOrderId? {
 fun OrderState.isClosed(): Boolean =
     this == OrderState.FILLED || this == OrderState.CANCELLED || this == OrderState.REJECTED
 
-/** How one order is named, in words, for a message. */
+/** This identifier in words, for use in a message. */
 fun OrderIdentifier.words(): String =
     when (this) {
       is OrderIdentifier.ById -> "order $orderId"
@@ -49,44 +49,47 @@ fun OrderIdentifiers.each(): List<Pair<String, OrderIdentifier>> =
           clientOrderIds.map { it to OrderIdentifier.ByClientOrderIdForInstrument(instrument, it) }
     }
 
-/** The market a way of naming one order names with it, or null when it names none. */
+/** The market this identifier names along with the order, or null when it names none. */
 fun OrderIdentifier.instrument(): Instrument? =
     (this as? OrderIdentifier.ByClientOrderIdForInstrument)?.instrument
 
-/** The market a way of naming several orders names with them, or null when it names none. */
+/**
+ * The market this identifier of several orders names along with them, or null when it names none.
+ */
 fun OrderIdentifiers.instrument(): Instrument? =
     (this as? OrderIdentifiers.ByClientOrderIdsForInstrument)?.instrument
 
-/** The one market a scope is of, or null when it is of every market. */
+/** The one market this scope covers, or null when it covers every market. */
 fun OrdersScope.instrument(): Instrument? = (this as? OrdersScope.ByInstrument)?.instrument
 
-/** The one market a listing of fills is of, or null when it is not of one market. */
+/** The one market this fills query covers, or null when it is not limited to one market. */
 fun FillsQuery.instrument(): Instrument? = (this as? FillsQuery.ByInstrument)?.instrument
 
 /**
- * Throws with [ErrorCodes.NOT_FOUND] when [instrument] is given and the host lists no such market:
- * a call that names a market is refused before the exchange is asked about one it does not have.
+ * Throws with [ErrorCodes.NOT_FOUND] when [instrument] is given and the host lists no such market,
+ * so that a call naming a market the exchange does not have is refused before the exchange is
+ * asked.
  */
 suspend fun MarketCatalogue.requireListed(instrument: Instrument?) {
   if (instrument != null) get(instrument)
 }
 
-/** The refusal of a call that names an order the account does not have. */
+/** The error for a call that names an order the account does not have. */
 fun orderNotFound(what: String): ExecutionError =
     ExecutionError(ErrorCodes.ORDER_NOT_FOUND, "The account has no $what")
 
-/** The refusal of a cancel of an order that is closed already, in [state]. */
+/** The error for cancelling an order that is already closed, in [state]. */
 fun orderAlreadyClosed(what: String, state: OrderState): ExecutionError =
     ExecutionError(ErrorCodes.ORDER_ALREADY_CLOSED, "The $what is $state")
 
-/** The refusal of a cursor the listing did not give out. */
+/** The error for a cursor that the listing did not give out. */
 fun notACursor(cause: Throwable? = null): ExecutionHostException =
     ExecutionHostException(
         ExecutionError(ErrorCodes.INVALID_REQUEST, "This cursor is not from this listing"), cause)
 
 /**
- * The cancel of [identifier] as one result of several: accepted, or failed as the single cancel
- * failed.
+ * The outcome of cancelling [identifier], as one result among several: accepted, or failed in the
+ * same way as the single cancel failed.
  */
 suspend fun cancelResult(identifier: String, cancel: suspend () -> Unit): CancelResult =
     try {
@@ -97,9 +100,9 @@ suspend fun cancelResult(identifier: String, cancel: suspend () -> Unit): Cancel
     }
 
 /**
- * A result for each of these identifiers, as given and in the order given, from [results] in any
- * order. An identifier given twice has its result twice, and one with no result has a failure with
- * [ErrorCodes.UPSTREAM_FAILURE].
+ * One result for each of these identifiers, exactly as given and in the order given, taken from
+ * [results], which can be in any order. An identifier given twice gets its result twice, and one
+ * missing from [results] gets a failure with [ErrorCodes.UPSTREAM_FAILURE].
  */
 fun List<String>.inOrderGiven(results: List<CancelResult>): List<CancelResult> {
   val byIdentifier = results.associateBy { it.identifier }

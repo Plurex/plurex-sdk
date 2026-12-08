@@ -360,13 +360,13 @@ class BinanceExecutionVenue(
   private suspend fun ticker(market: VenueMarket): BinanceTicker =
       client.getTicker(market.product, market.symbol)
           ?: throw binanceError(
-              ErrorCodes.UPSTREAM_FAILURE, "Binance has no ticker of ${market.instrument.name()}")
+              ErrorCodes.UPSTREAM_FAILURE, "Binance has no ticker for ${market.instrument.name()}")
 
   private suspend fun premiumIndex(market: VenueMarket): BinancePremiumIndex =
       client.getPremiumIndex(market.product, market.symbol)
           ?: throw binanceError(
               ErrorCodes.UPSTREAM_FAILURE,
-              "Binance has no mark price of ${market.instrument.name()}")
+              "Binance has no mark price for ${market.instrument.name()}")
 
   /** A page of a market's candles, oldest first: of its symbol, or of its pair for the index. */
   private suspend fun klines(

@@ -649,7 +649,7 @@ class BybitV5Client(
 
 /** A candle from its row: start, open, high, low, close, then volume and turnover where it has. */
 private fun List<String>.toKline(): BybitV5Kline {
-  if (size < 5) throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A candle of Bybit's cannot be read")
+  if (size < 5) throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A candle from Bybit cannot be read")
   return try {
     BybitV5Kline(
         start = this[0].toLong(),
@@ -661,7 +661,7 @@ private fun List<String>.toKline(): BybitV5Kline {
         turnover = getOrNull(6)?.let { BigDecimal(it) },
     )
   } catch (e: NumberFormatException) {
-    throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A candle of Bybit's cannot be read", cause = e)
+    throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A candle from Bybit cannot be read", cause = e)
   }
 }
 

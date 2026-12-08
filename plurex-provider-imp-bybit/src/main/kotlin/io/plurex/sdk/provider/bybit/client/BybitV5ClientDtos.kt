@@ -579,7 +579,8 @@ data class BybitV5Response<T>(
 ) {
   fun check(): T {
     bybitRetCodeError(retCode, retMsg)?.let { throw it }
-    return result ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "No result found")
+    return result
+        ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "Bybit's answer had no result in it")
   }
 }
 
@@ -594,7 +595,9 @@ internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostExcep
     10001 ->
         // Request parameter error
         if (retMsg == "position idx not match position mode")
-            error(ErrorCodes.REJECTED, "Incorrect Position Mode")
+            error(
+                ErrorCodes.REJECTED,
+                "The order does not match the position mode set at Bybit for this market")
         else error(ErrorCodes.REJECTED, "$retCode $retMsg")
 
     10006,
@@ -635,8 +638,8 @@ internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostExcep
     110038 ->
         error(
             ErrorCodes.REJECTED,
-            "Leverage is off for the account at Bybit, which margins it as a portfolio: it is " +
-                "turned on at Bybit")
+            "Leverage is off for the account at Bybit, which uses portfolio margin: it can " +
+                "only be turned on at Bybit")
 
     else -> error(ErrorCodes.REJECTED, "$retCode $retMsg")
   }
@@ -701,7 +704,8 @@ internal suspend inline fun <reified T> HttpResponse.bybitV5ResponseBody(): Bybi
         try {
           json.decodeFromString<BybitV5ResponseEmpty>(text)
         } catch (notBybit: SerializationException) {
-          throw bybitError(statusCode(), "Response is not Bybit's (status $status)", cause = e)
+          throw bybitError(
+              statusCode(), "The response is not in Bybit's format (status $status)", cause = e)
         }
     if (empty.retCode == 0) {
       throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "deserialization failed", cause = e)

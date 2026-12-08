@@ -16,7 +16,10 @@ enum class ContractType {
   QUANTO,
 }
 
-/** How a market's sizes are measured: every size is in contracts of [contractSize] units. */
+/**
+ * How a market's sizes are measured: every size is a number of contracts, each of [contractSize]
+ * units of [contractSizeAsset].
+ */
 data class ContractDetails(
     val contractType: ContractType,
     /** Null for spot. */
@@ -102,7 +105,7 @@ enum class CursorResultOrdering {
   REVERSE_CHRONOLOGICAL,
 }
 
-/** Whether a paged listing is supported, and the order it lists in when the host says. */
+/** Whether a paged listing is supported and, when the host says, the order it returns items in. */
 data class CursorQueryCapability(
     val supported: Boolean,
     val defaultOrdering: CursorResultOrdering? = null,

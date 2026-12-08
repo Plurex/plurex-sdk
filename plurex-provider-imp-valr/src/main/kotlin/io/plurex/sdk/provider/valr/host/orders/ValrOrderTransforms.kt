@@ -300,7 +300,10 @@ internal fun valrOrderSide(side: String): OrderSide =
     try {
       ValrMarketSide.fromString(side).toOrderSide()
     } catch (e: IllegalArgumentException) {
-      throw valrError(ErrorCodes.UPSTREAM_FAILURE, "VALR gave an order the side $side", cause = e)
+      throw valrError(
+          ErrorCodes.UPSTREAM_FAILURE,
+          "VALR reported an order with an unknown side: $side",
+          cause = e)
     }
 
 /** When VALR last changed an order, which is no time where it gives none or a blank one. */
@@ -312,5 +315,8 @@ internal fun valrInstant(timestamp: String): Instant =
     try {
       Instant.fromEpochMilliseconds(ZonedDateTime.parse(timestamp).toInstant().toEpochMilli())
     } catch (e: DateTimeParseException) {
-      throw valrError(ErrorCodes.UPSTREAM_FAILURE, "VALR gave the time $timestamp", cause = e)
+      throw valrError(
+          ErrorCodes.UPSTREAM_FAILURE,
+          "VALR sent the time '$timestamp', which cannot be read",
+          cause = e)
     }

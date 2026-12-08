@@ -75,7 +75,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 
 - **PROD:** real funds.
 - **DEMO:** pretend funds, with production's prices, books and rules.
-- **TEST:** pretend funds, on an exchange apart with books, and maybe rules, of its own.
+- **TEST:** pretend funds, on a separate exchange with its own books, and maybe its own rules.
 - What an exchange calls an environment does not decide its kind. What decides it is whether the funds are real and
   where the prices come from.
 - A provider reads its environment from `PLUREX_PROVIDER_<PROVIDER>_ENV`: `prod` (the default), `test` or `demo`.
@@ -126,8 +126,8 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 
 ### Non-production first
 
-- Conformance is run off production wherever it can be: DEMO before TEST, either before PROD, and PROD only as the last
-  resort or as an optional confirmation.
+- Run conformance off production wherever you can: DEMO before TEST, either of them before PROD, and PROD only as the
+  last resort or as an optional confirmation.
 - Production keys for every host and kind of market are hard to come by. Test funds are not.
 - Each part of an exchange's API is covered in a non-production environment, wherever such an environment can cover it.
 - Where both DEMO and TEST can cover something, DEMO is preferred, because it has production's rules and filters.

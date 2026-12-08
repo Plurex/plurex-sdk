@@ -105,7 +105,7 @@ internal abstract class BinancePublicStream<T>(
           null
         }
             ?: throw binanceError(
-                ErrorCodes.UPSTREAM_FAILURE, "A frame of Binance's is not an object")
+                ErrorCodes.UPSTREAM_FAILURE, "A frame from Binance is not an object")
     if (frame.string("e") == SERVER_SHUTDOWN) {
       shuttingDown = true
       return emptyList()
@@ -140,7 +140,7 @@ internal abstract class BinancePublicStream<T>(
         openedAt.elapsedNow() >= BINANCE_CONNECTION_LIFETIME - LIFETIME_MARGIN ->
             binanceError(
                 ErrorCodes.VENUE_CLOSED_STREAM,
-                "Binance closed the stream at the 24 hours it keeps a connection")
+                "Binance closed the stream after 24 hours, its limit for one connection")
         else -> null
       }
 
@@ -186,7 +186,8 @@ internal abstract class BinancePublicStream<T>(
     if (frame == null || answer.long("id") != (asked + 1).toLong()) return emptyList()
     if (answer["result"].let { it != null && it !is JsonNull })
         throw binanceError(
-            ErrorCodes.UPSTREAM_FAILURE, "Binance answered a subscription with something else")
+            ErrorCodes.UPSTREAM_FAILURE,
+            "Binance answered a subscription request with an unexpected message")
     val messages = subscribed(frame)
     asked++
     subscribe(sender)
@@ -194,7 +195,10 @@ internal abstract class BinancePublicStream<T>(
   }
 
   private fun unreadable(cause: Exception) =
-      binanceError(ErrorCodes.UPSTREAM_FAILURE, "A push of Binance's cannot be read", cause = cause)
+      binanceError(
+          ErrorCodes.UPSTREAM_FAILURE,
+          "A message that Binance pushed cannot be read",
+          cause = cause)
 
   private companion object {
     const val SERVER_SHUTDOWN = "serverShutdown"

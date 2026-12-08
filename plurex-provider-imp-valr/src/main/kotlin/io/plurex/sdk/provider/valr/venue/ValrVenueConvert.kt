@@ -37,7 +37,10 @@ internal fun valrTime(text: String): Instant =
     try {
       Instant.parse(text)
     } catch (e: IllegalArgumentException) {
-      throw valrError(ErrorCodes.UPSTREAM_FAILURE, "VALR gave the time $text", cause = e)
+      throw valrError(
+          ErrorCodes.UPSTREAM_FAILURE,
+          "VALR sent the time '$text', which cannot be read",
+          cause = e)
     }
 
 /**
@@ -72,7 +75,8 @@ internal fun ValrTrade.toTrade(receivedAt: Instant): Trade =
               else ->
                   throw valrError(
                       ErrorCodes.UPSTREAM_FAILURE,
-                      "VALR gave a trade of $currencyPair the taker side $takerSide")
+                      "VALR reported a trade of $currencyPair with an unknown taker side: " +
+                          "$takerSide")
             },
         observedAt = valrTime(tradedAt),
         receivedAt = receivedAt)
@@ -138,7 +142,8 @@ internal fun ValrBucket.toCandle(market: VenueMarket, interval: CandleInterval):
   if (startAt.toEpochMilliseconds() % length.inWholeMilliseconds != 0L)
       throw valrError(
           ErrorCodes.UPSTREAM_FAILURE,
-          "VALR gave a candle of ${market.symbol} that starts at $startTime, off the interval")
+          "VALR gave a candle of ${market.symbol} that starts at $startTime, where no " +
+              "candle of its interval can start")
   return Candle(
       startAt = startAt,
       endAt = startAt + length,

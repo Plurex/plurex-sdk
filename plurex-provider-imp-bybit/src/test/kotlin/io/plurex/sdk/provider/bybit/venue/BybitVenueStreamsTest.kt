@@ -168,7 +168,7 @@ class BybitVenueStreamsTest {
 
     assertThat(gap.error.code).isEqualTo(ErrorCodes.UNAVAILABLE)
     assertThat(gap.error.message).contains("BTC-USDT-SPOT")
-    assertThat(gap.error.message).contains("change 10")
+    assertThat(gap.error.message).contains("update 10")
 
     val back = BybitBookStream(listOf(spot), clock)
     back.receive(
@@ -439,12 +439,12 @@ class BybitVenueStreamsTest {
 
     assertThat(spotRefusal.error.code).isEqualTo(ErrorCodes.VENUE_CLOSED_STREAM)
     assertThat(spotRefusal.error.message)
-        .isEqualTo("Bybit refused to stream orderbook.1 of ETH-USDT-SPOT")
+        .isEqualTo("Bybit refused to stream orderbook.1 for ETH-USDT-SPOT")
     assertThat(spotRefusal.error.nativeDescription)
         .isEqualTo("Invalid symbol :[orderbook.1.ETHUSDT]")
     assertThat(linearRefusal.error.code).isEqualTo(ErrorCodes.VENUE_CLOSED_STREAM)
     assertThat(linearRefusal.error.message)
-        .isEqualTo("Bybit refused to stream orderbook.50 of BTC-USDT-PERP")
+        .isEqualTo("Bybit refused to stream orderbook.50 for BTC-USDT-PERP")
   }
 
   @Test
@@ -456,7 +456,7 @@ class BybitVenueStreamsTest {
     val refusal = stream.fails(refused("error:handler not found,topic:orderbook.1.BTCUSDT-25DEC26"))
 
     assertThat(refusal.error.message)
-        .isEqualTo("Bybit refused to stream orderbook.1 of BTC-USDT-FUT_20261225")
+        .isEqualTo("Bybit refused to stream orderbook.1 for BTC-USDT-FUT_20261225")
   }
 
   @Test

@@ -66,7 +66,9 @@ internal fun BybitV5Book.toOrderBookL1(observedAt: Instant?, receivedAt: Instant
     )
 
 private fun List<BigDecimal>.toLevel(): OrderBookLevel {
-  if (size < 2) throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A level of Bybit's book has no size")
+  if (size < 2)
+      throw bybitError(
+          ErrorCodes.UPSTREAM_FAILURE, "A price level in Bybit's order book has no size")
   return OrderBookLevel(price = this[0], size = this[1])
 }
 
@@ -80,7 +82,7 @@ internal fun BybitV5PublicTrade.toTrade(receivedAt: Instant): Trade =
             Instant.fromEpochMilliseconds(
                 time.toLongOrNull()
                     ?: throw bybitError(
-                        ErrorCodes.UPSTREAM_FAILURE, "A trade of Bybit's has no time")),
+                        ErrorCodes.UPSTREAM_FAILURE, "A trade from Bybit has no time")),
         receivedAt = receivedAt,
     )
 
@@ -185,8 +187,8 @@ internal fun BybitV5Kline.toCandle(market: VenueMarket, interval: CandleInterval
   if (start % interval.length.inWholeMilliseconds != 0L)
       throw bybitError(
           ErrorCodes.UPSTREAM_FAILURE,
-          "A candle of ${market.instrument.name()} starts at $startAt, which no $interval " +
-              "candle does")
+          "A candle for ${market.instrument.name()} starts at $startAt, where no " +
+              "$interval candle can start")
   val sizedIn = market.contractDetails.contractSizeAsset
   val other = with(market.instrument) { if (sizedIn == base) quote else base }
   return Candle(
@@ -211,6 +213,6 @@ internal fun BybitV5FundingRate.toFundingPeriod(): FundingPeriod =
             Instant.fromEpochMilliseconds(
                 fundingRateTimestamp.toLongOrNull()
                     ?: throw bybitError(
-                        ErrorCodes.UPSTREAM_FAILURE, "A funding of Bybit's has no time")),
+                        ErrorCodes.UPSTREAM_FAILURE, "A funding period from Bybit has no time")),
         rate = fundingRate,
     )

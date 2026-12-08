@@ -75,8 +75,9 @@ fun HostCapabilities.requireSetMarketPositionMode(market: Market, mode: Position
 }
 
 /**
- * Whether [leverage] is one the market accepts: from [MarketLeverageSpec.min] to
- * [MarketLeverageSpec.max], both included, and the least plus a whole number of steps.
+ * Whether the market accepts [leverage]: it must be from [MarketLeverageSpec.min] to
+ * [MarketLeverageSpec.max], both included, and equal to the minimum plus a whole multiple of
+ * [MarketLeverageSpec.step].
  */
 fun MarketLeverageSpec.accepts(leverage: BigDecimal): Boolean =
     leverage >= min &&

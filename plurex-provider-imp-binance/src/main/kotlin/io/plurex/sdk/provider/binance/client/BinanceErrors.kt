@@ -46,7 +46,9 @@ internal fun binanceRefusal(
   fun error(errorCode: String) =
       binanceError(errorCode, words ?: "Binance answered with status $status", code, words)
   if (status == 429 || status == 418) {
-    val banned = if (status == 418) "Binance has banned this address for asking too often" else null
+    val banned =
+        if (status == 418) "Binance has banned this IP address for sending too many requests"
+        else null
     val wait = retryAfter?.takeIf { it.isNotBlank() }?.let { "try again in $it seconds" }
     val message =
         listOfNotNull(banned, words, wait).joinToString(": ").ifEmpty { "Too many requests" }

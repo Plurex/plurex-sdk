@@ -340,7 +340,7 @@ class BybitExecutionVenue(
     val ticker =
         answer.ticker
             ?: throw bybitError(
-                ErrorCodes.UPSTREAM_FAILURE, "Bybit has no ticker of ${market.instrument.name()}")
+                ErrorCodes.UPSTREAM_FAILURE, "Bybit has no ticker for ${market.instrument.name()}")
     return read(market, ticker, answer.time?.let { Instant.fromEpochMilliseconds(it) }, clock.now())
   }
 

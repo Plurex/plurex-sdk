@@ -10,10 +10,10 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 
 /**
- * Holds [order] to the rules of this market, which is the order's own. Throws with
- * [ErrorCodes.NOT_SUPPORTED] when the market does not take the order's type, and with
+ * Checks [order] against the rules of this market, which is the order's own market. Throws with
+ * [ErrorCodes.NOT_SUPPORTED] when the market does not accept the order's type, and with
  * [ErrorCodes.VALIDATION_FAILED] when the order breaks a rule, with one [ExecutionError.Issue] for
- * each fault, its path naming the contract's field.
+ * each fault, whose path names the field in the contract.
  */
 fun Market.requireAccepts(order: NewOrder) {
   val issues = issuesWith(order)
@@ -27,8 +27,8 @@ fun Market.requireAccepts(order: NewOrder) {
 }
 
 /**
- * Every rule of this market that [order] breaks, none when it keeps them all. Throws with
- * [ErrorCodes.NOT_SUPPORTED] when the market does not take the order's type.
+ * Every rule of this market that [order] breaks, or none when it keeps them all. Throws with
+ * [ErrorCodes.NOT_SUPPORTED] when the market does not accept the order's type.
  */
 fun Market.issuesWith(order: NewOrder): List<ExecutionError.Issue> {
   val faults = Faults()
@@ -199,9 +199,10 @@ private class Faults {
 }
 
 /**
- * What [size] contracts at [price] are worth in the quote asset: a contract sized in the base asset
- * is worth its size at the price, and one sized in the quote asset is worth its size. Null when the
- * contract is sized in neither, which is a value this cannot work out.
+ * The value in the quote asset of [size] contracts at [price]. A contract sized in the base asset
+ * is worth its [contractSize] times the price, and one sized in the quote asset is worth its
+ * [contractSize]. Null when the contract is sized in neither, because then the value cannot be
+ * worked out.
  */
 fun ContractDetails.quoteValue(
     instrument: Instrument,
@@ -215,8 +216,8 @@ fun ContractDetails.quoteValue(
     }
 
 /**
- * Throws with [ErrorCodes.NOT_SUPPORTED] when [order] has a client order ID and the host takes
- * none.
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when [order] has a client order ID and the host does not
+ * accept client order IDs.
  */
 fun HostCapabilities.requireSubmitOrder(order: NewOrder) {
   if (order.clientOrderId != null && !submitOrder.supportsClientOrderId)
@@ -251,7 +252,8 @@ fun HostCapabilities.requireListOpenOrders(scope: OrdersScope) {
 }
 
 /**
- * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not list the closed orders of [query].
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not list the closed orders that [query]
+ * asks for.
  */
 fun HostCapabilities.requireListClosedOrders(query: ClosedOrdersQuery) {
   val global = query.scope is OrdersScope.Global
@@ -273,7 +275,10 @@ fun HostCapabilities.requireListClosedOrders(query: ClosedOrdersQuery) {
   }
 }
 
-/** Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not list the fills of [query]. */
+/**
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not list the fills that [query] asks
+ * for.
+ */
 fun HostCapabilities.requireListFills(query: FillsQuery) {
   val (capability, words) =
       when (query) {
@@ -301,7 +306,7 @@ fun HostCapabilities.requireCancelOrders(orders: OrderIdentifiers) =
         cancelOrders.supportsByClientOrderIds,
         cancelOrders.supportsByClientOrderIdsForInstrument)
 
-/** Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not cancel every order in [scope]. */
+/** Throws with [ErrorCodes.NOT_SUPPORTED] when the host cannot cancel every order in [scope]. */
 fun HostCapabilities.requireCancelAllOrders(scope: OrdersScope) {
   val supported =
       when (scope) {
@@ -312,10 +317,10 @@ fun HostCapabilities.requireCancelAllOrders(scope: OrdersScope) {
 }
 
 /**
- * Makes each of [cancels], which together cancel every order in a scope, and goes on to the next
- * when one fails. One that fails because its order is not there or is closed has nothing left to
- * cancel, and is no failure. Throws with [ErrorCodes.CANCEL_ALL_FAILED] when any other failed, with
- * an [ExecutionError.Issue] for each.
+ * Calls each of [cancels], which together cancel every order in a scope, and goes on to the next
+ * when one fails. A cancel whose order is missing or already closed has nothing to cancel, so it is
+ * not a failure. Throws with [ErrorCodes.CANCEL_ALL_FAILED] when any other cancel failed, with an
+ * [ExecutionError.Issue] for each.
  */
 suspend fun cancelEach(cancels: List<suspend () -> Unit>) {
   val failures = mutableListOf<Exception>()

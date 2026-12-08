@@ -115,7 +115,7 @@ data class ValrOrderCreatedResponse(val id: String? = null, val orderId: String?
         id
             ?: orderId
             ?: throw valrError(
-                ErrorCodes.UPSTREAM_FAILURE, "No ID returned from VALR order creation")
+                ErrorCodes.UPSTREAM_FAILURE, "VALR returned no ID when the order was placed")
 }
 
 @Serializable
@@ -471,7 +471,7 @@ internal fun valrStatusError(
     429 -> error(ErrorCodes.RATE_LIMITED, "VALR rate limited the request")
     401 -> error(ErrorCodes.CREDENTIAL_REJECTED, "VALR rejected the credential")
     403 -> error(ErrorCodes.ACCESS_DENIED, "VALR denied access")
-    404 -> error(notFound, "VALR did not find it")
+    404 -> error(notFound, "VALR did not find what was requested")
     400 ->
         // VALR has no code of its own for this; its words are the only sign.
         if (INSUFFICIENT_BALANCE in body)

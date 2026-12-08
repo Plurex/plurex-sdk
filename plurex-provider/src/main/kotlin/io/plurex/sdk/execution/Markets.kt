@@ -63,7 +63,7 @@ data class MarketOrderSizingSupport(
 sealed interface TriggerReferencePricePolicy {
   data class UserSelectable(val prices: List<TriggerReferencePrice>) : TriggerReferencePricePolicy
 
-  /** The host chooses; [price] is null when it does not say which. */
+  /** The host chooses the price; [price] is null when the host does not say which. */
   data class HostSelected(val price: TriggerReferencePrice?) : TriggerReferencePricePolicy
 }
 
@@ -81,7 +81,7 @@ data class LimitOrderSpec(
     val options: LimitOrderOptionSupport,
 )
 
-/** [size] and [notional] are each present exactly when a side can be sized that way. */
+/** [size] and [notional] are each set when, and only when, a side can be sized that way. */
 data class MarketOrderSpec(
     val sizingSupport: MarketOrderSizingSupport,
     val size: SizeConstraints?,
@@ -126,7 +126,10 @@ enum class MarketSettingEffectScope {
   ACCOUNT,
 }
 
-/** The leverage a market accepts. [setEffectScope] is null when leverage cannot be set here. */
+/**
+ * The leverage a market accepts. [setEffectScope] is null when leverage cannot be set in this
+ * market.
+ */
 data class MarketLeverageSpec(
     val min: BigDecimal,
     val max: BigDecimal,
@@ -136,7 +139,8 @@ data class MarketLeverageSpec(
 )
 
 /**
- * The position modes a market offers. [setEffectScope] is null when the mode cannot be set here.
+ * The position modes a market offers. [setEffectScope] is null when the mode cannot be set in this
+ * market.
  */
 data class MarketPositionModeSpec(
     val supportedModes: List<PositionMode>,
@@ -155,10 +159,10 @@ sealed interface MarketLeverageSetting {
   data class Enabled(val leverage: BigDecimal) : MarketLeverageSetting
 
   /**
-   * The market offers leverage, and it is off for this account at the host. It is the account's
-   * state there, and is not a multiple of 1. [ExecutionHost.setMarketLeverage] cannot turn it on:
-   * while the setting is disabled a set is refused with [ErrorCodes.REJECTED], and leverage is
-   * turned on at the host.
+   * The market offers leverage, but it is turned off for this account at the host. This is the
+   * account's state at the host, and is not the same as a multiple
+   * of 1. [ExecutionHost.setMarketLeverage] cannot turn it on: while it is disabled, a call to set
+   * it is refused with [ErrorCodes.REJECTED], and leverage is turned on at the host instead.
    */
   data object Disabled : MarketLeverageSetting
 
@@ -167,32 +171,33 @@ sealed interface MarketLeverageSetting {
 }
 
 /**
- * Whether a host takes orders on a market. A state the provider does not know is [Other], and is
- * never to be read as open. Whether the market is trading on its venue is the venue's to say, in a
- * [io.plurex.sdk.execution.venue.VenueMarketStatus].
+ * Whether a host takes orders on a market. A state the provider does not know is [Other], and must
+ * never be treated as open. Whether the market is trading on its venue is reported by the venue, in
+ * a [io.plurex.sdk.execution.venue.VenueMarketStatus].
  */
 sealed interface MarketStatus {
   /** The host takes orders. */
   data object Open : MarketStatus
 
-  /** The host takes only an order that closes or reduces a position. */
+  /** The host takes only orders that close or reduce a position. */
   data object ClosingOnly : MarketStatus
 
   /** The host takes no order. */
   data object Closed : MarketStatus
 
-  /** A state that is none of the others, in the host's own word. */
+  /** A state that is none of the others, as the host names it. */
   data class Other(val nativeDescription: String) : MarketStatus
 }
 
 /**
  * A market a host lists, with its contract details, order rules and setting specs. It is listed
- * whether or not the host takes orders on it now, which [status] says.
+ * whether or not the host takes orders on it now; [status] says which.
  *
- * [venueId] is the venue the market trades on, one of its host's [Host.venueIds]: that venue's
- * market of the same instrument is where this market's data is read, and its book is the one an
- * order here joins. It is stated, never inferred from a host and a venue having one name, and says
- * nothing of what an account is marked at or pays in funding, which are the host's.
+ * [venueId] is the venue the market trades on, one of its host's [Host.venueIds]. This market's
+ * data is read from that venue's market for the same instrument, and an order placed here joins
+ * that market's book. It is set explicitly, never inferred from a host and a venue sharing a name.
+ * It says nothing about the price an account is marked at or the funding it pays; those come from
+ * the host.
  */
 data class Market(
     val instrument: Instrument,
@@ -209,7 +214,10 @@ data class Market(
   }
 }
 
-/** Which of a host's markets to list. Every part narrows; none set lists them all. */
+/**
+ * Which of a host's markets to list. Each part that is set narrows the list; with none set, all
+ * markets are listed.
+ */
 data class MarketsQuery(
     val base: String? = null,
     val quote: String? = null,

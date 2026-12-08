@@ -33,20 +33,24 @@ import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
-/** The metadata a credential travels in, as a serialized `plurex.execution.hosts.v1.Credential`. */
+/**
+ * The gRPC metadata entry that carries a call's credential, as a serialized
+ * `plurex.execution.hosts.v1.Credential`.
+ */
 val CREDENTIAL_METADATA: Metadata.Key<ByteArray> =
     Metadata.Key.of("plurex-credential-bin", Metadata.BINARY_BYTE_MARSHALLER)
 
 /**
- * A host that is somewhere else, reached over the contract: every call is the contract's call of
- * the same name on [channel], which the caller owns and closes. [host] is the host this stands for,
- * as whoever serves it describes it.
+ * A host that is served somewhere else, reached over the contract: each of its functions makes the
+ * contract's call of the same name on [channel], which you own and close. [host] is the host this
+ * stands in for, as its server describes it.
  *
- * The credential of a call travels in its metadata and in no message. One of another provider than
- * [host]'s, or of a kind [host] does not take, is refused here with [ErrorCodes.INVALID_CREDENTIAL]
- * and sent nowhere. A call that fails throws [ExecutionHostException] with the error its status
- * carried. A market that is sent without what every market has, the venue it trades on and its
- * status among them, is [ErrorCodes.UPSTREAM_FAILURE], and says what it lacks.
+ * A call's credential is sent in the call's metadata, never in a message. A credential for a
+ * provider other than [host]'s, or of a kind [host] does not accept, is refused here with
+ * [ErrorCodes.INVALID_CREDENTIAL] and is not sent. A call that fails throws
+ * [ExecutionHostException] with the error its status carried. A market sent without something every
+ * market must have, such as the venue it trades on or its status, is an
+ * [ErrorCodes.UPSTREAM_FAILURE] error that says what is missing.
  */
 class RemoteExecutionHost(channel: Channel, override val host: Host) : ExecutionHost {
   private val hosts = HostServiceCoroutineStub(channel)
@@ -270,8 +274,9 @@ internal fun Host.carrying(credential: Credential): ClientInterceptor {
 }
 
 /**
- * A paper host that is somewhere else: a [RemoteExecutionHost], and what a paper account has of its
- * own, reached over the contract `plurex.paper.v1` on the same channel, with the same credential.
+ * A paper host that is served somewhere else: a [RemoteExecutionHost], plus the calls that only a
+ * paper account has, reached over the contract `plurex.paper.v1` on the same channel and with the
+ * same credential.
  */
 class RemotePaperExecutionHost
 private constructor(private val remote: RemoteExecutionHost, channel: Channel) :
@@ -342,11 +347,11 @@ internal inline fun <T> answered(what: String, read: () -> T): T =
     }
 
 /**
- * The hosts a server of the contract offers, each reached over [channel], which the caller owns and
- * closes. This is what a provider is made of when its hosts are served somewhere else. A paper host
- * comes with what a paper account has of its own, as a [RemotePaperExecutionHost]. A host that is
- * listed without what every host has, the venues its markets trade on among them, is
- * [ErrorCodes.UPSTREAM_FAILURE], and no host is offered.
+ * The hosts that a server of the contract offers, each reached over [channel], which you own and
+ * close. A provider whose hosts are served somewhere else is built from this. A paper host is
+ * offered as a [RemotePaperExecutionHost], with the calls that only a paper account has. If a host
+ * is listed without something every host must have, such as the venues its markets trade on, that
+ * is an [ErrorCodes.UPSTREAM_FAILURE] error and no host at all is offered.
  */
 class RemoteExecutionHostSource(private val channel: Channel) : ExecutionHostSource {
   override suspend fun hosts(): List<ExecutionHost> {

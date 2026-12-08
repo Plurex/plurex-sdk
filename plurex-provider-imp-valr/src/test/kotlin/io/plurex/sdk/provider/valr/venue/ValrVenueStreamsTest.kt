@@ -388,7 +388,7 @@ class ValrVenueStreamsTest {
         .containsExactly(VenueStreamMessage.Reset::class to btcZar)
     assertThat(error?.code).isEqualTo(ErrorCodes.VENUE_CLOSED_STREAM)
     assertThat(error?.message)
-        .isEqualTo("VALR refused to stream AGGREGATED_ORDERBOOK_UPDATE of ETH-ZAR-SPOT")
+        .isEqualTo("VALR refused to stream AGGREGATED_ORDERBOOK_UPDATE for ETH-ZAR-SPOT")
     assertThat(valr.streams()).isEqualTo(0)
   }
 

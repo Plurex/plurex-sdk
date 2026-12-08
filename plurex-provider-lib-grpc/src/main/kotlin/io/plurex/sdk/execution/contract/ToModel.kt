@@ -568,7 +568,10 @@ fun CancelResultP.toModel(): CancelResult =
       null -> unset("CancelResult.result")
     }
 
-/** A change this client does not know is [OrderChange.Other], as the contract asks. */
+/**
+ * A kind of order change that this client does not know becomes [OrderChange.Other], as the
+ * contract asks.
+ */
 fun OrderChangeP.toModel(): OrderChange =
     when (changeCase) {
       OrderChangeP.ChangeCase.OPENED -> OrderChange.Opened

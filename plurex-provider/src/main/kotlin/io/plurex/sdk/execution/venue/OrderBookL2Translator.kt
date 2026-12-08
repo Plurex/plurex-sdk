@@ -9,13 +9,15 @@ import java.math.BigDecimal
 import java.util.TreeMap
 import kotlin.time.Instant
 
-/** A change to the total size at one price of a book: [change] is added to what rests there. */
+/**
+ * A change to the total size at one price of a book: [change] is added to the size resting there.
+ */
 data class OrderBookSizeChange(val price: BigDecimal, val change: BigDecimal)
 
 /**
- * What a venue's stream ends with when it can no longer say what the state of [instrument] is, as
- * when a change to a book arrives that the book it holds cannot take. It is
- * [ErrorCodes.UNAVAILABLE]: whoever collects the stream opens another, and is given the whole state
+ * The error a venue's stream ends with when it no longer knows the state of [instrument], for
+ * example when a book change arrives that cannot apply to the book it holds. It carries
+ * [ErrorCodes.UNAVAILABLE]: whoever collects the stream opens a new one, and gets the whole state
  * again.
  */
 fun lostPlace(instrument: Instrument, why: String): ExecutionHostException =
@@ -24,37 +26,37 @@ fun lostPlace(instrument: Instrument, why: String): ExecutionHostException =
             ErrorCodes.UNAVAILABLE, "The stream lost its place in ${instrument.name()}: $why"))
 
 /**
- * Turns what an exchange sends of one market's book into the one form a venue's stream has: a
- * [VenueStreamMessage.Reset] carrying the whole book, bids from the highest price down and asks
- * from the lowest up, then a [VenueStreamMessage.Update] for each change, carrying only the levels
- * that changed, each with its new total size, where zero removes the level.
+ * Turns the book messages an exchange sends for one market into the single form every venue stream
+ * uses: a [VenueStreamMessage.Reset] with the whole book, bids from the highest price down and asks
+ * from the lowest up, then a [VenueStreamMessage.Update] for each change, with only the levels that
+ * changed, each with its new total size, where zero removes the level.
  *
- * One translator serves one market of one stream and holds that market's book, which is gone with
- * the stream. It is called from the stream's own coroutine and is not safe to share. The provider
- * parses each native message and calls what fits it:
- * - [snapshot] for a whole book the exchange sends as the start of what follows;
+ * One translator serves one market of one stream and holds that market's book until the stream
+ * ends. It is called from the stream's own coroutine and is not safe to share. Your provider parses
+ * each native message and calls the function that fits it:
+ * - [snapshot] for a whole book that the exchange sends as the base for the changes that follow;
  * - [absoluteDeltas] for levels that changed, each with its new total size;
  * - [relativeDeltas] for levels that changed, each with what its size changed by;
  * - [wholeBook] for an exchange that sends the whole book every time.
  *
- * Whatever is given is taken in any order, and a level with no size is a level that is not there. A
- * call whose change leaves the book as it was told returns null, and there is nothing to send.
+ * The levels given can be in any order, and a level with no size counts as not there. A call whose
+ * change leaves the book as last sent returns null, and there is nothing to send.
  *
- * With a [depth], the book that is told is the best [depth] levels of each side, and a level beyond
- * them is never mentioned. Every level given is still held, so the told book stays whole as it
- * moves: when a level within the depth goes, the one that takes the last place is told as a level
- * that changed, and when a level arrives within the depth, the one it pushes out is told as
- * removed. Without one, the book told is every level held.
+ * With a [depth], the book sent is the best [depth] levels of each side, and a level beyond them is
+ * never sent. Every level given is still held, so the sent book stays full as it moves: when a
+ * level within the depth is removed, the level that moves into the last place is sent as changed,
+ * and when a new level enters the depth, the level it pushes out is sent as removed. Without a
+ * depth, the book sent is every level held.
  *
- * A change that leaves a bid at or above an ask says that the removal of a level was missed, and
- * the book is healed and not ended: the level the change gave is the newer word, so the levels of
- * the other side that it meets or passes are removed, and are told as removed in the same update.
- * Where a bid and an ask given in one change meet each other, neither is the newer, and both are
- * removed. A book told by [wholeBook] is the exchange's own each time and is not healed.
+ * A change that leaves a bid at or above an ask means the removal of a level was missed. The book
+ * is repaired rather than ended: the level in the change is the newer information, so the levels on
+ * the other side that it meets or crosses are removed, and are sent as removed in the same update.
+ * When a bid and an ask in the same change meet each other, neither is newer, and both are removed.
+ * A book passed to [wholeBook] is the exchange's own each time and is not repaired.
  *
- * [absoluteDeltas] and [relativeDeltas] throw [lostPlace] where the exchange sent a change before
- * any book, since there is nothing for it to change. A provider that sees a break in the exchange's
- * own numbering throws it too.
+ * [absoluteDeltas] and [relativeDeltas] throw [lostPlace] when the exchange sends a change before
+ * any book, since there is nothing for it to change. Your provider throws it too when it sees a gap
+ * in the exchange's own sequence numbers.
  */
 class OrderBookL2Translator(private val instrument: Instrument, private val depth: Int? = null) {
   init {
@@ -67,7 +69,7 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
   /** Whether a book has been told, which any change is a change to. */
   private var told = false
 
-  /** A whole book from the exchange. It replaces the book held, and is told whole. */
+  /** A whole book from the exchange. It replaces the book held, and is sent whole. */
   fun snapshot(book: OrderBookL2): VenueStreamMessage.Reset<OrderBookL2> {
     bids.replace(book.bids)
     asks.replace(book.asks)
@@ -78,7 +80,7 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
 
   /**
    * Levels that changed, each with its new total size, where zero removes the level. Null when
-   * nothing of the told book changed.
+   * nothing in the sent book changed.
    */
   fun absoluteDeltas(levels: OrderBookL2): VenueStreamMessage.Update<OrderBookL2>? {
     requireTold()
@@ -96,8 +98,8 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
   }
 
   /**
-   * Levels that changed, each with what its total size changed by. A level whose size comes to
-   * nothing, or to less, is removed. Null when nothing of the told book changed.
+   * Levels that changed, each with the amount its total size changed by. A level whose size falls
+   * to zero or below is removed. Null when nothing in the sent book changed.
    */
   fun relativeDeltas(
       bids: List<OrderBookSizeChange>,
@@ -120,8 +122,8 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
   }
 
   /**
-   * The whole book, from an exchange that sends it every time. The first is told whole. Each one
-   * after is told as the levels that differ from the one before, and is null when none does.
+   * The whole book, from an exchange that sends it every time. The first is sent whole. Each later
+   * one is sent as the levels that differ from the one before, or null when none differ.
    */
   fun wholeBook(book: OrderBookL2): VenueStreamMessage<OrderBookL2>? {
     if (!told) return snapshot(book)

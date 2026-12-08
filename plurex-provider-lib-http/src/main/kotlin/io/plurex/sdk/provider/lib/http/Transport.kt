@@ -9,10 +9,10 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 
 /**
- * What exchanging a request and its response with [exchange] can fail with, as the kit's error: no
- * answer in time is [ErrorCodes.UPSTREAM_TIMEOUT], and any other failure to exchange them is
- * [ErrorCodes.UPSTREAM_FAILURE]. Whether the exchange acted on a request that failed so is not
- * known.
+ * Runs [send], which sends a request to [exchange] and gets its response. If that fails, it turns
+ * the failure into one of the kit's errors: [ErrorCodes.UPSTREAM_TIMEOUT] if no response came in
+ * time, and [ErrorCodes.UPSTREAM_FAILURE] for any other failure. After either error, it is not
+ * known whether the exchange acted on the request.
  */
 inline fun <T> upstream(exchange: String, send: () -> T): T =
     try {

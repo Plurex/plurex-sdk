@@ -35,11 +35,11 @@ private val FUTURES_VENUE = FUTURES_HOST + setOf(InstrumentType.FUTURE, Instrume
 private const val UNDECLARED = "what Binance, or the market, does not declare"
 private const val TRADING_OFF = "no order trades in this slice: its -trade twin covers what does"
 private const val DEMO_KEY =
-    "a Demo Trading key, PLUREX_CONFORMANCE_BINANCE_KEY and _SECRET in conformance.demo.env, " +
-        "with funds in the wallets it trades from"
+    "a Demo Trading key, as PLUREX_CONFORMANCE_BINANCE_KEY and _SECRET in " +
+        "conformance.demo.env, with funds in the wallets it trades from"
 private const val PROD_KEY =
-    "a production key, PLUREX_CONFORMANCE_BINANCE_KEY and _SECRET in conformance.prod.env, on " +
-        "an account kept for testing"
+    "a production key, as PLUREX_CONFORMANCE_BINANCE_KEY and _SECRET in " +
+        "conformance.prod.env, on an account kept for testing"
 
 private fun venue(
     name: String,
@@ -136,8 +136,8 @@ internal val BINANCE_PLAN =
                 ProviderEnvironment.PROD,
                 listOf("spot", "usdm", "coinm"),
                 SPOT + FUTURES_VENUE,
-                "public market data takes no key, so production costs nothing, and it is the " +
-                    "one place every component's venue is read together"),
+                "public market data needs no key, so production costs nothing, and it is the " +
+                    "only place where every component's venue is read together"),
             host(
                 "prod-host",
                 ProviderEnvironment.PROD,
@@ -145,15 +145,16 @@ internal val BINANCE_PLAN =
                 SPOT + FUTURES_HOST,
                 needs = PROD_KEY,
                 whyProduction =
-                    "it repeats, on real funds, what the test network covers of spot and Demo " +
-                        "Trading of the futures"),
+                    "it repeats on real funds what the test network covers for spot and what " +
+                        "Demo Trading covers for the futures"),
         ),
         notBuilt =
             listOf(
                 NotBuilt(
                     "host, algo",
                     "trigger orders on futures go through Binance's algo order service, which " +
-                        "the host does not speak; it declares no trigger order in a futures market")),
+                        "the host does not support, so it declares no trigger order in a futures " +
+                        "market")),
         component = {
           when (it) {
             InstrumentType.SPOT -> "spot"
@@ -166,8 +167,9 @@ internal val BINANCE_PLAN =
         })
 
 private const val OWN_KEY =
-    "Where a component's key is its own, add PLUREX_CONFORMANCE_BINANCE_SPOT_KEY, _USDM_KEY or " +
-        "_COINM_KEY, and its _SECRET: a component's own key is used before this one."
+    "If a component has a key of its own, add " +
+        "PLUREX_CONFORMANCE_BINANCE_SPOT_KEY, _USDM_KEY or _COINM_KEY, with its " +
+        "_SECRET. A component's own key is used in place of this one."
 
 /**
  * The keys Binance's slices are run with, and how each is had. What Binance's own pages could not
@@ -179,56 +181,58 @@ internal val BINANCE_KEYS =
             ProviderEnvironment.TEST,
             "Binance, spot's test network",
             page =
-                "Open https://testnet.binance.vision/ and log in with GitHub: the key is " +
-                    "generated on that site once logged in. The path of the page it is " +
-                    "generated on: not confirmed.",
+                "Open https://testnet.binance.vision/ and log in with GitHub. Once you are " +
+                    "logged in, you generate the key on that site. The path of the page where it " +
+                    "is generated: not confirmed.",
             choose =
                 "Generate an HMAC key, which is what the host signs with. Binance's pages call " +
                     "HMAC keys deprecated and recommend Ed25519, which the host does not sign " +
                     "with. The permissions offered there: not confirmed. Nothing can be " +
                     "withdrawn from the test network.",
             funds =
-                "Funds: every account is given a balance in many assets when it registers. " +
-                    "Nothing to ask for. Binance resets the network about once a month, and " +
-                    "keys are kept through a reset.",
+                "Funds: every account is given a balance in many assets when it registers, " +
+                    "so there is nothing to ask for. Binance resets the network about once a " +
+                    "month, and keys are kept through a reset.",
             component = "spot",
-            notes = listOf("The key is good on spot alone: the test network has no futures.")),
+            notes = listOf("The key works on spot only, because the test network has no futures.")),
         ProviderKeys(
             ProviderEnvironment.DEMO,
             "Binance, Demo Trading",
             page =
-                "Log in to binance.com, click Binance Demo Trading, and open API Key Management: " +
-                    "https://demo.binance.com/en/my/settings/api-management. Whether it asks " +
-                    "anything beyond a Binance account: not confirmed.",
+                "Log in to binance.com, click Binance Demo Trading, and open API Key " +
+                    "Management: https://demo.binance.com/en/my/settings/api-management. Whether " +
+                    "it asks for anything beyond a Binance account: not confirmed.",
             choose =
-                "The key types and the permissions offered there: not confirmed. The host needs " +
-                    "an HMAC key that reads and trades. Never withdrawal.",
+                "The key types and the permissions offered there: not confirmed. The host " +
+                    "needs an HMAC key that can read and trade. Never give it withdrawal " +
+                    "permission.",
             funds =
                 "Funds: the host's slices need USDT in the USDⓈ-M wallet and BTC in the COIN-M " +
                     "wallet. Spot's demo balance is reset from the UI. How the futures demo " +
                     "wallets are funded or topped up: not confirmed.",
             notes =
                 listOf(
-                    "Whether one key is good on spot, usdm and coinm together: not confirmed.",
+                    "Whether one key works on spot, usdm and coinm together: not confirmed.",
                     OWN_KEY)),
         ProviderKeys(
             ProviderEnvironment.PROD,
             "Binance, production: REAL FUNDS, the last resort",
             page =
-                "Log in to binance.com on an account kept for testing, and go to [Profile] - " +
-                    "[Account] - [API Management], then [Create API]. Binance asks for " +
+                "Log in to binance.com with an account kept for testing, and go to [Profile] " +
+                    "- [Account] - [API Management], then [Create API]. Binance first asks for " +
                     "two-factor authentication, a deposit to the Spot Wallet and a verified " +
-                    "identity first.",
+                    "identity.",
             choose =
-                "Choose a system-generated key, which is HMAC. Tick [Enable Reading] and the " +
-                    "trading permission of each component to be run; the labels of the trading " +
-                    "boxes: not confirmed. Never the withdrawal permission. Restrict the key " +
-                    "to your IP address: an HMAC key with unrestricted IP access can only read.",
+                "Choose a system-generated key, which is HMAC. Tick [Enable Reading], and " +
+                    "the trading permission of each component you will run; the labels of the " +
+                    "trading boxes: not confirmed. Never tick the withdrawal permission. " +
+                    "Restrict the key to your IP address: an HMAC key without an IP restriction " +
+                    "can only read.",
             funds =
-                "Funds: small. Spot: at least 5 USDT or USDC. A usdm perpetual: at least 5 of " +
-                    "its settlement asset, and collateral for the least order with a fifth to " +
-                    "spare. A coinm perpetual: a balance of its coin that does the same. Spot, " +
-                    "usdm and coinm each have a wallet of their own.",
+                "Funds: small amounts. Spot: at least 5 USDT or USDC. A usdm perpetual: at " +
+                    "least 5 of its settlement asset, and collateral for the smallest order with " +
+                    "a fifth to spare. A coinm perpetual: enough of its coin to do the same. " +
+                    "Spot, usdm and coinm each have their own wallet.",
             notes = listOf(OWN_KEY)),
     )
 

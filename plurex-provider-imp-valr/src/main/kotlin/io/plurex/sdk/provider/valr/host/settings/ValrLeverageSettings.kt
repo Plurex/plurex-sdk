@@ -37,14 +37,14 @@ class ValrLeverageSettings(private val client: ValrClientApi) {
         try {
           leverage.intValueExact()
         } catch (e: ArithmeticException) {
-          throw invalidLeverage("VALR takes leverage as a whole number")
+          throw invalidLeverage("VALR accepts leverage only as a whole number")
         }
     if (!client.accountMarginStatus(credential).futuresEnabled)
         throw ExecutionHostException(
             ExecutionError(
                 ErrorCodes.REJECTED,
-                "Leverage is off for the account at VALR, which has futures off: it is turned on " +
-                    "at VALR"))
+                "Leverage is off for the account because futures are off: turn futures on at " +
+                    "VALR"))
     client.setAccountLeverage(credential, instrument, ValrSetLeverageRequest(multiple))
     return MarketLeverageSetting.Enabled(leverage)
   }

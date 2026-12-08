@@ -128,7 +128,7 @@ class BinanceOrders(
                   is MarketSizing.Notional ->
                       throw binanceError(
                           ErrorCodes.VALIDATION_FAILED,
-                          "Binance sizes an order that waits on a trigger in the base asset")
+                          "On Binance, an order with a trigger must be sized in the base asset")
                 }
         parameters += "stopPrice" to type.trigger.price.toPlainString()
       }
@@ -228,7 +228,8 @@ class BinanceOrders(
     val instrument =
         (query.scope as? OrdersScope.ByInstrument)?.instrument
             ?: throw binanceError(
-                ErrorCodes.NOT_SUPPORTED, "Binance lists the closed orders of one market")
+                ErrorCodes.NOT_SUPPORTED,
+                "Binance lists closed orders for only one market at a time")
     val market = markets.get(instrument)
     val product = instrument.product()
     val now = clock.now()
@@ -302,7 +303,8 @@ class BinanceOrders(
           }
           is FillsQuery.ByInstrument -> markets.get(query.instrument) to null
           FillsQuery.Global ->
-              throw binanceError(ErrorCodes.NOT_SUPPORTED, "Binance lists the fills of one market")
+              throw binanceError(
+                  ErrorCodes.NOT_SUPPORTED, "Binance lists fills for only one market at a time")
         }
     val product = market.instrument.product()
     val spot = product == BinanceProduct.spot
@@ -507,7 +509,8 @@ class BinanceOrders(
             markets.get(order.instrument) to ("origClientOrderId" to order.clientOrderId)
         is OrderIdentifier.ByClientOrderId ->
             throw binanceError(
-                ErrorCodes.NOT_SUPPORTED, "Binance finds an order by its client ID in one market")
+                ErrorCodes.NOT_SUPPORTED,
+                "Binance finds an order by its client ID only within one market")
       }
 
   private suspend fun read(
@@ -545,10 +548,10 @@ internal inline fun <reified T> JsonElement.read(): T =
       BINANCE_JSON.decodeFromJsonElement<T>(this)
     } catch (e: SerializationException) {
       throw binanceError(
-          ErrorCodes.UPSTREAM_FAILURE, "An answer of Binance's cannot be read", cause = e)
+          ErrorCodes.UPSTREAM_FAILURE, "A response from Binance cannot be read", cause = e)
     } catch (e: IllegalArgumentException) {
       throw binanceError(
-          ErrorCodes.UPSTREAM_FAILURE, "An answer of Binance's cannot be read", cause = e)
+          ErrorCodes.UPSTREAM_FAILURE, "A response from Binance cannot be read", cause = e)
     }
 
 private fun TimeBound?.words(): String =
@@ -584,7 +587,7 @@ private fun requirePostOnlyRests(type: NewOrder.Type) {
       throw ExecutionHostException(
           ExecutionError(
               code = ErrorCodes.VALIDATION_FAILED,
-              message = "Binance takes a post only order only as one good till cancelled",
+              message = "On Binance, a post only order must be good till cancelled",
               issues =
                   listOf(
                       ExecutionError.Issue(

@@ -48,7 +48,7 @@ internal class ValrAccountStream(private val json: Json) :
           json.parseToJsonElement(text) as? JsonObject
         } catch (e: SerializationException) {
           null
-        } ?: throw valrError(ErrorCodes.UPSTREAM_FAILURE, "A frame of VALR's is not an object")
+        } ?: throw valrError(ErrorCodes.UPSTREAM_FAILURE, "A frame from VALR is not an object")
     return when (payload.string("type")) {
       ValrAccountEvent.AUTHENTICATED -> {
         authenticated = true
@@ -86,7 +86,7 @@ internal class ValrAccountStream(private val json: Json) :
         // A SerializationException, or a field's own parse failing, such as a decimal's.
         throw valrError(
             ErrorCodes.UPSTREAM_FAILURE,
-            "A push of VALR's account stream cannot be read",
+            "A message on VALR's account stream cannot be read",
             cause = e)
       }
 
@@ -99,7 +99,7 @@ internal class ValrAccountStream(private val json: Json) :
       else
           valrError(
               ErrorCodes.CREDENTIAL_REJECTED,
-              "VALR closed the account stream before it had authenticated it")
+              "VALR closed the account stream before authenticating it")
 }
 
 private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.content

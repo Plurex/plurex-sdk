@@ -30,7 +30,9 @@ internal fun ValrTransactionRecord.toTransactions(
         Instant.parse(eventAt)
       } catch (e: IllegalArgumentException) {
         throw valrError(
-            ErrorCodes.UPSTREAM_FAILURE, "VALR record $id has the time $eventAt", cause = e)
+            ErrorCodes.UPSTREAM_FAILURE,
+            "VALR reported the time of transaction $id as '$eventAt', which cannot be " + "read",
+            cause = e)
       }
   val instrument = pairSymbol()?.let { instruments[it] }
   val orderId =
@@ -51,7 +53,7 @@ internal fun ValrTransactionRecord.toTransactions(
   ): Transaction {
     if (currency.isNullOrBlank())
         throw valrError(
-            ErrorCodes.UPSTREAM_FAILURE, "VALR record $id has a $name value and no currency")
+            ErrorCodes.UPSTREAM_FAILURE, "VALR transaction $id has a $name value but no currency")
     return Transaction(
         id = "$id:$name",
         effectiveAt = effectiveAt,

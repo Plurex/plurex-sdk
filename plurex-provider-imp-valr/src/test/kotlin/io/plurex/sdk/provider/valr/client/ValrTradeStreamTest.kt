@@ -179,7 +179,7 @@ class ValrTradeStreamTest {
 
     assertThat(error?.code).isEqualTo(ErrorCodes.VENUE_CLOSED_STREAM)
     assertThat(error?.message)
-        .isEqualTo("VALR refused to stream AGGREGATED_ORDERBOOK_UPDATE of BTC-ZAR-SPOT")
+        .isEqualTo("VALR refused to stream AGGREGATED_ORDERBOOK_UPDATE for BTC-ZAR-SPOT")
     assertThat(error?.nativeDescription)
         .isEqualTo("Channel AGGREGATED_ORDERBOOK_UPDATE, pair BTCZAR combination invalid")
   }
