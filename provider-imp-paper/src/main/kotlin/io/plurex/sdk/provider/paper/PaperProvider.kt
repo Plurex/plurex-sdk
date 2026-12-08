@@ -9,6 +9,7 @@ import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.ExecutionHostSource
 import io.plurex.sdk.execution.contract.RemoteExecutionHostSource
+import io.plurex.sdk.execution.contract.errorDetail
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -37,10 +38,11 @@ const val PLUREX_CLOUD_PORT = 443
  * when it is closed. Making it calls nobody. Given a channel, it leaves that channel to whoever
  * made it.
  *
- * When the gateway asks for its hosts, this plugin asks Plurex Cloud for them. If Plurex Cloud does
- * not answer within [patience], or cannot be reached, this throws, and the gateway asks again
- * later. Meanwhile the gateway serves its other hosts, and serves the paper hosts once Plurex Cloud
- * has listed them.
+ * When the gateway asks for its hosts, this plugin asks Plurex Cloud for them, and sends nothing
+ * with the question: no key and no credential. If Plurex Cloud does not answer within [patience],
+ * or cannot be reached, this throws [ErrorCodes.UNAVAILABLE] and says which, and the gateway asks
+ * again later. Meanwhile the gateway serves its other hosts, and serves the paper hosts once Plurex
+ * Cloud has listed them.
  */
 class PaperProvider
 private constructor(
@@ -56,6 +58,9 @@ private constructor(
 
   private val source = RemoteExecutionHostSource(channel)
 
+  /** Where the channel calls, as it is said when nobody is reached there. */
+  private val address: String = channel.authority()
+
   override suspend fun hosts(): List<ExecutionHost> =
       try {
         withTimeout(patience) { source.hosts() }
@@ -64,6 +69,11 @@ private constructor(
             ExecutionError(
                 ErrorCodes.UNAVAILABLE,
                 "Plurex Cloud did not list its paper trading hosts within $patience"))
+      } catch (e: ExecutionHostException) {
+        // A status that is unavailable and carries no error is the channel's own, not an answer.
+        if (e.error.code != ErrorCodes.UNAVAILABLE || e.cause?.errorDetail() != null) throw e
+        throw ExecutionHostException(
+            ExecutionError(ErrorCodes.UNAVAILABLE, "Plurex Cloud cannot be reached at $address"), e)
       }
 
   override fun close() {

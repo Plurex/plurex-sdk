@@ -39,11 +39,14 @@ option java_package = "io.plurex.sdk.execution.hosts.v1";
 //                                                   streams.
 //   SLOW_CONSUMER              RESOURCE_EXHAUSTED   A venue's stream ended because your program read it too
 //                                                   slowly. Nothing was dropped before it ended.
-//   UNAVAILABLE                UNAVAILABLE          The gateway or the host is temporarily unavailable.
+//   UNAVAILABLE                UNAVAILABLE          The gateway or the host cannot be reached, or the host
+//                                                   is not listed yet because its provider has not answered
+//                                                   the gateway. Make the call again later.
 //   VENUE_CLOSED_STREAM        UNAVAILABLE          A venue closed a stream's connection on purpose: a lifetime
 //                                                   it sets, maintenance, or a market it stopped serving.
 //   UPSTREAM_TIMEOUT           DEADLINE_EXCEEDED    The host did not respond in time.
-//   UPSTREAM_FAILURE           UNKNOWN              The host failed or returned a response that cannot be used.
+//   UPSTREAM_FAILURE           UNKNOWN              The host answered with a failure of its own, or with a
+//                                                   response that cannot be used.
 //   UNEXPECTED_ERROR           INTERNAL             Unexpected failure.
 message ErrorDetail {
   // One of the codes above; the value your program acts on.

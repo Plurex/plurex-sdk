@@ -8,7 +8,9 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import java.io.IOException
+import java.net.ConnectException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import org.junit.jupiter.api.Test
 
 class TransportTest {
@@ -25,7 +27,6 @@ class TransportTest {
     val timeouts =
         listOf(
             HttpRequestTimeoutException("https://exchange.example", 1_000),
-            ConnectTimeoutException("no connection in time"),
             SocketTimeoutException("no bytes in time"))
     for (timeout in timeouts) {
       val failed = failure(timeout) as ExecutionHostException
@@ -36,13 +37,20 @@ class TransportTest {
   }
 
   @Test
-  fun `any other failure to exchange the request is an upstream failure`() {
-    val reset = IOException("connection reset")
+  fun `an exchange that cannot be reached is unavailable, with what failed as its cause`() {
+    val unreached =
+        listOf(
+            ConnectException("Connection refused"),
+            UnknownHostException("exchange.example"),
+            ConnectTimeoutException("no connection in time"),
+            IOException("connection reset"))
+    for (thrown in unreached) {
+      val failed = failure(thrown) as ExecutionHostException
 
-    val failed = failure(reset) as ExecutionHostException
-
-    assertThat(failed.error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
-    assertThat(failed.cause).isSameAs(reset)
+      assertThat(failed.error.code).isEqualTo(ErrorCodes.UNAVAILABLE)
+      assertThat(failed.error.message).isEqualTo("The exchange could not be reached")
+      assertThat(failed.cause).isSameAs(thrown)
+    }
   }
 
   @Test

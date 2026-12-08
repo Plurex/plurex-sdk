@@ -1,5 +1,8 @@
 package io.plurex.sdk.gateway
 
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionError
+import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.contract.toContract
 import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
@@ -9,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
@@ -27,6 +31,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * wait shortened at random by up to a fifth so that sources do not all ask together. Each source is
  * asked on its own: one that fails, or never answers, holds up no other and ends nothing.
  *
+ * One try is given [tryLimit]. A source that has not answered by then is not ready, which is said
+ * as any other reason is, and the try is ended. It is asked again once that try has ended, so one
+ * source is never asked twice at once.
+ *
+ * While a source has yet to answer, a call for a host or a venue that is not listed is refused with
+ * `UNAVAILABLE`, as [notListed] says: the host or the venue may be that source's.
+ *
  * [gather] asks every source once and adds what has answered by then; [keepAsking] goes on with the
  * rest. [say] is given a source's hosts or venues when it answers late, and [warn] why a source is
  * not ready, or why what it answered was not added. [context] is what the asking runs in. [wait]
@@ -39,10 +50,11 @@ class GatewaySources(
     private val warn: (String) -> Unit = {},
     context: CoroutineContext = Dispatchers.Default,
     private val wait: suspend (Duration) -> Unit = { delay(it) },
+    private val tryLimit: Duration = TRY_LIMIT,
     private val jitter: () -> Double = { Random.nextDouble() },
 ) : AutoCloseable {
-  val hosts = GatewayHosts()
-  val venues = GatewayVenues()
+  val hosts: GatewayHosts = GatewayHosts { waiting(hostAskers) }
+  val venues: GatewayVenues = GatewayVenues { waiting(venueAskers) }
 
   private val job = SupervisorJob()
   private val scope = CoroutineScope(context + job)
@@ -60,9 +72,15 @@ class GatewaySources(
 
     /** Whether it has answered, and so is not asked again. */
     @Volatile var done = false
+
+    /** Why its last try failed, in words a call can be told; null when there are none. */
+    @Volatile var why: String? = null
+
+    /** The last try, which is over before the next begins. */
+    @Volatile var asking: Job? = null
   }
 
-  private val hostAskers =
+  private val hostAskers: List<Asker<OfferedHost>> =
       plugins.flatMap { plugin ->
         plugin.sources.map { source ->
           Asker(
@@ -81,7 +99,7 @@ class GatewaySources(
         }
       }
 
-  private val venueAskers =
+  private val venueAskers: List<Asker<OfferedVenue>> =
       plugins.flatMap { plugin ->
         plugin.venueSources.map { source ->
           Asker(
@@ -113,6 +131,9 @@ class GatewaySources(
   fun waitingForVenues(plugin: String): Boolean =
       venueAskers.any { it.plugin == plugin && !it.done }
 
+  private fun waiting(askers: List<Asker<*>>): List<Waiting> =
+      askers.filter { !it.done }.map { Waiting(it.plugin, it.why) }.distinctBy { it.plugin }
+
   /**
    * Asks every source once, and adds the hosts and venues of each that has answered by the time all
    * have been asked. That is every source that answers without waiting on anything, as an
@@ -136,7 +157,7 @@ class GatewaySources(
 
   // Started where it is called from, so that a source that answers without waiting has answered.
   private fun <T> Asker<T>.start() {
-    first = scope.async(start = CoroutineStart.UNDISPATCHED) { attempt(ask) }
+    first = scope.async(start = CoroutineStart.UNDISPATCHED) { attempt() }
   }
 
   private fun <T> answered(askers: List<Asker<T>>, add: (List<T>) -> String?) {
@@ -184,19 +205,52 @@ class GatewaySources(
       }
       wait(step * (1 - JITTER * jitter()))
       step = minOf(step * 2, LAST_WAIT)
-      result = attempt(ask)
+      result = attempt()
     }
   }
 
-  /** One try. A source that throws is not ready, unless the asking itself has been ended. */
-  private suspend fun <T> attempt(ask: suspend () -> List<T>): Result<List<T>> =
-      try {
-        Result.success(ask())
-      } catch (e: Throwable) {
-        if (e is VirtualMachineError) throw e
-        currentCoroutineContext().ensureActive()
-        Result.failure(e)
-      }
+  /**
+   * One try, which has [tryLimit] to answer. A source that throws, or does not answer in that time,
+   * is not ready, unless the asking itself has been ended. A try that ran out of time is ended, and
+   * is not waited for here: the next try waits for it.
+   */
+  private suspend fun <T> Asker<T>.attempt(): Result<List<T>> {
+    asking?.join()
+    val asked =
+        scope.async(start = CoroutineStart.UNDISPATCHED) {
+          try {
+            Result.success(ask())
+          } catch (e: Throwable) {
+            if (e is VirtualMachineError) throw e
+            currentCoroutineContext().ensureActive()
+            Result.failure(e)
+          }
+        }
+    asking = asked
+    val result =
+        withTimeoutOrNull(tryLimit) { asked.await() }
+            ?: Result.failure(
+                NotInTime("The provider plugin did not answer within ${inWords(tryLimit)}"))
+    // The asking itself may have been ended while the try ran out of time.
+    currentCoroutineContext().ensureActive()
+    if (!asked.isCompleted) asked.cancel()
+    why =
+        when (val failure = result.exceptionOrNull()) {
+          is NotInTime -> failure.message
+          // What a plugin says of its provider is told. Anything else thrown could hold anything.
+          is ExecutionHostException -> failure.error.message
+          else -> null
+        }
+    return result
+  }
+
+  /** A try that did not answer in time. */
+  private class NotInTime(message: String) : Exception(message)
+
+  /** A length of time as a line says it: whole seconds in words, anything else as it prints. */
+  private fun inWords(time: Duration): String =
+      if (time >= 2.seconds && time == time.inWholeSeconds.seconds) "${time.inWholeSeconds} seconds"
+      else time.toString()
 
   /** Ends the asking: a source that is being asked, or waited for, is left at once. */
   override fun close() {
@@ -214,6 +268,43 @@ class GatewaySources(
     /** How much of a wait is taken off at random, at most. */
     const val JITTER = 0.2
 
+    /**
+     * How long one try of a source has to answer: longer than a provider plugin gives its own
+     * provider, so that a plugin's own reason is the one that is said.
+     */
+    val TRY_LIMIT = 30.seconds
+
     private val CLOSE_WAIT = 5.seconds
   }
+}
+
+/** A provider plugin that has a source yet to answer, and [why] its last try failed, if known. */
+class Waiting(val plugin: String, val why: String?)
+
+/**
+ * The refusal of a call for a host or a venue that is not listed. [nothing] says what is not there,
+ * [notYet] says the same of what may yet be listed, and [what] is `hosts` or `venues`.
+ *
+ * With no plugin in [waiting] it is `NOT_FOUND`: what is not listed now will not be. While a plugin
+ * has yet to answer it is `UNAVAILABLE`, and names each such plugin and why it is not ready: what
+ * the call asked for may be listed once that plugin's provider answers, so the call is worth making
+ * again.
+ */
+internal fun notListed(
+    nothing: String,
+    notYet: String,
+    what: String,
+    waiting: List<Waiting>,
+): ExecutionHostException {
+  if (waiting.isEmpty())
+      return ExecutionHostException(ExecutionError(ErrorCodes.NOT_FOUND, nothing))
+  val each =
+      waiting.joinToString(" ") { plugin ->
+        "The provider plugin ${plugin.plugin} is not ready" +
+            (plugin.why?.let { ": ${it.trimEnd('.')}." } ?: ".")
+      }
+  val then =
+      if (waiting.size == 1) "Its $what will be listed when its provider answers."
+      else "Their $what will be listed when their providers answer."
+  return ExecutionHostException(ExecutionError(ErrorCodes.UNAVAILABLE, "$notYet $each $then"))
 }

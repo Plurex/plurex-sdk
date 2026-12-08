@@ -4,6 +4,7 @@ import java.util.Base64
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.sync.Mutex
@@ -45,10 +46,18 @@ class MarketCatalogue(
  * interval has passed. If a reload fails, the markets already held stay in place and the next call
  * tries again. If the first load fails, it throws what the loader threw.
  *
+ * Markets are held through failed reloads for a bounded time: two refresh intervals from when they
+ * were loaded, and never less than [SHORTEST_HOLD]. Once they are older than that and a reload
+ * fails, the call is refused with [ErrorCodes.UNAVAILABLE], and so is every call until a reload
+ * succeeds: rules that old are not ones to list or to check an order against. The first reload that
+ * succeeds is served, with nothing else to be done. This holds for whatever reads the catalogue,
+ * [list] and [get] alike.
+ *
  * A catalogue can be given markets to start with, such as those its caller saved from an earlier
  * run. It then has markets before any load succeeds: if it starts while its exchange cannot be
  * reached, it still lists and finds them, and a failed first load throws nothing. Starting markets
- * are never treated as fresh: the first use still loads, and what it loads replaces them. The
+ * are never treated as fresh: the first use still loads, and what it loads replaces them. Their age
+ * is not known, so they are held for the same bounded time from when the catalogue was made. The
  * markets of each load are passed to the caller as the catalogue takes them, so the caller can save
  * them.
  *
@@ -72,13 +81,20 @@ internal constructor(
     require(pageSize > 0) { "A page holds at least one market" }
   }
 
-  /** [loadedAt] is null for the markets a catalogue started with, which no load of its own gave. */
-  private inner class Held(val markets: List<M>, val loadedAt: TimeMark?) {
+  /**
+   * [heldSince] is when the markets were loaded, or when the catalogue was made for the markets it
+   * started with. [loaded] is false for those, which no load of its own gave.
+   */
+  private inner class Held(val markets: List<M>, val heldSince: TimeMark, val loaded: Boolean) {
     val byInstrument = markets.associateBy(instrumentOf)
   }
 
+  /** How long markets are held through failed reloads. */
+  private val longestHold: Duration = maxOf(refreshInterval * 2, SHORTEST_HOLD)
+
   private val mutex = Mutex()
-  private var held: Held? = startWith.takeIf { it.isNotEmpty() }?.let { Held(listed(it), null) }
+  private var held: Held? =
+      startWith.takeIf { it.isNotEmpty() }?.let { Held(listed(it), timeSource.markNow(), false) }
 
   /**
    * One page of the markets that [query] selects. A base or a quote must match exactly. Types
@@ -115,16 +131,24 @@ internal constructor(
   private suspend fun current(): Held =
       mutex.withLock {
         val now = held
-        if (now?.loadedAt != null && now.loadedAt.elapsedNow() < refreshInterval) return now
+        if (now != null && now.loaded && now.heldSince.elapsedNow() < refreshInterval) return now
         val loaded =
             try {
               load()
             } catch (e: CancellationException) {
               throw e
             } catch (e: Exception) {
-              return now ?: throw e
+              if (now == null) throw e
+              if (now.heldSince.elapsedNow() > longestHold)
+                  throw ExecutionHostException(
+                      ExecutionError(
+                          ErrorCodes.UNAVAILABLE,
+                          "The $owner's list of markets is too old to use and cannot be read " +
+                              "again yet"),
+                      e)
+              return now
             }
-        val taken = Held(listed(loaded), timeSource.markNow()).also { held = it }
+        val taken = Held(listed(loaded), timeSource.markNow(), true).also { held = it }
         try {
           onLoaded(taken.markets)
         } catch (e: CancellationException) {
@@ -138,6 +162,14 @@ internal constructor(
   /** Sorted and made distinct by key: the key says everything an instrument is. */
   private fun listed(markets: List<M>): List<M> =
       markets.associateBy { instrumentOf(it).key() }.toSortedMap(ORDER).values.toList()
+
+  companion object {
+    /**
+     * The least time markets are held through failed reloads, however short the refresh interval:
+     * an exchange that is away for a moment refuses nobody.
+     */
+    val SHORTEST_HOLD: Duration = 2.minutes
+  }
 }
 
 /** Where a market stands in the listing: its type, its base, its quote, and the rest of it. */

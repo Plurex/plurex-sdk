@@ -115,13 +115,13 @@ internal class VenueServer(
    */
   private val cursors = ListingCursors("ListVenues", 1)
 
-  private fun venue(id: String): OfferedVenue =
-      venues[id] ?: throw refusal(ErrorCodes.NOT_FOUND, "This gateway offers no venue $id")
+  private fun venue(id: String): OfferedVenue = venues.required(id)
 
   /**
    * Admits a call on the venue [venueId] with the credential it sent, or with none. A venue this
-   * gateway does not offer is `NOT_FOUND`. A credential that cannot be read, one the venue does not
-   * take, and none where the venue requires one are `INVALID_CREDENTIAL`: the venue is not called.
+   * gateway does not offer is `NOT_FOUND`, or `UNAVAILABLE` while a plugin has yet to list its
+   * venues. A credential that cannot be read, one the venue does not take, and none where the venue
+   * requires one are `INVALID_CREDENTIAL`: the venue is not called.
    */
   private fun admit(venueId: String): Asked {
     val venue = venue(venueId)

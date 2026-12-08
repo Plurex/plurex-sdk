@@ -131,18 +131,20 @@ internal fun unreadableCredential() =
 /**
  * Admits the call by the credential it sent. A call with none, with one that cannot be read, or
  * with one of a kind its host does not take is refused with `INVALID_CREDENTIAL`, and one of a
- * provider that has no host on this gateway with `NOT_FOUND`: no host is called. Nothing of the
- * credential is in what a refusal says.
+ * provider that has no host on this gateway with `NOT_FOUND`, or with `UNAVAILABLE` while a plugin
+ * has yet to list its hosts: no host is called. Nothing of the credential is in what a refusal
+ * says.
  */
 internal fun admit(hosts: GatewayHosts, rules: ContractRules): Account {
   val sent = SentCredential.KEY.get()
   if (sent == null) throw refusal(ErrorCodes.INVALID_CREDENTIAL, "The call carries no credential")
   val parsed = sentCredential(sent, rules)
   val host =
-      hosts.ofProvider(parsed.providerId)
-          ?: throw refusal(
-              ErrorCodes.NOT_FOUND,
-              "The credential names a provider that has no host on this gateway")
+      hosts.required(
+          "The credential names a provider that has no host on this gateway",
+          "The credential names a provider that has no host listed on this gateway yet.") {
+            ofProvider(parsed.providerId)
+          }
   val credential =
       try {
         parsed.toModel()

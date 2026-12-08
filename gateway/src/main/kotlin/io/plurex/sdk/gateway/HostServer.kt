@@ -32,7 +32,10 @@ internal class HostServer(
   private val cursors = ListingCursors("ListHosts", 1)
 
   private fun host(id: String): OfferedHost =
-      hosts[id] ?: throw refusal(ErrorCodes.NOT_FOUND, "This gateway offers no host $id")
+      hosts.required(
+          "This gateway offers no host $id", "The host $id is not listed on this gateway yet.") {
+            this[id]
+          }
 
   override suspend fun listHosts(request: ListHostsRequest): ListHostsResponse =
       serving("ListHosts", log) {

@@ -1,8 +1,11 @@
-# Starts a gateway with a provider plugin for each exchange: Binance, Bybit and VALR.
+# Starts a gateway with every provider plugin: Binance, Bybit, VALR and paper trading.
 #
 #   docker compose up
 #
 # Your program then connects to localhost:7070. The image holds no key: each call carries its own.
+#
+# The paper plugin asks Plurex Cloud for the list of paper hosts, with a request that carries no
+# key. The gateway starts whether or not Plurex Cloud, or an exchange, can be reached.
 #
 # The image is the gateway's image `-all`. Until its registry is open, set PLUREX_GATEWAY_IMAGE to
 # where you pull it from, or build it as gateway/Dockerfile.all says and tag it as below.

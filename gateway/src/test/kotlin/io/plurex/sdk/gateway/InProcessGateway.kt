@@ -39,6 +39,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** A source of the hosts it is given. */
 class FixedSource(private val hosts: List<ExecutionHost>) : ExecutionHostSource {
@@ -103,13 +104,16 @@ class HeldWaits {
 
   /** Ends the wait that began first, and answers whether there was one. */
   fun letGo(): Boolean = gate.trySend(Unit).isSuccess
+
+  /** Ends the next wait once it has begun, for a wait that begins when a try runs out of time. */
+  fun letGoWhenWaiting() = runBlocking { withTimeout(10_000) { gate.send(Unit) } }
 }
 
 /**
  * A gateway over [hosts] and [venues], served in this process. Every call runs on one thread, so
  * that a host made for one thread, as the fake is, is called from one. [others] are plugins beside
  * the one that offers [hosts] and [venues]; a source of theirs that is not ready is asked again
- * after [waits].
+ * after [waits], and one try of it has [tryLimit].
  */
 class InProcessGateway(
     vararg hosts: ExecutionHost,
@@ -119,6 +123,7 @@ class InProcessGateway(
     venueStreamBuffer: Int = Gateway.VENUE_STREAM_BUFFER,
     others: List<Plugin> = emptyList(),
     waits: HeldWaits = HeldWaits(),
+    tryLimit: Duration = GatewaySources.TRY_LIMIT,
 ) : AutoCloseable {
   /** What the gateway logged of failures nobody expected. */
   val logged = CopyOnWriteArrayList<String>()
@@ -132,7 +137,7 @@ class InProcessGateway(
           Plugin("test", listOf(FixedSource(hosts.toList())), listOf(FixedVenueSource(venues)))) +
           others
   private val sources =
-      GatewaySources(plugins, said::add, warned::add, waits.context, waits.wait) { 0.0 }
+      GatewaySources(plugins, said::add, warned::add, waits.context, waits.wait, tryLimit) { 0.0 }
           .also { it.gather() }
   val gateway =
       Gateway(

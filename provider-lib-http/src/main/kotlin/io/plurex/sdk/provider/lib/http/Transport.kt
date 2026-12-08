@@ -10,9 +10,15 @@ import java.net.SocketTimeoutException
 
 /**
  * Runs [send], which sends a request to [exchange] and gets its response. If that fails, it turns
- * the failure into one of the kit's errors: [ErrorCodes.UPSTREAM_TIMEOUT] if no response came in
- * time, and [ErrorCodes.UPSTREAM_FAILURE] for any other failure. After either error, it is not
- * known whether the exchange acted on the request.
+ * the failure into one of the model's errors:
+ * - [ErrorCodes.UNAVAILABLE] if the exchange could not be reached: no connection was made, one was
+ *   not made in time, or the connection was lost before a response came.
+ * - [ErrorCodes.UPSTREAM_TIMEOUT] if a connection was made and no response came in time.
+ *
+ * [ErrorCodes.UPSTREAM_FAILURE] is not raised here: it is for an exchange that answered with
+ * something that cannot be used, which whoever reads the response says. After either error of this
+ * function, it is not known whether the exchange acted on the request, except that it did not where
+ * no connection was made.
  */
 inline fun <T> upstream(exchange: String, send: () -> T): T =
     try {
@@ -20,13 +26,17 @@ inline fun <T> upstream(exchange: String, send: () -> T): T =
     } catch (e: HttpRequestTimeoutException) {
       throw notInTime(exchange, e)
     } catch (e: ConnectTimeoutException) {
-      throw notInTime(exchange, e)
+      throw notReached(exchange, e)
     } catch (e: SocketTimeoutException) {
       throw notInTime(exchange, e)
     } catch (e: IOException) {
-      throw ExecutionHostException(
-          ExecutionError(ErrorCodes.UPSTREAM_FAILURE, "$exchange could not be reached"), e)
+      throw notReached(exchange, e)
     }
+
+@PublishedApi
+internal fun notReached(exchange: String, cause: Throwable): ExecutionHostException =
+    ExecutionHostException(
+        ExecutionError(ErrorCodes.UNAVAILABLE, "$exchange could not be reached"), cause)
 
 @PublishedApi
 internal fun notInTime(exchange: String, cause: Throwable): ExecutionHostException =

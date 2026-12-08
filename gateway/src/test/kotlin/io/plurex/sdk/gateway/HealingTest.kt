@@ -11,10 +11,15 @@ import io.grpc.Status
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHost
+import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.ExecutionHostSource
+import io.plurex.sdk.execution.contract.errorDetail
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
+import io.plurex.sdk.execution.hosts.v1.listMarketsRequest
 import io.plurex.sdk.execution.hosts.v1.listWalletsRequest
+import io.plurex.sdk.execution.venues.v1.listMarketsRequest as venueListMarketsRequest
 import io.plurex.sdk.execution.venues.v1.listVenuesRequest
 import io.plurex.sdk.gateway.client.GatewayClient
 import java.nio.file.Path
@@ -23,15 +28,17 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 
 private const val SECRET = "s3cr3t-of-the-account"
 
 /**
  * A gateway whose plugin cannot list its hosts or venues: it starts, serves what it has, asks the
- * plugin again, and adds what the plugin lists when it answers. No test here sleeps: each wait
- * between two tries is held until the test lets it go.
+ * plugin again, and adds what the plugin lists when it answers. Each wait between two tries is held
+ * until the test lets it go, so no test sleeps but the one of a try that runs out of time.
  */
 class HealingTest {
   private val waits = HeldWaits()
@@ -41,6 +48,10 @@ class HealingTest {
 
   private fun InProcessGateway.listed(): List<String> = runBlocking {
     hosts.listHosts(listHostsRequest {}).itemsList.map { it.id }
+  }
+
+  private fun until(met: () -> Boolean) = runBlocking {
+    withTimeout(10.seconds) { while (!met()) delay(5.milliseconds) }
   }
 
   private fun notReady(plugin: String, what: String, why: String) =
@@ -96,13 +107,144 @@ class HealingTest {
   }
 
   @Test
-  fun `a host of a source that has not answered is not there, as any host that is not offered`() {
+  fun `a call for a provider with no host is unavailable while a plugin waits, then not found`() {
+    val unavailable = Refusal(Status.Code.UNAVAILABLE, ErrorCodes.UNAVAILABLE)
+    val notFound = Refusal(Status.Code.NOT_FOUND, ErrorCodes.NOT_FOUND)
     InProcessGateway(steady, others = listOf(Plugin("late.jar", listOf(late))), waits = waits)
         .use { gateway ->
-          val ofLate = gateway.account(Credential.ApiKey("healed", "live-key", SECRET))
-          assertThat(refusalOf { ofLate.listWallets(listWalletsRequest {}) })
-              .isEqualTo(Refusal(Status.Code.NOT_FOUND, ErrorCodes.NOT_FOUND))
+          val ofHealed = gateway.account(Credential.ApiKey("healed", "live-key", SECRET))
+          val ofNobody = gateway.account(Credential.ApiKey("nobody", "live-key", SECRET))
+          val refused = failureOf { ofHealed.listWallets(listWalletsRequest {}) }!!
+          assertThat(Refusal(refused.status.code, refused.errorDetail()?.code))
+              .isEqualTo(unavailable)
+          // What the source threw is not an error of the model, and is not told to a call.
+          assertThat(refused.errorDetail()?.message)
+              .isEqualTo(
+                  "The credential names a provider that has no host listed on " +
+                      "this gateway yet. The provider plugin late.jar is not ready. " +
+                      "Its hosts will be listed when its provider answers.")
+          assertThat(refusalOf { ofNobody.listWallets(listWalletsRequest {}) })
+              .isEqualTo(unavailable)
+          // A provider that has a host is served as ever.
+          runBlocking { gateway.account(ofSteady).listWallets(listWalletsRequest {}) }
+
+          late.answer = listOf(ScriptedHost("healed"))
+          assertThat(waits.letGo()).isTrue()
+
+          runBlocking { ofHealed.listWallets(listWalletsRequest {}) }
+          val after = failureOf { ofNobody.listWallets(listWalletsRequest {}) }!!
+          assertThat(Refusal(after.status.code, after.errorDetail()?.code)).isEqualTo(notFound)
+          assertThat(after.errorDetail()?.message)
+              .isEqualTo("The credential names a provider that has no host on this gateway")
         }
+  }
+
+  @Test
+  fun `a call for a host or a venue that is not listed names each plugin that waits, and why`() {
+    val cloud =
+        object : ExecutionHostSource {
+          override suspend fun hosts(): List<ExecutionHost> =
+              throw ExecutionHostException(
+                  ExecutionError(ErrorCodes.UNAVAILABLE, "The cloud cannot be reached."))
+        }
+    val feed = ScriptedVenueSource()
+    val plugins =
+        listOf(
+            Plugin("cloud.jar", listOf(cloud)),
+            Plugin("late.jar", listOf(late)),
+            Plugin("feed.jar", emptyList(), listOf(feed)))
+    InProcessGateway(steady, others = plugins, waits = waits).use { gateway ->
+      val noHost = failureOf { gateway.hosts.listMarkets(listMarketsRequest { hostId = "paper" }) }
+      assertThat(noHost?.status?.code).isEqualTo(Status.Code.UNAVAILABLE)
+      assertThat(noHost?.errorDetail())
+          .isEqualTo(
+              ExecutionError(
+                  ErrorCodes.UNAVAILABLE,
+                  "The host paper is not listed on this gateway yet. The provider " +
+                      "plugin cloud.jar is not ready: The cloud cannot be reached. " +
+                      "The provider plugin late.jar is not ready. Their hosts will be " +
+                      "listed when their providers answer."))
+
+      // A venue waits on the plugins that have yet to list venues, and on no other.
+      fun noVenue() = failureOf {
+        gateway.venues.listMarkets(venueListMarketsRequest { venueId = "closed" })
+      }
+      assertThat(noVenue()?.errorDetail())
+          .isEqualTo(
+              ExecutionError(
+                  ErrorCodes.UNAVAILABLE,
+                  "The venue closed is not listed on this gateway yet. The " +
+                      "provider plugin feed.jar is not ready. Its venues will be " +
+                      "listed when its provider answers."))
+
+      // The waits began in the order of the plugins: the third is the feed's.
+      feed.answer = emptyList()
+      late.answer = emptyList()
+      assertThat(waits.letGo()).isTrue()
+      assertThat(waits.letGo()).isTrue()
+      assertThat(waits.letGo()).isTrue()
+      assertThat(noVenue()?.errorDetail())
+          .isEqualTo(ExecutionError(ErrorCodes.NOT_FOUND, "This gateway offers no venue closed"))
+      val still = failureOf { gateway.hosts.listMarkets(listMarketsRequest { hostId = "paper" }) }
+      assertThat(still?.errorDetail()?.message)
+          .isEqualTo(
+              "The host paper is not listed on this gateway yet. The provider " +
+                  "plugin cloud.jar is not ready: The cloud cannot be reached. " +
+                  "Its hosts will be listed when its provider answers.")
+    }
+  }
+
+  @Test
+  fun `a source that does not answer in the time one try has is not ready, and is asked again`() {
+    val left = AtomicInteger()
+    val asked = AtomicInteger()
+    val healed = ScriptedHost("healed")
+    val hanging =
+        object : ExecutionHostSource {
+          override suspend fun hosts(): List<ExecutionHost> {
+            if (asked.incrementAndGet() > 2) return listOf(healed)
+            try {
+              awaitCancellation()
+            } finally {
+              left.incrementAndGet()
+            }
+          }
+        }
+    val gateway =
+        InProcessGateway(
+            steady,
+            others = listOf(Plugin("silent.jar", listOf(hanging))),
+            waits = waits,
+            tryLimit = 50.milliseconds)
+    gateway.use {
+      // It is being asked, and nothing waits on it.
+      assertThat(gateway.listed()).containsExactly("steady")
+      runBlocking { gateway.account(ofSteady).listWallets(listWalletsRequest {}) }
+
+      // The try runs out of time on a thread of its own, so what follows it is waited for.
+      waits.letGoWhenWaiting()
+      assertThat(gateway.warned)
+          .containsExactly(
+              notReady("silent.jar", "hosts", "The provider plugin did not answer within 50ms"))
+      until { left.get() == 1 }
+      val refused = failureOf {
+        gateway.hosts.listMarkets(listMarketsRequest { hostId = "healed" })
+      }
+      assertThat(refused?.errorDetail()?.message)
+          .isEqualTo(
+              "The host healed is not listed on this gateway yet. The " +
+                  "provider plugin silent.jar is not ready: The provider plugin " +
+                  "did not answer within 50ms. Its hosts will be listed when its " +
+                  "provider answers.")
+
+      // The second try hangs as the first did, which is not said again; the third answers.
+      waits.letGoWhenWaiting()
+      until { left.get() == 2 && gateway.said.isNotEmpty() }
+      assertThat(gateway.warned.size).isEqualTo(1)
+      assertThat(gateway.said).containsExactly("Hosts from silent.jar: healed")
+      assertThat(gateway.listed()).containsExactly("steady", "healed")
+      assertThat(waits.waits).containsExactly(1.seconds, 2.seconds)
+    }
   }
 
   @Test
