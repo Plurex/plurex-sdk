@@ -96,8 +96,8 @@ jobs:
         env:
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
         run: |
-          ./gradlew assemble :plurex-gateway:installDist
-          docker build -t "$IMAGE_REGISTRY/plurex-gateway:$VERSION" plurex-gateway
+          ./gradlew assemble :gateway:installDist
+          docker build -t "$IMAGE_REGISTRY/gateway:$VERSION" gateway
 
       # The jars first: the image is what a user runs, and it is not offered before what it loads is there.
       - name: Publish the jars
@@ -114,8 +114,8 @@ jobs:
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
         run: |
           echo "$TOKEN" | docker login "${IMAGE_REGISTRY%%/*}" --username oauth2accesstoken --password-stdin
-          docker push "$IMAGE_REGISTRY/plurex-gateway:$VERSION"
-          echo "- \`$IMAGE_REGISTRY/plurex-gateway:$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+          docker push "$IMAGE_REGISTRY/gateway:$VERSION"
+          echo "- \`$IMAGE_REGISTRY/gateway:$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Push the tag and create the GitHub release
         env:
@@ -123,4 +123,4 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" --silent
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$VERSION" \
-            plurex-provider-imp-*/build/libs/*-"$VERSION"-plugin.jar
+            provider-imp-*/build/libs/*-"$VERSION"-plugin.jar

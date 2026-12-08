@@ -26,7 +26,7 @@ val gitVersion =
 
 // The providers that have an exchange their conformance is run against.
 val liveProviders =
-    setOf("plurex-provider-imp-binance", "plurex-provider-imp-bybit", "plurex-provider-imp-valr")
+    setOf("provider-imp-binance", "provider-imp-bybit", "provider-imp-valr")
 
 subprojects {
   group = "io.plurex.sdk"
@@ -60,7 +60,7 @@ subprojects {
 
   // Every module is published as a jar but the gateway, which is published as an image. A module's
   // test fixtures go with it, and a provider's plugin jar with the provider.
-  if (name != "plurex-gateway") {
+  if (name != "gateway") {
     apply(plugin = "maven-publish")
 
     extensions.configure<JavaPluginExtension> { withSourcesJar() }
@@ -173,7 +173,7 @@ tasks.register("conformanceStatus") {
     println("|---|---|---|")
     for ((module, plan) in plans) {
       val status = plan.readLines().first().trim('*')
-      println("| `${module.removePrefix("plurex-provider-imp-")}` | **$status** | [$module/CONFORMANCE.md]($module/CONFORMANCE.md) |")
+      println("| `${module.removePrefix("provider-imp-")}` | **$status** | [$module/CONFORMANCE.md]($module/CONFORMANCE.md) |")
     }
   }
 }

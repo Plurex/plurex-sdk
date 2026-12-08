@@ -33,21 +33,21 @@ The gateway:
 
 | Part | What it is |
 |---|---|
-| [`plurex-gateway-api`](plurex-gateway-api) | the gRPC API, as `.proto` files: what your program is written against |
-| [`plurex-gateway`](plurex-gateway) | the gateway: one container that stores nothing and serves the API through its plugins |
-| [`plurex-gateway-client-kotlin`](plurex-gateway-client-kotlin) | a Kotlin client: a thin layer over the generated code |
+| [`gateway-api`](gateway-api) | the gRPC API, as `.proto` files: what your program is written against |
+| [`gateway`](gateway) | the gateway: one container that stores nothing and serves the API through its plugins |
+| [`gateway-client-kotlin`](gateway-client-kotlin) | a Kotlin client: a thin layer over the generated code |
 
 Provider plugins:
 
 | Part | What it is |
 |---|---|
-| [`plurex-provider`](plurex-provider) | what a plugin is written against: `ExecutionHost`, `ExecutionVenue`, their model |
-| [`plurex-provider-conformance`](plurex-provider-conformance) | the conformance suite, for a host and for a venue |
-| `plurex-provider-lib-<what>` | code that plugins share: [`-json`](plurex-provider-lib-json), [`-ws`](plurex-provider-lib-ws), [`-http`](plurex-provider-lib-http), [`-grpc`](plurex-provider-lib-grpc) |
-| [`plurex-provider-imp-binance`](plurex-provider-imp-binance) | Binance: spot, USDⓈ-M and COIN-M. [Conformance](plurex-provider-imp-binance/CONFORMANCE.md) |
-| [`plurex-provider-imp-bybit`](plurex-provider-imp-bybit) | Bybit: spot, linear and inverse perpetuals. [Conformance](plurex-provider-imp-bybit/CONFORMANCE.md) |
-| [`plurex-provider-imp-valr`](plurex-provider-imp-valr) | VALR: spot and perpetuals. [Conformance](plurex-provider-imp-valr/CONFORMANCE.md) |
-| [`plurex-provider-imp-paper`](plurex-provider-imp-paper) | paper trading: gives the gateway the paper hosts of Plurex Cloud |
+| [`provider`](provider) | what a plugin is written against: `ExecutionHost`, `ExecutionVenue`, their model |
+| [`provider-conformance`](provider-conformance) | the conformance suite, for a host and for a venue |
+| `provider-lib-<what>` | code that plugins share: [`-json`](provider-lib-json), [`-ws`](provider-lib-ws), [`-http`](provider-lib-http), [`-grpc`](provider-lib-grpc) |
+| [`provider-imp-binance`](provider-imp-binance) | Binance: spot, USDⓈ-M and COIN-M. [Conformance](provider-imp-binance/CONFORMANCE.md) |
+| [`provider-imp-bybit`](provider-imp-bybit) | Bybit: spot, linear and inverse perpetuals. [Conformance](provider-imp-bybit/CONFORMANCE.md) |
+| [`provider-imp-valr`](provider-imp-valr) | VALR: spot and perpetuals. [Conformance](provider-imp-valr/CONFORMANCE.md) |
+| [`provider-imp-paper`](provider-imp-paper) | paper trading: gives the gateway the paper hosts of Plurex Cloud |
 
 - Each provider plugin is built as a jar whose name ends `-plugin.jar`, which the gateway loads from its plugins
   directory.
@@ -85,7 +85,7 @@ publishes the following at the next version, then pushes the tag:
 
 - every module except the gateway, as a jar in group `io.plurex.sdk`, with its sources, its test fixtures if it has any,
   and, for a provider plugin, its plugin jar `-plugin.jar`;
-- the gateway, as the container image `plurex-gateway`;
+- the gateway, as the container image `gateway`;
 - each provider plugin's jar, attached to the GitHub release.
 
 Each version is published only once. `./gradlew publishToMavenLocal` puts the jars in your local Maven repository, at a
