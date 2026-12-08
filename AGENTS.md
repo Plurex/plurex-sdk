@@ -36,7 +36,8 @@ nothing about how Plurex is built, and do not need to.
 The words are decided in `Plurex/plurex-home`, `docs/language.md`; this is a copy of the ones this repository's text
 uses, and it follows that page.
 
-- "Plurex", or "the Plurex platform", is the whole: the API, Plurex Cloud, the gateway and the SDK.
+- "Plurex" is the whole: the API, Plurex Cloud, the gateway and the SDK. Never "the Plurex platform": "the platform"
+  is an inside word for the software that runs as Plurex Cloud, and is not written in text the public reads.
 - "Plurex Technologies Ltd" is the company. It is written in full, exactly so, where the law looks for a person: a
   copyright notice, a licence, terms, a privacy policy, an invoice, a footer. Everywhere else the text says "Plurex",
   and "we" where the company speaks.
@@ -61,7 +62,9 @@ uses, and it follows that page.
 - An "account" is what a host holds for its owner. It is real at an exchange or broker and paper at a paper host.
 - A "credential" is a key, its secret and its provider. An "API key" is an exchange's or broker's. A "paper API key"
   is ours.
-- "Capabilities" are what a host, a venue or a market says it supports.
+- "Capabilities" are how a host or a venue says where it fits in everything the API can express. They are nested: a
+  host's or a venue's own, each market's, and each order type's on that market. A market's "order rules" are its
+  capabilities for orders. A provider has none of its own.
 - "The conformance suite" is the checks a provider plugin is held to.
 
 **Examples**, before and after:
