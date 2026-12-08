@@ -36,6 +36,7 @@ The gateway:
 | [`gateway-api`](gateway-api) | the gRPC API, as `.proto` files: what your program is written against |
 | [`gateway`](gateway) | the gateway: one container that stores nothing and serves the API through its plugins |
 | [`gateway-client-kotlin`](gateway-client-kotlin) | a Kotlin client: a thin layer over the generated code |
+| [`gateway-client-python`](gateway-client-python) | a Python client, the package `plurex`: a thin layer over the generated code |
 
 Provider plugins:
 
@@ -147,6 +148,20 @@ buf lint                 # lint the API
 
 Test coverage reports are written to `<module>/build/reports/jacoco/test/`.
 
+The Python client is not part of the Gradle build. Build it in [`gateway-client-python`](gateway-client-python), on
+Python 3.11 or later:
+
+```
+pip install --group dev  # the build, test and lint tools
+pip install -e .         # generate from the API, and install the client from this directory
+pytest                   # test
+ruff format . && ruff check .
+python -m build          # the sdist and the wheel, in dist/
+```
+
+Its code is generated from the API when the package is built, and is not committed.
+[`examples/first_calls.py`](gateway-client-python/examples/first_calls.py) runs against a gateway at `localhost:7070`.
+
 ## Releasing
 
 A release is a run of the Release workflow, started by hand on `main`, where you choose patch, minor or major. It
@@ -157,6 +172,9 @@ publishes the following at the next version, then pushes the tag:
 - the gateway, as the container image `gateway`, under two tags: `<version>`, which holds no provider plugin, and
   `<version>-all`, which holds the plugins for Binance, Bybit, VALR and paper trading;
 - each provider plugin's jar and its SHA-256 checksum, attached to the GitHub release.
+
+It also builds the Python client at the same version, as the package `plurex`. The package is not published yet: its
+two files are kept with the workflow run, as the artifact `python-package`.
 
 Each version is published only once. `./gradlew publishToMavenLocal` puts the jars in your local Maven repository, at a
 version that no release can have.

@@ -1,0 +1,16 @@
+# What is generated from the contract when the package is built.
+/src/plurex/execution/
+/src/plurex/paper/
+/src/plurex/_buf/
+
+# The repository's licence and notice, copied in for the package to carry.
+/LICENSE
+/NOTICE
+
+# What building and testing leave.
+/dist/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/

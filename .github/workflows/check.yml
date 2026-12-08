@@ -77,3 +77,67 @@ jobs:
         if: always()
         with:
           files: '*/build/test-results/**/*.xml'
+  # The Python client: built as a release builds it, tested from the wheel, and its example run against a
+  # gateway built from this commit.
+  python-client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The oldest Python the package supports.
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Install the build and test tools
+        working-directory: gateway-client-python
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --group dev
+      - name: Lint Python
+        working-directory: gateway-client-python
+        run: |
+          ruff format --check .
+          ruff check .
+      # The sdist first, and the wheel from the sdist alone: the code is generated from the contract the
+      # sdist holds.
+      - name: Build the package
+        working-directory: gateway-client-python
+        run: python -m build
+      - name: Test the wheel
+        working-directory: gateway-client-python
+        run: |
+          python -m pip install dist/*.whl
+          pytest
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Build the gateway and its provider plugins
+        run: ./gradlew :gateway:installDist :gateway:installPlugins
+      # The gateway runs with the exchanges' plugins and without the one for paper trading, which calls
+      # Plurex Cloud. An exchange's plugin lists its host and its venue without calling the exchange, and
+      # the example makes no other call, so nothing here needs a key or the network.
+      - name: Run the example against a gateway
+        run: |
+          mkdir "$RUNNER_TEMP/plugins"
+          for jar in gateway/build/install/plugins/*-plugin.jar; do
+            case "$jar" in *-paper-*) ;; *) cp "$jar" "$RUNNER_TEMP/plugins/" ;; esac
+          done
+          export PLUREX_GATEWAY_PLUGINS="$RUNNER_TEMP/plugins"
+          gateway/build/install/plurex-gateway/bin/plurex-gateway &
+          gateway=$!
+          for _ in $(seq 30); do
+            if gateway/build/install/plurex-gateway/bin/plurex-gateway health; then break; fi
+            sleep 1
+          done
+          python gateway-client-python/examples/first_calls.py | tee "$RUNNER_TEMP/example.txt"
+          kill "$gateway"
+          # It listed a host and a venue, and read the error of the call that fails.
+          grep -q '^  bybit (' "$RUNNER_TEMP/example.txt"
+          grep -q '^  bybit$' "$RUNNER_TEMP/example.txt"
+          grep -q 'failed: NOT_FOUND: ' "$RUNNER_TEMP/example.txt"
