@@ -26,7 +26,7 @@ program reads that and branches on it. One program then works with all of them, 
 
 ## What is here
 
-The current version is 0.3.1. It is published to registries that are private until the kit is opened.
+The current version is 0.4.0. It is published to registries that are private until the SDK is opened.
 [Releasing](#releasing) says what a release publishes.
 
 The gateway:
@@ -66,6 +66,44 @@ Provider plugins:
   on to Plurex Cloud with the paper key it carried. Your exchange keys are never sent there: a paper host accepts
   only a paper key, and the gateway refuses any other key before anything leaves it.
 
+## Starting a gateway
+
+The gateway is published as two images:
+
+- `gateway:<version>-all` holds the provider plugins for Binance, Bybit and VALR, so it needs nothing else to start.
+- `gateway:<version>` holds no provider plugin. You mount the plugin jars you want at `/plugins`.
+
+[`compose.yaml`](compose.yaml) starts a gateway from the `-all` image:
+
+```
+docker compose up
+```
+
+- Your program connects to `localhost:7070`. The port is published only to your own machine.
+- No key is set anywhere. Each call carries its own.
+- To change a plugin's setting, set its variable before you run the command, such as
+  `PLUREX_PROVIDER_BYBIT_ENV=demo`.
+- Until the image's registry is open, set `PLUREX_GATEWAY_IMAGE` to where you pull the image from.
+
+The `-all` image does not hold the paper plugin. A gateway with the paper plugin asks Plurex Cloud for the paper
+hosts when it starts, and does not start without an answer. A gateway started from the `-all` image never calls
+Plurex Cloud.
+
+To choose the plugins yourself, download each jar and its checksum from the GitHub release, check the jar, and mount
+the directory into the plain image:
+
+```
+mkdir plugins && cd plugins
+curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.4.0/plurex-provider-imp-bybit-0.4.0-plugin.jar
+curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.4.0/plurex-provider-imp-bybit-0.4.0-plugin.jar.sha256
+sha256sum -c plurex-provider-imp-bybit-0.4.0-plugin.jar.sha256
+cd ..
+docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" gateway:0.4.0
+```
+
+The gateway ignores the `.sha256` files in the directory. To add a plugin to the `-all` image, such as the paper
+plugin, mount its jar as a file in `/plugins`.
+
 ## Building
 
 Build with Gradle, on JDK 17.
@@ -85,8 +123,9 @@ publishes the following at the next version, then pushes the tag:
 
 - every module except the gateway, as a jar in group `io.plurex.sdk`, with its sources, its test fixtures if it has any,
   and, for a provider plugin, its plugin jar `-plugin.jar`;
-- the gateway, as the container image `gateway`;
-- each provider plugin's jar, attached to the GitHub release.
+- the gateway, as the container image `gateway`, under two tags: `<version>`, which holds no provider plugin, and
+  `<version>-all`, which holds the plugins for Binance, Bybit and VALR;
+- each provider plugin's jar and its SHA-256 checksum, attached to the GitHub release.
 
 Each version is published only once. `./gradlew publishToMavenLocal` puts the jars in your local Maven repository, at a
 version that no release can have.

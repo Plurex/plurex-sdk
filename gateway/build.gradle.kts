@@ -12,6 +12,25 @@ val testPlugins: Configuration by
       isTransitive = false
     }
 
+// The plugin jars the image `-all` holds: one for each provider that is an exchange. The paper
+// plugin is not among them, because a gateway that has it asks Plurex Cloud for the paper hosts
+// when it starts, and does not start without an answer.
+val imagePlugins: Configuration by
+    configurations.creating {
+      isCanBeConsumed = false
+      isTransitive = false
+    }
+
+// The image's plugins directory, as a directory of its own that holds this version's jars and no
+// other, for gateway/Dockerfile.all to copy.
+val installPlugins by
+    tasks.registering(Sync::class) {
+      description = "Puts the provider plugins of the image -all in build/install/plugins."
+      group = "distribution"
+      from(imagePlugins)
+      into(layout.buildDirectory.dir("install/plugins"))
+    }
+
 // A plugin that offers a venue and no host, which no provider is yet. It is built from sources of
 // its own into a jar of its own, so that the tests load it as a gateway loads a provider, and not
 // from their class path.
@@ -44,6 +63,10 @@ dependencies {
   implementation(project(":provider-lib-grpc"))
   implementation(libs.grpc.services)
   implementation(libs.grpc.netty.shaded)
+
+  imagePlugins(project(path = ":provider-imp-binance", configuration = "shadowRuntimeElements"))
+  imagePlugins(project(path = ":provider-imp-bybit", configuration = "shadowRuntimeElements"))
+  imagePlugins(project(path = ":provider-imp-valr", configuration = "shadowRuntimeElements"))
 
   testPlugins(project(path = ":provider-imp-binance", configuration = "shadowRuntimeElements"))
   testPlugins(project(path = ":provider-imp-bybit", configuration = "shadowRuntimeElements"))
