@@ -77,8 +77,8 @@ class ConformanceKeysTest {
 
     assertThat(messageOf { apart.conformanceCredential(futures) })
         .isEqualTo(
-            "The components usdm and coinm of binance have keys of their own in " +
-                "conformance.demo.env: run each apart")
+            "The components usdm and coinm of binance each have their own keys in " +
+                "conformance.demo.env: run them separately")
     assertThat(apart.conformanceCredential(futures.copy(components = listOf("coinm"))).key)
         .isEqualTo("coinm")
   }
@@ -111,7 +111,7 @@ class ConformanceKeysTest {
                 "PLUREX_CONFORMANCE_BYBIT_SECRET in conformance.demo.env")
     assertThat(messageOf { half.conformanceCredential(uniform) })
         .isEqualTo(
-            "PLUREX_CONFORMANCE_BYBIT_SECRET is not set, and its other half is: set it in " +
+            "PLUREX_CONFORMANCE_BYBIT_SECRET is not set, but its matching key or secret is: set it in " +
                 "conformance.demo.env")
   }
 
@@ -125,7 +125,7 @@ class ConformanceKeysTest {
         .isEqualTo(
             "No key for bybit on demo: set PLUREX_CONFORMANCE_BYBIT_KEY and " +
                 "PLUREX_CONFORMANCE_BYBIT_SECRET in conformance.demo.env, which does not exist: " +
-                "./gradlew :plurex-provider-imp-bybit:bootstrapConformance makes it")
+                "run ./gradlew :plurex-provider-imp-bybit:bootstrapConformance to create it")
   }
 
   private fun keys(environment: ProviderEnvironment, title: String, component: String? = null) =
@@ -187,7 +187,7 @@ class ConformanceKeysTest {
     assertThat(merge.added)
         .containsExactly(
             "PLUREX_CONFORMANCE_BINANCE_SPOT_KEY", "PLUREX_CONFORMANCE_BINANCE_SPOT_SECRET")
-    assertThat(merge.text.orEmpty()).startsWith("# The keys of conformance runs on TEST.")
+    assertThat(merge.text.orEmpty()).startsWith("# The keys for conformance runs on TEST.")
     assertThat(merge.text.orEmpty())
         .contains(
             "\n\n" +
@@ -275,7 +275,7 @@ class ConformanceKeysTest {
     assertThat(said.none { "a-real-key" in it }).isTrue()
     assertThat(said).contains("conformance.test.env: added PLUREX_CONFORMANCE_BINANCE_SPOT_SECRET")
     assertThat(said)
-        .contains("conformance.test.env: left as they are: PLUREX_CONFORMANCE_BINANCE_SPOT_KEY")
+        .contains("conformance.test.env: left unchanged: PLUREX_CONFORMANCE_BINANCE_SPOT_KEY")
 
     // Made again, nothing changes.
     val before = Files.readString(kept)

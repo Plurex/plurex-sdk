@@ -120,7 +120,8 @@ class PublicStreamTest {
     runCurrent()
 
     assertThat(stream.ended?.error?.code).isEqualTo(ErrorCodes.UNAVAILABLE)
-    assertThat(stream.ended?.error?.message).isEqualTo("The public stream sent no frame for 40s")
+    assertThat(stream.ended?.error?.message)
+        .isEqualTo("The exchange's public stream sent no frame for 40s")
   }
 
   @Test
@@ -131,7 +132,7 @@ class PublicStreamTest {
     clean.incoming.close()
     runCurrent()
 
-    assertThat(stream.ended?.error?.message).isEqualTo("The public stream was closed")
+    assertThat(stream.ended?.error?.message).isEqualTo("The exchange's public stream was closed")
     assertThat(clean.ended?.error?.code).isEqualTo(ErrorCodes.VENUE_CLOSED_STREAM)
   }
 
@@ -283,7 +284,7 @@ class PublicStreamTest {
             .exceptionOrNull() as? ExecutionHostException
 
     assertThat(ended?.error?.code).isEqualTo(ErrorCodes.UNAVAILABLE)
-    assertThat(ended?.error?.message).isEqualTo("The public stream could not be opened")
+    assertThat(ended?.error?.message).isEqualTo("The exchange's public stream could not be opened")
   }
 
   @Test
@@ -298,6 +299,6 @@ class PublicStreamTest {
             }
             .exceptionOrNull() as? ExecutionHostException
 
-    assertThat(ended?.error?.message).isEqualTo("The private stream could not be opened")
+    assertThat(ended?.error?.message).isEqualTo("The exchange's private stream could not be opened")
   }
 }

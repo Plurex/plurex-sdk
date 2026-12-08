@@ -8,8 +8,8 @@ import java.math.MathContext
 import java.math.RoundingMode
 
 /**
- * A check of an order the host must refuse. The order is priced to rest, so that a host that takes
- * it has only an order to cancel, which the rollback does.
+ * A check of an order the host must refuse. The order is priced to rest, so that if a host wrongly
+ * takes it, there is only an order to cancel, which the rollback does.
  */
 abstract class RefusedOrderCheck(name: String) : OrderPlacingCheck(name) {
   /** A limit order to rest in [market], of [size] at [price], with nothing else to it. */
@@ -43,7 +43,7 @@ abstract class RefusedOrderCheck(name: String) : OrderPlacingCheck(name) {
   }
 }
 
-/** A size under the market's least is refused as a fault of the request. */
+/** An order whose size is below the market's minimum size is refused with VALIDATION_FAILED. */
 class OrderLeastSizeCheck(private val market: Market) :
     RefusedOrderCheck("A size under the least is refused in ${market.instrument}") {
   override suspend fun perform(context: CheckContext): String {
@@ -65,7 +65,10 @@ class OrderLeastSizeCheck(private val market: Market) :
   }
 }
 
-/** A size off the market's increment is refused as a fault of the request, and no order is left. */
+/**
+ * An order whose size is not a multiple of the market's size increment is refused with
+ * VALIDATION_FAILED, and no order is left.
+ */
 class OrderSizeIncrementCheck(private val market: Market) :
     RefusedOrderCheck("A size off the increment is refused in ${market.instrument}") {
   override suspend fun perform(context: CheckContext): String {
@@ -82,7 +85,10 @@ class OrderSizeIncrementCheck(private val market: Market) :
   }
 }
 
-/** A price off the market's increment is refused as a fault of the request. */
+/**
+ * An order whose price is not a multiple of the market's price increment is refused with
+ * VALIDATION_FAILED.
+ */
 class OrderPriceIncrementCheck(private val market: Market) :
     RefusedOrderCheck("A price off the increment is refused in ${market.instrument}") {
   override suspend fun perform(context: CheckContext): String {
@@ -105,8 +111,8 @@ class OrderPriceIncrementCheck(private val market: Market) :
 }
 
 /**
- * An order whose size and price each keep their rule, and whose value is under the market's least,
- * is refused as a fault of the request.
+ * An order whose value is below the market's minimum is refused with VALIDATION_FAILED, even when
+ * its size and price are each valid.
  */
 class OrderLeastValueCheck(private val market: Market) :
     RefusedOrderCheck("A value under the least is refused in ${market.instrument}") {
@@ -147,9 +153,9 @@ class OrderLeastValueCheck(private val market: Market) :
 }
 
 /**
- * An order whose options contradict each other or the market is refused as a fault of the request:
- * one that opens a position and may only reduce one, a position effect where the market takes none,
- * and reduce only where the market does not support it.
+ * An order whose options contradict each other or the market is refused with VALIDATION_FAILED: an
+ * order that opens a position but is reduce only, an order with a position effect in a market that
+ * has none, and a reduce-only order in a market that does not offer reduce only.
  */
 class OrderPositionEffectCheck(private val market: Market) :
     RefusedOrderCheck(
@@ -189,8 +195,9 @@ class OrderPositionEffectCheck(private val market: Market) :
 }
 
 /**
- * A buy that rests, of twice the value the account can fund, is refused for insufficient funds. A
- * host that accepts before its exchange has decided may instead report the order rejected.
+ * A resting buy order worth twice what the account can fund is refused for insufficient funds. A
+ * host that accepts orders before its exchange has decided may instead report the order as
+ * rejected.
  */
 class InsufficientFundsCheck(private val market: Market) :
     RefusedOrderCheck("An order the account cannot fund is refused in ${market.instrument}") {
@@ -274,7 +281,9 @@ class InsufficientFundsCheck(private val market: Market) :
   }
 }
 
-/** While an order is open, another with its client order ID is refused as a duplicate. */
+/**
+ * While an order is open, another order with the same client order ID is refused as a duplicate.
+ */
 class DuplicateClientOrderIdCheck(private val market: Market) :
     RefusedOrderCheck("A client order ID is taken once in ${market.instrument}") {
   override suspend fun perform(context: CheckContext): String {
@@ -292,7 +301,7 @@ class DuplicateClientOrderIdCheck(private val market: Market) :
   }
 }
 
-/** An order in a market the host does not list is refused as a market that is not found. */
+/** An order in a market the host does not list is refused because the market is not found. */
 class UnknownMarketOrderCheck :
     RefusedOrderCheck("An order in a market that does not exist is refused") {
   override suspend fun perform(context: CheckContext): String {

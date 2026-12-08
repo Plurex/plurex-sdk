@@ -19,8 +19,8 @@ class WalletsCheck : Check("The wallets are listed", CheckScope.PORTFOLIO) {
 }
 
 /**
- * Every open position has a side, a side that is reported has a size, a netting position has one
- * side only, and no ID names two sides.
+ * Every open position has a side, every side reported has a size, a netting position has only one
+ * side, and no ID is used for two sides.
  */
 class OpenPositionsCheck : Check("The open positions are listed", CheckScope.PORTFOLIO) {
   override suspend fun perform(context: CheckContext): String {
@@ -42,8 +42,8 @@ class OpenPositionsCheck : Check("The open positions are listed", CheckScope.POR
 }
 
 /**
- * The margin groups are listed, each with an ID of its own. An account whose margin mode the host
- * does not support is refused as not supported, and the check is skipped.
+ * The margin groups are listed, each with an ID of its own. If the host does not support the
+ * account's margin mode, the request is refused as not supported and the check is skipped.
  */
 class MarginStatesCheck : Check("The margin states are listed", CheckScope.PORTFOLIO) {
   override suspend fun perform(context: CheckContext): String {
@@ -145,8 +145,8 @@ internal fun sameLeverage(one: MarketLeverageSetting, other: MarketLeverageSetti
     else one::class == other::class
 
 /**
- * What a market's state says is available is no more than the wallets hold: a spot market's base
- * and quote against the wallets of those assets.
+ * What the account's state in a market says is available is no more than the wallets hold: for a
+ * spot market, its base and quote against the wallets of those assets.
  */
 class BalanceConsistencyCheck :
     Check("The balances of the wallets and of the markets agree", CheckScope.PORTFOLIO) {
@@ -185,7 +185,10 @@ class BalanceConsistencyCheck :
   }
 }
 
-/** A market the host does not list is not found, as a market and as a state of the account. */
+/**
+ * A market the host does not list is not found, whether read as a market or as the account's state
+ * in it.
+ */
 class UnknownInstrumentCheck :
     Check("A market that does not exist is not found", CheckScope.PORTFOLIO) {
   override suspend fun perform(context: CheckContext): String {
@@ -204,7 +207,10 @@ class UnknownInstrumentCheck :
   }
 }
 
-/** The account's state and leverage hold together in several derivative markets, not in one. */
+/**
+ * The account's state and its leverage agree in each of several derivative markets, not only in
+ * one.
+ */
 class LeverageAcrossMarketsCheck :
     Check("The leverage of several markets is read", CheckScope.PORTFOLIO) {
   override suspend fun perform(context: CheckContext): String {

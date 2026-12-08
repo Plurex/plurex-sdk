@@ -18,7 +18,8 @@ class ListingCursors(private val listing: String, private val size: Int) {
     if (values.any { it.isEmpty() || DELIMITER in it })
         throw ExecutionHostException(
             ExecutionError(
-                ErrorCodes.UPSTREAM_FAILURE, "The host gave nothing to page $listing by"))
+                ErrorCodes.UPSTREAM_FAILURE,
+                "The host's answer gave no way to get the next page of $listing"))
     return ENCODER.encodeToString(
         (listOf(listing) + values).joinToString(DELIMITER).toByteArray(Charsets.UTF_8))
   }

@@ -28,7 +28,7 @@ data class ConformanceReport(
     val fixtures: List<FixtureRecord> = emptyList(),
     /** The markets the checks traded and read in. */
     val markets: List<Market> = emptyList(),
-    /** What the run found that is no check's result, such as a market it could not pick. */
+    /** Findings of the run that belong to no check, such as a market it could not pick. */
     val notes: List<String> = emptyList(),
 ) {
   val failed: List<CheckRecord>
@@ -65,16 +65,17 @@ data class ConformanceReport(
 }
 
 object Conformance {
-  /** What a report names a host by when its description could not be read. */
+  /** The name a report gives a host whose description could not be read. */
   const val UNDESCRIBED = "undescribed-host"
 
   /**
-   * Runs every check against [host] on the account [credential] is for, one after another, and
-   * reports what each found. Orders are placed on that account: use one kept for testing.
+   * Runs every check against [host], one after another, on the account that [credential] belongs
+   * to, and reports what each found. The checks place orders on that account, so use an account
+   * kept for testing.
    *
-   * The run first makes the account ready, with a [CleanAccountFixture] and a
-   * [TradingLeverageFixture], and follows the streams the host declares for as long as the checks
-   * run, so that the last checks can hold the streams to having reported what the others did.
+   * The run first makes the account ready with a [CleanAccountFixture] and a
+   * [TradingLeverageFixture]. It follows the streams the host declares for as long as the checks
+   * run, so that the last checks can confirm the streams reported what the other checks did.
    * [select] leaves a check out of the run.
    */
   suspend fun assess(

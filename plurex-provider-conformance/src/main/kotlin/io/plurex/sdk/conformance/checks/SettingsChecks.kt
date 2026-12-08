@@ -13,8 +13,9 @@ private fun MarketState.leverage(): MarketLeverageSetting? =
     }
 
 /**
- * The account's leverage in a market is read, and, where the market lets it be set, set to another
- * value the market accepts, read back from the setting and from the account's state, and put back.
+ * The account's leverage in a market is read. Where the market lets it be set, it is set to another
+ * value the market accepts, read back from the setting and from the account's state, and then put
+ * back.
  */
 class LeverageSettingCheck(private val market: Market) :
     Check("The leverage of ${market.instrument} is read and set", CheckScope.SETTINGS) {
@@ -72,9 +73,9 @@ class LeverageSettingCheck(private val market: Market) :
 }
 
 /**
- * A leverage outside what the market accepts, above its most or under its least, is refused as a
- * fault of the request, and leaves the setting as it was. The one under the least is above zero: it
- * is no way to turn leverage off, which no set does.
+ * A leverage above the market's maximum or below its minimum is refused with VALIDATION_FAILED, and
+ * the leverage stays as it was. The value below the minimum is still above zero, so it is not a
+ * request to turn leverage off; a call that sets leverage never does that.
  */
 class LeverageOutOfRangeCheck(private val market: Market) :
     Check("A leverage ${market.instrument} does not accept is refused", CheckScope.SETTINGS) {
@@ -117,8 +118,8 @@ class LeverageOutOfRangeCheck(private val market: Market) :
 }
 
 /**
- * The account's position mode in a market is read, and, where the market lets it be set, set to
- * each other mode the market offers, read back, and put back.
+ * The account's position mode in a market is read. Where the market lets it be set, it is set to
+ * each other mode the market offers, read back, and then put back.
  */
 class PositionModeSettingCheck(private val market: Market) :
     Check("The position mode of ${market.instrument} is read and set", CheckScope.SETTINGS) {
@@ -160,7 +161,7 @@ class PositionModeSettingCheck(private val market: Market) :
   }
 }
 
-/** A position mode the market does not offer is refused as a fault of the request. */
+/** A position mode the market does not offer is refused with VALIDATION_FAILED. */
 class UnofferedPositionModeCheck(private val market: Market) :
     Check("A position mode ${market.instrument} does not offer is refused", CheckScope.SETTINGS) {
   private var original: PositionMode? = null

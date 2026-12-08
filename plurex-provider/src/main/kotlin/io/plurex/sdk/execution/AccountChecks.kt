@@ -71,7 +71,8 @@ fun HostCapabilities.requireSetMarketPositionMode(market: Market, mode: Position
   val spec = market.settingSpecs.positionMode?.takeIf { it.setEffectScope != null }
   if (spec == null) notSupported("setting the position mode of ${market.instrument}")
   if (mode !in spec.supportedModes)
-      invalid("mode", "$mode is not offered in ${market.instrument}: ${spec.supportedModes}")
+      invalid(
+          "mode", "$mode is not offered in ${market.instrument}; offered: ${spec.supportedModes}")
 }
 
 /**

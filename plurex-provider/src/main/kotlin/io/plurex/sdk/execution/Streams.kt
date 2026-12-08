@@ -248,7 +248,7 @@ private const val MAX_REMEMBERED_CLOSED = 10_000
 private const val NATIVE_BUFFER = 128
 
 private fun feedEnded(cause: Throwable? = null) =
-    ExecutionHostException(ExecutionError(ErrorCodes.UNAVAILABLE, "The host's feed ended"), cause)
+    ExecutionHostException(ExecutionError(ErrorCodes.UNAVAILABLE, "The host's stream ended"), cause)
 
 /**
  * Equal orders are equal whatever the scale of their decimals, and whenever the host says it last

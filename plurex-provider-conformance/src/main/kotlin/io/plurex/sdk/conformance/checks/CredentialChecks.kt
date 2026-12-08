@@ -6,7 +6,10 @@ import io.plurex.sdk.execution.*
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 
-/** A credential no account holds is rejected as a credential, on a read and on a listing alike. */
+/**
+ * A credential that no account holds is refused with CREDENTIAL_REJECTED, on a read and on a
+ * listing alike.
+ */
 class BadCredentialCheck :
     Check("A credential no account holds is rejected", CheckScope.CREDENTIALS) {
   override suspend fun perform(context: CheckContext): String {
@@ -39,8 +42,8 @@ class BadCredentialCheck :
 }
 
 /**
- * A credential no account holds places no order. The order is priced to rest, so that a host that
- * takes it has only an order to cancel.
+ * A credential that no account holds places no order. The order is priced to rest, so that if a
+ * host wrongly takes it, there is only an order to cancel.
  */
 class BadCredentialCommandCheck(private val market: Market) :
     Check("A credential no account holds places no order", CheckScope.CREDENTIALS) {
@@ -84,9 +87,9 @@ class BadCredentialCommandCheck(private val market: Market) :
 }
 
 /**
- * A credential no account holds follows no stream: each stream the host declares is refused when it
- * is asked for, or fails as it opens, with the credential as the reason. A stream that ends with no
- * error, or stays open, would be read as an outage and opened again for ever.
+ * A credential that no account holds can open no stream: each stream the host declares is refused
+ * when asked for, or fails as it opens, with the credential as the reason. A stream that ends with
+ * no error, or stays open, would be taken for an outage and reopened for ever.
  */
 class BadCredentialStreamCheck :
     Check("A credential no account holds follows no stream", CheckScope.CREDENTIALS) {
@@ -128,8 +131,8 @@ class BadCredentialStreamCheck :
 }
 
 /**
- * A credential the host cannot take is refused before anything is sent anywhere: one of a kind the
- * host does not take, and one of another provider.
+ * A credential the host cannot use is refused before anything is sent anywhere: one of a kind the
+ * host does not take, and one for another provider.
  */
 class WrongCredentialCheck :
     Check("A credential the host does not take is refused", CheckScope.CREDENTIALS) {

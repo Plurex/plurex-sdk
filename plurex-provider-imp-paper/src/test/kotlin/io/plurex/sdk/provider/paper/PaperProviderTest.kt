@@ -124,7 +124,7 @@ class PaperProviderTest {
       assertThat(refused.error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
       assertThat(refused.error.message)
           .isEqualTo(
-              "The host fake-paper as it is listed cannot be used: " +
+              "The host fake-paper, as the server lists it, cannot be used: " +
                   "The host fake-paper names no venue its markets trade on")
     }
   }

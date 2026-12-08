@@ -218,7 +218,7 @@ class BybitExecutionHostTest {
     val refused = runCatching { BybitProvider(pointedAt("testnet")) }.exceptionOrNull()
 
     assertThat(refused?.message)
-        .isEqualTo("PLUREX_PROVIDER_BYBIT_ENV is 'testnet': it is one of prod, test, demo")
+        .isEqualTo("PLUREX_PROVIDER_BYBIT_ENV is 'testnet': it must be one of prod, test, demo")
   }
 
   @Test

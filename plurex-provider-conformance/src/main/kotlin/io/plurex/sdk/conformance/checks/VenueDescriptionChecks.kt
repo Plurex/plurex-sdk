@@ -12,7 +12,9 @@ import io.plurex.sdk.execution.venue.VenueCall
 import io.plurex.sdk.execution.venue.VenueMarket
 import io.plurex.sdk.execution.venue.VenueMarketStatus
 
-/** What a venue says of itself holds together, and the run's credential is one it takes. */
+/**
+ * What a venue says about itself is consistent, and the run's credential is one the venue takes.
+ */
 class VenueDescriptionCheck :
     VenueCheck("The venue's description is coherent", VenueCheckScope.DESCRIPTION) {
   override suspend fun perform(context: VenueCheckContext): String {
@@ -58,9 +60,9 @@ class VenueDescriptionCheck :
 }
 
 /**
- * The market listing pages to its end with no market twice, every market is one the venue's
- * description allows, and what each says of itself holds together. A listing asked for one kind of
- * instrument gives the markets of that kind and no other.
+ * The market listing pages to its end with no market twice; every market is one the venue's
+ * description allows; and what each market says about itself is consistent. A listing asked for one
+ * kind of instrument gives only markets of that kind.
  */
 class VenueMarketsListingCheck :
     VenueCheck("The markets are listed, each well formed", VenueCheckScope.DESCRIPTION) {
@@ -150,8 +152,8 @@ class VenueMarketsListingCheck :
 }
 
 /**
- * A call the venue says it has is one at least one of its markets has. That no market has a call
- * the venue says it lacks is held of each market, where the markets are listed.
+ * Every call the venue says it has is one that at least one of its markets has. And, where the
+ * markets are listed, no market has a call the venue says it lacks.
  */
 class VenueCapabilitiesCheck :
     VenueCheck("Each call the venue has is on one of its markets", VenueCheckScope.DESCRIPTION) {
@@ -167,7 +169,7 @@ class VenueCapabilitiesCheck :
   }
 }
 
-/** A market reads back as it is listed. */
+/** A market read on its own matches its entry in the listing. */
 class VenueMarketsReadBackCheck :
     VenueCheck("A market reads back as it is listed", VenueCheckScope.DESCRIPTION) {
   override suspend fun perform(context: VenueCheckContext): String {
@@ -181,7 +183,7 @@ class VenueMarketsReadBackCheck :
   }
 }
 
-/** A market the venue does not list is not found, and is not answered for. */
+/** A market the venue does not list is reported as not found, and nothing is returned for it. */
 class UnknownVenueMarketCheck :
     VenueCheck("A market the venue does not list is not found", VenueCheckScope.DESCRIPTION) {
   override suspend fun perform(context: VenueCheckContext): String {

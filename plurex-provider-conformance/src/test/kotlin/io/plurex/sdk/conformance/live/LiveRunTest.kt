@@ -103,21 +103,23 @@ class LiveRunTest {
   @Test
   fun `a value that cannot be read fails, naming its variable and what it takes`() {
     assertThat(messageOf { LiveRun.from(env(LiveRun.TRADE to "yes")) })
-        .isEqualTo("PLUREX_CONFORMANCE_TRADE is 'yes': it is true or false")
+        .isEqualTo("PLUREX_CONFORMANCE_TRADE is 'yes': it must be true or false")
     assertThat(messageOf { LiveRun.from(env(LiveRun.EXCLUSIVE to "0")) })
-        .isEqualTo("PLUREX_CONFORMANCE_EXCLUSIVE is '0': it is true or false")
+        .isEqualTo("PLUREX_CONFORMANCE_EXCLUSIVE is '0': it must be true or false")
     assertThat(messageOf { LiveRun.from(env(LiveRun.ALLOW_POSITIONS to "on")) })
-        .isEqualTo("PLUREX_CONFORMANCE_ALLOW_POSITIONS is 'on': it is true or false")
+        .isEqualTo("PLUREX_CONFORMANCE_ALLOW_POSITIONS is 'on': it must be true or false")
     assertThat(messageOf { LiveRun.from(env(LiveRun.PATIENCE_SECONDS to "0")) })
-        .isEqualTo("PLUREX_CONFORMANCE_PATIENCE_SECONDS is '0': it is a whole number of at least 1")
+        .isEqualTo(
+            "PLUREX_CONFORMANCE_PATIENCE_SECONDS is '0': it must be a whole number of at least 1")
     assertThat(messageOf { LiveRun.from(env(LiveRun.PATIENCE_SECONDS to "5s")) })
         .isEqualTo(
-            "PLUREX_CONFORMANCE_PATIENCE_SECONDS is '5s': it is a whole number of at least 1")
+            "PLUREX_CONFORMANCE_PATIENCE_SECONDS is '5s': it must be a whole number of at least 1")
     assertThat(messageOf { LiveRun.from(env(LiveRun.PAUSE_MILLIS to "-1")) })
-        .isEqualTo("PLUREX_CONFORMANCE_PAUSE_MILLIS is '-1': it is a whole number of at least 0")
+        .isEqualTo(
+            "PLUREX_CONFORMANCE_PAUSE_MILLIS is '-1': it must be a whole number of at least 0")
     assertThat(messageOf { LiveRun.from(env(LiveRun.MARKETS to "BTC-USDT-SPOT,BTCUSDT")) })
         .isNotNull()
-        .contains("PLUREX_CONFORMANCE_MARKETS names 'BTCUSDT', which is not an instrument's name")
+        .contains("PLUREX_CONFORMANCE_MARKETS names 'BTCUSDT', which is not an instrument name")
     assertThat(messageOf { LiveRun.from(env(LiveRun.SCOPES to "ORDERS,TRADES")) })
         .isNotNull()
         .contains("PLUREX_CONFORMANCE_SCOPES names 'TRADES', which is not one of DESCRIPTION")
@@ -179,7 +181,7 @@ class LiveRunTest {
 
     assertThat(message)
         .isEqualTo(
-            "PLUREX_CONFORMANCE_MARKETS names DOGE-ZAR-SPOT, which fake lists no market of: " +
+            "PLUREX_CONFORMANCE_MARKETS names DOGE-ZAR-SPOT, but fake lists no market for it: " +
                 "NOT_FOUND")
   }
 
@@ -240,7 +242,7 @@ class LiveRunTest {
 
     assertThat(message)
         .isEqualTo(
-            "BAD_KEY is the key of the account under test: it is to be a key no account holds")
+            "BAD_KEY is the key of the account under test: it must be a key that no account has")
   }
 
   @Test
@@ -251,7 +253,7 @@ class LiveRunTest {
     assertThat(
             messageOf { env("MISSING" to "12345").missingOrderId("MISSING", "BTC-USDT-SPOT::1") })
         .isEqualTo(
-            "MISSING is '12345': it is a market's name, then the exchange's own ID, as in " +
+            "MISSING is '12345': it must be a market name, then the exchange's own order ID, as in " +
                 "BTC-USDT-SPOT::1")
   }
 

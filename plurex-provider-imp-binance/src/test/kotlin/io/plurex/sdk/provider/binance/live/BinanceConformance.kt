@@ -32,8 +32,9 @@ private val SPOT = setOf(InstrumentType.SPOT)
 private val FUTURES_HOST = setOf(InstrumentType.PERP, InstrumentType.PERP_INV)
 private val FUTURES_VENUE = FUTURES_HOST + setOf(InstrumentType.FUTURE, InstrumentType.FUTURE_INV)
 
-private const val UNDECLARED = "what Binance, or the market, does not declare"
-private const val TRADING_OFF = "no order trades in this slice: its -trade twin covers what does"
+private const val UNDECLARED = "Binance, or the market, does not declare support for this"
+private const val TRADING_OFF =
+    "no order may trade in this slice: a slice with trading on covers this check"
 private const val DEMO_KEY =
     "a Demo Trading key, as PLUREX_CONFORMANCE_BINANCE_KEY and _SECRET in " +
         "conformance.demo.env, with funds in the wallets it trades from"
@@ -96,7 +97,8 @@ internal val BINANCE_PLAN =
                 // Spot's least size is one increment, so no size is under it and on the increment.
                 .accepting(
                     "order-least-size",
-                    "spot's least size is its size increment: no size is under it",
+                    "on spot, the minimum order size is the size increment: no smaller size " +
+                        "exists",
                     skipClass = SkipClass.NOTHING_TO_CHECK),
             host(
                     "test-spot-host-trade",
@@ -107,7 +109,8 @@ internal val BINANCE_PLAN =
                     markets = listOf(Instrument.Spot("BTC", "USDT")))
                 .accepting(
                     "order-least-size",
-                    "spot's least size is its size increment: no size is under it",
+                    "on spot, the minimum order size is the size increment: no smaller size " +
+                        "exists",
                     skipClass = SkipClass.NOTHING_TO_CHECK),
             venue(
                 "demo-futures-venue",
@@ -179,7 +182,7 @@ internal val BINANCE_KEYS =
     listOf(
         ProviderKeys(
             ProviderEnvironment.TEST,
-            "Binance, spot's test network",
+            "Binance, the spot test network",
             page =
                 "Open https://testnet.binance.vision/ and log in with GitHub. Once you are " +
                     "logged in, you generate the key on that site. The path of the page where it " +

@@ -9,8 +9,8 @@ import kotlin.time.Duration.Companion.days
 /**
  * The listing of transactions is followed to its end: every posting has an ID of its own and a type
  * the host declares, and a posting that names an order of the run is in that order's market and, in
- * a derivative market, names the position the order traded into. A spot order of the run that
- * traded has, where the host declares the type TRADE, a leg in its base asset and one in its quote
+ * a derivative market, names the position the order traded into. Where the host declares the type
+ * TRADE, a spot order of the run that traded has a leg in its base asset and one in its quote
  * asset, one credited and one debited.
  */
 class TransactionsListingCheck :
@@ -97,9 +97,9 @@ class TransactionsListingCheck :
 }
 
 /**
- * The histories reach back past what a host lists by default. The newest closed order older than
- * eight days that was charged a fee is looked for, and the listing of every fill and the listing of
- * transactions are each followed back to it.
+ * Histories reach further back than a host lists by default. The check looks for the newest closed
+ * order that is older than eight days and was charged a fee, and follows the listing of every fill
+ * and the listing of transactions back to it.
  */
 class HistoryReachCheck :
     Check("The histories reach an order older than a week", CheckScope.TRANSACTIONS) {

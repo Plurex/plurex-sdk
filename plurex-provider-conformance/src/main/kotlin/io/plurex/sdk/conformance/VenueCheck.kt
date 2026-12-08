@@ -25,53 +25,56 @@ enum class VenueCheckScope {
   CREDENTIALS,
 }
 
-/** What a venue's run is given, beside the venue and the credential it is called with. */
+/** The settings of a run against a venue, apart from the venue and the credential passed to it. */
 data class VenueConformanceConfig(
     /**
-     * The markets to check in, where the venue lists them. Each kind of instrument that none of
-     * them is of has a market picked for it.
+     * The markets to check in, where the venue lists them. For each kind of instrument that none of
+     * them is of, the run picks a market.
      */
     val instruments: List<Instrument> = emptyList(),
     /** The kinds of instrument a market is picked for. */
     val instrumentTypes: Set<InstrumentType> = InstrumentType.entries.toSet(),
-    /** How long a check waits for a request that is to be refused to be refused. */
+    /** How long a check waits for a refusal when a request should be refused. */
     val patience: Duration = 5.seconds,
-    /** How long a check waits for a stream to reset every market it was opened on. */
+    /** How long a check waits for a stream to send a reset of every market it was opened on. */
     val streamPatience: Duration = 30.seconds,
     /**
-     * How long a check waits for a stream that has reset to send an update. A market can be quiet
-     * for longer, so a stream that sends none in this time passes, and says that no update was
-     * seen.
+     * How long a check waits for an update after a stream has sent its reset. A market can be quiet
+     * for longer, so a stream that sends no update in this time passes, with a note that no update
+     * was seen.
      */
     val quietPatience: Duration = 30.seconds,
     /**
-     * The most markets a check opens one stream on. A stream group's declared most is opened in
-     * full when it is no more than this.
+     * The most markets a check opens one stream on. Where a stream group's declared maximum is no
+     * more than this, a check opens a stream on that many markets.
      */
     val streamMarkets: Int = 10,
     /**
-     * How far apart, as a fraction of the price, two looks at one moving market may be: a book kept
-     * from a stream and the book read beside it, a price streamed and the price read.
+     * How far apart two views of one moving market may be, as a fraction of the price: an order
+     * book kept from a stream and the order book read alongside it, or a streamed price and the
+     * price read.
      */
     val tolerance: BigDecimal = BigDecimal("0.005"),
-    /** How far the venue's clock, and the provider's, may be from the clock the run reads. */
+    /**
+     * How far the venue's clock and the provider's clock may differ from the clock the run reads.
+     */
     val clockSkew: Duration = 1.minutes,
-    /** How long the run waits between one check and the next, for a venue that limits its calls. */
+    /** How long the run waits between one check and the next, for a venue with a rate limit. */
     val pause: Duration = Duration.ZERO,
-    /** The most pages a listing is followed for before it is taken never to end. */
+    /** The most pages of a listing the run follows before it treats the listing as never ending. */
     val mostPages: Int = 500,
 )
 
 class VenueCheckContext(
     val venue: ExecutionVenue,
-    /** What the venue is called with; null calls it with none. */
+    /** The credential passed to the venue, or null to pass none. */
     val credential: Credential?,
     val config: VenueConformanceConfig,
     /** The markets the checks read and follow. */
     val markets: List<VenueMarket>,
     /** Every market the venue lists, as the run read them before its first check. */
     val catalogue: List<VenueMarket>,
-    /** When the run began: nothing it is sent was received before this. */
+    /** When the run began: nothing sent to the run was received before this time. */
     val started: Instant = Clock.System.now(),
 ) {
   /** The venue as it describes itself. */
@@ -80,14 +83,18 @@ class VenueCheckContext(
 }
 
 /**
- * One thing a venue is held to. [perform] returns what it saw when the venue does it, and says
- * otherwise with [fail] or [skip]. A venue's checks only read, so none has anything to undo.
+ * One requirement a venue must meet. [perform] returns what it saw when the venue meets it, and
+ * otherwise reports through [fail] or [skip]. A venue's checks only read, so none has anything to
+ * undo.
  */
 abstract class VenueCheck(val name: String, val scope: VenueCheckScope) {
-  /** What the check is known by in every run, whatever market it is of and however it is worded. */
+  /**
+   * What identifies the check in every run, whatever market it is of and however its name is
+   * worded.
+   */
   open val id: String = checkId(this::class.simpleName)
 
-  /** The market the check is of, for a check that is made once for each market of a run. */
+  /** The market the check runs in, for a check made once for each market of a run. */
   var instrument: Instrument? = null
     internal set
 

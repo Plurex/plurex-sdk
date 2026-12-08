@@ -96,7 +96,8 @@ private fun failedCall(thrown: Exception, status: Status): ExecutionHostExceptio
                 Status.Code.DEADLINE_EXCEEDED -> ErrorCodes.UPSTREAM_TIMEOUT
                 else -> ErrorCodes.UPSTREAM_FAILURE
               },
-              "The call failed with ${status.code} and no error",
+              "The server the call was passed on to answered ${status.code} with no error " +
+                  "detail",
           )
   return ExecutionHostException(error, thrown)
 }

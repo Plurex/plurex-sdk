@@ -17,9 +17,9 @@ import io.plurex.sdk.execution.name
 import java.math.BigDecimal
 
 /**
- * A small paper host in memory: the fake exchange with a paper account's key for its one account,
- * and what a paper account has of its own. It has two fee tiers, the first with other rates for
- * perpetuals, and the account starts on the first.
+ * A small paper host in memory: the fake exchange, with a paper account's key for its one account,
+ * plus the features a paper account has of its own. It has two fee tiers, the first with different
+ * rates for perpetuals, and the account starts on the first.
  */
 class FakePaperHost(
     val fake: FakeExecutionHost =

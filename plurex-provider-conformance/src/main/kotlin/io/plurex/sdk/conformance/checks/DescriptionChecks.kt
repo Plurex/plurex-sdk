@@ -5,7 +5,7 @@ import io.plurex.sdk.execution.*
 import kotlin.time.Instant
 import kotlinx.coroutines.coroutineScope
 
-/** What a host says of itself holds together. */
+/** What a host says about itself is consistent. */
 class HostDescriptionCheck : Check("The host's description is coherent", CheckScope.DESCRIPTION) {
   override suspend fun perform(context: CheckContext): String {
     val host = context.host.host
@@ -28,8 +28,9 @@ class HostDescriptionCheck : Check("The host's description is coherent", CheckSc
 }
 
 /**
- * The market listing ends, every market is of a kind the host says it lists, trades on a venue the
- * host names and has a status that says something, and a market reads back as it is listed.
+ * The market listing ends; every market is of a kind the host says it lists, trades on a venue the
+ * host names, and has a status that says something; and a market read on its own matches its entry
+ * in the listing.
  */
 class MarketsListingCheck : Check("The markets are listed and read back", CheckScope.DESCRIPTION) {
   override suspend fun perform(context: CheckContext): String {
@@ -115,7 +116,7 @@ class MarketsListingCheck : Check("The markets are listed and read back", CheckS
 /**
  * A read the host says it does not support is refused with NOT_SUPPORTED: each variant of a read
  * the host does not declare, each setting a market does not have, and each stream the host does not
- * have. Only reads are tried: a command a host wrongly took would change the account.
+ * have. Only reads are tried, since a command the host wrongly accepted would change the account.
  */
 class UnsupportedReadsCheck :
     Check("A read that is not supported is refused as such", CheckScope.DESCRIPTION) {

@@ -283,8 +283,8 @@ fun HostCapabilities.requireListFills(query: FillsQuery) {
   val (capability, words) =
       when (query) {
         is FillsQuery.ByOrderId -> listFills.byOrderId to "of one order"
-        FillsQuery.Global -> listFills.global to "of every market"
-        is FillsQuery.ByInstrument -> listFills.byInstrument to "of one market"
+        FillsQuery.Global -> listFills.global to "in every market"
+        is FillsQuery.ByInstrument -> listFills.byInstrument to "in one market"
       }
   if (!capability.supported) notSupported("listing the fills $words")
 }
@@ -357,8 +357,7 @@ private inline fun require(
     is OrderIdentifier.ByClientOrderId ->
         if (!byClientOrderId) notSupported("$what by its client order ID")
     is OrderIdentifier.ByClientOrderIdForInstrument ->
-        if (!byClientOrderIdForInstrument())
-            notSupported("$what by its client order ID in one market")
+        if (!byClientOrderIdForInstrument()) notSupported("$what by its client order ID and market")
   }
 }
 
@@ -375,7 +374,7 @@ private fun require(
         if (!byClientOrderIds) notSupported("$what by their client order IDs")
     is OrderIdentifiers.ByClientOrderIdsForInstrument ->
         if (!byClientOrderIdsForInstrument)
-            notSupported("$what by their client order IDs in one market")
+            notSupported("$what by their client order IDs and the market they are in")
   }
 }
 

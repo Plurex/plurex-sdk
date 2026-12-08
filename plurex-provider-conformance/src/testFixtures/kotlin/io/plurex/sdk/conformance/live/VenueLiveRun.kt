@@ -14,17 +14,19 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * What a venue's run against a real exchange is told by the environment, beside the credential of a
- * venue that takes one. Nothing set is the whole run: the suite picks the markets, every scope is
- * run, and the waits are the suite's own. A venue's run only reads, so nothing here is about
- * safety.
+ * The settings a venue's run against a real exchange reads from the environment, apart from the
+ * credential of a venue that takes one. With nothing set, everything is run: the suite picks the
+ * markets, every scope is run, and the waits are the suite's own. A venue's run only reads, so none
+ * of these settings is about safety.
  */
 data class VenueLiveRun(
-    /** Markets to check in; a kind of instrument none of them is of has one picked for it. */
+    /** Markets to check in. For a kind of instrument that none of them is, the suite picks one. */
     val markets: List<Instrument> = emptyList(),
     val scopes: Set<VenueCheckScope> = VenueCheckScope.entries.toSet(),
     val patience: Duration = DEFAULTS.patience,
-    /** How long a stream that has reset is waited on for an update before it is taken as quiet. */
+    /**
+     * How long to wait for an update on a stream that has reset, before taking the stream as quiet.
+     */
     val quietPatience: Duration = DEFAULTS.quietPatience,
     val pause: Duration = DEFAULTS.pause,
     /** The kinds of instrument a market is picked for; null leaves them as the suite has them. */
@@ -62,8 +64,8 @@ data class VenueLiveRun(
                 env.list(MARKETS).map { name ->
                   instrumentNamed(name)
                       ?: throw IllegalArgumentException(
-                          "$MARKETS names '$name', which is not an instrument's name: " +
-                              "it is BASE-QUOTE-TYPE, as in BTC-USDT-SPOT or BTC-USDT-PERP")
+                          "$MARKETS names '$name', which is not an instrument name: the form is " +
+                              "BASE-QUOTE-TYPE, as in BTC-USDT-SPOT or BTC-USDT-PERP")
                 },
             scopes =
                 env.list(SCOPES)
@@ -87,8 +89,8 @@ data class VenueLiveRun(
 }
 
 /**
- * Prints the report, writes it to [directory] as `venue-<venue>.txt`, apart from the report of a
- * host of the same name, and says where it was written.
+ * Prints the report, writes it to [directory] as `venue-<venue>.txt`, so it does not clash with the
+ * report of a host of the same name, and says where it was written.
  */
 fun VenueConformanceReport.publish(directory: Path = REPORTS): Path {
   val text = format()

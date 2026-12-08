@@ -57,13 +57,14 @@ private fun host(
             needs = needs,
             whyProduction = whyProduction,
             confirmation = whyProduction != null)
-        .accepting(SkipClass.NOT_DECLARED, "what Bybit, or the market, does not declare")
+        .accepting(
+            SkipClass.NOT_DECLARED, "Bybit, or the market, does not declare support for this")
         .let {
           if (trade) it
           else
               it.accepting(
                   SkipClass.TRADING_OFF,
-                  "no order trades in this slice: its -trade twin covers what does")
+                  "no order may trade in this slice: a slice with trading on covers this check")
         }
 
 private const val TEST_KEY =

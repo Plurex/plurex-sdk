@@ -126,9 +126,9 @@ private suspend fun HttpClient.connect(
       throw e
     } catch (e: CancellationException) {
       currentCoroutineContext().ensureActive()
-      throw unavailable("The $called could not be opened", e)
+      throw unavailable("The exchange's $called could not be opened", e)
     } catch (e: Exception) {
-      throw protocol.refused(e) ?: unavailable("The $called could not be opened", e)
+      throw protocol.refused(e) ?: unavailable("The exchange's $called could not be opened", e)
     }
 
 /**
@@ -163,7 +163,7 @@ internal suspend fun <T> FlowCollector<T>.converse(
       while (true) {
         delay(pingInterval)
         val quiet = lastFrame.get().elapsedNow()
-        if (quiet > staleAfter) throw unavailable("The $called sent no frame for $quiet")
+        if (quiet > staleAfter) throw unavailable("The exchange's $called sent no frame for $quiet")
         sender.send(protocol.ping())
       }
     }
@@ -172,9 +172,9 @@ internal suspend fun <T> FlowCollector<T>.converse(
         val read = incoming.receiveCatching()
         val frame =
             read.getOrNull()
-                ?: throw read.exceptionOrNull()?.let { unavailable("The $called was closed", it) }
-                    ?: protocol.closed()
-                    ?: unavailable("The $called was closed")
+                ?: throw read.exceptionOrNull()?.let {
+                  unavailable("The exchange's $called was closed", it)
+                } ?: protocol.closed() ?: unavailable("The exchange's $called was closed")
         lastFrame.set(timeSource.markNow())
         if (frame is Frame.Text) {
           for (item in protocol.received(frame.readText(), sender)) emit(item)
@@ -207,7 +207,7 @@ private suspend fun unwritable(
       }
   val closedCleanly = end != null && end.exceptionOrNull() == null
   return (if (closedCleanly) protocol.closed() else null)
-      ?: unavailable("The $called could not be written to", cause)
+      ?: unavailable("The exchange's $called could not be written to", cause)
 }
 
 internal val PING_INTERVAL = 20.seconds

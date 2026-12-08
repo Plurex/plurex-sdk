@@ -3,9 +3,9 @@ package io.plurex.sdk.conformance
 import io.plurex.sdk.execution.InstrumentType
 
 /**
- * What a slice's last run came to, as it is kept beside the run's report and read back by a plan:
- * when it was run, whether the slice passed, and what became of each check. It is kept as text, a
- * line for the slice and a line for each check, so that a plan needs nothing but the files.
+ * The result of a slice's last run, saved beside the run's report and read back by a plan: when it
+ * ran, whether the slice passed, and the outcome of each check. It is saved as text, one line for
+ * the slice and one for each check, so that a plan needs nothing but the files.
  */
 data class SliceRecord(
     val slice: String,
@@ -39,7 +39,7 @@ data class SliceRecord(
             verdict.summary,
             verdict.outcomes.map { Entry(it.id, it.instrumentType, it.outcome, it.why) })
 
-    /** The record [text] holds, or null where it holds none that can be read. */
+    /** The record that [text] holds, or null if it holds none that can be read. */
     fun decode(text: String): SliceRecord? =
         runCatching {
               val lines = text.lines().filter { it.isNotBlank() }
@@ -68,23 +68,27 @@ enum class Coverage {
   PASSED,
   /** A slice expected it to pass, and it failed or was skipped unexpectedly. */
   FAILED,
-  /** A slice expects it to pass, and no such slice has a run on record. */
+  /** A slice expects it to pass, and none of those slices has a recorded run. */
   NOT_RUN,
   /**
-   * Every run that could have made it found that it does not apply: the provider does not declare
-   * it, or what it declares leaves nothing to check.
+   * Every run that could have checked it found that it does not apply: the provider does not
+   * declare it, or what it declares leaves nothing to check.
    */
   DOES_NOT_APPLY,
   /** No slice expects it to pass. */
   NOT_COVERED,
 }
 
-/** One check, of one kind of instrument where it is made for each market, and where it stands. */
+/**
+ * One check and where it stands, for one kind of instrument when the check is made for each market.
+ */
 data class CheckCoverage(
     val target: SliceTarget,
     val kind: CheckKind,
     val instrumentType: InstrumentType?,
-    /** The component the kind of instrument is of, for a provider split into components. */
+    /**
+     * The component that the kind of instrument belongs to, for a provider split into components.
+     */
     val component: String?,
     /** The slices that expect it to pass, in the plan's order. */
     val slices: List<String>,
@@ -92,27 +96,30 @@ data class CheckCoverage(
 )
 
 /**
- * A part of a provider's surface that no check can stand for, because the code is not written: it
- * is named, with its reason, and is a gap for as long as the plan declares it.
+ * A part of a provider's surface that no check can test, because its code is not written yet. It is
+ * named, with its reason, and counts as a gap for as long as the plan declares it.
  */
 data class NotBuilt(val what: String, val reason: String)
 
-/** One thing that stands between a provider and being fully covered, in words. */
+/** One thing, described in words, that keeps a provider from being fully covered. */
 data class Gap(
     val where: String,
     val why: String,
-    /** The checks behind the gap, by part of the surface; none for a part that is not built. */
+    /**
+     * The checks that make up the gap, grouped by part of the surface; none for a part that is not
+     * built.
+     */
     val checks: List<String> = emptyList(),
 )
 
 /**
  * A provider's conformance: its slices, in the order they are run, and what they cover together.
- * Coverage is the union of the slices: a check is covered when some slice expects it to pass, in
- * one environment or another, and has passed it. Conformance is run off production wherever it can
- * be: nothing has to be covered there, and a slice on production says why it is there.
+ * Coverage is the union of the slices: a check is covered when some slice, in any environment,
+ * expects it to pass and it has passed. Conformance is run outside production wherever possible:
+ * nothing has to be covered on production, and a slice on production says why it is there.
  *
- * [component] says which component a kind of instrument is of, for an exchange split into
- * components; a provider that is not split gives none, and nothing is counted per component.
+ * [component] says which component a kind of instrument belongs to, for an exchange split into
+ * components. A provider that is not split gives none, and then nothing is counted per component.
  */
 class ConformancePlan(
     val providerId: String,
@@ -122,18 +129,19 @@ class ConformancePlan(
 ) {
   init {
     val twice = slices.groupBy { it.name }.filterValues { it.size > 1 }.keys
-    require(twice.isEmpty()) { "Two slices of $providerId are named $twice" }
+    require(twice.isEmpty()) { "Some slices of $providerId share a name: $twice" }
   }
 
   fun slice(name: String): Slice =
       slices.firstOrNull { it.name == name }
           ?: throw IllegalArgumentException(
-              "$providerId has no slice '$name': it has ${slices.joinToString { it.name }}")
+              "$providerId has no slice named '$name': its slices are " +
+                  "${slices.joinToString { it.name }}")
 
   /**
    * Where each check stands, given the last record of each slice that has one ([results], by the
-   * slice's name). The checks are those of each target the plan has a slice of; one made for each
-   * market is counted once for each kind of instrument a slice of that target is of.
+   * slice's name). The checks are those of every target the plan has a slice for. A check made for
+   * each market is counted once for each kind of instrument that a slice of that target covers.
    */
   fun coverage(results: Map<String, SliceRecord> = emptyMap()): List<CheckCoverage> =
       SliceTarget.entries.flatMap { target ->
@@ -195,11 +203,11 @@ class ConformancePlan(
   }
 
   /**
-   * What stands between the provider and being fully covered, one gap for each thing that would
-   * close it: each part that is not built, each slice whose last run did not pass, the checks that
-   * wait on slices not yet run (together where the same thing is needed to run them), and the
-   * checks no slice covers. A check the provider does not declare does not apply, and is no gap;
-   * one that was merely not run is. Empty, the provider is fully covered.
+   * What keeps the provider from being fully covered, as one gap for each thing that would close
+   * it: each part that is not built, each slice whose last run did not pass, the checks that wait
+   * on slices not yet run (grouped when the same thing is needed to run them), and the checks no
+   * slice covers. A check the provider does not declare does not apply and is not a gap; a check
+   * that was only not run is a gap. When the list is empty, the provider is fully covered.
    */
   fun gaps(results: Map<String, SliceRecord> = emptyMap()): List<Gap> = buildList {
     notBuilt.forEach { add(Gap(it.what, "not built: ${it.reason}")) }
@@ -269,7 +277,7 @@ class ConformancePlan(
             "$surface: $said"
           }
 
-  /** `Fully covered`, or `Gaps`: the net of every slice in every environment. */
+  /** `Fully covered` or `Gaps`, taking every slice in every environment together. */
   fun status(results: Map<String, SliceRecord> = emptyMap()): String =
       if (gaps(results).isEmpty()) FULLY_COVERED else GAPS
 

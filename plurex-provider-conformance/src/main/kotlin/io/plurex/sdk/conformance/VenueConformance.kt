@@ -13,17 +13,21 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 
 /**
- * What a venue's run found. A venue conforms when no check [failed] and the run could be set up: a
- * description, a credential where one is required, and markets to check in.
+ * What a run against a venue found. A venue conforms when no check [failed] and the run had what it
+ * needed to start: the venue's description, a credential where one is required, and markets to
+ * check in.
  */
 data class VenueConformanceReport(
     val venueId: String,
     val records: List<VenueCheckRecord>,
-    /** What the run needed before its first check, where it could not be had. */
+    /** What the run needed before its first check and could not get. */
     val fixtures: List<FixtureRecord> = emptyList(),
     /** The markets the checks read and followed. */
     val markets: List<VenueMarket> = emptyList(),
-    /** What the run found that is no check's result, such as a market it was asked for and not. */
+    /**
+     * Findings of the run that belong to no check, such as a market the run was asked to check but
+     * the venue does not list.
+     */
     val notes: List<String> = emptyList(),
 ) {
   val failed: List<VenueCheckRecord>
@@ -59,18 +63,18 @@ data class VenueConformanceReport(
 }
 
 object VenueConformance {
-  /** What a report names a venue by when its description could not be read. */
+  /** The name a report gives a venue whose description could not be read. */
   const val UNDESCRIBED = "undescribed-venue"
 
   /**
    * Runs every check against [venue], one after another, and reports what each found. Every check
-   * reads: nothing is placed or changed anywhere, and no account is needed.
+   * only reads: no order is placed, nothing is changed anywhere, and no account is needed.
    *
-   * [credential] is what the venue is called with, for a venue that takes one; a venue that
-   * requires one is not run without it. The run reads every market the venue lists, picks one of
-   * each kind of instrument to check in, and plans its checks from what the venue and those markets
-   * declare: what is declared is read and followed, and what is not is held to being refused.
-   * [select] leaves a check out of the run.
+   * [credential] is passed to a venue that takes one; a venue that requires one is not run without
+   * it. The run reads every market the venue lists, picks one market of each kind of instrument to
+   * check in, and plans its checks from what the venue and those markets declare: what is declared
+   * is read and followed, and what is not declared must be refused. [select] leaves a check out of
+   * the run.
    */
   suspend fun assess(
       venue: ExecutionVenue,
@@ -118,8 +122,8 @@ object VenueConformance {
   }
 
   /**
-   * The checks, in the order they run: of [venue] as it describes itself, of each of [markets], the
-   * ones to check in, and of what [catalogue], every market the venue lists, has beside them.
+   * The checks, in the order they run: of [venue] as it describes itself, of each of [markets] (the
+   * markets to check in), and of what [catalogue] (every market the venue lists) has beside them.
    */
   fun checks(
       venue: Venue,

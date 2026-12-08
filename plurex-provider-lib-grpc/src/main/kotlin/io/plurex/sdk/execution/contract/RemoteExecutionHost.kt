@@ -266,7 +266,7 @@ internal fun Host.carrying(credential: Credential): ClientInterceptor {
       throw ExecutionHostException(
           ExecutionError(
               ErrorCodes.INVALID_CREDENTIAL,
-              "The host $id takes a credential of $providerId, of a kind among " +
+              "The host $id takes a credential for $providerId, of a kind among " +
                   "$supportedCredentialTypes"))
   val headers = Metadata()
   headers.put(CREDENTIAL_METADATA, credential.toContract().toByteArray())
@@ -361,7 +361,9 @@ class RemoteExecutionHostSource(private val channel: Channel) : ExecutionHostSou
       cursor?.let { request.setCursor(it) }
       val page = call { stub.listHosts(request.build()) }
       Page(
-          page.itemsList.map { answered("The host ${it.id} as it is listed") { it.toModel() } },
+          page.itemsList.map {
+            answered("The host ${it.id}, as the server lists it,") { it.toModel() }
+          },
           page.nextCursor.takeIf { page.hasNextCursor() })
     }
     return described.map {

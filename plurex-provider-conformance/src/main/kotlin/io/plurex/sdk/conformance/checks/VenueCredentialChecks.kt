@@ -47,8 +47,8 @@ private fun VenueCheckContext.aStream(): Asked? =
     }
 
 /**
- * A venue that requires a credential refuses a call that carries none with INVALID_CREDENTIAL,
- * before anything is sent: a read, and a stream.
+ * A venue that requires a credential refuses a call that carries none, with INVALID_CREDENTIAL and
+ * before anything is sent. This is tried with a read and with a stream.
  */
 class RequiredVenueCredentialCheck :
     VenueCheck(
@@ -68,8 +68,8 @@ class RequiredVenueCredentialCheck :
 }
 
 /**
- * A venue that takes a credential refuses one it cannot take with INVALID_CREDENTIAL, before
- * anything is sent: one of another provider, and one of a kind the venue does not take.
+ * A venue that takes a credential refuses one it cannot take, with INVALID_CREDENTIAL and before
+ * anything is sent: one for another provider, and one of a kind the venue does not take.
  */
 class WrongVenueCredentialCheck :
     VenueCheck("A credential the venue does not take is refused", VenueCheckScope.CREDENTIALS) {
@@ -103,8 +103,8 @@ class WrongVenueCredentialCheck :
 }
 
 /**
- * A venue that does not require a credential answers a call that carries none; and one that takes
- * none answers a call that carries one all the same, since it ignores it.
+ * A venue that does not require a credential answers a call that carries none. A venue that takes
+ * no credential answers a call that carries one, ignoring the credential.
  */
 class UnrequiredVenueCredentialCheck :
     VenueCheck(
