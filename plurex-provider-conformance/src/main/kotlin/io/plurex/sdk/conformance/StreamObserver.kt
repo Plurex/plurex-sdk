@@ -12,9 +12,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 /**
- * Follows one stream beside the checks and keeps everything it sends. A stream that cannot be
- * opened, or that fails, has its [failure]; one that ends with none has [ended], which no stream of
- * a host should.
+ * Follows one stream while the checks run, and keeps every update it sends. If the stream cannot be
+ * opened or fails, [failure] is set. If it ends without failing, [ended] is set, which no stream of
+ * a host should do.
  */
 class StreamObserver<T>(private val open: () -> Flow<T>) {
   private val received = CopyOnWriteArrayList<T>()
@@ -28,7 +28,7 @@ class StreamObserver<T>(private val open: () -> Flow<T>) {
   var ended: Boolean = false
     private set
 
-  /** Everything received so far, in the order it came. */
+  /** Every update received so far, in the order it arrived. */
   val messages: List<T>
     get() = received.toList()
 
@@ -55,8 +55,8 @@ class StreamObserver<T>(private val open: () -> Flow<T>) {
   }
 
   /**
-   * Waits until [done] holds of what was received, the stream stops, or [within] has passed, and
-   * says whether [done] holds.
+   * Waits until [done] is true of the updates received, the stream stops, or [within] has passed.
+   * Returns whether [done] is true.
    */
   suspend fun await(within: Duration, done: (List<T>) -> Boolean): Boolean {
     val started = TimeSource.Monotonic.markNow()

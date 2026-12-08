@@ -23,7 +23,7 @@ data class OrderBookSizeChange(val price: BigDecimal, val change: BigDecimal)
 fun lostPlace(instrument: Instrument, why: String): ExecutionHostException =
     ExecutionHostException(
         ExecutionError(
-            ErrorCodes.UNAVAILABLE, "The stream lost its place in ${instrument.name()}: $why"))
+            ErrorCodes.UNAVAILABLE, "The stream lost track of ${instrument.name()}: $why"))
 
 /**
  * Turns the book messages an exchange sends for one market into the single form every venue stream
@@ -60,7 +60,7 @@ fun lostPlace(instrument: Instrument, why: String): ExecutionHostException =
  */
 class OrderBookL2Translator(private val instrument: Instrument, private val depth: Int? = null) {
   init {
-    require(depth == null || depth > 0) { "A book's depth is at least one level" }
+    require(depth == null || depth > 0) { "An order book's depth must be at least one level" }
   }
 
   private val bids = Side(Comparator.reverseOrder())
@@ -135,7 +135,8 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
   }
 
   private fun requireTold() {
-    if (!told) throw lostPlace(instrument, "a change to the book arrived before the book")
+    if (!told)
+        throw lostPlace(instrument, "an order book update arrived before the full order book")
   }
 
   /**

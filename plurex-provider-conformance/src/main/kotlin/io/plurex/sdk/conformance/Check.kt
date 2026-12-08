@@ -24,41 +24,52 @@ enum class CheckScope {
   CREDENTIALS,
 }
 
-/** What a run is given, beside the host, its account's credential and the top of book. */
+/** What a run is given besides the host, its account's credential and the top of book. */
 data class ConformanceConfig(
     /**
-     * The markets to check in. Empty picks, for each of [instrumentTypes], a market the account's
-     * balances can trade in.
+     * The markets to check in. If empty, the run picks, for each of [instrumentTypes], a market
+     * that the account's balances can trade in.
      */
     val markets: List<Market> = emptyList(),
     /** The kinds of instrument a market is picked for when [markets] is empty. */
     val instrumentTypes: Set<InstrumentType> =
         setOf(InstrumentType.SPOT, InstrumentType.PERP, InstrumentType.PERP_INV),
-    /** Whether a check may let an order trade. Off, every order is priced to rest and cancelled. */
+    /**
+     * Whether a check may let an order trade. When off, every order is priced to rest, and then
+     * cancelled.
+     */
     val allowOrdersToTrade: Boolean = false,
     /**
-     * Whether the account is the run's alone. On, the run cancels every open order before and
-     * after, and checks the commands that cancel every order. Off, it cancels only its own orders,
-     * and those checks are skipped.
+     * Whether the run has the account to itself. When on, the run cancels every open order before
+     * and after, and checks the commands that cancel all orders. When off, it cancels only its own
+     * orders, and those checks are skipped.
      */
     val exclusiveAccount: Boolean = true,
     /** Whether the run may start on an account that holds a position. */
     val allowOpenPositions: Boolean = false,
-    /** A credential of the host's kind that no account holds; null skips the checks that use it. */
+    /**
+     * A credential, of the kind the host uses, that belongs to no account; null skips the checks
+     * that use it.
+     */
     val badCredential: Credential? = null,
-    /** An order ID the host could have issued and has not; null skips the checks that use it. */
+    /**
+     * An order ID that the host could have issued but has not; null skips the checks that use it.
+     */
     val missingOrderId: String? = null,
-    /** How long a check waits for the host to show what it was told, such as a cancel. */
+    /** How long a check waits for the host to show the result of a command, such as a cancel. */
     val patience: Duration = 5.seconds,
     /** How long a check waits for a stream to open, and for it to report a change. */
     val streamPatience: Duration = 30.seconds,
-    /** How long the run waits between one check and the next, for a host that limits its calls. */
+    /** How long the run waits between one check and the next, for a host with a rate limit. */
     val pause: Duration = Duration.ZERO,
-    /** The most pages a history is followed for before it is taken never to end. */
+    /** The most pages of a history the run follows before it treats the history as endless. */
     val mostPages: Int = 500,
 )
 
-/** What an order a check created went through, which the order stream is held to have reported. */
+/**
+ * Something that happened to an order a check created, which the order stream is required to have
+ * reported.
+ */
 enum class OrderEvent {
   CREATED,
   TRADED,
@@ -72,7 +83,7 @@ data class OrderActivity(
     val events: Set<OrderEvent>,
 )
 
-/** What the checks of one run did, for the checks that follow to hold the host to. */
+/** A record of what the checks of one run did, so that later checks can hold the host to it. */
 class RunLedger {
   private val recorded = mutableListOf<OrderActivity>()
 
@@ -89,7 +100,10 @@ class RunLedger {
   val positionIds: Map<String, Set<String>>
     get() = positions.toMap()
 
-  /** Records the IDs the host gives the sides of [position], which [orderId] traded into. */
+  /**
+   * Records the IDs that the host gives the sides of [position], which the order [orderId] traded
+   * into.
+   */
   fun recordPositionIds(orderId: String, position: MarketPosition?) {
     val ids = listOfNotNull(position?.longSide?.id, position?.shortSide?.id).toSet()
     if (ids.isNotEmpty()) positions[orderId] = ids
@@ -106,26 +120,32 @@ class CheckContext(
     val ledger: RunLedger = RunLedger(),
     /** The account's order stream, followed for the whole run; null when the run follows none. */
     val orderStream: StreamObserver<OrderStreamMessage>? = null,
-    /** The account's transaction stream, followed for the whole run; null when none is. */
+    /**
+     * The account's transaction stream, followed for the whole run; null when the run follows none.
+     */
     val transactionStream: StreamObserver<TransactionStreamMessage>? = null,
 )
 
 /**
- * Why a check was skipped. A run that skips is not a run that passes: whoever states what a run is
- * expected to cover ([Slice]) accepts a skip by its class or by its check, and no other.
+ * Why a check was skipped. A run that skips is not a run that passes: the slice that states what a
+ * run is expected to cover ([Slice]) accepts a skip by its class or by its check, and accepts no
+ * other skip.
  */
 enum class SkipClass {
-  /** The host, the venue or the market does not declare what the check is of. */
+  /** The host, the venue or the market does not declare what the check tests. */
   NOT_DECLARED,
-  /** The check lets an order trade, and the run was told that none may. */
+  /** The check lets an order trade, and the run was told that no order may trade. */
   TRADING_OFF,
-  /** The check cancels every order, and the account is not the run's alone. */
+  /** The check cancels every order, and the run does not have the account to itself. */
   SHARED_ACCOUNT,
   /** The run was not given what the check needs, such as a credential no account holds. */
   NOT_GIVEN,
-  /** What is declared leaves the check nothing to try, such as no size under the least. */
+  /** What is declared leaves the check nothing to try, such as no size below the minimum. */
   NOTHING_TO_CHECK,
-  /** What the run met at the time, such as a book with no price, left the check unable to go on. */
+  /**
+   * Conditions at the time of the run, such as an order book with no price, left the check unable
+   * to go on.
+   */
   CIRCUMSTANCE,
 }
 
@@ -150,14 +170,18 @@ internal fun checkId(className: String?): String =
         .lowercase()
 
 /**
- * One thing a host is held to. [perform] returns what it saw when the host does it, and says
- * otherwise with [fail] or [skip]. [rollback] undoes what the check left behind, and always runs.
+ * One requirement a host must meet. [perform] returns what it saw when the host meets it, and
+ * otherwise reports through [fail] or [skip]. [rollback] undoes what the check left behind, and
+ * always runs.
  */
 abstract class Check(val name: String, val scope: CheckScope) {
-  /** What the check is known by in every run, whatever market it is of and however it is worded. */
+  /**
+   * What identifies the check in every run, whatever market it is of and however its name is
+   * worded.
+   */
   open val id: String = checkId(this::class.simpleName)
 
-  /** The market the check is of, for a check that is made once for each market of a run. */
+  /** The market the check runs in, for a check made once for each market of a run. */
   var instrument: Instrument? = null
     internal set
 
@@ -185,7 +209,7 @@ class CheckSkipped(val why: SkipClass, reason: String) : Exception(reason)
 
 fun fail(message: String): Nothing = throw CheckFailed(message)
 
-/** Skips the check, saying of which class the skip is ([SkipClass]) and why in words. */
+/** Skips the check, giving the class of the skip ([SkipClass]) and the reason in words. */
 fun skip(why: SkipClass, reason: String): Nothing = throw CheckSkipped(why, reason)
 
 inline fun ensure(holds: Boolean, message: () -> String) {
@@ -193,8 +217,8 @@ inline fun ensure(holds: Boolean, message: () -> String) {
 }
 
 /**
- * Holds [call] to failing with [code], and returns the error it failed with. What is asserted is
- * the code and never the message, which is for a person and can change.
+ * Requires [call] to fail with [code], and returns the error it failed with. Only the code is
+ * asserted, never the message, which is for a person to read and can change.
  */
 suspend fun expectError(code: String, what: String, call: suspend () -> Any?): ExecutionError {
   val answer =
@@ -210,8 +234,8 @@ suspend fun expectError(code: String, what: String, call: suspend () -> Any?): E
 }
 
 /**
- * Holds [call] to failing with VALIDATION_FAILED and to saying what is wrong: at least one issue,
- * and, when the fault is in one field ([inOneField]), an issue that names a path.
+ * Requires [call] to fail with VALIDATION_FAILED and to say what is wrong: at least one issue and,
+ * when the fault is in one field ([inOneField]), an issue that names a path.
  */
 suspend fun expectValidationFailure(what: String, inOneField: Boolean, call: suspend () -> Any?) {
   val error = expectError(ErrorCodes.VALIDATION_FAILED, what, call)
@@ -221,7 +245,10 @@ suspend fun expectValidationFailure(what: String, inOneField: Boolean, call: sus
   }
 }
 
-/** An error with everything it carries, the host's own code and words included, for a report. */
+/**
+ * The error with everything it carries, including the host's own code and message, for use in a
+ * report.
+ */
 fun ExecutionError.inFull(): String = buildString {
   append(code).append(": ").append(message)
   if (nativeCode != null || nativeDescription != null) {

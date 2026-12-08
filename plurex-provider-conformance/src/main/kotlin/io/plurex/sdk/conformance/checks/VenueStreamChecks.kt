@@ -9,13 +9,14 @@ import io.plurex.sdk.execution.venue.VenueMarket
 import kotlinx.coroutines.coroutineScope
 
 /**
- * A stream opened on one market sends a reset of it first, and an update only after; every message
- * is of that market and is one its kind allows, and what the stream comes to agrees with what the
- * venue answers beside it. For a book that is the book a program keeps from the stream: each reset
- * taken whole, each update's levels set, and a level of size zero removed.
+ * A stream opened on one market sends a reset of it first, and updates only after; every message is
+ * about that market and is one the stream's kind allows, and what the stream builds up agrees with
+ * what the venue returns to a read made alongside it. For an order book, that is the order book a
+ * program keeps from the stream: each reset taken whole, each update's levels set, and a level of
+ * size zero removed.
  *
- * A market can be quiet for longer than the run waits. A stream that has reset and sends no update
- * in that time passes, and says that no update was seen.
+ * A market can be quiet for longer than the run waits. A stream that has sent its reset and then no
+ * update in that time passes, with a note that no update was seen.
  */
 class VenueStreamCheck
 internal constructor(private val kind: VenueStreamKind<*>, private val market: VenueMarket) :
@@ -53,8 +54,8 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
 }
 
 /**
- * A stream opened on several markets of one stream group sends a reset of each of them, each before
- * any update of that market, and nothing of any other market.
+ * A stream opened on several markets of one stream group sends a reset of each of them before any
+ * update of that market, and nothing about any other market.
  */
 class VenueStreamOfSeveralCheck
 internal constructor(private val kind: VenueStreamKind<*>, private val markets: List<VenueMarket>) :
@@ -81,10 +82,10 @@ internal constructor(private val kind: VenueStreamKind<*>, private val markets: 
 }
 
 /**
- * A request one stream cannot carry is refused whole as VALIDATION_FAILED, with what is wrong
- * named, before anything is opened: one that names no market, a market twice, a market the venue
- * does not list, markets of two stream groups, and one market more than its stream group's most.
- * The last two are asked only where the venue has the markets to ask with.
+ * A request that one stream cannot carry is refused whole with VALIDATION_FAILED, naming what is
+ * wrong, before anything is opened: one that names no market, the same market twice, a market the
+ * venue does not list, markets of two stream groups, or one market more than its stream group's
+ * maximum. The last two are tried only where the venue has enough markets to try them.
  */
 class VenueStreamRequestCheck
 internal constructor(private val kind: VenueStreamKind<*>, private val market: VenueMarket) :
@@ -128,8 +129,8 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
 
 /**
  * A stream the venue or a market does not support is refused with NOT_SUPPORTED before anything is
- * opened: each kind of stream, asked of a market that lacks it, one of those checked in where there
- * is one and any the venue lists where there is not. Where the venue has the stream and the market
+ * opened: each kind of stream, asked for on a market that lacks it (one of the markets checked in
+ * if there is one, otherwise any the venue lists). Where the venue has the stream but the market
  * does not, the refusal names the market.
  */
 class UnsupportedVenueStreamsCheck :

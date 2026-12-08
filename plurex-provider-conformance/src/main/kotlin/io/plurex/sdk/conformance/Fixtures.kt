@@ -4,9 +4,9 @@ import io.plurex.sdk.execution.*
 import java.math.BigDecimal
 
 /**
- * What a run makes of the account before its checks and undoes after them. [prepare] and [restore]
- * each return what they did, and throw when they could not: a run whose fixture cannot be prepared
- * runs no check.
+ * A state a run puts the account in before its checks and undoes after them. [prepare] and
+ * [restore] each return what they did, and throw when they cannot do it: a run whose fixture cannot
+ * be prepared runs no check.
  */
 interface Fixture {
   val name: String
@@ -23,11 +23,11 @@ data class FixtureRecord(val name: String, val outcome: String, val failure: Thr
 }
 
 /**
- * An account with nothing on it that the run did not put there. The run does not start on an
- * account that holds a position unless it is allowed to. On an account that is the run's alone,
- * every open order is cancelled before the checks and after them, and none may be left. Whoever the
- * account belongs to, the positions after the run are held to be those before it: the run closes no
- * position itself, since that is a trade nobody asked for, and says which is left.
+ * An account holding nothing the run did not put there. The run does not start on an account that
+ * holds a position unless it is allowed to. On an account that only the run uses, every open order
+ * is cancelled before and after the checks, and none may be left. On any account, the positions
+ * after the run must be those before it: the run closes no position itself, since that would be a
+ * trade nobody asked for, and reports each one left.
  */
 class CleanAccountFixture : Fixture {
   override val name = "A clean account"
@@ -108,8 +108,8 @@ class CleanAccountFixture : Fixture {
 }
 
 /**
- * Trades each market at the leverage the run worked out it needs to fund its least order, and puts
- * back the leverage the account had.
+ * Sets each market's leverage to what the run worked out it needs to fund its smallest order, and
+ * puts back the leverage the account had.
  */
 class TradingLeverageFixture(private val leverage: Map<Instrument, BigDecimal>) : Fixture {
   override val name = "Leverage that funds the least order"

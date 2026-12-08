@@ -34,9 +34,9 @@ fun OrderState.isClosed(): Boolean =
 fun OrderIdentifier.words(): String =
     when (this) {
       is OrderIdentifier.ById -> "order $orderId"
-      is OrderIdentifier.ByClientOrderId -> "order with client ID $clientOrderId"
+      is OrderIdentifier.ByClientOrderId -> "order with client order ID $clientOrderId"
       is OrderIdentifier.ByClientOrderIdForInstrument ->
-          "order with client ID $clientOrderId in $instrument"
+          "order with client order ID $clientOrderId in $instrument"
     }
 
 /** Each order named, with the identifier it was named by, exactly as it was given. */
@@ -80,12 +80,13 @@ fun orderNotFound(what: String): ExecutionError =
 
 /** The error for cancelling an order that is already closed, in [state]. */
 fun orderAlreadyClosed(what: String, state: OrderState): ExecutionError =
-    ExecutionError(ErrorCodes.ORDER_ALREADY_CLOSED, "The $what is $state")
+    ExecutionError(ErrorCodes.ORDER_ALREADY_CLOSED, "The $what is already $state")
 
 /** The error for a cursor that the listing did not give out. */
 fun notACursor(cause: Throwable? = null): ExecutionHostException =
     ExecutionHostException(
-        ExecutionError(ErrorCodes.INVALID_REQUEST, "This cursor is not from this listing"), cause)
+        ExecutionError(ErrorCodes.INVALID_REQUEST, "The cursor was not issued by this listing"),
+        cause)
 
 /**
  * The outcome of cancelling [identifier], as one result among several: accepted, or failed in the
@@ -109,6 +110,7 @@ fun List<String>.inOrderGiven(results: List<CancelResult>): List<CancelResult> {
   return map {
     byIdentifier[it]
         ?: CancelResult.Failed(
-            it, ExecutionError(ErrorCodes.UPSTREAM_FAILURE, "The host gave no result for $it"))
+            it,
+            ExecutionError(ErrorCodes.UPSTREAM_FAILURE, "The host gave no result for order $it"))
   }
 }

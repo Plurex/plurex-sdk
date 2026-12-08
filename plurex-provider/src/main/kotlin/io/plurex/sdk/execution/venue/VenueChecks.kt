@@ -23,21 +23,21 @@ fun Venue.requireCredential(credential: Credential?): Credential? {
   val takes = this.credential ?: return null
   if (credential == null) {
     if (takes.required)
-        invalidCredential("The venue $id requires a credential of ${takes.providerId}")
+        invalidCredential("The venue $id requires a credential for ${takes.providerId}")
     return null
   }
   if (credential.providerId != takes.providerId ||
       credential.type !in takes.supportedCredentialTypes)
       invalidCredential(
-          "The venue $id takes a credential of ${takes.providerId}, of the kinds " +
+          "The venue $id takes a credential for ${takes.providerId}, of the kinds " +
               takes.supportedCredentialTypes.joinToString())
   return credential
 }
 
 /** One read or one stream of a market, used to say which one a market does not have. */
 enum class VenueCall(val described: String, internal val onVenue: (VenueCapabilities) -> Boolean) {
-  GET_ORDER_BOOK_L2("reading a book", { it.supportsGetOrderBookL2 }),
-  SUBSCRIBE_TO_ORDER_BOOK_L2S("following a book", { it.supportsSubscribeToOrderBookL2s }),
+  GET_ORDER_BOOK_L2("reading an order book", { it.supportsGetOrderBookL2 }),
+  SUBSCRIBE_TO_ORDER_BOOK_L2S("following an order book", { it.supportsSubscribeToOrderBookL2s }),
   GET_ORDER_BOOK_L1("reading a best bid and ask", { it.supportsGetOrderBookL1 }),
   SUBSCRIBE_TO_ORDER_BOOK_L1S(
       "following a best bid and ask", { it.supportsSubscribeToOrderBookL1s }),
@@ -166,14 +166,14 @@ suspend fun Venue.requireStream(
       invalid +=
           ExecutionError.Issue(
               "instruments",
-              "A stream takes markets of only one stream group, but these are of " +
+              "A stream takes markets of only one stream group, but these are in the groups " +
                   groups.joinToString())
   val most = streamGroups.firstOrNull { it.id == groups.singleOrNull() }?.maxMarketsPerStream
   if (most != null && instruments.size > most)
       invalid +=
           ExecutionError.Issue(
               "instruments",
-              "A stream of ${groups.single()} on $id takes at most $most markets, but " +
+              "A stream on $id takes at most $most ${groups.single()} markets, but " +
                   "${instruments.size} were named")
   if (invalid.isNotEmpty()) invalid(invalid + unsupported)
   if (unsupported.isNotEmpty())

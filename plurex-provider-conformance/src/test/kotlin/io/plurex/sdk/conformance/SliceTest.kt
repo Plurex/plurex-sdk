@@ -172,7 +172,7 @@ class SliceTest {
     val verdict = slice.judge(hostRun(trade = true, spotOnly))
 
     assertThat(verdict.passes).isFalse()
-    assertThat(verdict.faults).contains("No market of the kind PERP was checked in")
+    assertThat(verdict.faults).contains("No check ran in any PERP market")
   }
 
   @Test
@@ -189,14 +189,14 @@ class SliceTest {
                   trade = true,
                   instrumentTypes = types)
             })
-        .isEqualTo("v is a venue's slice: it places no order")
+        .isEqualTo("v is a venue slice: it cannot place orders, so trade must be false")
     assertThat(messageOf { host("h", trade = false).copy(scopes = setOf("CANDLES")) })
         .isNotNull()
-        .contains("names the scopes [CANDLES]")
+        .contains("names the unknown scopes [CANDLES]")
     assertThat(messageOf { host("h", trade = false).accepting("no-such-check", "why") })
-        .isEqualTo("h accepts a skip of 'no-such-check', which is no check of its target")
+        .isEqualTo("h accepts a skip of 'no-such-check', which is not a check of its target")
     assertThat(messageOf { ConformancePlan("fake", listOf(host("h", false), host("h", true))) })
-        .isEqualTo("Two slices of fake are named [h]")
+        .isEqualTo("Some slices of fake share a name: [h]")
   }
 
   private val careful =
@@ -327,8 +327,8 @@ class SliceTest {
 
     assertThat(refused.exceptionOrNull()?.message)
         .isEqualTo(
-            "prod-host is on production and does not say why: conformance is run off production " +
-                "wherever it can be")
+            "prod-host runs on production but does not say why: run conformance off production " +
+                "wherever you can")
   }
 
   @Test

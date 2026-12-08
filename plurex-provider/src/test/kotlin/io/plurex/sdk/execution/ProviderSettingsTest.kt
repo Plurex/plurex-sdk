@@ -58,7 +58,7 @@ class ProviderSettingsTest {
     val all = ProviderEnvironment.entries.toSet()
 
     assertThat(messageOf { ProviderEnvironment.from(settings("testnet"), "Bybit", all) })
-        .isEqualTo("PLUREX_PROVIDER_BYBIT_ENV is 'testnet': it is one of prod, test, demo")
+        .isEqualTo("PLUREX_PROVIDER_BYBIT_ENV is 'testnet': it must be one of prod, test, demo")
     assertThat(
             messageOf {
               ProviderEnvironment.from(

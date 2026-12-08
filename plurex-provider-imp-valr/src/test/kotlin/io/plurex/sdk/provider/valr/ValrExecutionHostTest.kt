@@ -214,7 +214,7 @@ class ValrExecutionHostTest {
               "PLUREX_PROVIDER_VALR_ENV is '$other': VALR has no $other environment. It has prod")
     }
     assertThat(runCatching { ValrProvider(pointedAt("live")) }.exceptionOrNull()?.message)
-        .isEqualTo("PLUREX_PROVIDER_VALR_ENV is 'live': it is one of prod, test, demo")
+        .isEqualTo("PLUREX_PROVIDER_VALR_ENV is 'live': it must be one of prod, test, demo")
   }
 
   @Test

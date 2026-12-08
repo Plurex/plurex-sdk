@@ -132,7 +132,7 @@ class SliceRunTest {
     assertThat(absent?.message)
         .isEqualTo(
             "No key for $id on test: set $key and $secret in conformance.test.env, which does " +
-                "not exist: ./gradlew :plurex-provider-imp-$id:bootstrapConformance makes it")
+                "not exist: run ./gradlew :plurex-provider-imp-$id:bootstrapConformance to create it")
     assertThat(placeholder?.message)
         .isEqualTo("No key for $id on test: set $key and $secret in conformance.test.env")
     assertThat(setUps).isEmpty()
@@ -217,12 +217,11 @@ class SliceRunTest {
     assertThat(run(provider, SliceRuns.SLICE to "prod-host")?.message.orEmpty())
         .contains("test-host")
     assertThat(run(provider, SliceRuns.ENV to "live")?.message)
-        .isEqualTo("PLUREX_CONFORMANCE_ENV is 'live': it is one of prod, test, demo")
+        .isEqualTo("PLUREX_CONFORMANCE_ENV is 'live': it must be one of prod, test, demo")
     assertThat(run(provider, SliceRuns.ENV to "demo")?.message)
         .isEqualTo("$id has no slice on demo. It has slices on test")
     assertThat(run(provider, SliceRuns.ENV to "test", SliceRuns.SLICE to "test-host")?.message)
-        .isEqualTo(
-            "A run is of one slice (-Pslice) or of an environment's slices (-Penv), not both")
+        .isEqualTo("Run either one slice (-Pslice) or an environment's slices (-Penv), not both")
     assertThat(setUps).isEmpty()
   }
 

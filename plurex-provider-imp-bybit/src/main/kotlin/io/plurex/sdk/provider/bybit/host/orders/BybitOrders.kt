@@ -594,7 +594,8 @@ class BybitOrders(
               }
       when {
         held == null ->
-            failed += CancelResult.Failed(clientId, orderNotFound("order with client ID $clientId"))
+            failed +=
+                CancelResult.Failed(clientId, orderNotFound("order with client order ID $clientId"))
         held.state.isClosed() -> failed += CancelResult.Failed(clientId, closed(held))
         else -> byInstrument.getOrPut(held.instrument) { mutableListOf() }.add(clientId)
       }

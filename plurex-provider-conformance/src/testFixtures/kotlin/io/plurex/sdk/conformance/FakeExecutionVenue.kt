@@ -13,9 +13,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 /**
- * What a [FakeExecutionVenue] can be told to get wrong, to show that a check catches it. Where a
- * fault is of one market or one stream, the fake gets it wrong in its first market, and on the
- * stream of books where it is of any stream, so that few checks fail.
+ * Something a [FakeExecutionVenue] can be told to get wrong, to show that a check catches it. A
+ * fault of one market or one stream shows in its first market, and a fault that could be in any
+ * stream shows in the order book stream, so that few checks fail.
  */
 enum class VenueFault {
   // The description.
@@ -46,15 +46,16 @@ enum class VenueFault {
 }
 
 /**
- * A small exchange's market data in memory: books, trades, prices, statistics, funding and open
- * interest for a few markets, read and streamed as the venue contract has them. It checks each call
- * as a provider does, with the checks `plurex-provider` gives, and does what it declares, bar the
- * [faults] it is given.
+ * A small exchange's market data, in memory: order books, trades, prices, statistics, funding and
+ * open interest for a few markets, read and streamed as the venue contract defines them. It
+ * validates each call as a provider does, with the validation `plurex-provider` provides, and
+ * behaves as it declares, except for the [faults] it is given.
  *
- * Its markets, unless it is given others, are of two stream groups. `spot` takes two markets on a
- * stream and has two markets with everything spot has, their best bid and ask emulated from the
- * book and their candles from trades, and two with a best bid and ask and no book, one of them
- * paused. `linear` takes any number and has two perpetuals, with funding.
+ * Unless it is given other markets, its markets are in two stream groups. `spot` allows two markets
+ * on one stream. It has two markets with everything spot has, with their best bid and ask emulated
+ * from the order book and their candles from trades, and two with a best bid and ask but no order
+ * book, one of them paused. `linear` allows any number of markets on a stream and has two
+ * perpetuals, with funding.
  *
  * Nothing moves by itself. A test changes a market with [setLevel], [setBook], [trade], [setPrice],
  * [setIndicativeFunding] and [setOpenInterest], or everything at once with [tick], and each change
@@ -111,7 +112,7 @@ class FakeExecutionVenue(
   /** The market the fake gets wrong, when it is told to get one wrong. */
   private val faulty = markets.first().instrument
 
-  /** Every call that passed its checks and reached the exchange, as `CALL instrument`. */
+  /** Every call that passed validation and reached the exchange, as `CALL instrument`. */
   val reached: List<String>
     get() = synchronized(lock) { reachedCalls.toList() }
 
@@ -454,10 +455,10 @@ class FakeExecutionVenue(
   // What a test changes.
 
   /**
-   * Sets the size resting at [price] on one side of a market's book, [OrderSide.BUY] for the bids;
-   * a size of zero removes the level. A level pushed beyond the depth the market streams is
-   * dropped. The streams of the book have an update of the levels that changed, and those of the
-   * best bid and ask have one when the top did.
+   * Sets the size resting at [price] on one side of a market's order book, [OrderSide.BUY] for the
+   * bids; a size of zero removes the level. A level pushed beyond the depth the market streams is
+   * dropped. Order book streams get an update with the levels that changed, and best bid and ask
+   * streams get one when the top changed.
    */
   fun setLevel(instrument: Instrument, side: OrderSide, price: BigDecimal, size: BigDecimal) =
       synchronized(lock) {
@@ -489,7 +490,8 @@ class FakeExecutionVenue(
       }
 
   /**
-   * Replaces a market's book. The streams of the book, and of the best bid and ask, have a reset.
+   * Replaces a market's order book. Its order book streams and its best bid and ask streams get a
+   * reset.
    */
   fun setBook(instrument: Instrument, bids: List<OrderBookLevel>, asks: List<OrderBookLevel>) =
       synchronized(lock) {
@@ -511,8 +513,8 @@ class FakeExecutionVenue(
       }
 
   /**
-   * A trade in a market, now. The book is left as it is. The streams of trades, of the traded
-   * price, of the statistics and of candles each have an update.
+   * Makes a trade in a market, now. The order book is left as it is. The streams of trades, of the
+   * traded price, of statistics and of candles each get an update.
    */
   fun trade(
       instrument: Instrument,
@@ -563,8 +565,8 @@ class FakeExecutionVenue(
 
   /**
    * Moves every market a little, as a busy exchange does: the sizes at the best and the deepest bid
-   * change, a trade is made at the best bid, and the mark, the index, the indicated funding and the
-   * open interest each move. Every stream that is open has an update.
+   * change, a trade is made at the best bid, and the mark price, the index price, the indicated
+   * funding and the open interest each move. Every open stream gets an update.
    */
   fun tick() =
       synchronized(lock) {
@@ -745,27 +747,30 @@ class FakeExecutionVenue(
   companion object {
     const val ID = "fake-venue"
 
-    /** Who the key the fake takes is held with, when it takes one. */
+    /** The provider the fake's key is for, when it takes one. */
     const val PROVIDER = "fake"
 
     const val SPOT_GROUP = "spot"
     const val LINEAR_GROUP = "linear"
 
-    /** How many trades a read of the recent ones gives, and a reset of their stream. */
+    /**
+     * How many trades a read of recent trades returns, and how many a reset of the trade stream
+     * holds.
+     */
     const val RECENT_TRADES = 20
 
-    /** How many candles a reset of their stream gives, the one forming among them. */
+    /** How many candles a reset of the candle stream holds, counting the one still forming. */
     const val RESET_CANDLES = 12
 
     val GROUPS = listOf(StreamGroup(SPOT_GROUP, maxMarketsPerStream = 2), StreamGroup(LINEAR_GROUP))
 
-    /** The credential of a fake that takes one and answers without. */
+    /** The credential of a fake that takes one but also answers without one. */
     val OPTIONAL = VenueCredential(PROVIDER, listOf(CredentialType.API_KEY), required = false)
 
     /** The credential of a fake that answers no call without one. */
     val REQUIRED = OPTIONAL.copy(required = true)
 
-    /** A key a fake that takes one takes. */
+    /** The key a fake accepts, when it takes one. */
     val ACCOUNT: Credential = Credential.ApiKey(PROVIDER, "key", "secret")
 
     val BTC_SPOT: Instrument = Instrument.Spot("BTC", "USDT")

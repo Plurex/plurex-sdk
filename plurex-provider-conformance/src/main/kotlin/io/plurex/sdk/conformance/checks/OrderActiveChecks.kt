@@ -25,9 +25,9 @@ internal suspend fun CheckContext.position(market: Market): MarketPosition? =
     (host.getMarketState(credential, market.instrument) as? MarketState.Derivative)?.position
 
 /**
- * A check that lets orders trade. What it trades it trades back in its [rollback], whether or not
- * the check passed: an order that is still working is cancelled, what it traded is read from the
- * host, and that much is traded the other way.
+ * A check that lets orders trade. Its [rollback] trades back what it traded, whether or not the
+ * check passed: an order still working is cancelled, the amount traded is read from the host, and
+ * that amount is traded the other way.
  */
 abstract class TradingCheck(name: String, protected val market: Market) : OrderPlacingCheck(name) {
   /** The orders that may have traded and have not been traded back, with the effect to undo. */
@@ -307,8 +307,9 @@ class MarketOrderTradesCheck(market: Market) :
 }
 
 /**
- * A limit order priced through the top of book trades at once: it closes with a size traded, at no
- * worse than its price, and is among the closed orders. It is then traded back.
+ * A limit order priced through the top of the order book trades at once: it closes with a size
+ * traded, at a price no worse than its limit, and is among the closed orders. It is then traded
+ * back.
  */
 class LimitOrderFillsCheck(market: Market) :
     TradingCheck("A limit order priced to trade fills in ${market.instrument}", market) {
@@ -335,9 +336,9 @@ class LimitOrderFillsCheck(market: Market) :
 }
 
 /**
- * With the account hedging, an order that opens a long and one that opens a short leave a position
- * with both sides, each with what its order traded and an ID of its own, and an order that closes
- * each side leaves the position as it was.
+ * With the account in hedge mode, an order that opens a long and one that opens a short leave a
+ * position with both sides, each with what its order traded and an ID of its own. Orders that close
+ * each side then leave the position as it was.
  */
 class HedgeModePositionCheck(market: Market) :
     TradingCheck("A hedged ${market.instrument} holds a long and a short at once", market) {
@@ -396,8 +397,9 @@ class HedgeModePositionCheck(market: Market) :
 }
 
 /**
- * The fills of each order the run traded in a market are listed, by every listing the host
- * declares: they are that order's, in its market and on its side, and add up to what it traded.
+ * The fills of each order the run traded in a market are listed by every listing the host declares:
+ * each fill is that order's, in its market and on its side, and together they add up to what it
+ * traded.
  */
 class FillsCheck(private val market: Market) :
     Check("The fills of what traded in ${market.instrument} are listed", CheckScope.ORDERS) {

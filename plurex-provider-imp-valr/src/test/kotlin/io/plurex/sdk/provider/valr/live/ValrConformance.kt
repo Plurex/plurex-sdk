@@ -41,13 +41,13 @@ private fun host(name: String, trade: Boolean) =
             instrumentTypes = TYPES,
             needs = KEY,
             whyProduction = ONLY)
-        .accepting(SkipClass.NOT_DECLARED, "what VALR, or the market, does not declare")
+        .accepting(SkipClass.NOT_DECLARED, "VALR, or the market, does not declare support for this")
         .let {
           if (trade) it
           else
               it.accepting(
                   SkipClass.TRADING_OFF,
-                  "no order trades in this slice: its -trade twin covers what does")
+                  "no order may trade in this slice: a slice with trading on covers this check")
         }
 
 /** The slices, in the order to run them: what only reads, then no trade, then a trade. */
@@ -62,7 +62,8 @@ internal val VALR_PLAN =
                     instrumentTypes = TYPES,
                     needs = "$KEY; View access is enough",
                     whyProduction = ONLY)
-                .accepting(SkipClass.NOT_DECLARED, "what VALR's venue does not declare"),
+                .accepting(
+                    SkipClass.NOT_DECLARED, "VALR's venue does not declare support for this"),
             host("prod-host", trade = false),
             host("prod-host-trade", trade = true),
         ))

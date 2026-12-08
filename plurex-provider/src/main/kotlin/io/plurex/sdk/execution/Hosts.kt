@@ -116,4 +116,4 @@ fun Host.requireApiKey(credential: Credential): Credential.ApiKey =
     (credential as? Credential.ApiKey)?.takeIf { it.providerId == providerId }
         ?: throw ExecutionHostException(
             ExecutionError(
-                ErrorCodes.INVALID_CREDENTIAL, "The host $id takes an API key of $providerId"))
+                ErrorCodes.INVALID_CREDENTIAL, "The host $id takes an API key for $providerId"))

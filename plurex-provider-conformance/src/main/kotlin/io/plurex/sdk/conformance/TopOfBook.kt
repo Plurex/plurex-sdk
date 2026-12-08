@@ -7,7 +7,7 @@ import java.math.BigDecimal
 data class TopOfBook(val bid: BigDecimal?, val ask: BigDecimal?)
 
 /**
- * The one thing the kit asks of whoever runs it. A check has to price an order so that it rests, or
+ * The one thing you must supply to run the kit. A check has to price an order so that it rests or
  * so that it trades, and an execution host has no market data. Give it the market's top of book
  * from wherever you read prices.
  */

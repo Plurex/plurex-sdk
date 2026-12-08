@@ -18,7 +18,9 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/** The environment, as a run reads it: a variable's value, or null when it is not set. */
+/**
+ * The environment variables, as a run reads them: a variable's value, or null when it is not set.
+ */
 typealias Environment = (String) -> String?
 
 /** A variable's value, or null when it is not set or is blank. */
@@ -30,7 +32,7 @@ fun Environment.flag(name: String, default: Boolean): Boolean =
       null -> default
       "true" -> true
       "false" -> false
-      else -> throw IllegalArgumentException("$name is '$value': it is true or false")
+      else -> throw IllegalArgumentException("$name is '$value': it must be true or false")
     }
 
 /** A variable that is a whole number of at least [least], or null when it is not set. */
@@ -38,15 +40,16 @@ fun Environment.wholeNumber(name: String, least: Long): Long? {
   val value = text(name) ?: return null
   val number = value.toLongOrNull()
   require(number != null && number >= least) {
-    "$name is '$value': it is a whole number of at least $least"
+    "$name is '$value': it must be a whole number of at least $least"
   }
   return number
 }
 
 /**
- * What a run against a real exchange is told by the environment, beside its host's own credential.
- * Nothing set is the careful run: no order may trade, the suite picks the markets, every scope is
- * run, the account is taken to be the run's alone, and it may hold no position.
+ * The settings a run against a real exchange reads from the environment, apart from its host's own
+ * credential. With nothing set, the run is the careful one: no order may trade, the suite picks the
+ * markets, every scope is run, the account is taken to be the run's alone, and it may hold no
+ * position.
  */
 data class LiveRun(
     val allowOrdersToTrade: Boolean = false,
@@ -64,8 +67,8 @@ data class LiveRun(
   fun select(check: Check): Boolean = check.scope in scopes
 
   /**
-   * The suite's configuration for this run on [host]. A market that was named is read from the
-   * host, and one the host does not list fails here, before anything is done on the account.
+   * The suite's configuration for this run on [host]. Each named market is read from the host; a
+   * market the host does not list fails here, before anything is done on the account.
    */
   suspend fun config(
       host: ExecutionHost,
@@ -78,8 +81,8 @@ data class LiveRun(
             host.getMarket(instrument)
           } catch (e: ExecutionHostException) {
             throw IllegalArgumentException(
-                "$MARKETS names ${instrument.name()}, which ${host.host.id} lists no market of: " +
-                    "${e.error.code}",
+                "$MARKETS names ${instrument.name()}, but ${host.host.id} lists no market " +
+                    "for it: ${e.error.code}",
                 e)
           }
         }
@@ -118,8 +121,8 @@ data class LiveRun(
                 env.list(MARKETS).map { name ->
                   instrumentNamed(name)
                       ?: throw IllegalArgumentException(
-                          "$MARKETS names '$name', which is not an instrument's name: " +
-                              "it is BASE-QUOTE-TYPE, as in BTC-USDT-SPOT or BTC-USDT-PERP")
+                          "$MARKETS names '$name', which is not an instrument name: the form is " +
+                              "BASE-QUOTE-TYPE, as in BTC-USDT-SPOT or BTC-USDT-PERP")
                 },
             scopes =
                 env.list(SCOPES)
@@ -143,9 +146,10 @@ data class LiveRun(
 }
 
 /**
- * The credential no account holds that a run gives the suite: [key] and [secret], each as the
- * exchange forms one, unless the environment gives another in [keyVariable] or [secretVariable]. It
- * may not be the key the run itself trades with, which would place the suite's orders for real.
+ * The credential, held by no account, that a run gives the suite as a bad one: [key] and [secret],
+ * each shaped as the exchange shapes one, unless the environment gives another in [keyVariable] or
+ * [secretVariable]. It must not be the key the run trades with, or the suite's orders would be
+ * placed for real.
  */
 fun Environment.badCredential(
     providerId: String,
@@ -157,24 +161,27 @@ fun Environment.badCredential(
 ): Credential.ApiKey {
   val bad = Credential.ApiKey(providerId, text(keyVariable) ?: key, text(secretVariable) ?: secret)
   require(bad.key != account.key) {
-    "$keyVariable is the key of the account under test: it is to be a key no account holds"
+    "$keyVariable is the key of the account under test: it must be a key that no " + "account has"
   }
   return bad
 }
 
 /**
- * The ID of an order the host has never held that a run gives the suite: [default], unless the
- * environment gives another in [variable]. It is held to reading as an ID of a market's order.
+ * The ID of an order the host has never held, which a run gives the suite: [default], unless the
+ * environment gives another in [variable]. It must still read as the ID of an order in a market.
  */
 fun Environment.missingOrderId(variable: String, default: String): String {
   val id = text(variable) ?: default
   require(marketOrderId(id) != null) {
-    "$variable is '$id': it is a market's name, then the exchange's own ID, as in $default"
+    "$variable is '$id': it must be a market name, then the exchange's own order " +
+        "ID, as in $default"
   }
   return id
 }
 
-/** Where a run's report is written, under the directory the tests run in: the module's own. */
+/**
+ * Where a run's report is written, under the directory the tests run in, which is the module's own.
+ */
 val REPORTS: Path = Path.of("build", "reports", "conformance")
 
 /** Prints the report, writes it to [directory] as `<host>.txt`, and says where it was written. */

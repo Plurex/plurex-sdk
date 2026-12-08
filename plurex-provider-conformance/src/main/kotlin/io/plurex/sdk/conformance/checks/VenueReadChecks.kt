@@ -20,9 +20,9 @@ private fun VenueCheckContext.following(market: VenueMarket) =
     Following(market, config, since = Clock.System.now())
 
 /**
- * A market's book reads whole: each side in order of price, not crossed, no deeper than the depth
- * the market declares, and every level on the market's increments. A market that is trading has
- * both sides.
+ * A market's order book reads whole: each side in order of price, not crossed, no deeper than the
+ * depth the market declares, and every level on the market's increments. The order book of a market
+ * that is trading has both sides.
  */
 class OrderBookL2ReadCheck(private val market: VenueMarket) :
     VenueCheck(
@@ -44,8 +44,8 @@ class OrderBookL2ReadCheck(private val market: VenueMarket) :
 }
 
 /**
- * A market's best bid and ask read as the top of a book, and agree with the book read beside them,
- * which an emulated one is made from.
+ * A market's best bid and ask read as the top of an order book, and agree with the order book read
+ * alongside them, from which an emulated best bid and ask is made.
  */
 class OrderBookL1ReadCheck(private val market: VenueMarket) :
     VenueCheck(
@@ -73,8 +73,9 @@ class OrderBookL1ReadCheck(private val market: VenueMarket) :
 }
 
 /**
- * A market's recent trades read oldest first, each a trade on the market's price increment, and
- * each saying which side took and having an ID exactly where the market declares it.
+ * A market's recent trades read oldest first, each at a price on the market's price increment, each
+ * saying which side was the taker, and each with an ID exactly when the market declares that trades
+ * have one.
  */
 class RecentTradesReadCheck(private val market: VenueMarket) :
     VenueCheck(
@@ -112,7 +113,8 @@ class PriceReadCheck(private val market: VenueMarket, private val kind: PriceKin
 }
 
 /**
- * A market's statistics read over the window the market declares, and with no field it does not.
+ * A market's statistics cover the window the market declares, and have no field the market does not
+ * declare.
  */
 class MarketStatisticsReadCheck(private val market: VenueMarket) :
     VenueCheck(
@@ -170,9 +172,9 @@ private fun sampled(intervals: List<CandleInterval>): List<CandleInterval> =
 
 /**
  * A market's candles of one price kind list as declared, at the finest, a middle and the coarsest
- * interval the market takes: each candle spans its interval from one of its boundaries, they are in
- * the order the market declares with none twice, the next page carries on from the first, and the
- * candle now forming is not listed.
+ * interval the market takes: each candle starts at a boundary of its interval and spans it, they
+ * are in the order the market declares with none twice, the next page carries on from the first,
+ * and the candle now forming is not listed.
  */
 class CandlesListingCheck(private val market: VenueMarket, private val kind: PriceKind) :
     VenueCheck(
@@ -210,8 +212,8 @@ class CandlesListingCheck(private val market: VenueMarket, private val kind: Pri
 }
 
 /**
- * A market's candles before a time are those that had ended by it: before now, before the oldest of
- * those, and none before any market traded.
+ * A market's candles before a time are those that had ended by that time. This is tried before now,
+ * before the oldest of those candles, and before any market traded, which gives none.
  */
 class CandlesBeforeListingCheck(private val market: VenueMarket, private val kind: PriceKind) :
     VenueCheck(
@@ -260,7 +262,7 @@ class CandlesBeforeListingCheck(private val market: VenueMarket, private val kin
 
 /**
  * A perpetual's finalized funding rates list in the order the market declares, each at a time that
- * has passed and no time twice, the next page carrying on from the first.
+ * has passed, with no time twice, and the next page carries on from the first.
  */
 class FundingPeriodsListingCheck(private val market: VenueMarket) :
     VenueCheck(
@@ -305,10 +307,10 @@ class FundingPeriodsListingCheck(private val market: VenueMarket) :
 }
 
 /**
- * A read the venue or a market does not support is refused with NOT_SUPPORTED: for each read, a
- * market that lacks it, one of those checked in where there is one and any the venue lists where
- * there is not; each kind of price a market has not; and candles of a kind, of an interval and
- * before a time where a market does not list them so.
+ * A read the venue or a market does not support is refused with NOT_SUPPORTED: each read, on a
+ * market that lacks it (one of the markets checked in if there is one, otherwise any the venue
+ * lists); each kind of price a market does not have; and candles of a kind, of an interval or
+ * before a time, where a market does not list candles so.
  */
 class UnsupportedVenueReadsCheck :
     VenueCheck("A read that is not supported is refused as such", VenueCheckScope.DESCRIPTION) {

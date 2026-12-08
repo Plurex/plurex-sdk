@@ -16,8 +16,9 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 
 /**
- * What a [FakeExecutionHost] can be told to get wrong, to show that a check catches it. Where a
- * fault is of one market, the fake gets it wrong in one market only, so that one check fails.
+ * Something a [FakeExecutionHost] can be told to get wrong, to show that a check catches it. Where
+ * a fault concerns one market, the fake gets it wrong in that market only, so that only one check
+ * fails.
  */
 enum class Fault {
   // The description.
@@ -92,20 +93,21 @@ enum class Fault {
 }
 
 /**
- * A small exchange in memory, with one account: a spot market, a linear perpetual with every
- * setting, and an inverse perpetual. A limit order rests unless it crosses the top of book the fake
- * is made with, and then fills there, as a market order does; a trigger order waits. Fills move
- * balances and positions and post transactions, and both streams report what happens. It does what
- * it declares, bar the [faults] it is given.
+ * A small in-memory exchange with one account: a spot market, a linear perpetual with every
+ * setting, and an inverse perpetual. A limit order rests unless it crosses the top of the order
+ * book the fake is made with; then it fills there, as a market order does. A trigger order waits.
+ * Fills move balances and positions and post transactions, and both streams report what happens. It
+ * behaves as it declares, except for the [faults] it is given.
  *
- * [slow] makes it an exchange that accepts before its reads show it: an order is first not found,
- * then pending, then as it is, and a cancelled order reads working once more.
+ * [slow] makes it an exchange whose reads lag behind what it accepts: an order is first not found,
+ * then pending, then as it really is, and a cancelled order reads as working once more.
  *
- * Without [reportsTriggerCondition] it is an exchange that does not say which way a trigger fires:
- * a trigger order reads back with no condition, which is no fault.
+ * Without [reportsTriggerCondition] it is an exchange that does not report which way a trigger
+ * fires: a trigger order reads back with no condition, and that is not a fault.
  *
- * With [leverageOff] it is an account whose leverage is off at the exchange: every market that has
- * the setting reads it disabled, and a set is rejected, since no set turns it on.
+ * With [leverageOff] it is an account whose leverage is turned off at the exchange: every market
+ * that has the setting reads it as disabled, and any attempt to set it is rejected, since setting
+ * it cannot turn it on.
  */
 class FakeExecutionHost(
     private val faults: Set<Fault> = emptySet(),
@@ -119,8 +121,8 @@ class FakeExecutionHost(
     private val reportsTriggerCondition: Boolean = true,
     private val leverageOff: Boolean = false,
     /**
-     * The key of its one account. The host takes the credentials of the provider the key names, and
-     * that kind of key: a paper account's key makes it a paper host, a simulation of [ID].
+     * The key of its one account. The host accepts the credentials of the provider the key names,
+     * and of that kind of key: a paper account's key makes it a paper host, simulating [ID].
      */
     val account: Credential = Credential.ApiKey(ID, "key", "secret"),
     /** The host's ID, which is its provider's unless another is given. */
@@ -241,8 +243,8 @@ class FakeExecutionHost(
   private fun balance(asset: String) = balances[asset] ?: BigDecimal.ZERO
 
   /**
-   * Puts [amount] on the account, or takes it off when it is below zero, as a paper host's funding
-   * does, and answers with the wallet as that left it. More than there is to take is refused.
+   * Adds [amount] to the account, or takes it off when it is negative, as a paper host's funding
+   * does, and returns the wallet as it then stands. Taking more than the account holds is refused.
    */
   fun fund(credential: Credential, amount: AssetValue): Wallet {
     known(credential)
@@ -253,7 +255,7 @@ class FakeExecutionHost(
     return Wallet(asset = amount.asset, total = held, available = held)
   }
 
-  /** Refuses [credential] as any call on the account would. */
+  /** Refuses [credential] when it is not known, as any call on the account would. */
   fun requireKnown(credential: Credential) = known(credential)
 
   private fun <T> page(items: List<T>, cursor: String?, size: Int = 1): Page<T> {
@@ -1090,7 +1092,7 @@ class FakeExecutionHost(
                 listOf(TransactionType.TRADE, TransactionType.TRADING_FEE, TransactionType.DEPOSIT),
         )
 
-    /** Nothing a host need not have: orders are submitted, and read and cancelled by ID. */
+    /** Only what every host must have: submitting orders, and reading and cancelling them by ID. */
     val MINIMAL =
         HostCapabilities(
             getOrder = GetOrderCapabilities(false, false),
@@ -1126,7 +1128,7 @@ class FakeExecutionHost(
             supportsPositionEffect = true)
     private val bothWays = listOf(TriggerCondition.REF_PRICE_GTE, TriggerCondition.REF_PRICE_LTE)
 
-    /** A spot market: market orders are bought by notional and sold by size; no settings. */
+    /** A spot market: a market buy is given by notional and a market sell by size; no settings. */
     val SPOT_MARKET =
         Market(
             instrument = SPOT,
@@ -1156,7 +1158,10 @@ class FakeExecutionHost(
             status = MarketStatus.Open,
         )
 
-    /** A linear perpetual of a thousandth of a coin, with every type of order and every setting. */
+    /**
+     * A linear perpetual whose contract is a thousandth of a coin, with every order type and every
+     * setting.
+     */
     val PERP_MARKET =
         Market(
             instrument = PERP,
@@ -1216,8 +1221,9 @@ class FakeExecutionHost(
         )
 
     /**
-     * An inverse perpetual of one dollar, whose value is its size whatever its price: limit orders
-     * only, leverage in halves, and netting the one position mode.
+     * An inverse perpetual whose contract is one dollar, so a position's value is its size whatever
+     * the price: limit orders only, leverage in steps of a half, and netting as the only position
+     * mode.
      */
     val INVERSE_MARKET =
         Market(
@@ -1252,7 +1258,7 @@ class FakeExecutionHost(
 
     val MARKETS = listOf(SPOT_MARKET, PERP_MARKET, INVERSE_MARKET)
 
-    /** The spot market with limit orders alone, for a host that has nothing it need not have. */
+    /** The spot market with limit orders only, for a host that has only what it must have. */
     val PLAIN_SPOT_MARKET =
         SPOT_MARKET.copy(orderTypes = OrderTypes(limit = SPOT_MARKET.orderTypes.limit))
   }

@@ -193,7 +193,7 @@ class BinanceClientTest {
   @Test
   fun `an environment or a component there is none of stops the provider, saying what there is`() {
     assertThat(refusal("ENV" to "testnet"))
-        .isEqualTo("PLUREX_PROVIDER_BINANCE_ENV is 'testnet': it is one of prod, test, demo")
+        .isEqualTo("PLUREX_PROVIDER_BINANCE_ENV is 'testnet': it must be one of prod, test, demo")
     assertThat(refusal("COMPONENTS" to "spot,margin"))
         .isEqualTo(
             "PLUREX_PROVIDER_BINANCE_COMPONENTS names 'margin', which is not one of " +

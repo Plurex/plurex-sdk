@@ -680,7 +680,7 @@ class ValrOrders(
           .map { clientId ->
             async {
               cancelResult(clientId) {
-                val words = "order with client ID $clientId"
+                val words = "order with client order ID $clientId"
                 val held =
                     openByClientId[clientId] ?: throw ExecutionHostException(orderNotFound(words))
                 sendCancel(
@@ -722,7 +722,7 @@ class ValrOrders(
               cancelResult(clientId) {
                 val order =
                     Named(
-                        "order with client ID $clientId in $instrument",
+                        "order with client order ID $clientId in $instrument",
                         instrument,
                         clientOrderId = clientId)
                 if (clientId in open) sendCancel(credential, order)

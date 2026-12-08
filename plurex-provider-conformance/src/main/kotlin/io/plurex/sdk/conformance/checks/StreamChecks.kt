@@ -69,9 +69,9 @@ private suspend fun CheckContext.streamedFault(streamed: Order): String? {
 }
 
 /**
- * The order stream opens with a reset that holds the open orders, as the listing of them does. An
- * order placed while the stream is followed is sent as opened, and its cancel as cancelled, each
- * with the whole order; an order that was in the reset is not opened again.
+ * The order stream opens with a reset that holds the same open orders as the listing of open
+ * orders. An order placed while the stream is followed is sent as opened, and its cancel is sent as
+ * cancelled, each with the whole order; an order that was in the reset is not sent as opened again.
  */
 class OrderStreamCheck(private val market: Market) :
     OrderPlacingCheck(
@@ -205,10 +205,11 @@ class TransactionStreamCheck : Check("The transaction stream opens", CheckScope.
 }
 
 /**
- * The order stream the run followed from before its first check reported every order the checks
- * created, with the changes its life implies: created, traded, cancelled. The stream opened with
- * one reset, opened each order once, never took back what an order had traded, sent nothing of an
- * order after it closed, and last sent each order as it now reads.
+ * The order stream, followed by the run from before its first check, reported every order the
+ * checks created, with the changes its life implies: created, traded, cancelled. The stream opened
+ * with one reset, sent each order as opened once, never took back what an order had traded, sent
+ * nothing about an order after it closed, and its last update of each order matches the order as
+ * read now.
  */
 class OrdersReportedByStreamCheck :
     Check("The order stream reported the orders of the run", CheckScope.STREAMS) {
@@ -310,9 +311,9 @@ class OrdersReportedByStreamCheck :
 }
 
 /**
- * Every posting sent by the transaction stream the run followed from before its first check is of a
- * type the host declares, has an ID of its own, and is in the listing of transactions as it was
- * sent. An order of the run that traded and was charged a fee has a posting.
+ * Every posting sent by the transaction stream, followed by the run from before its first check, is
+ * of a type the host declares, has an ID of its own, and appears in the listing of transactions
+ * just as it was sent. Every order of the run that traded and was charged a fee has a posting.
  */
 class TransactionsReportedByStreamCheck :
     Check("The transaction stream reported the postings of the run", CheckScope.STREAMS) {

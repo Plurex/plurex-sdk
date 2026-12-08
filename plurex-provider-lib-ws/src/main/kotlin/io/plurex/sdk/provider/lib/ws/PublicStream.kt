@@ -69,7 +69,7 @@ internal fun <T> Flow<T>.endingWhenBehind(buffer: Int): Flow<T> {
                 throw ExecutionHostException(
                     ExecutionError(
                         ErrorCodes.SLOW_CONSUMER,
-                        "The stream's reader fell more than $buffer messages behind"))
+                        "The stream was ended: its reader fell more than $buffer messages behind"))
               }
             }
           }

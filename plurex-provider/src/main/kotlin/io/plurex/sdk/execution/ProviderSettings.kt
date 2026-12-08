@@ -62,7 +62,7 @@ enum class ProviderEnvironment {
       val environment =
           entries.firstOrNull { it.setting == named }
               ?: throw IllegalArgumentException(
-                  "${settings.variable(SETTING)} is '$named': it is one of " +
+                  "${settings.variable(SETTING)} is '$named': it must be one of " +
                       entries.joinToString { it.setting })
       require(environment in has) {
         "${settings.variable(SETTING)} is '$named': $exchange has no ${environment.setting} " +

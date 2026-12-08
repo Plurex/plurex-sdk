@@ -156,7 +156,7 @@ class RemoteExecutionHostTest {
     assertThat(failure.error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     assertThat(failure.error.message)
         .isEqualTo(
-            "The host fake as it is listed cannot be used: " +
+            "The host fake, as the server lists it, cannot be used: " +
                 "The host fake names no venue its markets trade on")
   }
 
