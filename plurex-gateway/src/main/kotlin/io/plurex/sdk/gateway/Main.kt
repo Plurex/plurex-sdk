@@ -239,9 +239,9 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
  * `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, such as `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`. If you
  * set none of them, it trades on its exchange's production environment.
  * `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`, `test` or `demo`; a value the exchange does not have
- * stops the gateway from starting. The paper plugin gets its paper hosts from the Plurex cloud. So
- * a gateway with the paper plugin does not start if it cannot get them; a gateway without it never
- * calls the cloud.
+ * stops the gateway from starting. The paper plugin gets its paper hosts from Plurex Cloud. So a
+ * gateway with the paper plugin does not start if it cannot get them; a gateway without it never
+ * calls Plurex Cloud.
  *
  * **Venue streams.** A venue's stream holds up to 1024 messages for a program that is not keeping
  * up. If the program falls further behind, its stream is ended with `SLOW_CONSUMER`, and the
@@ -252,7 +252,7 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
  * `health`, this program asks a gateway with the same settings whether it is serving, and exits
  * with status 0 if it is and 1 if not. This is what a container's health check runs.
  *
- * **Output.** At start it prints to standard output each provider's environment (and its
+ * **Output.** At start it prints to standard output each provider plugin's environment (and its
  * components, where its exchange is split into them), the hosts and venues each plugin found, and
  * the address it serves on. Problems are reported on standard error. No credential is ever printed.
  * On `SIGTERM` or `SIGINT` it stops taking calls, gives calls under way ten seconds to finish,

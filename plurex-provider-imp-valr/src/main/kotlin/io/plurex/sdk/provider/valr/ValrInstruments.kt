@@ -11,6 +11,4 @@ internal val VALR_INSTRUMENT_TYPES = listOf(InstrumentType.SPOT, InstrumentType.
 /** The instrument, once it is of a kind VALR has; any other is refused before VALR is called. */
 internal fun Instrument.onValr(): Instrument =
     if (type in VALR_INSTRUMENT_TYPES) this
-    else
-        throw valrError(
-            ErrorCodes.NOT_SUPPORTED, "The execution host for VALR has no $type markets")
+    else throw valrError(ErrorCodes.NOT_SUPPORTED, "The host valr has no $type markets")

@@ -28,8 +28,8 @@ import java.math.BigDecimal
 import kotlin.time.Instant
 
 /*
- * What VALR says of a market, as the venue's values. Each takes the time the provider had it, and
- * keeps VALR's own time where VALR gives one.
+ * What VALR says of a market, as the venue's values. Each takes the time the provider plugin had
+ * it, and keeps VALR's own time where VALR gives one.
  */
 
 /** A time as VALR writes it, in ISO-8601. One that does not read is a failure of VALR's. */

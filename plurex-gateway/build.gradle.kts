@@ -75,7 +75,7 @@ tasks.test {
 val checkSharedLibraries by
     tasks.registering {
       description =
-          "Fails when a provider's plugin needs a newer shared library than the gateway has."
+          "Fails when a provider plugin needs a newer shared library than the gateway has."
       group = "verification"
       val shared =
           setOf(
@@ -104,7 +104,7 @@ val checkSharedLibraries by
       doLast {
         val older = withPlugins.get().filter { (name, version) -> gateway.get()[name] != version }
         check(older.isEmpty()) {
-          "The gateway's shared libraries are older than a provider's plugin needs: " +
+          "The gateway's shared libraries are older than a provider plugin needs: " +
               older.entries.joinToString { (name, version) ->
                 "$name is ${gateway.get()[name]}, and a plugin needs $version"
               }

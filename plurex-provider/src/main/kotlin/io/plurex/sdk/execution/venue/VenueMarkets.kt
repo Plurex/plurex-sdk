@@ -8,8 +8,8 @@ import kotlin.time.Duration
 
 /**
  * Where a market's read or stream comes from. A trading program uses both kinds the same way. An
- * emulated one is made by the venue's provider from something the venue does have, which determines
- * it exactly: the best bid and ask from a book, a candle from trades.
+ * emulated one is made by the venue's provider plugin from something the venue does have, which
+ * determines it exactly: the best bid and ask from a book, a candle from trades.
  */
 enum class DataSource {
   NATIVE,
@@ -17,8 +17,8 @@ enum class DataSource {
 }
 
 /**
- * Whether a market is trading on its venue. A state the provider does not know is [Other], and must
- * never be read as trading.
+ * Whether a market is trading on its venue. A state the provider plugin does not know is [Other],
+ * and must never be read as trading.
  */
 sealed interface VenueMarketStatus {
   /** Orders are being matched. */

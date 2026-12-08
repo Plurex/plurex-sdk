@@ -348,10 +348,10 @@ internal inline fun <T> answered(what: String, read: () -> T): T =
 
 /**
  * The hosts that a server of the contract offers, each reached over [channel], which you own and
- * close. A provider whose hosts are served somewhere else is built from this. A paper host is
- * offered as a [RemotePaperExecutionHost], with the calls that only a paper account has. If a host
- * is listed without something every host must have, such as the venues its markets trade on, that
- * is an [ErrorCodes.UPSTREAM_FAILURE] error and no host at all is offered.
+ * close. A provider plugin whose hosts are served somewhere else is built from this. A paper host
+ * is offered as a [RemotePaperExecutionHost], with the calls that only a paper account has. If a
+ * host is listed without something every host must have, such as the venues its markets trade on,
+ * that is an [ErrorCodes.UPSTREAM_FAILURE] error and no host at all is offered.
  */
 class RemoteExecutionHostSource(private val channel: Channel) : ExecutionHostSource {
   override suspend fun hosts(): List<ExecutionHost> {

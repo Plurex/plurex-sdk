@@ -159,7 +159,7 @@ class BinanceClientTest {
     // A futures API is never reached where the environment has none.
     val reached = runCatching { BinanceEndpoints.from(test).rest(BinanceProduct.coinm) }
     assertThat(reached.exceptionOrNull()?.message)
-        .isEqualTo("Binance has no coinm in the environment chosen for this provider")
+        .isEqualTo("Binance has no coinm in the environment chosen for this provider plugin")
   }
 
   @Test

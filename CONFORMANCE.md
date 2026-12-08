@@ -28,7 +28,7 @@ is one authority with an executable definition of "correct".
 |---|---|---|---|
 | Do venues take part? | No, adapters are written for them | Yes, each implements its own side | No, adapters are written for them |
 | Who maintains an adapter? | Mostly the core team, in one repository | The venue | The plugin's author, in a jar of their own |
-| What is the contract? | A base class, as it is today | A message standard, plus each venue's rules of engagement | A versioned provider interface and the conformance suite |
+| What is the contract? | A base class, as it is today | A message standard, plus each venue's rules of engagement | A versioned provider plugin interface and the conformance suite |
 | What does "conformant" mean? | Results have the unified shape | Messages are well-formed for that venue | The host behaves as the API says and as it declares |
 | How is a difference expressed? | `has` flags, `params`, `info` | Custom tags and per-venue documents | Capability descriptors, and nothing else |
 | Who checks, and against what? | The project's tests, per exchange | Each venue, checking clients against its dialect | One suite, checking every plugin against one behaviour |
@@ -78,17 +78,17 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 - **TEST:** pretend funds, on a separate exchange with its own books, and maybe its own rules.
 - What an exchange calls an environment does not decide its kind. What decides it is whether the funds are real and
   where the prices come from.
-- A provider reads its environment from `PLUREX_PROVIDER_<PROVIDER>_ENV`: `prod` (the default), `test` or `demo`.
-- An environment the exchange does not have is refused when the provider is created, and the refusal names the
+- A provider plugin reads its environment from `PLUREX_PROVIDER_<PROVIDER>_ENV`: `prod` (the default), `test` or `demo`.
+- An environment the exchange does not have is refused when the plugin is created, and the refusal names the
   environments it has.
-- When a gateway starts, it prints where each provider is pointed.
+- When a gateway starts, it prints where each plugin is pointed.
 
 ### Components
 
 - A **component** is a separate part of an exchange, with its own API surface, key or account.
 - An exchange with no components is **UNIFORM**: one API, one key and one account. Bybit and VALR are uniform.
 - Binance is split into components: `spot`, `usdm`, `coinm`, and `algo`, which is not built.
-- The provider for a split exchange reads its components from `PLUREX_PROVIDER_<PROVIDER>_COMPONENTS`.
+- The plugin for a split exchange reads its components from `PLUREX_PROVIDER_<PROVIDER>_COMPONENTS`.
 
 ### Slices
 
@@ -102,12 +102,12 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
   `CIRCUMSTANCE`.
 - A slice passes when no check failed and every skip is one the slice accepts.
 - A skip the slice does not accept is reported as `UNEXPECTED SKIP`, separately from failures, and it fails the slice.
-- Every check has a stable ID, such as `resting-limit-order`. What a report says of a check is as it was.
+- Every check has a stable ID, such as `resting-limit-order`.
 
-### A provider's plan
+### A provider plugin's plan
 
-- A **plan** is a provider's list of slices, in the order to run them, together with the parts it names as not built.
-- It is declared in the provider's test code, in one file: `<Provider>Conformance.kt`.
+- A **plan** is a plugin's list of slices, in the order to run them, together with the parts it names as not built.
+- It is declared in the plugin's test code, in one file: `<Provider>Conformance.kt`.
 - Coverage is the union of the slices: a check is covered when a slice that expects it has passed it, in any
   environment.
 - Coverage is counted for each check, for the host and the venue, and for each component or kind of instrument.
@@ -121,7 +121,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
   - a slice whose last run failed, or skipped a check unexpectedly;
   - the slices with no recorded run, grouped where they need the same thing to run, such as a key;
   - the checks that no slice covers.
-- A check that the provider's declarations rule out does not apply, and is not a gap.
+- A check that the plugin's declarations rule out does not apply, and is not a gap.
 - A check that was merely not run is a gap.
 
 ### Non-production first
@@ -135,7 +135,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 - A venue's market data is public and needs no key, so a venue's slice on PROD costs nothing.
 - A host's slice on PROD that repeats what DEMO or TEST covers is a **confirmation**. It is optional, counts toward no
   coverage, and is not a gap when it is not run.
-- To be fully covered, a provider needs nothing on PROD that another environment can cover.
+- To be fully covered, a plugin needs nothing on PROD that another environment can cover.
 
 ### Keys
 
@@ -147,15 +147,15 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 - A key for one component is `PLUREX_CONFORMANCE_<PROVIDER>_<COMPONENT>_KEY` and `_SECRET`. It is used in preference to
   the provider's plain key.
 - `./gradlew :plurex-provider-imp-<provider>:bootstrapConformance` creates the files, or adds to them:
-  - only that provider's variables, for each environment it has, each set to `changeme`;
+  - only that plugin's variables, for each environment it has, each set to `changeme`;
   - above them, as a comment, the list of how to get the key;
   - it never changes a value that is already there, and never prints a value.
-- `./gradlew bootstrapConformance` does it for every provider. The order makes no difference to the result.
+- `./gradlew bootstrapConformance` does it for every plugin. The order makes no difference to the result.
 - A variable that is absent, empty or `changeme` counts as not set.
 - A variable set in the process's environment is used in place of the file's. This is how a build server supplies one.
 - A file may also hold the run settings below.
-- Each provider's key names and "Get the key" list come from one place: its `ProviderKeys` in
-  `<Provider>Conformance.kt`. The run, the comments in the files and the provider's `CONFORMANCE.md` are all made from
+- Each plugin's key names and "Get the key" list come from one place: its `ProviderKeys` in
+  `<Provider>Conformance.kt`. The run, the comments in the files and the plugin's `CONFORMANCE.md` are all made from
   it.
 
 ### Running
@@ -165,9 +165,9 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 | `./gradlew :plurex-provider-imp-<provider>:conformance` | prints the plan: the status, the gaps, the coverage, each slice's last result and how to get each key. Runs nothing |
 | `... :conformance -Pslice=<name>` | runs one slice. If its key is not set, fails before making any call, and names the file and the variables |
 | `... :conformance -Penv=<prod\|test\|demo>` | runs every slice of that environment whose key is set, and says which it left out and why |
-| `./gradlew conformanceStatus` | prints the table of [the providers' status](#the-providers-status) |
+| `./gradlew conformanceStatus` | prints the table of [the provider plugins' status](#the-provider-plugins-status) |
 
-- A slice sets the provider's environment and components, and whether orders may trade. Nothing defaults to production,
+- A slice sets the plugin's environment and components, and whether orders may trade. Nothing defaults to production,
   and nothing trades unless the slice says so.
 - `./gradlew check` and CI do not run any slice.
 
@@ -194,7 +194,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 - The full list:
   [`SliceRuns`](plurex-provider-conformance/src/testFixtures/kotlin/io/plurex/sdk/conformance/live/SliceRun.kt).
 
-## The providers' status
+## The provider plugins' status
 
 | Provider | Conformance status | Its plan, runs and gaps |
 |---|---|---|
@@ -202,7 +202,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 | `bybit` | **Gaps** | [plurex-provider-imp-bybit/CONFORMANCE.md](plurex-provider-imp-bybit/CONFORMANCE.md) |
 | `valr` | **Gaps** | [plurex-provider-imp-valr/CONFORMANCE.md](plurex-provider-imp-valr/CONFORMANCE.md) |
 
-- The table is the output of `./gradlew conformanceStatus`, which prints each provider's plan and takes each provider's
+- The table is the output of `./gradlew conformanceStatus`, which prints each plugin's plan and takes each plugin's
   status from it. It runs nothing against an exchange. Paste the output here when a slice's result changes.
 - As of 2026-12-03.
 
@@ -230,13 +230,13 @@ of mind.
 - **There is a small escape hatch outward.** Errors, rejections and the `Other` cases carry the host's own error code
   and text. They are meant for a person, but nothing stops a program from basing decisions on them.
 - **The suite is not versioned as a contract.** Each pull request is checked for breaking the gRPC API, but nothing
-  checks it for breaking the provider interface. A tightened check is released like any other change.
+  checks it for breaking the provider plugin interface. A tightened check is released like any other change.
 
-## Adding a provider
+## Adding a provider plugin
 
-1. Copy [`CONFORMANCE_TEMPLATE.md`](plurex-provider-conformance/CONFORMANCE_TEMPLATE.md) to the provider's module
+1. Copy [`CONFORMANCE_TEMPLATE.md`](plurex-provider-conformance/CONFORMANCE_TEMPLATE.md) to the plugin's module
    as `CONFORMANCE.md`.
-2. Have the provider read `ProviderSettings`, take its environment from `ProviderEnvironment.from`, and implement
+2. Have the plugin read `ProviderSettings`, take its environment from `ProviderEnvironment.from`, and implement
    `ProviderTargeted` to say where it is pointed.
 3. Declare the plan in the module's test code, in `<Provider>Conformance.kt`:
    - its slices, in run order, non-production first;
@@ -245,5 +245,5 @@ of mind.
 4. Add a short `<Provider>LiveConformanceTest` that only calls `SliceRuns.run` with the plan.
 5. Add the module's name to `liveProviders` in the root `build.gradle.kts`. That gives it the two Gradle tasks,
    `conformance` and `bootstrapConformance`.
-6. Print the plan, and paste its status, gaps, tables and key lists into the provider's `CONFORMANCE.md`.
-7. Add the provider's row to [the providers' status](#the-providers-status).
+6. Print the plan, and paste its status, gaps, tables and key lists into the plugin's `CONFORMANCE.md`.
+7. Add the plugin's row to [the provider plugins' status](#the-provider-plugins-status).

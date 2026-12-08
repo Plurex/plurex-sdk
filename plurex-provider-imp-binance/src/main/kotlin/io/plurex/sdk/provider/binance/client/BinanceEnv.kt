@@ -4,10 +4,10 @@ import io.plurex.sdk.execution.ProviderEnvironment
 import io.plurex.sdk.execution.ProviderSettings
 
 /**
- * The three APIs of Binance the provider speaks, each with hosts and limits of its own: spot, the
- * USDⓈ-M futures, whose contracts are linear, and the COIN-M futures, whose contracts are inverse.
- * Each is a component of Binance: a surface, an account and, in some environments, a key of its
- * own. [api] and [version] are the start of every REST path of the product.
+ * The three APIs of Binance the provider plugin speaks, each with hosts and limits of its own:
+ * spot, the USDⓈ-M futures, whose contracts are linear, and the COIN-M futures, whose contracts are
+ * inverse. Each is a component of Binance: a surface, an account and, in some environments, a key
+ * of its own. [api] and [version] are the start of every REST path of the product.
  */
 enum class BinanceProduct(internal val api: String, internal val version: String) {
   spot("api", "v3"),
@@ -32,9 +32,9 @@ enum class BinanceProduct(internal val api: String, internal val version: String
 
     /**
      * The components the setting `components` names, as `spot,usdm`: every one the environment has
-     * where it is absent. The provider's host and venue are of them alone, for a key that is not
-     * good on every one. Throws on a name that is no component's and on one the environment does
-     * not have, so that a gateway does not start on other components than it was told to.
+     * where it is absent. The plugin's host and venue are of them alone, for a key that is not good
+     * on every one. Throws on a name that is no component's and on one the environment does not
+     * have, so that a gateway does not start on other components than it was told to.
      */
     fun from(settings: ProviderSettings): Set<BinanceProduct> {
       val environment = environment(settings)
@@ -94,7 +94,9 @@ data class BinanceEndpoints(
     val coinmStream: String? = "wss://dstream.binance.com",
 ) {
   private fun had(url: String?, product: BinanceProduct): String =
-      checkNotNull(url) { "Binance has no $product in the environment chosen for this provider" }
+      checkNotNull(url) {
+        "Binance has no $product in the environment chosen for this provider plugin"
+      }
 
   internal fun rest(product: BinanceProduct): String =
       when (product) {

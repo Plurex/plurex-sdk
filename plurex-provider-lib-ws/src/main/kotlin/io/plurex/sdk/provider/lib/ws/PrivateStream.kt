@@ -6,7 +6,7 @@ import io.plurex.sdk.execution.ErrorCodes
 import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 
-/** How a provider talks to an exchange's private stream. It is a [StreamProtocol]. */
+/** How a provider plugin talks to an exchange's private stream. It is a [StreamProtocol]. */
 typealias PrivateStreamProtocol<T> = StreamProtocol<T>
 
 /**

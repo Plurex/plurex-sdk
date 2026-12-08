@@ -55,9 +55,7 @@ data class VenueConformanceConfig(
      * price read.
      */
     val tolerance: BigDecimal = BigDecimal("0.005"),
-    /**
-     * How far the venue's clock and the provider's clock may differ from the clock the run reads.
-     */
+    /** How far the venue's clock and the plugin's clock may differ from the clock the run reads. */
     val clockSkew: Duration = 1.minutes,
     /** How long the run waits between one check and the next, for a venue with a rate limit. */
     val pause: Duration = Duration.ZERO,

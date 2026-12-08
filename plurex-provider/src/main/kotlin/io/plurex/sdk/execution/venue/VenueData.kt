@@ -11,7 +11,7 @@ import kotlin.time.Instant
  * What a venue reports of its markets, read and streamed in the same shape.
  *
  * Each value has two times. observedAt is the venue's own time for it, null where the venue gives
- * none. receivedAt is when the provider had it.
+ * none. receivedAt is when the provider plugin had it.
  *
  * A value the venue does not report is null. Null never means zero, and nothing is made up for it.
  */

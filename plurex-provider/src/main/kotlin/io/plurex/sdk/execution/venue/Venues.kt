@@ -15,7 +15,7 @@ data class VenueCredential(
 
 /**
  * Markets of a venue that can share one stream. [maxMarketsPerStream] is null when the provider
- * knows of no limit; the venue's own refusal is then the only limit.
+ * plugin knows of no limit; the venue's own refusal is then the only limit.
  */
 data class StreamGroup(val id: String, val maxMarketsPerStream: Int? = null)
 

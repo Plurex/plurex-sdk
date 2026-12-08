@@ -259,7 +259,7 @@ internal fun topFault(market: VenueMarket, book: OrderBookL1): String? {
 
 /**
  * What is wrong with the times of a value, or null: the venue's own is not after now, and the
- * provider's is not after now nor before [since], when what gave the value was asked for.
+ * plugin's is not after now nor before [since], when what gave the value was asked for.
  */
 internal fun timeFault(
     observedAt: Instant?,

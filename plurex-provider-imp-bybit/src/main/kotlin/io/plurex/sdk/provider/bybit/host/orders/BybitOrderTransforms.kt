@@ -61,8 +61,7 @@ internal fun Instrument.categoryOrNull(): BybitProductType? =
 /** Bybit's category for the instrument; a kind of instrument this host has none of is refused. */
 internal fun Instrument.category(): BybitProductType =
     categoryOrNull()
-        ?: throw bybitError(
-            ErrorCodes.NOT_SUPPORTED, "The execution host for Bybit has no $type markets")
+        ?: throw bybitError(ErrorCodes.NOT_SUPPORTED, "The host bybit has no $type markets")
 
 internal fun OrderSide.toBybitSide(): BybitSideV5 =
     when (this) {

@@ -19,9 +19,9 @@ import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 
 /**
- * One slice, set up to be run: the environment variables the provider reads its settings from,
- * which name the slice's exchange environment and components as a gateway's would, and the key for
- * that environment.
+ * One slice, set up to be run: the environment variables the provider plugin reads its settings
+ * from, which name the slice's exchange environment and components as a gateway's would, and the
+ * key for that environment.
  */
 class SliceSetUp(
     val slice: Slice,
@@ -36,8 +36,8 @@ class SliceSetUp(
 )
 
 /**
- * How a provider is checked against its real exchange: its plan of slices, and the code that turns
- * a set-up slice into a run of the suite on the provider's own host and venue.
+ * How a provider plugin is checked against its real exchange: its plan of slices, and the code that
+ * turns a set-up slice into a run of the suite on the plugin's own host and venue.
  */
 class ProviderConformance(
     val plan: ConformancePlan,
@@ -66,8 +66,8 @@ class ProviderConformance(
 }
 
 /**
- * Runs a provider's slices, its planned runs of the suite, against its real exchange, as the Gradle
- * entry `conformance` asks:
+ * Runs a provider plugin's slices, its planned runs of the suite, against its real exchange, as the
+ * Gradle entry `conformance` asks:
  * - `-Pslice=<name>` runs one slice, and fails when its key is missing;
  * - `-Penv=<prod|test|demo>` runs every slice of that environment whose key is set, and says which
  *   slices it left out and why;
@@ -194,7 +194,9 @@ object SliceRuns {
     }
   }
 
-  /** The slice with its environment's keys and the settings that point the provider at it. */
+  /**
+   * The slice with its environment's keys and the settings that point the provider plugin at it.
+   */
   internal fun setUp(
       providerId: String,
       slice: Slice,

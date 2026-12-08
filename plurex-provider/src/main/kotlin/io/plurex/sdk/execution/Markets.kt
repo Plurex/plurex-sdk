@@ -171,9 +171,9 @@ sealed interface MarketLeverageSetting {
 }
 
 /**
- * Whether a host takes orders on a market. A state the provider does not know is [Other], and must
- * never be treated as open. Whether the market is trading on its venue is reported by the venue, in
- * a [io.plurex.sdk.execution.venue.VenueMarketStatus].
+ * Whether a host takes orders on a market. A state the provider plugin does not know is [Other],
+ * and must never be treated as open. Whether the market is trading on its venue is reported by the
+ * venue, in a [io.plurex.sdk.execution.venue.VenueMarketStatus].
  */
 sealed interface MarketStatus {
   /** The host takes orders. */

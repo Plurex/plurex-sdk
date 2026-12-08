@@ -12,7 +12,8 @@ The provider plugin for Bybit. Its provider, host and venue all have the ID `byb
   - host: DESCRIPTION 3, PORTFOLIO 9, SETTINGS 12, ORDERS 60, STREAMS 4, TRANSACTIONS 2, CREDENTIALS 4
 
 - The list above is the plan's own output. Every gap is in the host, and either a demo trading key or a testnet key
-  would close them all. Neither key is held. No production key is needed.
+  would close them all. No production key is needed. No key is kept in this repository: to run these slices, use a
+  key of your own.
 - The plugin was built and verified against production, with a production key. No report of the host's run was kept, so
   the host has no recorded run.
 - The host on PROD is not a gap. It is an optional confirmation of what DEMO or TEST covers.
@@ -20,7 +21,7 @@ The provider plugin for Bybit. Its provider, host and venue all have the ID `byb
 
 ## Environments
 
-| ENV | Bybit's name for it | CONFORMANCE_STATUS |
+| ENV | Bybit's name for it | Conformance status |
 |---|---|---|
 | DEMO | Demo Trading | **Not run**: no key |
 | TEST | Testnet | **Not run**: no key |
@@ -43,7 +44,7 @@ Components: **UNIFORM**. Spot and the perpetuals share one API (V5), one key and
 - **What it is:** pretend funds beside a real account, with production's rules and prices.
 - **REST:** `api-demo.bybit.com`
 - **Streams:** private ones alone, on `stream-demo.bybit.com`. Public data is production's, on `stream.bybit.com`.
-- **The venue cannot be run here.** Demo has no public streams, and when the provider is pointed at demo, it does not
+- **The venue cannot be run here.** Demo has no public streams, and when the plugin is pointed at demo, it does not
   use production's either.
 - **What the host calls that demo supports, according to
   [Bybit's list](https://bybit-exchange.github.io/docs/v5/demo):**
@@ -113,7 +114,7 @@ Components: **UNIFORM**. Spot and the perpetuals share one API (V5), one key and
 Run conformance off production wherever you can: DEMO before TEST, either of them before PROD, and PROD only as the last
 resort or as an optional confirmation.
 
-- This section is the provider's plan. With no slice named, `./gradlew :plurex-provider-imp-bybit:conformance` prints
+- This section is the plugin's plan. With no slice named, `./gradlew :plurex-provider-imp-bybit:conformance` prints
   the status above, the two tables below and the lists of how to get each key, and runs nothing.
 - A slice passes when no check failed and every skipped check is one the slice accepts, with its reason.
 - The plan is declared in
@@ -251,7 +252,7 @@ Each is optional. Set it in the shell, or in the environment's `conformance.<env
 1. Run `./gradlew :plurex-provider-imp-bybit:bootstrapConformance`.
    - It creates `conformance.demo.env`, `conformance.test.env` and `conformance.prod.env` at the root of the repository,
      or adds to the ones already there.
-   - It writes only this provider's variables, each set to `changeme`, under the list that says how to get its key.
+   - It writes only this plugin's variables, each set to `changeme`, under the list that says how to get its key.
    - It never changes a value that is already there.
 2. For each slice you will run, replace `changeme` with the key and the secret.
 

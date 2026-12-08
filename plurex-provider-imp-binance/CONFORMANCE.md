@@ -15,8 +15,8 @@ The provider plugin for Binance. Its provider, host and venue all have the ID `b
   - host, coinm: PORTFOLIO 1, SETTINGS 4, ORDERS 18
   - host: PORTFOLIO 1, ORDERS 1, STREAMS 2, TRANSACTIONS 2
 
-- The list above is printed by the plan. Every gap except the first would be closed by a Demo Trading key, and none is
-  held.
+- The list above is printed by the plan. Every gap except the first would be closed by a Demo Trading key. No key is
+  kept in this repository: to run these slices, use a key of your own.
 - The host on PROD is not a gap. It is an optional confirmation: the host on spot is covered on TEST, and the host on
   the futures is to be covered on DEMO, so nothing has to run on real funds.
 - The venue has no gap. Every check that applies has passed: on DEMO for the futures, and on PROD for all three
@@ -24,7 +24,7 @@ The provider plugin for Binance. Its provider, host and venue all have the ID `b
 
 ## Environments
 
-| ENV | Binance's name for it | CONFORMANCE_STATUS |
+| ENV | Binance's name for it | Conformance status |
 |---|---|---|
 | TEST | Spot Test Network | **Verified** for the host on spot, the only component the test network has: both slices passed, 2026-12-03 |
 | DEMO | Demo Trading | **Partly verified**: the venue on usdm and coinm passed, 2026-12-03. No host slice has run, for lack of a key |
@@ -48,7 +48,7 @@ Components: **split**. Each has its own API surface, and a key may work on one c
 - `PLUREX_PROVIDER_BINANCE_ENV` picks the environment: `prod` (the default), `test` or `demo`.
 - `PLUREX_PROVIDER_BINANCE_COMPONENTS` names the components, separated by commas. If it is not set, every component the
   environment has is used.
-- A component the environment does not have is refused when the provider is created, and the refusal names the
+- A component the environment does not have is refused when the plugin is created, and the refusal names the
   components the environment has.
 - A slice sets both, so you do not set either when you run a slice.
 - Each endpoint below can be set separately, for when Binance moves an environment: `PLUREX_PROVIDER_BINANCE_` followed
@@ -139,7 +139,7 @@ Components: **split**. Each has its own API surface, and a key may work on one c
 Run conformance off production wherever you can: DEMO before TEST, either of them before PROD, and PROD only as the last
 resort or as an optional confirmation.
 
-- This section is the provider's plan. With no slice named, `./gradlew :plurex-provider-imp-binance:conformance` prints
+- This section is the plugin's plan. With no slice named, `./gradlew :plurex-provider-imp-binance:conformance` prints
   the status above, the two tables below and the lists of how to get each key, and runs nothing.
 - A slice passes when no check failed and every skipped check is one the slice accepts, with its reason.
 - The plan is declared in
@@ -299,7 +299,7 @@ Each is optional. Set it in the shell, or in the environment's `conformance.<env
 1. Run `./gradlew :plurex-provider-imp-binance:bootstrapConformance`.
    - It creates `conformance.test.env`, `conformance.demo.env` and `conformance.prod.env` at the root of the repository,
      or adds to the ones already there.
-   - It writes only this provider's variables, each set to `changeme`, under the list that says how to get its key.
+   - It writes only this plugin's variables, each set to `changeme`, under the list that says how to get its key.
    - It never changes a value that is already there.
 2. For each slice you will run, replace `changeme` with the key and the secret.
 

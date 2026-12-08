@@ -31,6 +31,21 @@ nothing about how Plurex is built, and do not need to.
 - No contractions: "do not", never "don't".
 - No selling. Say what the software does, not why it is good.
 
+**The names:**
+
+- "Plurex Cloud" is the service we run at `app.plurex.io`. It is a name: capitalised, with no article. Never "the
+  cloud", "the Plurex cloud" or "hosted".
+- "The gateway" is what the reader runs.
+- "Plurex", or "the Plurex platform", is the whole: the API, Plurex Cloud, the gateway and the SDK.
+- A "provider" is the company or service a key is held with, such as Binance, and the ID that names it. It is never
+  the code.
+- A "provider plugin" is the code that adds a provider to a gateway. Write it in full where a page introduces it, in
+  headings and in messages, and "the plugin" afterwards on the same page. Kotlin names such as `ProviderSettings` stay.
+- A "host" is the exchange or broker that holds the account.
+- A "venue" is where a market trades.
+- "The contract" is the `.proto` API in a README. In a proto comment, and wherever a futures contract is near, it is
+  "this API".
+
 **Examples**, before and after:
 
 - "In use, of what you have." becomes "How many you are using, out of how many you have."

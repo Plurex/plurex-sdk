@@ -53,8 +53,7 @@ internal fun Instrument.productOrNull(): BinanceProduct? =
 /** The API an instrument trades on; a kind of instrument this host has none of is refused. */
 internal fun Instrument.product(): BinanceProduct =
     productOrNull()
-        ?: throw binanceError(
-            ErrorCodes.NOT_SUPPORTED, "The execution host for Binance has no $type markets")
+        ?: throw binanceError(ErrorCodes.NOT_SUPPORTED, "The host binance has no $type markets")
 
 /**
  * An order's ID as the host gives it: the market's name and Binance's own number for the order,

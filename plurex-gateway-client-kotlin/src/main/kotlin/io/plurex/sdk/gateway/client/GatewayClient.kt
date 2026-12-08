@@ -10,7 +10,7 @@ import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutin
 import io.plurex.sdk.paper.v1.PaperAccountServiceGrpcKt.PaperAccountServiceCoroutineStub
 
 /**
- * A client of one gateway, or of the Plurex cloud, over a channel that you own and close. The cloud
+ * A client of one gateway, or of Plurex Cloud, over a channel that you own and close. Plurex Cloud
  * serves the same contract for its paper hosts.
  *
  * Reading the hosts and their markets needs no credential. You read a venue's market data through
