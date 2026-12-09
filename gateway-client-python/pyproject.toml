@@ -46,7 +46,8 @@ Documentation = "https://docs.plurex.io"
 Source = "https://github.com/Plurex/plurex-sdk"
 
 [dependency-groups]
-dev = ["build>=1.2", "pytest>=8", "ruff>=0.17"]
+# hatchling is here for the tests of hatch_build.py, which is written against it.
+dev = ["build>=1.2", "hatchling>=1.27", "pytest>=8", "ruff>=0.17"]
 
 # The version is the SDK's, as the Gradle build reads it: the release tag, from git.
 [tool.hatch.metadata.hooks.custom]

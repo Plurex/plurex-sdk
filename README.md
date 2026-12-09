@@ -60,7 +60,7 @@ This gateway has no host with that ID.
   Plurex Cloud for the paper hosts when it starts. Once Plurex Cloud answers, the list of hosts also has them, such as
   `bybit-paper`. Until it answers, the call that fails reports `UNAVAILABLE` in place of `NOT_FOUND`.
 
-The current version is 0.4.0. Its image and jars are in registries that are private until the SDK is made public, and
+The current version is 0.5.0. Its image and jars are in registries that are private until the SDK is made public, and
 the Python package is not on PyPI yet. Until then, set `PLUREX_GATEWAY_IMAGE` to where you pull the image from, or build
 from source as below. [Releasing](#releasing) says what a release publishes.
 
@@ -224,11 +224,11 @@ its checksum. Then run the image that holds no plugin, with the directory mounte
 
 ```
 mkdir plugins && cd plugins
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.4.0/plurex-provider-imp-bybit-0.4.0-plugin.jar
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.4.0/plurex-provider-imp-bybit-0.4.0-plugin.jar.sha256
-sha256sum -c plurex-provider-imp-bybit-0.4.0-plugin.jar.sha256
+curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.5.0/plurex-provider-imp-bybit-0.5.0-plugin.jar
+curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.5.0/plurex-provider-imp-bybit-0.5.0-plugin.jar.sha256
+sha256sum -c plurex-provider-imp-bybit-0.5.0-plugin.jar.sha256
 cd ..
-docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" gateway:0.4.0
+docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" gateway:0.5.0
 ```
 
 The gateway ignores the `.sha256` files in the directory. To add a plugin to the `-all` image, mount its jar as a
@@ -243,7 +243,7 @@ A gateway does not need every provider to be reachable, either when it starts or
   plugin and gives the reason. The gateway prints it once, and again only if the reason changes:
 
   ```
-  The provider plugin plurex-provider-imp-paper-0.4.0-plugin.jar cannot list its hosts yet and will be asked again: UNAVAILABLE: Plurex Cloud cannot be reached at app.plurex.io:443
+  The provider plugin plurex-provider-imp-paper-0.5.0-plugin.jar cannot list its hosts yet and will be asked again: UNAVAILABLE: Plurex Cloud cannot be reached at app.plurex.io:443
   ```
 
 - It asks that plugin again after one second, then after longer waits, never more than one minute apart. When the plugin
@@ -287,20 +287,40 @@ Its code is generated from the API when the package is built, and is not committ
 
 ## Releasing
 
-A release is a run of the Release workflow, started by hand on `main`, where you choose patch, minor or major. It
-publishes the following at the next version, then pushes the tag:
+To make a release, run the Release workflow by hand on `main`, and choose patch, minor or major. The workflow builds
+everything at the next version and publishes it. It then pushes the tag and creates the GitHub release.
 
-- every module except the gateway, as a jar in group `io.plurex.sdk`, with its sources, its test fixtures if it has any,
-  and, for a provider plugin, its plugin jar `-plugin.jar`;
-- the gateway, as the container image `gateway`, under two tags: `<version>`, which holds no provider plugin, and
-  `<version>-all`, which holds the plugins for Binance, Bybit, VALR and paper trading;
-- each provider plugin's jar and its SHA-256 checksum, attached to the GitHub release.
+Every release publishes these:
 
-It also builds the Python client at the same version, as the package `plurex`. The package is not published yet. Its two
-files, the sdist and the wheel, are kept with the workflow run as the artifact `python-package`.
+- Every module except the gateway, as a jar in group `io.plurex.sdk`, to a private Maven repository. Each jar comes
+  with its sources, and with its test fixtures if it has any. It also comes with a javadoc jar, which holds only a note
+  that says where the documentation is. A provider plugin also has a plugin jar, `-plugin.jar`.
+- The gateway, as the container image `gateway`, to a private registry. The image has two tags. `<version>` holds no
+  provider plugin. `<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading.
+- The plugin jar of each provider plugin and its SHA-256 checksum, attached to the GitHub release.
 
-Each version is published only once. `./gradlew publishToMavenLocal` puts the jars in your local Maven repository, at a
-version that no release can have.
+A release can also publish to three public places. Each place has a switch, which is a variable of the GitHub
+environment `release`. A release publishes to a place only when its variable is set to `true`.
+
+| Variable | What is published | Where |
+|---|---|---|
+| `PUBLISH_GHCR` | the gateway's image, under both tags | `ghcr.io/plurex/gateway` |
+| `PUBLISH_MAVEN_CENTRAL` | the same jars, signed | Maven Central, in group `io.plurex.sdk` |
+| `PUBLISH_PYPI` | the Python client, as the package `plurex` | PyPI |
+
+The summary of a run says which switches were on and lists what the run published. The two files of the Python package,
+the sdist and the wheel, are also kept with the run as the artifact `python-package`.
+
+To try a release without using up its version, tick `prerelease` when you start the workflow. The version is then the
+next version followed by `-rc.` and a number that counts up from 1, such as `0.6.0-rc.1`. The Python package writes the
+same version as `0.6.0rc1`. A pre-release is published to the same places as a release, private and public, by the same
+switches. Its GitHub release is marked as a pre-release and is not shown as the latest.
+
+A version can be published only once. Maven Central and PyPI keep a version for good, so a release publishes to them
+last. When its switch is on, Maven Central checks the jars before anything is published anywhere. If it refuses them,
+the release publishes nothing.
+
+`./gradlew publishToMavenLocal` puts the jars in your local Maven repository, at a version that no release can have.
 
 ## Licence
 
