@@ -71,9 +71,10 @@ subprojects {
     finalizedBy(tasks.named("jacocoTestReport"))
   }
 
-  // Every module is published as a jar but the gateway, which is published as an image. A module's
-  // test fixtures go with it, and a provider's plugin jar with the provider.
-  if (name != "gateway") {
+  // Every module is published as a jar but the gateway, which is published as an image, and the
+  // fake provider, which only the examples' run uses. A module's test fixtures go with it, and a
+  // provider's plugin jar with the provider.
+  if (name != "gateway" && name != "provider-fake") {
     apply(plugin = "maven-publish")
 
     extensions.configure<JavaPluginExtension> { withSourcesJar() }

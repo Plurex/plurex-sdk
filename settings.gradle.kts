@@ -48,6 +48,11 @@ include("provider-imp-valr")
 
 // The provider plugin for paper: Plurex Cloud's paper hosts, reached over the contract.
 include("provider-imp-paper")
+
+// A provider plugin of an exchange in memory, which the clients' examples are run against. It is
+// published nowhere.
+include("provider-fake")
+
 // The gateway: every host from every provider, served as the contract.
 include("gateway")
 
