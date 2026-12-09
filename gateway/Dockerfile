@@ -9,6 +9,11 @@
 # account's secret.
 FROM eclipse-temurin:17-jre-alpine
 
+# What a registry shows of the image: where its source is, and its licence. A release adds the
+# version and the commit it was built from.
+LABEL org.opencontainers.image.source="https://github.com/Plurex/plurex-sdk" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
 RUN addgroup -S -g 10001 plurex \
     && adduser -S -u 10001 -G plurex -H plurex \
     && mkdir /plugins

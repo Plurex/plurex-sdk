@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -28,9 +29,11 @@ RULES_MODULE_HERE = "from plurex._buf.validate import validate_pb2"
 class FromTheRepository(MetadataHookInterface):
     """What the package takes from the repository it is in: the SDK's version, and its licence.
 
-    The version is the one the Gradle build reads, written as Python writes a version. A release's
-    commit carries the tag `<major>.<minor>.<patch>`, and that is the version. Any other commit
-    builds a version no release can have: it has a local part, which PyPI does not accept.
+    The version is the one the Gradle build reads, written as Python writes a version. The Release
+    workflow says it, as PLUREX_SDK_VERSION, because a commit can carry more than one tag. Any
+    other build reads it from git: a release's commit carries the tag `<major>.<minor>.<patch>`, or
+    `<major>.<minor>.<patch>-rc.<n>` for a pre-release. Any other commit builds a version no
+    release can have: it has a local part, which PyPI does not accept.
 
     The licence and its notice are the repository's own files, copied in beside pyproject.toml so
     that the package carries them. The copies are not committed.
@@ -45,21 +48,31 @@ class FromTheRepository(MetadataHookInterface):
             return
         for name in LICENCE_FILES:
             shutil.copyfile(root.parent / name, root / name)
-        described = subprocess.run(
-            ["git", "describe", "--tags", "--always", "--dirty", "--match", "[0-9]*"],
-            cwd=root,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
+        described = (
+            os.environ.get("PLUREX_SDK_VERSION", "").strip()
+            or subprocess.run(
+                ["git", "describe", "--tags", "--always", "--dirty", "--match", "[0-9]*"],
+                cwd=root,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+        )
         metadata["version"] = python_version(described)
 
 
 def python_version(described: str) -> str:
-    """`git describe`'s words as a version: `0.4.0-5-g6bcf489-dirty` is `0.4.0+5.g6bcf489.dirty`."""
-    tagged = re.fullmatch(r"(\d+\.\d+\.\d+)(?:-(\d+)-(g[0-9a-f]+))?(-dirty)?", described)
+    """`git describe`'s words as a version: `0.4.0-5-g6bcf489-dirty` is `0.4.0+5.g6bcf489.dirty`.
+
+    A pre-release's tag `0.6.0-rc.1` is `0.6.0rc1`, which is how Python writes a release candidate.
+    """
+    tagged = re.fullmatch(
+        r"(\d+\.\d+\.\d+)(?:-rc\.(\d+))?(?:-(\d+)-(g[0-9a-f]+))?(-dirty)?", described
+    )
     if tagged:
-        release, commits, commit, dirty = tagged.groups()
+        release, candidate, commits, commit, dirty = tagged.groups()
+        if candidate:
+            release += "rc" + candidate
         local = [part for part in (commits, commit, "dirty" if dirty else None) if part]
     else:
         # No release tag can be seen from this commit, as in a checkout without tags.

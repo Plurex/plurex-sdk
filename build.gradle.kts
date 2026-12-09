@@ -12,17 +12,30 @@ plugins {
 
 val jvmVersion = libs.versions.jvm.get().toInt()
 
-// The version is the release tag, `<major>.<minor>.<patch>`; any other commit builds a version no
-// release can have.
-val gitVersion =
-    providers
-        .exec {
-          commandLine("git", "describe", "--tags", "--always", "--dirty", "--match", "[0-9]*")
-        }
-        .standardOutput
-        .asText
-        .get()
-        .trim()
+// The version is the release tag: `<major>.<minor>.<patch>`, or `<major>.<minor>.<patch>-rc.<n>` for a
+// pre-release. The Release workflow says it, as PLUREX_SDK_VERSION, because a commit can carry more
+// than one tag. Any other build reads it from git, and a commit that is not a release builds a
+// version no release can have.
+val sdkVersion =
+    providers.environmentVariable("PLUREX_SDK_VERSION").orNull?.takeIf { it.isNotBlank() }
+        ?: providers
+            .exec {
+              commandLine("git", "describe", "--tags", "--always", "--dirty", "--match", "[0-9]*")
+            }
+            .standardOutput
+            .asText
+            .get()
+            .trim()
+
+// Maven Central takes a release as one archive, laid out as a Maven repository. Every module is
+// published into this directory first, and `centralBundle` makes the archive from it.
+val centralStaging = layout.buildDirectory.dir("central/staging")
+
+// The key the jars for Maven Central are signed with, and its passphrase. Only the Release workflow
+// has them, and only when it publishes there: a build without the key signs nothing.
+val signingKey =
+    providers.environmentVariable("PLUREX_SDK_SIGNING_KEY").orNull?.takeIf { it.isNotBlank() }
+val signingPassword = providers.environmentVariable("PLUREX_SDK_SIGNING_PASSWORD").orNull
 
 // The providers that have an exchange their conformance is run against.
 val liveProviders =
@@ -30,7 +43,7 @@ val liveProviders =
 
 subprojects {
   group = "io.plurex.sdk"
-  version = gitVersion
+  version = sdkVersion
 
   apply(plugin = "org.jetbrains.kotlin.jvm")
   apply(plugin = "com.ncorti.ktfmt.gradle")
@@ -65,10 +78,20 @@ subprojects {
 
     extensions.configure<JavaPluginExtension> { withSourcesJar() }
 
+    // Maven Central takes no jar without a javadoc jar beside it. The API's documentation is the
+    // comments in the sources jar and the pages at docs.plurex.io, so this one holds a note that
+    // says so, which Central allows.
+    val javadocJar =
+        tasks.register<Jar>("javadocJar") {
+          archiveClassifier = "javadoc"
+          from(rootProject.file("gradle/javadoc"))
+        }
+
     extensions.configure<PublishingExtension> {
       publications {
         register<MavenPublication>("maven") {
           afterEvaluate { from(components["java"]) }
+          artifact(javadocJar)
           pom {
             name = project.name
             description = "Part of plurex-sdk: a strict, unified trading API, as a gateway you run."
@@ -83,12 +106,30 @@ subprojects {
               name = "Plurex Technologies Ltd"
               url = "https://plurex.io"
             }
-            scm { url = "https://github.com/Plurex/plurex-sdk" }
+            developers {
+              developer {
+                name = "Plurex Technologies Ltd"
+                organization = "Plurex Technologies Ltd"
+                organizationUrl = "https://plurex.io"
+              }
+            }
+            scm {
+              connection = "scm:git:https://github.com/Plurex/plurex-sdk.git"
+              developerConnection = "scm:git:ssh://git@github.com/Plurex/plurex-sdk.git"
+              url = "https://github.com/Plurex/plurex-sdk"
+            }
           }
         }
       }
+      repositories {
+        maven {
+          name = "centralStaging"
+          url = uri(centralStaging)
+        }
+      }
       // Where a release goes is the Release workflow's to say, with the token it signed in for. A
-      // build without it has nowhere to publish to but the local Maven repository.
+      // build without it has nowhere to publish to but the local Maven repository and the directory
+      // above.
       providers.environmentVariable("PLUREX_SDK_MAVEN_URL").orNull?.let { releaseUrl ->
         repositories {
           maven {
@@ -102,6 +143,20 @@ subprojects {
             }
           }
         }
+      }
+    }
+
+    // The directory holds one release and nothing from a build before it.
+    tasks
+        .withType<PublishToMavenRepository>()
+        .matching { it.name.endsWith("ToCentralStagingRepository") }
+        .configureEach { dependsOn(rootProject.tasks.named("cleanCentralStaging")) }
+
+    if (signingKey != null) {
+      apply(plugin = "signing")
+      extensions.configure<SigningExtension> {
+        useInMemoryPgpKeys(signingKey, signingPassword)
+        sign(the<PublishingExtension>().publications)
       }
     }
   }
@@ -157,6 +212,25 @@ subprojects {
         )
     )
   }
+}
+
+tasks.register<Delete>("cleanCentralStaging") { delete(centralStaging) }
+
+// What is uploaded to Maven Central: every published module at this version, with the signatures
+// if the build has the key. Central keeps the index of versions itself, so the ones Gradle writes
+// are left out.
+tasks.register<Zip>("centralBundle") {
+  description = "Makes the archive of every published module that Maven Central takes."
+  group = "publishing"
+  dependsOn(
+      subprojects
+          .filter { it.name != "gateway" }
+          .map { "${it.path}:publishAllPublicationsToCentralStagingRepository" }
+  )
+  from(centralStaging)
+  exclude("**/maven-metadata.xml*")
+  destinationDirectory = layout.buildDirectory.dir("central")
+  archiveFileName = "central-bundle.zip"
 }
 
 // The providers' conformance statuses as the table the root CONFORMANCE.md shows: each provider's
