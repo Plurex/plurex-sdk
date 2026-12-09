@@ -41,9 +41,10 @@ val signingPassword = providers.environmentVariable("PLUREX_SDK_SIGNING_PASSWORD
 val liveProviders =
     setOf("provider-imp-binance", "provider-imp-bybit", "provider-imp-valr")
 
-// The modules that are not published as jars: the gateway, which is published as an image, and the
-// fake provider, which only the examples' run uses.
-val unpublished = setOf("gateway", "provider-fake")
+// The modules that are not published as jars: the gateway, which is published as an image, the
+// fake provider, which only the examples' run uses, and the refresh of the asset catalogue, which
+// is run from this repository.
+val unpublished = setOf("gateway", "provider-fake", "assets-refresh")
 
 subprojects {
   group = "io.plurex.sdk"

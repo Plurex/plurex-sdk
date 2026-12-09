@@ -162,6 +162,11 @@ class FakeBybitMarketData(private val clock: Clock = Clock.System) : BybitV5Mark
     return BybitV5TickerAnswer(now(), listed(category, symbol)?.let { ticker(category, it) })
   }
 
+  override suspend fun getTickers(category: BybitProductType): List<BybitV5Ticker> {
+    calls += "getTickers $category"
+    return instruments[category].orEmpty().map { ticker(category, it) }
+  }
+
   private fun ticker(category: BybitProductType, instrument: BybitInstrument): BybitV5Ticker {
     val move = moved(category, instrument.symbol)
     val contract = category != BybitProductType.spot

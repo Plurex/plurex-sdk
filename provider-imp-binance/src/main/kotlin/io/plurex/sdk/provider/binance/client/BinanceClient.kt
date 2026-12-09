@@ -137,6 +137,9 @@ class BinanceClient(
           .oneOrListed<BinanceTicker>()
           .firstOrNull { it.symbol == symbol }
 
+  override suspend fun getPrices(product: BinanceProduct): List<BinancePrice> =
+      publicGet(product, "ticker/price").answer()
+
   override suspend fun getPremiumIndex(
       product: BinanceProduct,
       symbol: String,

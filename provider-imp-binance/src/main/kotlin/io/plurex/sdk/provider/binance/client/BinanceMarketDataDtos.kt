@@ -201,6 +201,9 @@ data class BinanceTicker(
     val closeTime: Long? = null,
 )
 
+/** The price a symbol last traded at. */
+@Serializable data class BinancePrice(val symbol: String, val price: BigDecimal)
+
 /**
  * The mark and index price of a futures symbol and the funding indicated for it. A dated contract
  * has a next funding time of zero, and a rate that is zero or blank.
