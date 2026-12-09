@@ -41,6 +41,10 @@ val signingPassword = providers.environmentVariable("PLUREX_SDK_SIGNING_PASSWORD
 val liveProviders =
     setOf("provider-imp-binance", "provider-imp-bybit", "provider-imp-valr")
 
+// The modules that are not published as jars: the gateway, which is published as an image, and the
+// fake provider, which only the examples' run uses.
+val unpublished = setOf("gateway", "provider-fake")
+
 subprojects {
   group = "io.plurex.sdk"
   version = sdkVersion
@@ -71,9 +75,10 @@ subprojects {
     finalizedBy(tasks.named("jacocoTestReport"))
   }
 
-  // Every module is published as a jar but the gateway, which is published as an image. A module's
-  // test fixtures go with it, and a provider's plugin jar with the provider.
-  if (name != "gateway") {
+  // Every module is published as a jar but the gateway, which is published as an image, and the
+  // fake provider, which only the examples' run uses. A module's test fixtures go with it, and a
+  // provider's plugin jar with the provider.
+  if (name !in unpublished) {
     apply(plugin = "maven-publish")
 
     extensions.configure<JavaPluginExtension> { withSourcesJar() }
@@ -224,7 +229,7 @@ tasks.register<Zip>("centralBundle") {
   group = "publishing"
   dependsOn(
       subprojects
-          .filter { it.name != "gateway" }
+          .filter { it.name !in unpublished }
           .map { "${it.path}:publishAllPublicationsToCentralStagingRepository" }
   )
   from(centralStaging)

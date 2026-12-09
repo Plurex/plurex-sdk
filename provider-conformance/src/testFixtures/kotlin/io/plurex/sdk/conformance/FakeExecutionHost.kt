@@ -127,6 +127,10 @@ class FakeExecutionHost(
     val account: Credential = Credential.ApiKey(ID, "key", "secret"),
     /** The host's ID, which is its provider's unless another is given. */
     private val id: String = account.providerId,
+    /** The host a paper host simulates. */
+    private val models: String = ID,
+    /** The venue the host names for its markets. Its [markets] name the same one. */
+    private val venueId: String = VENUE_ID,
 ) : ExecutionHost {
   private val providerId = account.providerId
 
@@ -172,7 +176,8 @@ class FakeExecutionHost(
       Host(
           id = id,
           providerId = providerId,
-          kind = if (account is Credential.PaperApiKey) HostKind.Paper(ID) else HostKind.Exchange,
+          kind =
+              if (account is Credential.PaperApiKey) HostKind.Paper(models) else HostKind.Exchange,
           capabilities = capabilities,
           supportedInstrumentTypes =
               markets
@@ -183,7 +188,7 @@ class FakeExecutionHost(
                         Fault.LISTS_AN_UNDECLARED_INSTRUMENT_TYPE !in faults
                   },
           supportedCredentialTypes = listOf(account.type),
-          venueIds = listOf(VENUE_ID),
+          venueIds = listOf(venueId),
       )
 
   private val capabilities

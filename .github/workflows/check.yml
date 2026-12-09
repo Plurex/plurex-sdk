@@ -105,8 +105,9 @@ jobs:
           ./gradlew centralBundle
       - name: Check the archive for what Maven Central asks
         run: python3 .github/scripts/central_bundle_check.py build/central/central-bundle.zip --signed
-  # The Python client: built as a release builds it, tested from the wheel, and its example run against a
-  # gateway built from this commit.
+  # The Python client: built as a release builds it, tested from the wheel, and its first example run against a
+  # gateway built from this commit. Then every example of both clients, run against a gateway with the fake
+  # provider.
   python-client:
     runs-on: ubuntu-latest
     steps:
@@ -169,3 +170,8 @@ jobs:
           grep -q '^  bybit (' "$RUNNER_TEMP/example.txt"
           grep -q '^  bybit$' "$RUNNER_TEMP/example.txt"
           grep -q 'failed: NOT_FOUND: ' "$RUNNER_TEMP/example.txt"
+      # Every example of the Python and the Kotlin client, run as it is written against a gateway whose one
+      # provider plugin is the fake one: an exchange, its paper host and its venue in memory. The documentation
+      # copies its examples from these programs, so what a page shows is what ran here.
+      - name: Run every example against a gateway with the fake provider
+        run: .github/scripts/run-examples.sh
