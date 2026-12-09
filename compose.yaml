@@ -11,7 +11,7 @@
 # where you pull it from, or build it as gateway/Dockerfile.all says and tag it as below.
 services:
   gateway:
-    image: ${PLUREX_GATEWAY_IMAGE:-gateway:0.5.0-all}
+    image: ${PLUREX_GATEWAY_IMAGE:-gateway:0.5.1-all}
     # Only this machine reaches the port: every call carries its account's secret, in plaintext.
     ports:
       - "127.0.0.1:7070:7070"
