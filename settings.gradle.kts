@@ -53,8 +53,12 @@ include("provider-imp-paper")
 // published nowhere.
 include("provider-fake")
 
-// The first step of a refresh of the asset catalogue: every market each exchange lists, under the
-// exchange's own names, read through the providers' clients. It is published nowhere.
+// The asset catalogue: one identifier for an asset on every exchange, and each provider's name for it.
+include("assets")
+
+// The refresh of the asset catalogue: it observes every market each exchange lists, under the
+// exchange's own names, through the providers' clients, and consolidates the names into the
+// catalogue. It is published nowhere.
 include("assets-refresh")
 
 // The gateway: every host from every provider, served as the contract.

@@ -1,0 +1,91 @@
+package io.plurex.sdk.assets
+
+// The catalogue's rules. Each function says, in words, every place its rule is broken, and nothing
+// where it holds.
+
+/** An identifier belongs to one asset. */
+fun sharedIdentifierProblems(assets: Collection<Asset>): List<String> =
+    assets
+        .groupingBy { it.id }
+        .eachCount()
+        .filterValues { it > 1 }
+        .map { (id, count) -> "$id is the identifier of $count assets" }
+        .sorted()
+
+/** A provider's name maps to at most one asset. */
+fun sharedProviderNameProblems(assets: Collection<Asset>): List<String> =
+    assets
+        .flatMap { asset -> asset.names.map { (provider, name) -> (provider to name) to asset.id } }
+        .groupBy({ it.first }, { it.second })
+        .filterValues { it.size > 1 }
+        .map { (named, owners) ->
+          "${named.second} on ${named.first} is the name of ${owners.sorted()}"
+        }
+        .sorted()
+
+/** An identifier is a ticker, or a ticker, a dot and a qualifier, of 1 to 32 characters. */
+fun identifierGrammarProblems(assets: Collection<Asset>): List<String> =
+    assets.map { it.id }.filterNot(::isIdentifier).sorted().map { "$it cannot be an identifier" }
+
+/**
+ * A fiat currency's code is taken by nothing but that currency: a fiat asset's identifier is a
+ * code, and no other identifier is one.
+ */
+fun fiatCodeProblems(assets: Collection<Asset>): List<String> =
+    assets
+        .sortedBy { it.id }
+        .mapNotNull { asset ->
+          val fiat = asset.category == AssetCategory.FIAT
+          when {
+            fiat && asset.id !in FIAT_CODES ->
+                "${asset.id} is fiat and is not a fiat currency's code"
+            !fiat && asset.id in FIAT_CODES ->
+                "${asset.id} is a fiat currency's code and is not fiat"
+            else -> null
+          }
+        }
+
+/** A stablecoin says what it is stable for, and no other asset does. */
+fun stableForProblems(assets: Collection<Asset>): List<String> =
+    assets
+        .sortedBy { it.id }
+        .mapNotNull { asset ->
+          val stablecoin = asset.category == AssetCategory.STABLECOIN
+          when {
+            stablecoin && asset.stableFor == null ->
+                "${asset.id} is a stablecoin and has no stableFor"
+            !stablecoin && asset.stableFor != null ->
+                "${asset.id} is not a stablecoin and has a stableFor"
+            else -> null
+          }
+        }
+
+/**
+ * Every identifier the ranking names and every `stableFor` is an asset, and none is ranked twice.
+ */
+fun referenceProblems(assets: Collection<Asset>, ranking: List<String>): List<String> {
+  val ids = assets.map { it.id }.toSet()
+  return ranking.filterNot { it in ids }.map { "$it is ranked and is not an asset" } +
+      ranking
+          .groupingBy { it }
+          .eachCount()
+          .filterValues { it > 1 }
+          .keys
+          .map { "$it is ranked more than once" } +
+      assets
+          .sortedBy { it.id }
+          .mapNotNull { asset ->
+            asset.stableFor
+                ?.takeIf { it !in ids }
+                ?.let { "${asset.id} is stable for $it, which is not an asset" }
+          }
+}
+
+/** Every place [assets] and [ranking] break a rule of the catalogue. */
+fun catalogueProblems(assets: Collection<Asset>, ranking: List<String>): List<String> =
+    sharedIdentifierProblems(assets) +
+        sharedProviderNameProblems(assets) +
+        identifierGrammarProblems(assets) +
+        fiatCodeProblems(assets) +
+        stableForProblems(assets) +
+        referenceProblems(assets, ranking)

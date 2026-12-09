@@ -1,0 +1,119 @@
+package io.plurex.sdk.assets
+
+import assertk.assertThat
+import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
+import org.junit.jupiter.api.Test
+
+class AssetCatalogueTest {
+  private val btc =
+      Asset(
+          id = "BTC",
+          category = AssetCategory.CRYPTO,
+          decimals = 8,
+          names = mapOf("kraken" to "XBT", "binance" to "BTC"),
+      )
+  private val abc = Asset("ABC", AssetCategory.CRYPTO, names = mapOf("binance" to "ABC"))
+  private val abcSol = Asset("ABC.SOL", AssetCategory.CRYPTO, names = mapOf("bybit" to "ABC"))
+  private val usd = Asset("USD", AssetCategory.FIAT, decimals = 2)
+  private val usdt = Asset("USDT", AssetCategory.STABLECOIN, stableFor = "USD")
+  private val catalogue =
+      AssetCatalogue(listOf(usdt, btc, usd, abcSol, abc), ranking = listOf("USDT", "BTC"))
+
+  @Test
+  fun `the assets are in order of identifier`() {
+    assertThat(catalogue.assets.map { it.id })
+        .isEqualTo(listOf("ABC", "ABC.SOL", "BTC", "USD", "USDT"))
+  }
+
+  @Test
+  fun `an asset is found by its identifier`() {
+    assertThat(catalogue.byIdentifier("BTC")).isEqualTo(btc)
+    assertThat(catalogue.byIdentifier("XBT")).isNull()
+    assertThat(catalogue.find("BTC")).isEqualTo(listOf(btc))
+    assertThat(catalogue.find("ETH")).isEmpty()
+  }
+
+  @Test
+  fun `an asset is found by a name a provider uses for it`() {
+    assertThat(catalogue.find("XBT")).isEqualTo(listOf(btc))
+  }
+
+  @Test
+  fun `a name two providers use for different assets finds both, the identifier's own first`() {
+    assertThat(catalogue.find("ABC")).isEqualTo(listOf(abc, abcSol))
+  }
+
+  @Test
+  fun `a provider's name is translated to the identifier where the catalogue records it`() {
+    assertThat(catalogue.identifierOf("kraken", "XBT")).isEqualTo("BTC")
+    assertThat(catalogue.identifierOf("binance", "BTC")).isEqualTo("BTC")
+    assertThat(catalogue.identifierOf("bybit", "ABC")).isEqualTo("ABC.SOL")
+    assertThat(catalogue.identifierOf("binance", "ABC")).isEqualTo("ABC")
+  }
+
+  @Test
+  fun `a name the catalogue does not record for the provider is returned as it is`() {
+    // XBT is kraken's name for BTC. It is not binance's name for anything.
+    assertThat(catalogue.identifierOf("binance", "XBT")).isEqualTo("XBT")
+    assertThat(catalogue.identifierOf("bybit", "BTC")).isEqualTo("BTC")
+    assertThat(catalogue.identifierOf("kraken", "DOGE")).isEqualTo("DOGE")
+  }
+
+  @Test
+  fun `an identifier is translated to the provider's name where the catalogue records one`() {
+    assertThat(catalogue.nameOn("kraken", "BTC")).isEqualTo("XBT")
+    assertThat(catalogue.nameOn("binance", "BTC")).isEqualTo("BTC")
+    assertThat(catalogue.nameOn("bybit", "ABC.SOL")).isEqualTo("ABC")
+  }
+
+  @Test
+  fun `an identifier with no name for the provider is returned as it is`() {
+    assertThat(catalogue.nameOn("bybit", "BTC")).isEqualTo("BTC")
+    assertThat(catalogue.nameOn("kraken", "USDT")).isEqualTo("USDT")
+    assertThat(catalogue.nameOn("kraken", "DOGE")).isEqualTo("DOGE")
+    // A provider's name is not an identifier.
+    assertThat(catalogue.nameOn("kraken", "XBT")).isEqualTo("XBT")
+  }
+
+  @Test
+  fun `assets that break a rule are refused`() {
+    val refused = runCatching { AssetCatalogue(listOf(usd, usd), emptyList()) }.exceptionOrNull()
+
+    assertThat(refused?.message)
+        .isEqualTo("The catalogue breaks its rules: USD is the identifier of 2 assets")
+  }
+
+  @Test
+  fun `the catalogue file is one asset a line, in order, and reads back as the same assets`() {
+    val json = assetsToJson(listOf(usdt, btc, usd))
+
+    assertThat(json)
+        .isEqualTo(
+            """
+            [
+              {"id":"BTC","category":"CRYPTO","decimals":8,"names":{"binance":"BTC","kraken":"XBT"}},
+              {"id":"USD","category":"FIAT","decimals":2,"names":{}},
+              {"id":"USDT","category":"STABLECOIN","stableFor":"USD","names":{}}
+            ]
+            """
+                .trimIndent() + "\n")
+    assertThat(assetsFromJson(json)).isEqualTo(listOf(btc, usd, usdt))
+  }
+
+  @Test
+  fun `the ranking file is one identifier a line, in the order given`() {
+    val json = rankingToJson(listOf("USDT", "BTC"))
+
+    assertThat(json).isEqualTo("[\n  \"USDT\",\n  \"BTC\"\n]\n")
+    assertThat(rankingFromJson(json)).isEqualTo(listOf("USDT", "BTC"))
+  }
+
+  @Test
+  fun `a file with nothing in it holds nothing`() {
+    assertThat(assetsFromJson("")).isEqualTo(emptyList())
+    assertThat(rankingFromJson("\n")).isEqualTo(emptyList())
+    assertThat(assetsToJson(emptyList())).isEqualTo("[]\n")
+  }
+}

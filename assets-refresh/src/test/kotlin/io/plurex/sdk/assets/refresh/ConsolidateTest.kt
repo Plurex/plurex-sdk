@@ -1,0 +1,468 @@
+package io.plurex.sdk.assets.refresh
+
+import assertk.assertThat
+import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
+import io.plurex.sdk.assets.Asset
+import io.plurex.sdk.assets.AssetCategory
+import org.junit.jupiter.api.Test
+
+class ConsolidateTest {
+  private fun crypto(id: String, vararg names: Pair<String, String>) =
+      Asset(id, AssetCategory.CRYPTO, names = mapOf(*names))
+
+  private val usd = Asset("USD", AssetCategory.FIAT, decimals = 2)
+  private val usdt = Asset("USDT", AssetCategory.STABLECOIN, stableFor = "USD")
+  private val btc = Asset("BTC", AssetCategory.CRYPTO, decimals = 8)
+
+  private fun run(
+      vararg observations: Observation,
+      assets: List<Asset> = listOf(usd, usdt, btc),
+      left: List<LeftAsIs> = emptyList(),
+      verdicts: List<Verdict> = emptyList(),
+  ) = consolidate(observations.toList(), assets, listOf("USDT"), left, verdicts)
+
+  private fun Consolidation.asset(id: String) = assets.singleOrNull { it.id == id }
+
+  private fun Consolidation.item(provider: String, name: String) =
+      review.items.single { it.provider == provider && it.name == name }
+
+  private fun Consolidation.outcomes(provider: String) = review.summary.getValue(provider).outcomes
+
+  // What is considered.
+
+  @Test
+  fun `a name only in markets that are not trading is counted and given no verdict`() {
+    val result = run(observed("bybit", market("OLD/USDT", "5", status = "Closed")))
+
+    assertThat(result.asset("OLD")).isNull()
+    assertThat(result.review.items).isEmpty()
+    assertThat(result.review.summary.getValue("bybit").considered).isEqualTo(0)
+    assertThat(result.outcomes("bybit")).isEqualTo(mapOf(Outcome.NOT_CONSIDERED.label to 2))
+  }
+
+  @Test
+  fun `a name that cannot be an identifier is left as it is`() {
+    val result = run(observed("binance", "龙虾/USDT" at "0.5"))
+
+    assertThat(result.left).isEqualTo(listOf(LeftAsIs("binance", "龙虾", "cannot be an identifier")))
+    assertThat(result.asset("龙虾")).isNull()
+  }
+
+  // The exclusion rules.
+
+  @Test
+  fun `a multiple whose price is that multiple of the plain name's is left as it is`() {
+    val result =
+        run(
+            observed(
+                "bybit",
+                "PEPE/USDT" at "0.00001",
+                market("1000PEPE/USDT", "0.0101", kind = MarketKind.PERPETUAL),
+            ))
+
+    assertThat(result.left)
+        .isEqualTo(listOf(LeftAsIs("bybit", "1000PEPE", "a multiple of an asset: 1000 PEPE")))
+    assertThat(result.asset("1000PEPE")).isNull()
+    assertThat(result.asset("PEPE")?.names).isEqualTo(mapOf("bybit" to "PEPE"))
+  }
+
+  @Test
+  fun `a multiple is confirmed by the plain name's price on another provider`() {
+    // Binance's CAT is another asset, and bybit's is the one binance's 1000CAT is a thousand of.
+    val result =
+        run(
+            observed("binance", "CAT/USDT" at "574", "1000CAT/USDT" at "0.0012"),
+            observed("bybit", "CAT/USDT" at "0.0000012"),
+        )
+
+    assertThat(result.left.map { it.name }).isEqualTo(listOf("1000CAT"))
+  }
+
+  @Test
+  fun `a multiple whose price does not confirm it goes to review, with leaving it suggested`() {
+    val result = run(observed("bybit", "PEPE/USDT" at "0.00001", "1000PEPE/USDT" at "3"))
+    val item = result.item("bybit", "1000PEPE")
+
+    assertThat(result.left).isEmpty()
+    assertThat(result.asset("1000PEPE")).isNull()
+    assertThat(item.category).isEqualTo("multiple unconfirmed")
+    assertThat(item.suggested)
+        .isEqualTo(
+            Verdict("bybit", "1000PEPE", "leave", reason = "a multiple of an asset: 1000 PEPE"))
+  }
+
+  @Test
+  fun `a multiple with no price to confirm it goes to review`() {
+    val result = run(observed("bybit", "PEPE/USDT" at "0.00001", "1000PEPE/BTC" at "0.0000001"))
+
+    assertThat(result.item("bybit", "1000PEPE").category).isEqualTo("multiple unconfirmed")
+  }
+
+  @Test
+  fun `a number before a name nobody uses goes to review and is not made an asset`() {
+    val result = run(observed("binance", "1000CHEEMS/USDT" at "0.0003"))
+
+    assertThat(result.item("binance", "1000CHEEMS").category).isEqualTo("multiple unconfirmed")
+    assertThat(result.asset("1000CHEEMS")).isNull()
+  }
+
+  @Test
+  fun `a leveraged token goes to review with leaving it suggested, and is never decided`() {
+    val result = run(observed("binance", "BTC/USDT" at "100", "BTCUP/USDT" at "7"))
+    val item = result.item("binance", "BTCUP")
+
+    assertThat(item.category).isEqualTo("leveraged token")
+    assertThat(item.suggested)
+        .isEqualTo(Verdict("binance", "BTCUP", "leave", reason = "a leveraged token"))
+    assertThat(result.left).isEmpty()
+    assertThat(result.asset("BTCUP")).isNull()
+  }
+
+  // Fiat.
+
+  @Test
+  fun `a fiat currency's code the provider quotes in is mapped to the fiat asset`() {
+    val result = run(observed("bybit", "BTC/USD" at "100"))
+
+    assertThat(result.asset("USD")).isEqualTo(usd.copy(names = mapOf("bybit" to "USD")))
+    assertThat(result.outcomes("bybit")[Outcome.MAPPED_FIAT.label]).isEqualTo(1)
+  }
+
+  @Test
+  fun `a fiat currency's code with no asset is made as fiat`() {
+    val result = run(observed("valr", "BTC/ZAR" at "1800000"))
+
+    assertThat(result.asset("ZAR"))
+        .isEqualTo(Asset("ZAR", AssetCategory.FIAT, names = mapOf("valr" to "ZAR")))
+  }
+
+  @Test
+  fun `a fiat currency's code the provider quotes nothing in is another asset, and a collision`() {
+    val result = run(observed("bybit", "MNT/USDT" at "0.25"))
+    val item = result.item("bybit", "MNT")
+
+    assertThat(item.category).isEqualTo("collision")
+    assertThat(item.suggested).isEqualTo(Verdict("bybit", "MNT", "new"))
+    assertThat(result.asset("MNT")).isNull()
+  }
+
+  @Test
+  fun `a fiat currency's code another provider uses for an asset is checked against that asset`() {
+    val mantle = crypto("MNT.MANTLE", "bybit" to "MNT")
+    val result =
+        run(
+            observed("bybit", "MNT/USDT" at "0.25"),
+            observed("valr", "MNT/USDT" at "0.251"),
+            assets = listOf(usd, usdt, mantle),
+        )
+
+    assertThat(result.asset("MNT.MANTLE")?.names)
+        .isEqualTo(mapOf("bybit" to "MNT", "valr" to "MNT"))
+  }
+
+  // A name that is an identifier, or a name some provider uses for an asset.
+
+  @Test
+  fun `a name that is an identifier is mapped where its price agrees with another provider's`() {
+    val result =
+        run(
+            observed("binance", "BTC/USDT" at "100"),
+            observed("bybit", "BTC/USDT" at "104"),
+            assets = listOf(usd, usdt, btc.copy(names = mapOf("binance" to "BTC"))),
+        )
+
+    assertThat(result.asset("BTC")?.names).isEqualTo(mapOf("binance" to "BTC", "bybit" to "BTC"))
+    assertThat(result.outcomes("bybit")[Outcome.MAPPED_PRICE.label]).isEqualTo(1)
+    assertThat(result.outcomes("binance")[Outcome.SETTLED.label]).isEqualTo(1)
+  }
+
+  @Test
+  fun `a name some provider uses for an asset is mapped to that asset where the price agrees`() {
+    val result =
+        run(
+            observed("kraken", "XBT/USD" at "100"),
+            observed("bitmex", "XBT/USD" at "101"),
+            assets = listOf(usd, usdt, btc.copy(names = mapOf("kraken" to "XBT"))),
+        )
+
+    assertThat(result.asset("BTC")?.names).isEqualTo(mapOf("bitmex" to "XBT", "kraken" to "XBT"))
+    assertThat(result.asset("XBT")).isNull()
+  }
+
+  @Test
+  fun `a name that is an identifier at another price is a collision, and nothing is mapped`() {
+    val result =
+        run(
+            observed("binance", "ABC/USDT" at "100"),
+            observed("bybit", "ABC/USDT" at "0.002"),
+            assets = listOf(usd, usdt, crypto("ABC", "binance" to "ABC")),
+        )
+    val item = result.item("bybit", "ABC")
+
+    assertThat(item.category).isEqualTo("collision")
+    assertThat(item.prices.map { it.provider to it.price })
+        .isEqualTo(listOf("binance" to "100", "bybit" to "0.002"))
+    assertThat(item.candidates)
+        .isEqualTo(
+            listOf(
+                Candidate(
+                    "ABC",
+                    "CRYPTO",
+                    listOf(ObservedPrice("binance", "ABC", "spot/ABCUSDT", "100")))))
+    assertThat(result.asset("ABC")?.names).isEqualTo(mapOf("binance" to "ABC"))
+  }
+
+  @Test
+  fun `a name that is an identifier with no price to compare is unconfirmed`() {
+    val alone = run(observed("bybit", "BTC/USDT" at "100"))
+    val unpriced =
+        run(
+            observed("binance", "BTC/USDT" at "100"),
+            observed("bybit", "BTC/EUR" at "90"),
+            assets = listOf(usd, usdt, btc.copy(names = mapOf("binance" to "BTC"))),
+        )
+
+    assertThat(alone.item("bybit", "BTC").category).isEqualTo("unconfirmed")
+    assertThat(alone.item("bybit", "BTC").suggested)
+        .isEqualTo(Verdict("bybit", "BTC", "map", asset = "BTC"))
+    assertThat(alone.asset("BTC")?.names).isEqualTo(emptyMap())
+    assertThat(unpriced.item("bybit", "BTC").category).isEqualTo("unconfirmed")
+  }
+
+  @Test
+  fun `an asset no provider is yet named on is confirmed by two providers that agree`() {
+    val result =
+        run(
+            observed("binance", "BTC/USDT" at "100"),
+            observed("bybit", "BTC/USDT" at "101"),
+            observed("valr", "BTC/USDT" at "3"),
+        )
+
+    assertThat(result.asset("BTC")?.names).isEqualTo(mapOf("binance" to "BTC", "bybit" to "BTC"))
+    assertThat(result.item("valr", "BTC").category).isEqualTo("collision")
+  }
+
+  @Test
+  fun `a name of an asset that has another name on the provider is a collision`() {
+    val result =
+        run(
+            observed("kraken", "BTC/USD" at "100", "XBT/USD" at "100"),
+            observed("binance", "BTC/USDT" at "100"),
+            assets =
+                listOf(usd, usdt, btc.copy(names = mapOf("kraken" to "XBT", "binance" to "BTC"))),
+        )
+
+    assertThat(result.item("kraken", "BTC").category).isEqualTo("collision")
+    assertThat(result.asset("BTC")?.names).isEqualTo(mapOf("binance" to "BTC", "kraken" to "XBT"))
+  }
+
+  @Test
+  fun `a name of a stablecoin of the catalogue is mapped without a price`() {
+    val result = run(observed("bybit", "BTC/USDT" at "100"))
+
+    assertThat(result.asset("USDT")?.names).isEqualTo(mapOf("bybit" to "USDT"))
+    assertThat(result.outcomes("bybit")[Outcome.MAPPED_STABLECOIN.label]).isEqualTo(1)
+  }
+
+  // A name nothing is found by.
+
+  @Test
+  fun `a name nothing is found by is a new crypto asset under the name, with no decimals`() {
+    val result = run(observed("bybit", "NEW/USDT" at "7"))
+
+    assertThat(result.asset("NEW")).isEqualTo(crypto("NEW", "bybit" to "NEW"))
+  }
+
+  @Test
+  fun `a new name with no price is a new asset`() {
+    val result = run(observed("bybit", "NEW/EUR" at "7", "BTC/EUR" at "9"))
+
+    assertThat(result.asset("NEW")).isEqualTo(crypto("NEW", "bybit" to "NEW"))
+  }
+
+  @Test
+  fun `a new name on two providers at one price is one asset`() {
+    val result = run(observed("binance", "NEW/USDT" at "7"), observed("bybit", "NEW/USDC" at "7.1"))
+
+    assertThat(result.asset("NEW")?.names).isEqualTo(mapOf("binance" to "NEW", "bybit" to "NEW"))
+  }
+
+  @Test
+  fun `a new name on two providers at prices far apart is an asset and a collision`() {
+    val result =
+        run(observed("binance", "NEW/USDT" at "7"), observed("bybit", "NEW/USDT" at "0.03"))
+
+    assertThat(result.asset("NEW")?.names).isEqualTo(mapOf("binance" to "NEW"))
+    assertThat(result.item("bybit", "NEW").category).isEqualTo("collision")
+  }
+
+  @Test
+  fun `a name nothing is found by at the price of an asset the provider lacks is a possible alias`() {
+    val result =
+        run(
+            observed("valr", "TON/USDT" at "0.7768"),
+            observed("binance", "GRAM/USDT" at "0.776"),
+            assets = listOf(usd, usdt, crypto("GRAM", "binance" to "GRAM")),
+        )
+    val item = result.item("valr", "TON")
+
+    assertThat(item.category).isEqualTo("possible alias")
+    assertThat(item.candidates.map { it.asset }).isEqualTo(listOf("GRAM"))
+    assertThat(item.suggested).isEqualTo(Verdict("valr", "TON", "map", asset = "GRAM"))
+    assertThat(result.asset("TON")).isNull()
+  }
+
+  @Test
+  fun `an asset the provider already has a name for is not what another of its names is`() {
+    val result =
+        run(
+            observed("binance", "GRAM/USDT" at "0.776", "TON/USDT" at "0.776"),
+            assets = listOf(usd, usdt, crypto("GRAM", "binance" to "GRAM")),
+        )
+
+    assertThat(result.asset("TON")).isEqualTo(crypto("TON", "binance" to "TON"))
+  }
+
+  @Test
+  fun `a name nothing is found by at a price near one is a possible stablecoin, never an asset`() {
+    val result = run(observed("binance", "FDUSD/USDT" at "0.9965"))
+    val item = result.item("binance", "FDUSD")
+
+    assertThat(item.category).isEqualTo("possible stablecoin")
+    assertThat(item.suggested)
+        .isEqualTo(
+            Verdict(
+                "binance",
+                "FDUSD",
+                "new",
+                asset = "FDUSD",
+                category = "STABLECOIN",
+                stableFor = "USD",
+            ))
+    assertThat(result.asset("FDUSD")).isNull()
+  }
+
+  // What is settled.
+
+  @Test
+  fun `a settled name whose price is far from the asset's is reported, and nothing changes`() {
+    val settled = btc.copy(names = mapOf("binance" to "BTC", "bybit" to "BTC"))
+    val result =
+        run(
+            observed("binance", "BTC/USDT" at "100"),
+            observed("bybit", "BTC/USDT" at "2"),
+            assets = listOf(usd, usdt, settled),
+        )
+
+    assertThat(result.asset("BTC")).isEqualTo(settled)
+    assertThat(result.review.items.map { Triple(it.provider, it.name, it.category) })
+        .isEqualTo(
+            listOf(
+                Triple("binance", "BTC", "price check failed"),
+                Triple("bybit", "BTC", "price check failed"),
+            ))
+    assertThat(result.item("bybit", "BTC").suggested).isNull()
+    assertThat(result.review.summary.getValue("bybit").priceCheckFailed).isEqualTo(1)
+    assertThat(result.outcomes("bybit")[Outcome.SETTLED.label]).isEqualTo(1)
+  }
+
+  @Test
+  fun `of three providers, only the one whose price is apart fails the price check`() {
+    val settled = btc.copy(names = mapOf("binance" to "BTC", "bybit" to "BTC", "valr" to "BTC"))
+    val result =
+        run(
+            observed("binance", "BTC/USDT" at "100"),
+            observed("bybit", "BTC/USDT" at "101"),
+            observed("valr", "BTC/USDT" at "2"),
+            assets = listOf(usd, usdt, settled),
+        )
+
+    assertThat(result.review.items.map { it.provider }).isEqualTo(listOf("valr"))
+  }
+
+  @Test
+  fun `a name left as it is stays left and is asked of no more`() {
+    val left = listOf(LeftAsIs("bybit", "1000PEPE", "a person's reason"))
+    val result = run(observed("bybit", "1000PEPE/USDT" at "3"), left = left)
+
+    assertThat(result.left).isEqualTo(left)
+    assertThat(result.review.items).isEmpty()
+  }
+
+  @Test
+  fun `nothing is removed - an asset and a name no observation has are kept`() {
+    val delisted = crypto("GONE", "bybit" to "GONE", "kraken" to "GONE")
+    val left = listOf(LeftAsIs("kraken", "X", "a reason"))
+    val result =
+        run(
+            observed("bybit", "BTC/EUR" at "9"),
+            assets = listOf(usd, usdt, btc, delisted),
+            left = left)
+
+    assertThat(result.asset("GONE")).isEqualTo(delisted)
+    assertThat(result.left).isEqualTo(left)
+  }
+
+  // The whole.
+
+  @Test
+  fun `a second run on what the first wrote changes nothing and asks the same`() {
+    val observations =
+        arrayOf(
+            observed(
+                "binance",
+                "BTC/USDT" at "100",
+                "NEW/USDT" at "7",
+                "龙虾/USDT" at "2",
+                "FDUSD/USDT" at "1",
+                "PEPE/USDT" at "0.00001",
+                "1000PEPE/USDT" at "0.01",
+            ),
+            observed("bybit", "BTC/USDT" at "101", "NEW/USDT" at "0.1", "BTC/USD" at "100"),
+        )
+    val first = run(*observations)
+    val second = run(*observations, assets = first.assets, left = first.left)
+
+    assertThat(second.assets).isEqualTo(first.assets)
+    assertThat(second.left).isEqualTo(first.left)
+    assertThat(second.review.items).isEqualTo(first.review.items)
+  }
+
+  @Test
+  fun `the order the observations are given in does not change the result`() {
+    val binance = observed("binance", "BTC/USDT" at "100", "NEW/USDT" at "7")
+    val bybit = observed("bybit", "BTC/USDT" at "101", "NEW/USDT" at "0.1")
+
+    val one = run(binance, bybit)
+    val other = run(bybit, binance)
+
+    assertThat(other.assets).isEqualTo(one.assets)
+    assertThat(other.review.toJson()).isEqualTo(one.review.toJson())
+  }
+
+  @Test
+  fun `every name has one outcome, and the counts add up to the names`() {
+    val result =
+        run(
+            observed(
+                "binance",
+                "BTC/USDT" at "100",
+                "NEW/USDT" at "7",
+                market("OLD/USDT", "1", status = "BREAK"),
+            ))
+    val summary = result.review.summary.getValue("binance")
+
+    assertThat(summary.names).isEqualTo(4)
+    assertThat(summary.considered).isEqualTo(3)
+    assertThat(summary.outcomes)
+        .isEqualTo(
+            mapOf(
+                Outcome.MAPPED_STABLECOIN.label to 1,
+                Outcome.NEW_CRYPTO.label to 1,
+                Outcome.REVIEW_UNCONFIRMED.label to 1,
+                Outcome.NOT_CONSIDERED.label to 1,
+            ))
+  }
+}
