@@ -57,8 +57,15 @@ class AssetCatalogueTest {
   fun `a name the catalogue does not record for the provider is returned as it is`() {
     // XBT is kraken's name for BTC. It is not binance's name for anything.
     assertThat(catalogue.identifierOf("binance", "XBT")).isEqualTo("XBT")
-    assertThat(catalogue.identifierOf("bybit", "BTC")).isEqualTo("BTC")
     assertThat(catalogue.identifierOf("kraken", "DOGE")).isEqualTo("DOGE")
+  }
+
+  @Test
+  fun `a name that is the identifier of an asset the provider is not confirmed on has none`() {
+    // Bybit's BTC has not been checked to be the catalogue's, so a market under it is not offered.
+    assertThat(catalogue.identifierOf("bybit", "BTC")).isNull()
+    assertThat(catalogue.nameOn("bybit", "BTC")).isNull()
+    assertThat(catalogue.nameOn("kraken", "USDT")).isNull()
   }
 
   @Test
@@ -69,9 +76,7 @@ class AssetCatalogueTest {
   }
 
   @Test
-  fun `an identifier with no name for the provider is returned as it is`() {
-    assertThat(catalogue.nameOn("bybit", "BTC")).isEqualTo("BTC")
-    assertThat(catalogue.nameOn("kraken", "USDT")).isEqualTo("USDT")
+  fun `an identifier that is no asset of the catalogue is returned as it is`() {
     assertThat(catalogue.nameOn("kraken", "DOGE")).isEqualTo("DOGE")
     // A provider's name is not an identifier.
     assertThat(catalogue.nameOn("kraken", "XBT")).isEqualTo("XBT")

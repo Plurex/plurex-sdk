@@ -43,17 +43,21 @@ class AssetCatalogue(assets: Collection<Asset>, val ranking: List<String>) {
 
   /**
    * The identifier of the asset [provider] calls [name]. A name the catalogue does not record for
-   * that provider is returned as it is, whatever another provider means by it.
+   * that provider is returned as it is, whatever another provider means by it. Null where such a
+   * name is the identifier of an asset: the provider is not confirmed to mean that asset by it, so
+   * a market under the name is not offered.
    */
-  fun identifierOf(provider: String, name: String): String =
-      identifiers[provider]?.get(name) ?: name
+  fun identifierOf(provider: String, name: String): String? =
+      identifiers[provider]?.get(name) ?: name.takeIf { it !in byId }
 
   /**
-   * The name [provider] uses for the asset [identifier]. An identifier the catalogue records no
-   * name of for that provider is returned as it is.
+   * The name [provider] uses for the asset [identifier]. An identifier that is no asset of the
+   * catalogue is returned as it is. Null where it is an asset the provider is not confirmed on.
    */
-  fun nameOn(provider: String, identifier: String): String =
-      byId[identifier]?.names?.get(provider) ?: identifier
+  fun nameOn(provider: String, identifier: String): String? {
+    val asset = byId[identifier] ?: return identifier
+    return asset.names[provider]
+  }
 
   companion object {
     private const val RESOURCES = "/io/plurex/sdk/assets"
