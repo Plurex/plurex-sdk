@@ -34,6 +34,9 @@ stop_gateway() {
 }
 trap 'stop_gateway; rm -rf "$work"' EXIT
 
+# A jar's name holds the version, which changes with every commit: one left from an earlier build would be a
+# second plugin offering the same hosts.
+rm -f provider-fake/build/libs/*-plugin.jar
 ./gradlew -q :gateway:installDist :provider-fake:shadowJar :gateway-client-kotlin:examplesClasspath
 mkdir "$work/plugins"
 cp provider-fake/build/libs/*-plugin.jar "$work/plugins/"

@@ -123,6 +123,11 @@ the error that the call carries.
 | Python | `plurex`, installed with `pip install plurex` | [`gateway-client-python`](gateway-client-python/README.md) |
 | Kotlin | `io.plurex.sdk:gateway-client-kotlin` | [`gateway-client-kotlin`](gateway-client-kotlin), and [Clients](https://docs.plurex.io/gateway/clients#the-kotlin-client) in the documentation |
 
+Each client has examples: programs that read markets, place orders, read an account and follow streams. They are in
+[`gateway-client-python/examples`](gateway-client-python/examples) and
+[`gateway-client-kotlin/examples`](gateway-client-kotlin/examples), the same programs in both. The documentation's
+examples are copied from them.
+
 For any other language that gRPC supports, generate a client from the contract with [buf](https://buf.build). The
 contract is in [`gateway-api/src/main/proto`](gateway-api/src/main/proto). Take it from the release tag of the version
 your gateway runs. [Clients](https://docs.plurex.io/gateway/clients) has the `buf.gen.yaml` for each language.
@@ -174,6 +179,7 @@ Provider plugins:
 | [`provider-imp-bybit`](provider-imp-bybit) | the plugin for Bybit |
 | [`provider-imp-valr`](provider-imp-valr) | the plugin for VALR |
 | [`provider-imp-paper`](provider-imp-paper) | the plugin for paper trading: gives the gateway the paper hosts of Plurex Cloud |
+| [`provider-fake`](provider-fake) | a plugin for an exchange that is not there, held in memory. The clients' examples are run against it. It is not released |
 
 - Each provider plugin is built as a jar whose name ends `-plugin.jar`, which the gateway loads from its plugins
   directory.
@@ -284,6 +290,16 @@ python -m build          # the sdist and the wheel, in dist/
 ```
 
 Its code is generated from the API when the package is built, and is not committed.
+
+To run every example of both clients, with the Python client installed as above:
+
+```
+.github/scripts/run-examples.sh
+```
+
+It starts a gateway whose only plugin is [`provider-fake`](provider-fake), so the examples need no API key and no
+network. It gives each example a new gateway, and it fails if any example fails. The check on every pull request runs
+it.
 
 ## Releasing
 
