@@ -48,6 +48,19 @@ private class Consolidator(
    */
   private val consideredAnywhere = observed.values.flatMap { it.considered }.toSet()
 
+  /**
+   * Every name an exchange itself says is of something that is not crypto, with where it says so.
+   */
+  private val notCrypto: Map<String, List<Named>> =
+      observed.values
+          .flatMap { names ->
+            names.underlyings
+                .filterValues { words -> words.none { it in RefreshSettings.CRYPTO_UNDERLYINGS } }
+                .keys
+                .map { Named(names.provider, it) }
+          }
+          .groupBy { it.name }
+
   fun run(ranking: List<String>, verdicts: List<Verdict>): Consolidation {
     val everyName =
         observed.values.flatMap { names -> names.all.map { Named(names.provider, it) } }.sorted()
@@ -70,7 +83,14 @@ private class Consolidator(
     // rule, so that such a name is compared with every asset there is to compare it with. What
     // is left is asked of as the catalogue stands at the end, so a run on what this one wrote
     // decides nothing and asks the same.
-    val pending = everyName.filter { it !in outcomes }.toMutableList()
+    // A name more providers use is taken before one fewer use, so that it is the one made an asset
+    // and the other is asked of as another name of it.
+    val undecided = everyName.filter { it !in outcomes }
+    val providersUsing = undecided.groupingBy { it.name }.eachCount()
+    val pending =
+        undecided
+            .sortedWith(compareBy({ -providersUsing.getValue(it.name) }, { it }))
+            .toMutableList()
     do {
       val decided =
           pending
@@ -127,12 +147,30 @@ private class Consolidator(
   private fun pricesOf(name: String): List<ObservedPrice> =
       observed.keys.mapNotNull { observedPrice(Named(it, name)) }
 
-  /** The asset's price on every provider the catalogue names it on, but [except]. */
-  private fun pricesOf(asset: Asset, except: String? = null): List<ObservedPrice> =
+  /** The names the catalogue has of [asset], in order of provider, but that of [except]. */
+  private fun namesOf(asset: Asset, except: String? = null): List<Named> =
       asset.names
           .filterKeys { it != except }
           .toSortedMap()
-          .mapNotNull { (provider, name) -> observedPrice(Named(provider, name)) }
+          .map { (provider, name) -> Named(provider, name) }
+
+  /** The asset's price on every provider the catalogue names it on. */
+  private fun pricesOf(asset: Asset): List<ObservedPrice> =
+      namesOf(asset).mapNotNull(::observedPrice)
+
+  /**
+   * The prices [a] and [b] are compared by, like with like: see [comparable]. Null where either has
+   * no price.
+   */
+  private fun compared(a: Named, b: Named): Pair<BigDecimal, BigDecimal>? =
+      comparable(
+              observed[a.provider]?.pricesByKind?.get(a.name),
+              observed[b.provider]?.pricesByKind?.get(b.name),
+          )
+          ?.let { it.first.price to it.second.price }
+
+  private fun agree(prices: Pair<BigDecimal, BigDecimal>): Boolean =
+      agree(prices.first, prices.second)
 
   private fun candidate(asset: Asset) = Candidate(asset.id, asset.category.name, pricesOf(asset))
 
@@ -149,9 +187,9 @@ private class Consolidator(
     for (asset in draft.assets()) {
       for ((provider, name) in asset.names.toSortedMap()) {
         val named = Named(provider, name)
-        val own = price(named) ?: continue
-        val others = pricesOf(asset, except = provider)
-        val agreeing = others.count { agree(own.price, BigDecimal(it.price)) }
+        if (price(named) == null) continue
+        val others = namesOf(asset, except = provider).mapNotNull { compared(named, it) }
+        val agreeing = others.count(::agree)
         if (agreeing * 2 >= others.size) continue
         failed += named
         items +=
@@ -214,6 +252,9 @@ private class Consolidator(
     if (!canBeIdentifier(name)) {
       return Decision.Leave("cannot be an identifier", Outcome.LEFT_NOT_IDENTIFIER)
     }
+    decideNotCrypto(named)?.let {
+      return it
+    }
     decideMultiple(named)?.let {
       return it
     }
@@ -247,6 +288,60 @@ private class Consolidator(
     }
   }
 
+  /**
+   * What the exchange itself says the name is of, where that is not crypto: a share, a currency
+   * pair, a commodity. The catalogue holds none of those, so the name is left as it is. Null where
+   * the exchange says the name is crypto, or says nothing.
+   */
+  private fun decideNotCrypto(named: Named): Decision? {
+    val words = observed.getValue(named.provider).underlyings[named.name].orEmpty()
+    val other = (words - RefreshSettings.CRYPTO_UNDERLYINGS).sorted()
+    return when {
+      other.isEmpty() -> null
+      other.size < words.size ->
+          Decision.Ask(
+              ReviewCategory.UNCONFIRMED,
+              "${named.provider} lists it as ${words.sorted().joinToString(" and ")}: as crypto " +
+                  "in one market and as what is not in another.",
+              draft.found(named.name),
+              null,
+          )
+      else ->
+          Decision.Leave(
+              "not crypto: ${named.provider} lists it as ${other.joinToString(" and ")}",
+              Outcome.LEFT_NOT_CRYPTO,
+          )
+    }
+  }
+
+  /**
+   * A name found by nothing that reads as a token of what an exchange says is not crypto, as
+   * `TSLAX` does of `TSLA`, at its price. Null where it does not.
+   */
+  private fun decideTokenOfNotCrypto(named: Named): Decision? {
+    val of =
+        notCrypto
+            .filterKeys { plain ->
+              named.name.startsWith(plain) &&
+                  named.name.length - plain.length in 1..RefreshSettings.TOKEN_SUFFIX_MAX
+            }
+            .values
+            .flatten()
+            .filter { compared(named, it)?.let(::agree) == true }
+            .minWithOrNull(compareBy({ -it.name.length }, { it.provider })) ?: return null
+    return Decision.Ask(
+        ReviewCategory.POSSIBLE_NOT_CRYPTO,
+        "No asset has the name. It reads as a token of ${of.name}, which ${of.provider} lists " +
+            "as what is not crypto, at ${price(of)?.price?.toPlainString()}, and its price agrees.",
+        emptyList(),
+        verdict(
+            named,
+            Verdict.LEAVE,
+            reason = "a token of what is not crypto: ${of.name} on ${of.provider}",
+        ),
+    )
+  }
+
   /** The exclusion rule of a number before or after a known name. Null where it does not fit. */
   private fun decideMultiple(named: Named): Decision? {
     val name = named.name
@@ -265,12 +360,14 @@ private class Consolidator(
       )
     }
     val own = price(named)
-    // The plain name's price on the same provider first, and then on the others: two providers
-    // can use the plain name for different assets, and the multiple is of one of them.
-    val plain = pricesOf(multiple.plain).sortedByDescending { it.provider == named.provider }
-    if (own != null && plain.any { agree(own.price, BigDecimal(it.price) * multiple.factor) }) {
-      return Decision.Leave(reason(multiple), Outcome.LEFT_MULTIPLE)
-    }
+    // The plain name can be a different asset on each provider, and the multiple is of one of
+    // them, so the price of any is enough.
+    val plain = pricesOf(multiple.plain)
+    val confirmed =
+        observed.keys
+            .mapNotNull { compared(named, Named(it, multiple.plain)) }
+            .any { agree(it.first, it.second * multiple.factor) }
+    if (confirmed) return Decision.Leave(reason(multiple), Outcome.LEFT_MULTIPLE)
     val evidence =
         when {
           own == null -> "It has no price to confirm that."
@@ -360,25 +457,31 @@ private class Consolidator(
    * name agrees where it agrees with one of them.
    */
   private fun priceCheck(named: Named, asset: Asset): PriceCheck {
-    val own = price(named)?.price ?: return PriceCheck.NOTHING_TO_COMPARE
-    val others = pricesOf(asset, except = named.provider).map { BigDecimal(it.price) }
+    if (price(named) == null) return PriceCheck.NOTHING_TO_COMPARE
+    val others = namesOf(asset, except = named.provider).mapNotNull { compared(named, it) }
     if (others.isNotEmpty()) {
-      return if (others.all { agree(own, it) }) PriceCheck.AGREES else PriceCheck.DISAGREES
+      return if (others.all(::agree)) PriceCheck.AGREES else PriceCheck.DISAGREES
     }
     val peers =
         observed.keys
             .map { Named(it, named.name) }
             .filter { it.provider != named.provider && !draft.isSettled(it) }
-            .mapNotNull { price(it)?.price }
+            .mapNotNull { compared(named, it) }
     return when {
       peers.isEmpty() -> PriceCheck.NOTHING_TO_COMPARE
-      peers.any { agree(own, it) } -> PriceCheck.AGREES
+      peers.any(::agree) -> PriceCheck.AGREES
       else -> PriceCheck.DISAGREES
     }
   }
 
-  /** The name is found by nothing: a possible stablecoin, a possible alias, or a new asset. */
+  /**
+   * The name is found by nothing: a possible token of what is not crypto, a possible stablecoin, a
+   * possible other name of an asset, or a new asset.
+   */
   private fun decideUnknown(named: Named): Decision {
+    decideTokenOfNotCrypto(named)?.let {
+      return it
+    }
     val own = price(named)?.price
     if (own != null && isNearOne(own)) {
       return Decision.Ask(
@@ -401,17 +504,17 @@ private class Consolidator(
               .assets()
               .filterNot { named.provider in it.names }
               .mapNotNull { asset ->
-                pricesOf(asset)
-                    .map { BigDecimal(it.price) }
-                    .filter { within(own, it, RefreshSettings.ALIAS_TOLERANCE) }
-                    .minOfOrNull { (it - own).abs() }
+                namesOf(asset)
+                    .mapNotNull { compared(named, it) }
+                    .filter { within(it.first, it.second, RefreshSettings.OTHER_NAME_TOLERANCE) }
+                    .minOfOrNull { (it.second - it.first).abs() }
                     ?.let { asset to it }
               }
               .sortedWith(compareBy({ it.second }, { it.first.id }))
               .map { it.first }
       if (priced.isNotEmpty()) {
         return Decision.Ask(
-            ReviewCategory.POSSIBLE_ALIAS,
+            ReviewCategory.POSSIBLE_OTHER_NAME,
             "No asset has the name, and ${priced.size} that ${named.provider} lists under no " +
                 "name ${if (priced.size == 1) "has" else "have"} its price. The nearest are shown.",
             priced.take(MOST_CANDIDATES),
@@ -426,7 +529,7 @@ private class Consolidator(
   }
 
   private companion object {
-    /** The most candidates a possible alias is shown with. */
+    /** The most candidates a possible other name is shown with. */
     const val MOST_CANDIDATES = 3
   }
 }

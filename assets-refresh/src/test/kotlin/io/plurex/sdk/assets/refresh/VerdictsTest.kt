@@ -39,7 +39,7 @@ class VerdictsTest {
 
   @Test
   fun `a verdict of map adds the provider's name to the asset, before any rule`() {
-    // By the rules ABCD is a possible alias of ABC.
+    // By the rules ABCD is a possible other name of ABC.
     val result = run(Verdict("bybit", "ABCD", "map", asset = "ABC"))
 
     assertThat(result.asset("ABC")?.names).isEqualTo(mapOf("binance" to "ABC", "bybit" to "ABCD"))

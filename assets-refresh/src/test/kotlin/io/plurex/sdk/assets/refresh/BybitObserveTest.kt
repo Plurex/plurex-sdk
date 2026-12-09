@@ -20,6 +20,7 @@ class BybitObserveTest {
       settle: String? = null,
       contract: BybitContractType? = null,
       status: String? = "Trading",
+      type: String? = null,
   ) =
       BybitInstrument(
           symbol = symbol,
@@ -30,7 +31,24 @@ class BybitObserveTest {
           settleCoin = settle,
           contractType = contract,
           status = status,
+          symbolType = type,
       )
+
+  @Test
+  fun `what an instrument is of is kept in Bybit's word, and an empty word is none`() {
+    val markets =
+        bybitMarkets(
+            BybitProductType.linear,
+            listOf(
+                instrument("BTCUSDT", "BTC", "USDT", type = ""),
+                instrument("AMDSTOCKUSDT", "AMDSTOCK", "USDT", type = "stock"),
+                instrument("OLDUSDT", "OLD", "USDT"),
+            ),
+            emptyList(),
+        )
+
+    assertThat(markets.map { it.underlying }).isEqualTo(listOf(null, "stock", null))
+  }
 
   @Test
   fun `a spot instrument is a spot market with no settlement and its ticker's last price`() {
@@ -44,7 +62,15 @@ class BybitObserveTest {
     assertThat(markets)
         .containsExactly(
             ObservedMarket(
-                "spot", "BTCUSDT", "BTC", "USDT", null, MarketKind.SPOT, "Trading", "60000.10"))
+                "spot",
+                "BTCUSDT",
+                "BTC",
+                "USDT",
+                null,
+                MarketKind.SPOT,
+                "Trading",
+                "60000.10",
+                null))
   }
 
   @Test

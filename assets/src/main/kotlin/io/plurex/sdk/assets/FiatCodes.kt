@@ -2,8 +2,8 @@ package io.plurex.sdk.assets
 
 /**
  * The ISO 4217 codes of the currencies states issue. Each is kept for its currency: no other asset
- * takes one as its identifier or as an alias. The codes of metals, of units of account and of
- * testing are not here, because none is a fiat currency.
+ * takes one as its identifier. The codes of metals, of units of account and of testing are not
+ * here, because none is a fiat currency.
  */
 val FIAT_CODES: Set<String> =
     """

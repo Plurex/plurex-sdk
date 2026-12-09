@@ -13,7 +13,8 @@ class ObservationTest {
   private val at = Instant.parse("2026-12-09T10:00:00.123Z")
 
   private fun market(product: String, symbol: String, settlement: String? = null) =
-      ObservedMarket(product, symbol, "BTC", "USDT", settlement, MarketKind.SPOT, "Trading", null)
+      ObservedMarket(
+          product, symbol, "BTC", "USDT", settlement, MarketKind.SPOT, "Trading", null, null)
 
   @Test
   fun `the markets are in order of product and then of symbol, and the time is to the second`() {
@@ -37,7 +38,15 @@ class ObservationTest {
             at,
             listOf(
                 ObservedMarket(
-                    "spot", "BTCUSDT", "BTC", "USDT", null, MarketKind.SPOT, "Trading", "60000.1")),
+                    "spot",
+                    "BTCUSDT",
+                    "BTC",
+                    "USDT",
+                    null,
+                    MarketKind.SPOT,
+                    "Trading",
+                    "60000.1",
+                    "COIN")),
         )
 
     assertThat(observed.toJson())
@@ -55,7 +64,8 @@ class ObservationTest {
                   "settlement": null,
                   "kind": "spot",
                   "status": "Trading",
-                  "lastPrice": "60000.1"
+                  "lastPrice": "60000.1",
+                  "underlying": "COIN"
                 }
               ]
             }

@@ -137,6 +137,8 @@ data class BybitInstrument(
     val priceFilter: BybitPriceFilter,
     val settleCoin: String? = null,
     val contractType: BybitContractType? = null,
+    /** Bybit's word for what the instrument is of, as a share is. Empty where it has none. */
+    val symbolType: String? = null,
     val status: String? = null,
     val leverageFilter: BybitV5LeverageFilter? = null,
     @Serializable(with = LongEmptyStringSerializer::class) val deliveryTime: Long? = null,

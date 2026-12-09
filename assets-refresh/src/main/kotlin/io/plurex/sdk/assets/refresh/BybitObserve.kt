@@ -61,6 +61,7 @@ internal fun bybitMarkets(
             kind = bybitKind(product, it.contractType),
             status = it.status,
             lastPrice = prices[it.symbol].lastPrice(),
+            underlying = it.symbolType?.takeIf { type -> type.isNotEmpty() },
         )
       }
 }

@@ -17,6 +17,13 @@ internal class ObservedNames(
     val quotes: Set<String>,
     /** The reference price of each name that has one. */
     val prices: Map<String, ReferencePrice>,
+    /** The price of each name in each kind of market it has one in, by [MarketKind]. */
+    val pricesByKind: Map<String, Map<String, ReferencePrice>>,
+    /**
+     * For each considered name, every word the exchange has for what a trading market is of that
+     * the name is the base of. A name the exchange has no word for is not here.
+     */
+    val underlyings: Map<String, Set<String>>,
 )
 
 /** Whether the market is trading and has a price. */
@@ -24,11 +31,11 @@ internal fun ObservedMarket.isLive(): Boolean =
     status in RefreshSettings.TRADING_STATUSES && lastPrice != null
 
 /**
- * The reference price of each name: the last price of a live market the name is the base of, whose
- * quote is one of [RefreshSettings.PRICE_QUOTES]. A spot market is taken before a perpetual, then
- * the quotes in their order, then the first symbol.
+ * The price of each name in each kind of market it has one in: the last price of a live market of
+ * that kind the name is the base of, whose quote is one of [RefreshSettings.PRICE_QUOTES]. The
+ * quotes are taken in their order, and then the first symbol.
  */
-internal fun referencePrices(markets: List<ObservedMarket>): Map<String, ReferencePrice> =
+internal fun pricesByKind(markets: List<ObservedMarket>): Map<String, Map<String, ReferencePrice>> =
     markets
         .filter {
           it.isLive() &&
@@ -37,15 +44,42 @@ internal fun referencePrices(markets: List<ObservedMarket>): Map<String, Referen
         }
         .groupBy { it.base }
         .mapValues { (_, priced) ->
-          val best =
-              priced.minWith(
-                  compareBy(
-                      { RefreshSettings.PRICE_KINDS.indexOf(it.kind) },
-                      { RefreshSettings.PRICE_QUOTES.indexOf(it.quote) },
-                      { it.symbol },
-                  ))
-          ReferencePrice(BigDecimal(best.lastPrice), "${best.product}/${best.symbol}")
+          priced
+              .groupBy { it.kind }
+              .mapValues { (_, ofKind) ->
+                val best =
+                    ofKind.minWith(
+                        compareBy(
+                            { RefreshSettings.PRICE_QUOTES.indexOf(it.quote) }, { it.symbol }))
+                ReferencePrice(BigDecimal(best.lastPrice), "${best.product}/${best.symbol}")
+              }
         }
+
+/**
+ * The reference price of each name: its price in the first kind of market it has one in, a spot
+ * market before a perpetual.
+ */
+internal fun referencePrices(markets: List<ObservedMarket>): Map<String, ReferencePrice> =
+    pricesByKind(markets).mapValues { (_, byKind) ->
+      RefreshSettings.PRICE_KINDS.firstNotNullOf { byKind[it] }
+    }
+
+/**
+ * The prices two names are compared by: each one's price in the first kind of market both have a
+ * price in, so that a spot price is held against a spot price. Where they share no kind it is each
+ * one's reference price. Null where either has no price.
+ */
+internal fun comparable(
+    a: Map<String, ReferencePrice>?,
+    b: Map<String, ReferencePrice>?,
+): Pair<ReferencePrice, ReferencePrice>? {
+  if (a.isNullOrEmpty() || b.isNullOrEmpty()) return null
+  val shared = RefreshSettings.PRICE_KINDS.firstOrNull { it in a && it in b }
+  fun reference(prices: Map<String, ReferencePrice>) =
+      RefreshSettings.PRICE_KINDS.firstNotNullOf { prices[it] }
+  return if (shared != null) a.getValue(shared) to b.getValue(shared)
+  else reference(a) to reference(b)
+}
 
 /** What [observation] says of its provider's names. */
 internal fun observedNames(observation: Observation): ObservedNames {
@@ -59,6 +93,12 @@ internal fun observedNames(observation: Observation): ObservedNames {
       considered = names(live),
       quotes = live.map { it.quote }.toSet(),
       prices = referencePrices(observation.markets),
+      pricesByKind = pricesByKind(observation.markets),
+      underlyings =
+          live
+              .filter { it.underlying != null }
+              .groupBy({ it.base }, { it.underlying!! })
+              .mapValues { (_, words) -> words.toSet() },
   )
 }
 

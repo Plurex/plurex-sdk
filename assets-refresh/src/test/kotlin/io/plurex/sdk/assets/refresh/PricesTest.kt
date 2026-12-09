@@ -28,6 +28,40 @@ class PricesTest {
   }
 
   @Test
+  fun `two names are compared in the first kind of market both have a price in`() {
+    fun prices(vararg markets: ObservedMarket) = pricesByKind(markets.toList())["BTC"]
+    val perpetual = market("BTC/USDT", "99", kind = MarketKind.PERPETUAL)
+    val both = prices("BTC/USDT" at "100", perpetual)
+
+    fun compared(a: Map<String, ReferencePrice>?, b: Map<String, ReferencePrice>?) =
+        comparable(a, b)?.let { it.first.price.toPlainString() to it.second.price.toPlainString() }
+
+    // A spot price is held against a spot price, and a perpetual's against a perpetual's.
+    assertThat(compared(both, prices("BTC/USDC" at "101"))).isEqualTo("100" to "101")
+    assertThat(compared(both, prices(market("BTC/USDC", "98", kind = MarketKind.PERPETUAL))))
+        .isEqualTo("99" to "98")
+    // With no kind in common it is each one's reference price.
+    assertThat(compared(prices("BTC/USDT" at "100"), prices(perpetual))).isEqualTo("100" to "99")
+    assertThat(compared(both, null)).isNull()
+  }
+
+  @Test
+  fun `a name's words for what it is of are those of the trading markets it is the base of`() {
+    val names =
+        observedNames(
+            observed(
+                "bybit",
+                market("AMD/USDT", "400", kind = MarketKind.PERPETUAL, underlying = "stock"),
+                market("NEW/USDT", "1", underlying = "innovation"),
+                market("OLD/USDT", "1", status = "Closed", underlying = "stock"),
+                "BTC/USDT" at "100",
+            ))
+
+    assertThat(names.underlyings)
+        .isEqualTo(mapOf("AMD" to setOf("stock"), "NEW" to setOf("innovation")))
+  }
+
+  @Test
   fun `a market that is not trading, has no price or is dated gives no reference price`() {
     assertThat(price(market("BTC/USDT", "100", status = "Closed"))).isNull()
     assertThat(price("BTC/USDT" at null)).isNull()

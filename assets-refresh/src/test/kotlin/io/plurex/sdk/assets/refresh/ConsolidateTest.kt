@@ -50,6 +50,110 @@ class ConsolidateTest {
     assertThat(result.asset("龙虾")).isNull()
   }
 
+  // What is not crypto.
+
+  @Test
+  fun `a name the exchange says is not crypto is left as it is, with what the exchange says`() {
+    val result =
+        run(
+            observed(
+                "binance",
+                market("AMD/USDT", "435.78", kind = MarketKind.PERPETUAL, underlying = "EQUITY"),
+                market("ETH/USDT", "3000", kind = MarketKind.PERPETUAL, underlying = "COIN"),
+            ),
+            observed("bybit", market("EURUSD/USDT", "1.09", underlying = "forex")),
+        )
+
+    assertThat(result.left)
+        .isEqualTo(
+            listOf(
+                LeftAsIs("binance", "AMD", "not crypto: binance lists it as EQUITY"),
+                LeftAsIs("bybit", "EURUSD", "not crypto: bybit lists it as forex"),
+            ))
+    assertThat(result.asset("AMD")).isNull()
+    assertThat(result.asset("ETH")?.names).isEqualTo(mapOf("binance" to "ETH"))
+    assertThat(result.outcomes("binance")[Outcome.LEFT_NOT_CRYPTO.label]).isEqualTo(1)
+  }
+
+  @Test
+  fun `a name left as not crypto on one exchange is its own asset on another that says nothing`() {
+    val result =
+        run(
+            observed(
+                "binance",
+                market("CAT/USDT", "574.59", kind = MarketKind.PERPETUAL, underlying = "EQUITY")),
+            observed("bybit", "CAT/USDT" at "0.000001194"),
+        )
+
+    assertThat(result.left.map { it.provider to it.name }).isEqualTo(listOf("binance" to "CAT"))
+    assertThat(result.asset("CAT")?.names).isEqualTo(mapOf("bybit" to "CAT"))
+  }
+
+  @Test
+  fun `a name the exchange lists as crypto and as what is not is asked of`() {
+    val result =
+        run(
+            observed(
+                "bybit",
+                market("ODD/USDT", "5", underlying = "innovation"),
+                market("ODD/USDC", "5", kind = MarketKind.PERPETUAL, underlying = "stock"),
+            ))
+
+    assertThat(result.item("bybit", "ODD").category).isEqualTo("unconfirmed")
+    assertThat(result.item("bybit", "ODD").suggested).isNull()
+    assertThat(result.asset("ODD")).isNull()
+    assertThat(result.left).isEmpty()
+  }
+
+  @Test
+  fun `a name that reads as a token of what is not crypto, at its price, is asked of`() {
+    val result =
+        run(
+            observed(
+                "binance",
+                market("TSLA/USDT", "350.66", kind = MarketKind.PERPETUAL, underlying = "EQUITY"),
+                "TSLAB/USDT" at "350.70",
+                // The name fits and the price does not: it is something else.
+                "TSLAI/USDT" at "0.02",
+            ),
+            observed("valr", "TSLAX/USDT" at "356.33"),
+        )
+
+    val item = result.item("valr", "TSLAX")
+    assertThat(item.category).isEqualTo("possible token of what is not crypto")
+    assertThat(item.suggested)
+        .isEqualTo(
+            Verdict(
+                "valr",
+                "TSLAX",
+                Verdict.LEAVE,
+                reason = "a token of what is not crypto: TSLA on binance",
+            ))
+    assertThat(result.item("binance", "TSLAB").category)
+        .isEqualTo("possible token of what is not crypto")
+    assertThat(result.asset("TSLAX")).isNull()
+    assertThat(result.asset("TSLAI")?.names).isEqualTo(mapOf("binance" to "TSLAI"))
+  }
+
+  // Like with like.
+
+  @Test
+  fun `a perpetual's price is held against a perpetual's, where both exchanges have one`() {
+    // The spot price on one exchange is far from the perpetual's, as that of a thin market is.
+    val result =
+        run(
+            observed(
+                "binance",
+                "IOTX/USDT" at "0.004623",
+                market("IOTX/USDT", "0.004323", kind = MarketKind.PERPETUAL),
+            ),
+            observed("bybit", market("IOTX/USDT", "0.004321", kind = MarketKind.PERPETUAL)),
+        )
+
+    assertThat(result.asset("IOTX")?.names).isEqualTo(mapOf("binance" to "IOTX", "bybit" to "IOTX"))
+    assertThat(result.review.items).isEmpty()
+  }
+
   // The exclusion rules.
 
   @Test
@@ -299,7 +403,7 @@ class ConsolidateTest {
   }
 
   @Test
-  fun `a name nothing is found by at the price of an asset the provider lacks is a possible alias`() {
+  fun `a name nothing is found by at the price of an asset the provider lacks is a possible other name`() {
     val result =
         run(
             observed("valr", "TON/USDT" at "0.7768"),
@@ -308,10 +412,25 @@ class ConsolidateTest {
         )
     val item = result.item("valr", "TON")
 
-    assertThat(item.category).isEqualTo("possible alias")
+    assertThat(item.category).isEqualTo("possible other name")
     assertThat(item.candidates.map { it.asset }).isEqualTo(listOf("GRAM"))
     assertThat(item.suggested).isEqualTo(Verdict("valr", "TON", "map", asset = "GRAM"))
     assertThat(result.asset("TON")).isNull()
+  }
+
+  @Test
+  fun `of two new names at one price, the one more providers use is the asset`() {
+    val result =
+        run(
+            observed("valr", "LIGHTER/USDT" at "1.945"),
+            observed("binance", "LIT/USDT" at "1.943"),
+            observed("bybit", "LIT/USDT" at "1.9445"),
+        )
+
+    assertThat(result.asset("LIT")?.names).isEqualTo(mapOf("binance" to "LIT", "bybit" to "LIT"))
+    assertThat(result.asset("LIGHTER")).isNull()
+    assertThat(result.item("valr", "LIGHTER").suggested)
+        .isEqualTo(Verdict("valr", "LIGHTER", "map", asset = "LIT"))
   }
 
   @Test

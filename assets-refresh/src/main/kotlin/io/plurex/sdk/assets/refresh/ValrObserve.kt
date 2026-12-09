@@ -35,6 +35,8 @@ internal fun valrMarkets(
             },
         status = if (it.active) VALR_ACTIVE else VALR_INACTIVE,
         lastPrice = prices[it.symbol].lastPrice(),
+        // VALR says nothing of what a currency is.
+        underlying = null,
     )
   }
 }

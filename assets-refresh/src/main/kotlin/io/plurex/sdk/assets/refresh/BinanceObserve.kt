@@ -33,6 +33,7 @@ internal fun binanceMarkets(
         kind = binanceKind(product, it.contractType),
         status = it.state,
         lastPrice = priced[it.symbol].lastPrice(),
+        underlying = it.underlyingType?.takeIf { type -> type.isNotEmpty() },
     )
   }
 }

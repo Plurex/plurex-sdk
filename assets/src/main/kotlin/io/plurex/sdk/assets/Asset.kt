@@ -21,7 +21,8 @@ data class Asset(
     /** The precision its amounts are accounted in, or null where the catalogue does not say. */
     val decimals: Int? = null,
     /**
-     * For each provider that lists the asset, by the provider's ID, the name that provider uses.
+     * For each provider the asset is confirmed on, by the provider's ID, the name that provider
+     * uses, which is most often the identifier.
      */
     val names: Map<String, String> = emptyMap(),
 )

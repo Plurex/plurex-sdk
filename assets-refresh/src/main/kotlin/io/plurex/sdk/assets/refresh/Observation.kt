@@ -9,8 +9,9 @@ import kotlinx.serialization.json.Json
 
 /**
  * One market as an exchange lists it. [base], [quote] and [settlement] are the exchange's own names
- * of the assets, exactly as it sent them, and [status] is its own word. [lastPrice] is the price it
- * last traded at, as a plain decimal, and null where the exchange has none or says zero.
+ * of the assets, exactly as it sent them, and [status] and [underlying] are its own words.
+ * [lastPrice] is the price it last traded at, as a plain decimal, and null where the exchange has
+ * none or says zero.
  */
 @Serializable
 data class ObservedMarket(
@@ -25,6 +26,11 @@ data class ObservedMarket(
     val kind: String,
     val status: String?,
     val lastPrice: String?,
+    /**
+     * The exchange's own word for what the market's base is, as a coin or a share is. Null where
+     * the exchange says none.
+     */
+    val underlying: String?,
 )
 
 /** What a market is, from the exchange's word for its contract. */

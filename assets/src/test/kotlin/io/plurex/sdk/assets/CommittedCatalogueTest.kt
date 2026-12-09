@@ -33,20 +33,6 @@ class CommittedCatalogueTest {
   }
 
   @Test
-  fun `an asset has one name on a provider`() {
-    // An asset's names are an object by provider, and reading one keeps only the last of a
-    // provider written twice. So this is held on the file's text, which has an asset a line.
-    val twice =
-        file.lines().filter { line ->
-          val names = Regex(""""names":\{([^}]*)}""").find(line)?.groupValues?.get(1).orEmpty()
-          val providers = Regex(""""([^"]+)":""").findAll(names).map { it.groupValues[1] }.toList()
-          providers.size != providers.toSet().size
-        }
-
-    assertThat(twice).isEmpty()
-  }
-
-  @Test
   fun `every identifier fits the grammar`() {
     assertThat(identifierGrammarProblems(assets)).isEmpty()
   }

@@ -33,10 +33,29 @@ class BinanceObserveTest {
                 null,
                 MarketKind.SPOT,
                 "TRADING",
-                "60000.10000000"),
+                "60000.10000000",
+                null),
             ObservedMarket(
-                "spot", "LUNAUSDT", "LUNA", "USDT", null, MarketKind.SPOT, "BREAK", null),
+                "spot", "LUNAUSDT", "LUNA", "USDT", null, MarketKind.SPOT, "BREAK", null, null),
         )
+  }
+
+  @Test
+  fun `what a futures symbol is a contract on is kept in Binance's word, and spot says none`() {
+    fun symbol(base: String, underlying: String?) =
+        BinanceSymbol(
+            base + "USDT", baseAsset = base, quoteAsset = "USDT", underlyingType = underlying)
+
+    val futures =
+        binanceMarkets(
+            BinanceProduct.usdm,
+            listOf(symbol("BTC", "COIN"), symbol("TSLA", "EQUITY"), symbol("ODD", "")),
+            emptyList(),
+        )
+    val spot = binanceMarkets(BinanceProduct.spot, listOf(symbol("BTC", null)), emptyList())
+
+    assertThat(futures.map { it.underlying }).containsExactly("COIN", "EQUITY", null)
+    assertThat(spot.map { it.underlying }).containsExactly(null)
   }
 
   @Test
@@ -98,6 +117,7 @@ class BinanceObserveTest {
                 "BTC",
                 MarketKind.PERPETUAL,
                 "TRADING",
-                "60000.1"))
+                "60000.1",
+                null))
   }
 }
