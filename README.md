@@ -1,73 +1,200 @@
-# plurex-sdk
+# The Plurex SDK
 
-One strict trading API for many exchanges and brokers, served by a gateway you run yourself.
+Plurex is one trading API for many exchanges and brokers. You write your program against the API once. It then trades
+on every exchange that has a provider plugin, and you write no code for any single exchange. A provider plugin is the
+code that connects a gateway to one exchange.
 
-Plurex is one API in two places: Plurex Cloud, which we run at `app.plurex.io`, and the gateway, which you run. This
-repository holds the gateway and everything it is built from.
+The API is a gRPC API, defined in `.proto` files that we call the contract. It is served in two places:
 
-Exchanges and brokers differ in the orders they accept, how you look up an order later, what their streams report and
-which settings you can change. Plurex does not hide those differences: each one declares what it supports, and your
-program reads that and branches on it. One program then works with all of them, with no code written for any single one.
+- **The gateway**, which you run on your own machine, for your real exchange accounts.
+- **Plurex Cloud**, which we run at `app.plurex.io`, for paper trading on models of real exchanges.
 
-## How it fits together
+This repository is the Plurex SDK: the contract, the gateway, the provider plugins for Binance, Bybit, VALR and paper
+trading, clients for Kotlin and Python, and the conformance suite that every plugin is checked against. It is for
+people who write their own trading programs.
 
-- **The gateway** is one process you run. Your program connects to it over gRPC and trades through it, with your own
-  exchange keys, from your own address.
-- **An execution host**, or host, is the exchange or broker that holds an account and executes its orders. The
-  gateway offers every host through the same API, and each one says what it supports.
-- **An execution venue** is a place where markets trade and prices form. The gateway reads market data from it. An
-  exchange is often both a host and a venue.
-- **A provider plugin** adds an exchange or a broker to a gateway. It is a Kotlin jar that makes one exchange or broker
-  work through the same interface as every other. Anyone can write one.
-- **The conformance suite** is the test suite every provider plugin is checked against: one definition of correct
-  behaviour, run against the plugin's exchange. See [CONFORMANCE.md](CONFORMANCE.md).
-- **A client** is generated from the gRPC API, in any language gRPC supports. Your program is written against the API
-  and nothing else.
+- **Your keys stay with you.** Each call carries its own credential: an API key, its secret and the ID of the provider
+  the key is held with, such as `bybit`. The gateway keeps none, and your exchange keys are never sent to Plurex Cloud.
+- **Each exchange says how it differs.** Exchanges differ in the orders they accept, how you look up an order later,
+  what their streams report and which settings you can change. Each exchange, and each of its markets, says what it
+  supports. What it says is called its capabilities. Your program reads the capabilities and branches on them.
+- **You call a paper account in the same way as a real one.** The difference is the credential: its provider chooses
+  the exchange or the paper model of one, and its key chooses the account.
 
-## What is here
+## A first call
 
-The current version is 0.4.0. It is published to registries that are private until the SDK is opened.
-[Releasing](#releasing) says what a release publishes.
+You need Docker, and Python 3.11 or later. In a checkout of this repository, start a gateway:
+
+```
+docker compose up
+```
+
+In another terminal, install the Python client and run the example:
+
+```
+pip install plurex
+python gateway-client-python/examples/first_calls.py
+```
+
+The example needs no API key. It lists the gateway's hosts and venues, which are explained after the output. Then it
+makes a call that fails, and reads the error:
+
+```
+Hosts:
+  binance (takes the API keys of binance)
+  bybit (takes the API keys of bybit)
+  valr (takes the API keys of valr)
+Venues:
+  binance
+  bybit
+  valr
+Listing the markets of no-such-host failed: NOT_FOUND: This gateway offers no host no-such-host
+This gateway has no host with that ID.
+```
+
+- A **host** is the exchange or broker that holds an account and executes its orders.
+- A **venue** is where a market trades and its price forms. You read market data from it. An exchange is often both a
+  host and a venue.
+- A **provider** is the company a key is held with, such as Bybit, and the ID that names it.
+- A **paper host** is a host that Plurex Cloud serves for paper trading, modelled on a real exchange. The gateway asks
+  Plurex Cloud for the paper hosts when it starts. Once Plurex Cloud answers, the list of hosts also has them, such as
+  `bybit-paper`. Until it answers, the call that fails reports `UNAVAILABLE` in place of `NOT_FOUND`.
+
+The current version is 0.4.0. Its image and jars are in registries that are private until the SDK is made public, and
+the Python package is not on PyPI yet. Until then, set `PLUREX_GATEWAY_IMAGE` to where you pull the image from, or build
+from source as below. [Releasing](#releasing) says what a release publishes.
+
+To do the same from source, you need JDK 17 in place of Docker:
+
+```
+./gradlew :gateway:installDist :gateway:installPlugins
+PLUREX_GATEWAY_PLUGINS=gateway/build/install/plugins gateway/build/install/plurex-gateway/bin/plurex-gateway
+```
+
+```
+pip install -e gateway-client-python
+python gateway-client-python/examples/first_calls.py
+```
+
+Next, call your own account. [The Python client](gateway-client-python/README.md) shows how to send a credential and
+read an error. The [gateway quickstart](https://docs.plurex.io/quickstart/gateway) shows how to read an order book
+and an account's wallets. A call with an API key that you made at the exchange itself, and not in its `demo` or
+`test` environment, is a call on your real account.
+
+## The exchanges
+
+Each exchange's plugin adds the exchange to a gateway twice: as a host, for your account there, and as a venue, for
+its market data.
+
+| Provider | Orders on | Environments | Recorded conformance |
+|---|---|---|---|
+| `binance` | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` (spot only) | Gaps. The venue has passed every check that applies. The host has passed on spot. The host's runs on the futures are not recorded. The plugin cannot place trigger orders on futures. [Record](provider-imp-binance/CONFORMANCE.md) |
+| `bybit` | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | Gaps. The venue has passed every check that applies. The host has no recorded run. [Record](provider-imp-bybit/CONFORMANCE.md) |
+| `valr` | spot and perpetuals | `prod` | Gaps. Neither the venue nor the host has a recorded run. [Record](provider-imp-valr/CONFORMANCE.md) |
+
+- **Environments.** `prod` is the exchange itself, with real funds. `demo` has pretend funds, with the prices, order
+  books and rules of `prod`. `test` has pretend funds, on a separate exchange with its own order books.
+- A plugin uses `prod` unless you set `PLUREX_PROVIDER_<PROVIDER>_ENV`, such as `PLUREX_PROVIDER_BYBIT_ENV=demo`. Use
+  an API key that you made in that environment.
+- Bybit's `demo` has no public streams, so its venue cannot open a stream there.
+- The venues of Binance and Bybit also give market data for the dated futures.
+- **Recorded conformance** says which checks of the conformance suite a plugin has passed against its exchange, in any
+  environment, in runs that are on record. "Gaps" means that at least one check that applies has no recorded pass. Each
+  record lists every gap and what would close it.
+  [CONFORMANCE.md](CONFORMANCE.md) says what the suite checks and why.
+- What a host, a venue or a market supports can change. Read it from the gateway, not from this page.
+  [Capabilities](https://docs.plurex.io/concepts/capabilities) says how.
+
+**Paper trading.** The provider plugin for paper trading adds the paper hosts of Plurex Cloud to a gateway. A paper
+host behaves as a real exchange does: `bybit-paper` is modelled on `bybit`. Its markets trade on the venue of that
+exchange, so their market data is the exchange's own. A paper account needs a paper API key, which you make at
+[app.plurex.io](https://app.plurex.io). A paper API key starts with `plxp_`. A program can also call Plurex Cloud
+directly, at `app.plurex.io:443`, with no gateway.
+
+## The clients
+
+Your program is written against the API and nothing else. Each client here is a thin layer over the code generated
+from the contract. It sends your credential with each call on an account. It checks each request against the rules
+written in the contract, such as which fields must be set, before the request is sent. When a call fails, it reads
+the error that the call carries.
+
+| Language | Package | Where |
+|---|---|---|
+| Python | `plurex`, installed with `pip install plurex` | [`gateway-client-python`](gateway-client-python/README.md) |
+| Kotlin | `io.plurex.sdk:gateway-client-kotlin` | [`gateway-client-kotlin`](gateway-client-kotlin), and [Clients](https://docs.plurex.io/gateway/clients#the-kotlin-client) in the documentation |
+
+For any other language that gRPC supports, generate a client from the contract with [buf](https://buf.build). The
+contract is in [`gateway-api/src/main/proto`](gateway-api/src/main/proto). Take it from the release tag of the version
+your gateway runs. [Clients](https://docs.plurex.io/gateway/clients) has the `buf.gen.yaml` for each language.
+
+## Write a provider plugin
+
+Anyone can add an exchange or a broker to a gateway by writing a provider plugin. It is a Kotlin jar.
+
+1. **Implement the interfaces** in [`provider`](provider): `ExecutionHost` for accounts and orders, `ExecutionVenue`
+   for market data, or both. Offer hosts through an `ExecutionHostSource` and venues through an
+   `ExecutionVenueSource`, and name each source in `META-INF/services`.
+2. **Use the shared libraries** you need: [`provider-lib-json`](provider-lib-json),
+   [`provider-lib-http`](provider-lib-http), [`provider-lib-ws`](provider-lib-ws) and
+   [`provider-lib-grpc`](provider-lib-grpc).
+3. **Pass the conformance suite**, in [`provider-conformance`](provider-conformance). It runs your host and your venue
+   against the exchange itself. It checks that they do what the API says, and what their own capabilities declare.
+4. **Build the plugin jar**, whose name ends `-plugin.jar`, and put it in the gateway's plugins directory.
+
+For more detail:
+
+- [Write a provider plugin](https://docs.plurex.io/gateway/write-a-provider), in the documentation: what a plugin is,
+  what each library gives it and how the suite is run.
+- [CONFORMANCE.md](CONFORMANCE.md): what the suite demands and why, how it is run and where its keys are kept, and the
+  steps of [adding a provider plugin](CONFORMANCE.md#adding-a-provider-plugin) to this repository.
+- [CONFORMANCE_TEMPLATE.md](provider-conformance/CONFORMANCE_TEMPLATE.md): the layout of a plugin's own conformance
+  record.
+- The plugins in this repository are examples to read. Start with [`provider-imp-bybit`](provider-imp-bybit): Bybit has
+  one API, one key and one account.
+
+## What is in the repository
 
 The gateway:
 
 | Part | What it is |
 |---|---|
-| [`gateway-api`](gateway-api) | the gRPC API, as `.proto` files: what your program is written against |
+| [`gateway-api`](gateway-api) | the contract, as `.proto` files: what your program is written against |
 | [`gateway`](gateway) | the gateway: one container that stores nothing and serves the API through its plugins |
-| [`gateway-client-kotlin`](gateway-client-kotlin) | a Kotlin client: a thin layer over the generated code |
-| [`gateway-client-python`](gateway-client-python) | a Python client, the package `plurex`: a thin layer over the generated code |
+| [`gateway-client-kotlin`](gateway-client-kotlin) | the Kotlin client |
+| [`gateway-client-python`](gateway-client-python) | the Python client, the package `plurex` |
 
 Provider plugins:
 
 | Part | What it is |
 |---|---|
-| [`provider`](provider) | what a plugin is written against: `ExecutionHost`, `ExecutionVenue`, their model |
+| [`provider`](provider) | what a plugin is written against: `ExecutionHost`, `ExecutionVenue` and the types they use |
 | [`provider-conformance`](provider-conformance) | the conformance suite, for a host and for a venue |
 | `provider-lib-<what>` | code that plugins share: [`-json`](provider-lib-json), [`-ws`](provider-lib-ws), [`-http`](provider-lib-http), [`-grpc`](provider-lib-grpc) |
-| [`provider-imp-binance`](provider-imp-binance) | Binance: spot, USDⓈ-M and COIN-M. [Conformance](provider-imp-binance/CONFORMANCE.md) |
-| [`provider-imp-bybit`](provider-imp-bybit) | Bybit: spot, linear and inverse perpetuals. [Conformance](provider-imp-bybit/CONFORMANCE.md) |
-| [`provider-imp-valr`](provider-imp-valr) | VALR: spot and perpetuals. [Conformance](provider-imp-valr/CONFORMANCE.md) |
-| [`provider-imp-paper`](provider-imp-paper) | paper trading: gives the gateway the paper hosts of Plurex Cloud |
+| [`provider-imp-binance`](provider-imp-binance) | the plugin for Binance |
+| [`provider-imp-bybit`](provider-imp-bybit) | the plugin for Bybit |
+| [`provider-imp-valr`](provider-imp-valr) | the plugin for VALR |
+| [`provider-imp-paper`](provider-imp-paper) | the plugin for paper trading: gives the gateway the paper hosts of Plurex Cloud |
 
 - Each provider plugin is built as a jar whose name ends `-plugin.jar`, which the gateway loads from its plugins
   directory.
 - A plugin reads its settings from the gateway's environment variables, named `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`.
-- `PLUREX_PROVIDER_<PROVIDER>_ENV` chooses which environment of the exchange the plugin uses: `prod` (the default),
-  `test` or `demo`.
+- Binance is split into the components `spot`, `usdm` and `coinm`, each with its own account.
+  `PLUREX_PROVIDER_BINANCE_COMPONENTS` names the ones the plugin uses, separated by commas. If it is not set, the
+  plugin uses every component the environment has.
 
 ## What the gateway does and does not do
 
 - It places your orders with your own exchange keys, which pass through nobody else's server.
 - It passes an exchange's market data through to you over your own connection, and does not keep or share any of it.
-- It makes no decision about an order. You choose the execution host, the account and every parameter.
+- It makes no decision about an order. You choose the host, the account and every parameter.
 - Nobody but you can reach it, configure it, update it or switch it off.
-- It keeps no state and sends no telemetry.
-- It contacts Plurex only for paper trading, and only when the provider plugin for paper trading is loaded. It asks
-  Plurex Cloud for the list of paper hosts. That request carries no key. When your program calls a paper host, the
-  gateway passes the call on to Plurex Cloud, with the paper API key the call carried. Your API keys for exchanges
-  are never sent to Plurex Cloud. A paper host accepts only a paper API key, and the gateway refuses a call with
-  any other key before anything leaves the gateway.
+- It stores nothing and sends no telemetry.
+- It contacts Plurex Cloud only for paper trading, and only when the provider plugin for paper trading is loaded:
+  - When it starts, it asks Plurex Cloud for the list of paper hosts. That request carries no key.
+  - When your program calls a paper host, it passes the call on to Plurex Cloud, with the paper API key the call
+    carried.
+  - A paper host accepts only a paper API key. The gateway refuses a call with any other key before anything leaves
+    the gateway.
 
 ## Starting a gateway
 
@@ -85,19 +212,15 @@ docker compose up
 
 - Your program connects to `localhost:7070`. The port is published only to your own machine.
 - No key is set anywhere. Each call carries its own.
-- To change a plugin's setting, set its variable before you run the command, such as
-  `PLUREX_PROVIDER_BYBIT_ENV=demo`.
-- Until the image's registry is open, set `PLUREX_GATEWAY_IMAGE` to where you pull the image from.
+- To choose an exchange's environment, set its variable, such as `PLUREX_PROVIDER_BYBIT_ENV=demo`, before you run the
+  command. `compose.yaml` passes on that variable for Binance, Bybit and VALR, and no other setting.
 
-The provider plugin for paper trading gets its paper hosts from Plurex Cloud, so a gateway started from the `-all`
-image calls Plurex Cloud. When the gateway starts, it asks Plurex Cloud for the list of paper hosts. That request is
-empty: it carries no key and no credential. After that, when your program calls a paper host, the gateway passes the
-call on to Plurex Cloud, with the paper API key the call carried. The gateway starts even when Plurex Cloud cannot be
-reached. It lists the paper hosts once Plurex Cloud answers. A gateway without this plugin never calls Plurex Cloud.
-For that, use the `gateway:<version>` image and mount the plugins you want.
+A gateway started from the `-all` image calls Plurex Cloud, because it holds the provider plugin for paper trading.
+A gateway without that plugin never calls Plurex Cloud. To run such a gateway, use the `gateway:<version>` image and
+mount the plugins you want, without the plugin for paper trading.
 
-To choose the plugins yourself, download each jar and its checksum from the GitHub release, check the jar, and mount
-the directory into the plain image:
+To choose the plugins yourself, download each jar and its checksum from the GitHub release. Check each jar against
+its checksum. Then run the image that holds no plugin, with the directory mounted at `/plugins`:
 
 ```
 mkdir plugins && cd plugins
@@ -123,8 +246,9 @@ A gateway does not need every provider to be reachable, either when it starts or
   The provider plugin plurex-provider-imp-paper-0.4.0-plugin.jar cannot list its hosts yet and will be asked again: UNAVAILABLE: Plurex Cloud cannot be reached at app.plurex.io:443
   ```
 
-- It asks that plugin again after one second, then after longer waits, never more than one minute apart. When the
-  plugin answers, the gateway lists its hosts and prints them. You do not need to restart anything.
+- It asks that plugin again after one second, then after longer waits, never more than one minute apart. When the plugin
+  answers, the gateway adds the plugin's hosts to its list of hosts and prints them. You do not need to restart
+  anything.
 - Until then, that plugin's hosts are not in the gateway's list of hosts. A call for a host or a venue that is not
   listed, or with a credential whose provider has no host listed, fails with `UNAVAILABLE`. The error message names
   the plugin that is not ready. Once every plugin has answered, such a call fails with `NOT_FOUND` instead.
@@ -160,7 +284,6 @@ python -m build          # the sdist and the wheel, in dist/
 ```
 
 Its code is generated from the API when the package is built, and is not committed.
-[`examples/first_calls.py`](gateway-client-python/examples/first_calls.py) runs against a gateway at `localhost:7070`.
 
 ## Releasing
 
@@ -173,8 +296,8 @@ publishes the following at the next version, then pushes the tag:
   `<version>-all`, which holds the plugins for Binance, Bybit, VALR and paper trading;
 - each provider plugin's jar and its SHA-256 checksum, attached to the GitHub release.
 
-It also builds the Python client at the same version, as the package `plurex`. The package is not published yet: its
-two files are kept with the workflow run, as the artifact `python-package`.
+It also builds the Python client at the same version, as the package `plurex`. The package is not published yet. Its two
+files, the sdist and the wheel, are kept with the workflow run as the artifact `python-package`.
 
 Each version is published only once. `./gradlew publishToMavenLocal` puts the jars in your local Maven repository, at a
 version that no release can have.
