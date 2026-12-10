@@ -31,6 +31,12 @@ data class ObservedMarket(
      * the exchange says none.
      */
     val underlying: String?,
+    /**
+     * How far the price moved over the last 24 hours, as a fraction and a plain decimal: `-0.015`
+     * is a fall of one and a half percent. Null where the exchange gives no figure that is of the
+     * last 24 hours.
+     */
+    val dayChange: String? = null,
 )
 
 /** What a market is, from the exchange's word for its contract. */
@@ -80,4 +86,7 @@ fun Observation.writeTo(directory: Path): Path {
  * A last price as a plain decimal, with no exponent and the digits the exchange sent. A price of
  * zero is none: it is what an exchange sends of a market that has not traded.
  */
+/** A change as a plain decimal, with no exponent. */
+internal fun BigDecimal?.dayChange(): String? = this?.stripTrailingZeros()?.toPlainString()
+
 internal fun BigDecimal?.lastPrice(): String? = this?.takeIf { it.signum() != 0 }?.toPlainString()

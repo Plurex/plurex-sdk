@@ -10,12 +10,20 @@ import java.math.BigDecimal
  * What a run gives: the catalogue and the names left as they are, as they now stand, and the
  * review.
  */
-class Consolidation(val assets: List<Asset>, val left: List<LeftAsIs>, val review: Review)
+class Consolidation(
+    val assets: List<Asset>,
+    val left: List<LeftAsIs>,
+    val review: Review,
+    /** Every name that has an asset's price and day's change now: see [Sighting]. */
+    val sightings: List<Sighting>,
+)
 
 /**
  * Consolidates the names [observations] hold into the catalogue of [assets], by the rules of the
  * refresh in their order. [verdicts] are applied first. Nothing is taken out of the catalogue or of
- * [left]. The same arguments always give the same result.
+ * [left]. [sightings] are those the last run gave: a name with an asset's price is put to review as
+ * a possible other name of it only where a run on an earlier observation saw the same. The same
+ * arguments always give the same result.
  */
 fun consolidate(
     observations: List<Observation>,
@@ -23,7 +31,8 @@ fun consolidate(
     ranking: List<String>,
     left: List<LeftAsIs>,
     verdicts: List<Verdict> = emptyList(),
-): Consolidation = Consolidator(observations, assets, left).run(ranking, verdicts)
+    sightings: List<Sighting> = emptyList(),
+): Consolidation = Consolidator(observations, assets, left, sightings).run(ranking, verdicts)
 
 /** What the price check says of a name against an asset. */
 private enum class PriceCheck {
@@ -36,7 +45,10 @@ private class Consolidator(
     observations: List<Observation>,
     assets: List<Asset>,
     left: List<LeftAsIs>,
+    sightings: List<Sighting>,
 ) {
+  private val sightedBefore = sightings.associateBy { Triple(it.provider, it.name, it.asset) }
+  private val sighted = sortedMapOf<Named, List<String>>()
   private val observed =
       observations.map(::observedNames).associateByTo(sortedMapOf()) { it.provider }
   private val draft = Draft(assets, left)
@@ -101,9 +113,14 @@ private class Consolidator(
       pending -= decided.toSet()
     } while (decided.isNotEmpty())
     for (named in pending) {
-      val ask = (decideKnown(named) ?: decideUnknown(named)) as Decision.Ask
-      outcomes[named] = Outcome.of(ask.category)
-      items += item(named, ask)
+      when (val decision = decideKnown(named) ?: decideUnknown(named)) {
+        is Decision.Ask -> {
+          outcomes[named] = Outcome.of(decision.category)
+          items += item(named, decision)
+        }
+        is Decision.Wait -> outcomes[named] = Outcome.WAITING_OTHER_NAME
+        is Decision.Done -> error("$named was decided and is still pending")
+      }
     }
 
     val problems = catalogueProblems(draft.assets(), ranking)
@@ -130,6 +147,7 @@ private class Consolidator(
         draft.assets(),
         draft.left(),
         Review(summary, draft.assets().size, draft.left().size, items.toList()),
+        sighted.flatMap { (named, assets) -> assets.map { sighting(named, it) } },
     )
   }
 
@@ -160,11 +178,25 @@ private class Consolidator(
    * no price.
    */
   private fun compared(a: Named, b: Named): Pair<BigDecimal, BigDecimal>? =
+      references(a, b)?.let { it.first.price to it.second.price }
+
+  private fun references(a: Named, b: Named): Pair<ReferencePrice, ReferencePrice>? =
       comparable(
-              observed[a.provider]?.pricesByKind?.get(a.name),
-              observed[b.provider]?.pricesByKind?.get(b.name),
-          )
-          ?.let { it.first.price to it.second.price }
+          observed[a.provider]?.pricesByKind?.get(a.name),
+          observed[b.provider]?.pricesByKind?.get(b.name),
+      )
+
+  // What earlier refreshes saw.
+
+  /** The sighting of [named] at the price of [asset]: the one a run before gave, or this run's. */
+  private fun sighting(named: Named, asset: String): Sighting =
+      sightedBefore[Triple(named.provider, named.name, asset)]
+          ?: Sighting(
+              named.provider, named.name, asset, observed.getValue(named.provider).observedAt)
+
+  /** Whether a run on an earlier observation of the provider saw [named] at the asset's price. */
+  private fun wasSighted(named: Named, asset: String): Boolean =
+      sighting(named, asset).observedAt != observed.getValue(named.provider).observedAt
 
   private fun agree(prices: Pair<BigDecimal, BigDecimal>): Boolean =
       agree(prices.first, prices.second)
@@ -215,6 +247,7 @@ private class Consolidator(
       is Decision.MapTo -> draft.addName(decision.asset, named)
       is Decision.Make -> draft.add(decision.asset)
     }
+    sighted -= named
     outcomes[named] = decision.outcome
     return true
   }
@@ -524,23 +557,34 @@ private class Consolidator(
               }
               .mapNotNull { asset ->
                 namesOf(asset)
-                    .mapNotNull { compared(named, it) }
-                    .filter { within(it.first, it.second, RefreshSettings.OTHER_NAME_TOLERANCE) }
-                    .minOfOrNull { (it.second - it.first).abs() }
+                    .mapNotNull { references(named, it) }
+                    .filter {
+                      within(
+                          it.first.price, it.second.price, RefreshSettings.OTHER_NAME_TOLERANCE) &&
+                          movedAlike(it.first, it.second)
+                    }
+                    .minOfOrNull { (it.second.price - it.first.price).abs() }
                     ?.let { asset to it }
               }
               .sortedWith(compareBy({ it.second }, { it.first.id }))
               .map { it.first }
-      if (priced.isNotEmpty()) {
+      // One refresh is a moment, and two coins can share a price for one. Only an asset that had
+      // the name's price and its day's change at an earlier refresh too is asked of.
+      sighted[named] = priced.map { it.id }
+      val twice = priced.filter { wasSighted(named, it.id) }
+      if (twice.isNotEmpty()) {
         return Decision.Ask(
             ReviewCategory.POSSIBLE_OTHER_NAME,
-            "No asset has the name, and ${priced.size} that it could be another name of " +
-                "${if (priced.size == 1) "has" else "have"} its price. The nearest are shown.",
-            priced.take(MOST_CANDIDATES),
-            verdict(named, Verdict.MAP, asset = priced.first().id),
+            "No asset has the name, and ${twice.size} that it could be another name of " +
+                "${if (twice.size == 1) "has" else "have"} had its price and its day's change at " +
+                "two refreshes. The nearest are shown.",
+            twice.take(MOST_CANDIDATES),
+            verdict(named, Verdict.MAP, asset = twice.first().id),
         )
       }
+      if (priced.isNotEmpty()) return Decision.Wait
     }
+    sighted -= named
     return Decision.Make(
         Asset(named.name, AssetCategory.CRYPTO, names = named.alone()),
         Outcome.NEW_CRYPTO,
@@ -566,6 +610,12 @@ private sealed interface Decision {
   data class MapTo(val asset: String, override val outcome: Outcome) : Done
 
   data class Make(val asset: Asset, override val outcome: Outcome) : Done
+
+  /**
+   * The name has the price of an asset it could be another name of, at this refresh only. It is
+   * neither made an asset nor asked of until the next refresh says whether it still has.
+   */
+  data object Wait : Decision
 
   /** The rules do not decide: the name is put to review. */
   data class Ask(

@@ -76,6 +76,9 @@ data class BybitV5Ticker(
     @Serializable(with = BigDecimalEmptyStringSerializer::class) val markPrice: BigDecimal? = null,
     @Serializable(with = BigDecimalEmptyStringSerializer::class)
     val prevPrice24h: BigDecimal? = null,
+    /** The change of the price over the last 24 hours, as a fraction: `0.015` is a rise of 1.5%. */
+    @Serializable(with = BigDecimalEmptyStringSerializer::class)
+    val price24hPcnt: BigDecimal? = null,
     @Serializable(with = BigDecimalEmptyStringSerializer::class)
     val highPrice24h: BigDecimal? = null,
     @Serializable(with = BigDecimalEmptyStringSerializer::class)

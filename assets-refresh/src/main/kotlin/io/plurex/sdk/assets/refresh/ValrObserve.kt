@@ -37,6 +37,9 @@ internal fun valrMarkets(
         lastPrice = prices[it.symbol].lastPrice(),
         // VALR says nothing of what a currency is.
         underlying = null,
+        // VALR's change is from the close of the day before, not over the last 24 hours, so it is
+        // not held against another exchange's.
+        dayChange = null,
     )
   }
 }

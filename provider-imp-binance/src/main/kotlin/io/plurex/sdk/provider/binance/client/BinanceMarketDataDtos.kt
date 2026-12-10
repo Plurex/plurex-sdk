@@ -207,6 +207,17 @@ data class BinanceTicker(
 @Serializable data class BinancePrice(val symbol: String, val price: BigDecimal)
 
 /**
+ * A symbol's last price and how far it moved over the last 24 hours. [priceChangePercent] is in
+ * percent, so `-1.5` is a fall of one and a half percent.
+ */
+@Serializable
+data class BinanceDayTicker(
+    val symbol: String,
+    val lastPrice: BigDecimal,
+    val priceChangePercent: BigDecimal? = null,
+)
+
+/**
  * The mark and index price of a futures symbol and the funding indicated for it. A dated contract
  * has a next funding time of zero, and a rate that is zero or blank.
  */
