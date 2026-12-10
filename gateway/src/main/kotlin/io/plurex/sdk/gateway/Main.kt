@@ -122,12 +122,12 @@ internal constructor(
 }
 
 /**
- * Starts a gateway: finds its plugins, asks each for its hosts and venues, and serves. It does not
- * wait for a plugin that does not answer at once: it serves what it has, goes on asking, and adds
- * that plugin's hosts and venues when it answers, as [GatewaySources] says. Throws
- * [GatewayStartException], with nothing left running, when a plugin or a setting is at fault, or
- * there is no plugin to ask. [say] is given what a gateway reports of itself as it starts and
- * stops, and [warn] its problems.
+ * Starts a gateway: finds its plugins, asks each for its hosts and venues and for the services it
+ * adds, and serves. It does not wait for a plugin that does not answer at once: it serves what it
+ * has, goes on asking, and adds that plugin's hosts and venues when it answers, as [GatewaySources]
+ * says. Throws [GatewayStartException], with nothing left running, when a plugin or a setting is at
+ * fault, or there is no plugin to ask. [say] is given what a gateway reports of itself as it starts
+ * and stops, and [warn] its problems.
  */
 fun startGateway(
     settings: GatewaySettings,
@@ -155,10 +155,13 @@ internal fun startGateway(
     sources.gather()
     val hosts = sources.hosts
     val venues = sources.venues
-    if (hosts.all.isEmpty() && venues.all.isEmpty() && !sources.waiting)
+    if (hosts.all.isEmpty() &&
+        venues.all.isEmpty() &&
+        !sources.waiting &&
+        plugins.all { it.extensions.isEmpty() })
         throw GatewayStartException(
-            "No execution host or execution venue was found. Put a provider plugin in " +
-                "${settings.plugins}")
+            "No execution host, execution venue or extension of the API was found. Put a " +
+                "plugin in ${settings.plugins}")
     for (plugin in plugins) {
       // Where each provider is pointed comes first, so that a demo or a test account is never
       // taken for a real one. A provider is a source of hosts and of venues, and is said once.
@@ -182,8 +185,10 @@ internal fun startGateway(
           say("Venues from ${plugin.name}: ${read.joinToString().ifEmpty { "none" }}")
     }
 
+    val added = addedServices(plugins, Core(hosts, venues), say)
+
     val address = InetAddress.getByName(settings.address)
-    val gateway = Gateway(hosts, venues, log = warn)
+    val gateway = Gateway(hosts, venues, log = warn, added = added)
     val builder =
         gateway.serveOn(NettyServerBuilder.forAddress(InetSocketAddress(address, settings.port)))
     if (settings.tlsCertChain != null && settings.tlsPrivateKey != null)
@@ -300,14 +305,21 @@ internal object QuietNameResolution {
  * `META-INF/services/io.plurex.sdk.execution.venue.ExecutionVenueSource`, or both; in a directory,
  * one jar names them. The gateway loads each plugin once, when it starts. It does not start in any
  * of these cases: a plugin cannot be loaded or names no source; two hosts or two venues have the
- * same ID; or it has no host and no venue, and no plugin that has yet to answer. It says what is at
- * fault and exits with status 1. The gateway passes no configuration to a plugin. Each plugin reads
- * its own settings from environment variables named `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, such as
- * `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`. If you set none of them, it trades on its exchange's
- * production environment. `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`, `test` or `demo`; a value the
- * exchange does not have stops the gateway from starting. The paper plugin gets its paper hosts
- * from Plurex Cloud, with a request that carries no key; a gateway without it never calls Plurex
- * Cloud.
+ * same ID; or it has no host, no venue and no extension, and no plugin that has yet to answer. It
+ * says what is at fault and exits with status 1. The gateway passes no configuration to a plugin.
+ * Each plugin reads its own settings from environment variables named
+ * `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, such as `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`. If you
+ * set none of them, it trades on its exchange's production environment.
+ * `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`, `test` or `demo`; a value the exchange does not have
+ * stops the gateway from starting. The paper plugin gets its paper hosts from Plurex Cloud, with a
+ * request that carries no key; a gateway without it never calls Plurex Cloud.
+ *
+ * **Plugins that extend the API.** A plugin need not be a provider. One that names a
+ * `GatewayExtension` in `META-INF/services/io.plurex.sdk.gateway.extension.GatewayExtension` adds
+ * gRPC services of its own, which the gateway serves beside the contract and answers for in its
+ * health service. The gateway asks the extension for them once, when it starts, and gives it the
+ * hosts and venues it offers to build on. It does not start when an extension cannot make its
+ * services, adds none, or adds one with the name of a service the gateway already has.
  *
  * **A provider that cannot be reached.** The gateway does not wait for a plugin that cannot list
  * its hosts or venues, and does not stop because of it. It starts and serves the hosts and venues

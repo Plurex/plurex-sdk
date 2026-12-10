@@ -179,6 +179,7 @@ The gateway:
 |---|---|
 | [`gateway-api`](gateway-api) | the contract, as `.proto` files: what your program is written against |
 | [`gateway`](gateway) | the gateway: one container that stores nothing and serves the API through its plugins |
+| [`gateway-extension`](gateway-extension) | what a plugin that adds its own calls to a gateway's API is written against. Such a plugin is not a provider plugin |
 | [`gateway-client-kotlin`](gateway-client-kotlin) | the Kotlin client |
 | [`gateway-client-python`](gateway-client-python) | the Python client, the package `plurex` |
 

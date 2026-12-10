@@ -5,6 +5,7 @@ import io.plurex.sdk.execution.ExecutionHostSource
 import io.plurex.sdk.execution.Host
 import io.plurex.sdk.execution.hosts.v1.Host as HostP
 import io.plurex.sdk.execution.venue.ExecutionVenueSource
+import io.plurex.sdk.gateway.extension.GatewayExtension
 import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
@@ -19,19 +20,22 @@ class GatewayStartException(message: String, cause: Throwable? = null) :
     RuntimeException(message, cause)
 
 /**
- * What adds hosts and venues to a gateway: a provider plugin as it was found, with the sources it
- * names in `META-INF/services`: [sources] under `io.plurex.sdk.execution.ExecutionHostSource`, and
- * [venueSources] under `io.plurex.sdk.execution.venue.ExecutionVenueSource`. A plugin names either
- * or both. Closing it closes each source that is [AutoCloseable], and the plugin's class loader.
+ * What adds to a gateway: a plugin as it was found, with what it names in `META-INF/services`. A
+ * provider plugin names [sources] under `io.plurex.sdk.execution.ExecutionHostSource`,
+ * [venueSources] under `io.plurex.sdk.execution.venue.ExecutionVenueSource`, or both. A plugin that
+ * extends the API names [extensions] under `io.plurex.sdk.gateway.extension.GatewayExtension`. A
+ * plugin names at least one of the three. Closing it closes each of them that is [AutoCloseable],
+ * and the plugin's class loader.
  */
 class Plugin(
     val name: String,
     val sources: List<ExecutionHostSource>,
     val venueSources: List<ExecutionVenueSource> = emptyList(),
+    val extensions: List<GatewayExtension> = emptyList(),
     private val loader: URLClassLoader? = null,
 ) : AutoCloseable {
   override fun close() {
-    (sources + venueSources).filterIsInstance<AutoCloseable>().forEach {
+    (sources + venueSources + extensions).filterIsInstance<AutoCloseable>().forEach {
       runCatching { it.close() }
     }
     runCatching { loader?.close() }
@@ -47,12 +51,13 @@ class Plugin(
      * built as one file. Anything else there, and a name that starts with a dot, is not looked at.
      *
      * Each plugin has a class loader of its own whose parent is [own]. So `ExecutionHost`,
-     * `ExecutionVenue` and the model are the gateway's classes, as is whatever else the gateway
-     * has, and what only the plugin brings is the plugin's and no other plugin sees it.
+     * `ExecutionVenue`, `GatewayExtension` and the model are the gateway's classes, as is whatever
+     * else the gateway has, and what only the plugin brings is the plugin's and no other plugin
+     * sees it.
      *
      * A directory that does not exist holds no plugin. A plugin that cannot be loaded, or that
-     * names no source of hosts and none of venues, stops the gateway: whoever mounted it expects
-     * what it offers.
+     * names no source of hosts, none of venues and no extension, stops the gateway: whoever mounted
+     * it expects what it offers.
      */
     fun find(directory: Path?, own: ClassLoader = Plugin::class.java.classLoader): List<Plugin> {
       val found = mutableListOf<Plugin>()
@@ -61,7 +66,8 @@ class Plugin(
             Plugin(
                 OWN,
                 sourcesOf<ExecutionHostSource>(OWN, own, ownOnly = false),
-                sourcesOf<ExecutionVenueSource>(OWN, own, ownOnly = false))
+                sourcesOf<ExecutionVenueSource>(OWN, own, ownOnly = false),
+                sourcesOf<GatewayExtension>(OWN, own, ownOnly = false))
         if (directory == null || !directory.isDirectory()) return found
         val entries =
             Files.list(directory).use { it.toList() }.filterNot { it.name.startsWith(".") }
@@ -81,16 +87,19 @@ class Plugin(
                     entry.name,
                     sourcesOf<ExecutionHostSource>(entry.name, loader, ownOnly = true),
                     sourcesOf<ExecutionVenueSource>(entry.name, loader, ownOnly = true),
+                    sourcesOf<GatewayExtension>(entry.name, loader, ownOnly = true),
                     loader)
               } catch (e: Throwable) {
                 loader.close()
                 throw e
               }
           found += plugin
-          if (plugin.sources.isEmpty() && plugin.venueSources.isEmpty())
+          if (plugin.sources.isEmpty() &&
+              plugin.venueSources.isEmpty() &&
+              plugin.extensions.isEmpty())
               throw GatewayStartException(
-                  "The plugin ${entry.name} names no ExecutionHostSource and no " +
-                      "ExecutionVenueSource in META-INF/services")
+                  "The plugin ${entry.name} names no ExecutionHostSource, no " +
+                      "ExecutionVenueSource and no GatewayExtension in META-INF/services")
         }
         return found
       } catch (e: Throwable) {

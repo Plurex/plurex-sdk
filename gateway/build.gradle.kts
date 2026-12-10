@@ -36,6 +36,16 @@ val installPlugins by
 // from their class path.
 val venuePlugin: SourceSet by sourceSets.creating
 
+// A plugin that extends the API and offers no host and no venue, built into a jar of its own for
+// the same reason.
+val extensionPlugin: SourceSet by sourceSets.creating
+
+val extensionPluginJar by
+    tasks.registering(Jar::class) {
+      archiveClassifier = "extension-plugin"
+      from(extensionPlugin.output)
+    }
+
 val venuePluginJar by
     tasks.registering(Jar::class) {
       archiveClassifier = "venue-plugin"
@@ -54,6 +64,7 @@ val pluginRuntime: Configuration by
 
 dependencies {
   "venuePluginCompileOnly"(project(":provider"))
+  "extensionPluginCompileOnly"(project(":gateway-extension"))
 
   pluginRuntime(project(":provider-imp-binance"))
   pluginRuntime(project(":provider-imp-bybit"))
@@ -61,6 +72,8 @@ dependencies {
   pluginRuntime(project(":provider-imp-paper"))
 
   implementation(project(":provider-lib-grpc"))
+  // A plugin's extension is the gateway's GatewayExtension, as its host is the gateway's.
+  api(project(":gateway-extension"))
   implementation(libs.grpc.services)
   implementation(libs.grpc.netty.shaded)
 
@@ -87,11 +100,13 @@ dependencies {
 tasks.test {
   inputs.files(testPlugins).withPropertyName("testPlugins")
   inputs.files(venuePluginJar).withPropertyName("venuePlugin")
+  inputs.files(extensionPluginJar).withPropertyName("extensionPlugin")
   jvmArgumentProviders.add(
       CommandLineArgumentProvider {
         listOf(
             "-Dplurex.test.plugins=${testPlugins.asPath}",
-            "-Dplurex.test.venuePlugin=${venuePluginJar.get().archiveFile.get().asFile}")
+            "-Dplurex.test.venuePlugin=${venuePluginJar.get().archiveFile.get().asFile}",
+            "-Dplurex.test.extensionPlugin=${extensionPluginJar.get().archiveFile.get().asFile}")
       })
 }
 

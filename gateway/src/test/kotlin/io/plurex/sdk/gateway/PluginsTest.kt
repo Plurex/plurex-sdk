@@ -12,9 +12,12 @@ import assertk.assertions.isNotSameAs
 import assertk.assertions.isNull
 import assertk.assertions.isSameAs
 import assertk.assertions.isTrue
+import io.grpc.CallOptions
 import io.grpc.ManagedChannel
+import io.grpc.MethodDescriptor
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder
+import io.grpc.stub.ClientCalls
 import io.plurex.sdk.execution.CredentialType
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.ExecutionHostSource
@@ -25,7 +28,9 @@ import io.plurex.sdk.execution.venue.VenueCredential
 import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutineStub
 import io.plurex.sdk.execution.venues.v1.listVenuesRequest
 import io.plurex.sdk.gateway.client.GatewayClient
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.KeyStore
@@ -306,6 +311,80 @@ class PluginsTest {
     } finally {
       running.close(1, TimeUnit.SECONDS)
     }
+  }
+
+  // A plugin that extends the API.
+
+  /** The jar of a plugin that names an extension, and no source of hosts or of venues. */
+  private val extensionPlugin: Path = Path.of(System.getProperty("plurex.test.extensionPlugin"))
+
+  /** The extension plugin's service and its one call, as a client that has no code of it calls. */
+  private object PluggedExtension {
+    const val SERVICE = "plugged.extension.v1.PluggedService"
+
+    private object Text : MethodDescriptor.Marshaller<String> {
+      override fun stream(value: String): InputStream = ByteArrayInputStream(value.toByteArray())
+
+      override fun parse(stream: InputStream): String = stream.readBytes().decodeToString()
+    }
+
+    val OFFERED: MethodDescriptor<String, String> =
+        MethodDescriptor.newBuilder(Text, Text)
+            .setType(MethodDescriptor.MethodType.UNARY)
+            .setFullMethodName(MethodDescriptor.generateFullMethodName(SERVICE, "Offered"))
+            .build()
+  }
+
+  /** What the extension's one call answers, asked as a client asks it. */
+  private fun offered(port: Int): String {
+    val channel = NettyChannelBuilder.forAddress("127.0.0.1", port).usePlaintext().build()
+    return try {
+      ClientCalls.blockingUnaryCall(channel, PluggedExtension.OFFERED, CallOptions.DEFAULT, "")
+    } finally {
+      channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS)
+    }
+  }
+
+  @Test
+  fun `a plugin that extends the API adds its service, which is built on the gateway's hosts`() {
+    mount("bybit")
+    extensionPlugin.copyTo(directory.resolve("extra.jar"))
+    val said = mutableListOf<String>()
+    val settings = GatewaySettings(port = 0, plugins = directory)
+
+    val running = startGateway(settings, said::add, {})
+    try {
+      assertThat(said).contains("Services from extra.jar: ${PluggedExtension.SERVICE}")
+      assertThat(offered(running.port)).isEqualTo("hosts=bybit venues=bybit")
+      assertThat(isServing(settings, running.port)).isTrue()
+    } finally {
+      running.close(1, TimeUnit.SECONDS)
+    }
+  }
+
+  @Test
+  fun `a gateway with an extension and no provider starts, and its service sees no host`() {
+    extensionPlugin.copyTo(directory.resolve("extra.jar"))
+
+    val running = startGateway(GatewaySettings(port = 0, plugins = directory), {}, {})
+    try {
+      assertThat(running.hosts.all).isEmpty()
+      assertThat(offered(running.port)).isEqualTo("hosts= venues=")
+    } finally {
+      running.close(1, TimeUnit.SECONDS)
+    }
+  }
+
+  @Test
+  fun `two plugins that add a service of one name stop the gateway, which names both`() {
+    extensionPlugin.copyTo(directory.resolve("first.jar"))
+    extensionPlugin.copyTo(directory.resolve("second.jar"))
+
+    val failure = failureOf { startGateway(GatewaySettings(port = 0, plugins = directory), {}, {}) }
+
+    assertThat(failure.message!!).contains(PluggedExtension.SERVICE)
+    assertThat(failure.message!!).contains("first.jar")
+    assertThat(failure.message!!).contains("second.jar")
   }
 
   @Test
