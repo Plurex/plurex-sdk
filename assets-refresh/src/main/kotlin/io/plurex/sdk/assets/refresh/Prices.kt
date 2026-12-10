@@ -24,11 +24,6 @@ internal class ObservedNames(
      * the name is the base of. A name the exchange has no word for is not here.
      */
     val underlyings: Map<String, Set<String>>,
-    /**
-     * For each name, the most decimals the exchange states for an amount of it in any trading
-     * market it is the base or the quote of. A name the exchange states none for is not here.
-     */
-    val decimals: Map<String, Int>,
 )
 
 /** Whether the market is trading and has a price. */
@@ -104,16 +99,6 @@ internal fun observedNames(observation: Observation): ObservedNames {
               .filter { it.underlying != null }
               .groupBy({ it.base }, { it.underlying!! })
               .mapValues { (_, words) -> words.toSet() },
-      decimals =
-          live
-              .flatMap {
-                listOfNotNull(
-                    it.baseDecimals?.let { decimals -> it.base to decimals },
-                    it.quoteDecimals?.let { decimals -> it.quote to decimals },
-                )
-              }
-              .groupBy({ it.first }, { it.second })
-              .mapValues { (_, decimals) -> decimals.max() },
   )
 }
 

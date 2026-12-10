@@ -70,8 +70,6 @@ class BybitObserveTest {
                 MarketKind.SPOT,
                 "Trading",
                 "60000.10",
-                null,
-                null,
                 null))
   }
 

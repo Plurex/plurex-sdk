@@ -37,9 +37,6 @@ internal fun valrMarkets(
         lastPrice = prices[it.symbol].lastPrice(),
         // VALR says nothing of what a currency is.
         underlying = null,
-        baseDecimals = it.baseDecimalPlaces,
-        // VALR states no precision of the quote in a pair.
-        quoteDecimals = null,
     )
   }
 }

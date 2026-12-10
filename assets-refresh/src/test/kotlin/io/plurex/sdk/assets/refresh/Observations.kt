@@ -10,22 +10,10 @@ internal fun market(
     status: String = "Trading",
     settlement: String? = null,
     underlying: String? = null,
-    baseDecimals: Int? = null,
-    quoteDecimals: Int? = null,
 ): ObservedMarket {
   val (base, quote) = pair.split("/")
   return ObservedMarket(
-      kind,
-      base + quote,
-      base,
-      quote,
-      settlement,
-      kind,
-      status,
-      price,
-      underlying,
-      baseDecimals,
-      quoteDecimals)
+      kind, base + quote, base, quote, settlement, kind, status, price, underlying)
 }
 
 internal fun observed(provider: String, vararg markets: ObservedMarket): Observation =

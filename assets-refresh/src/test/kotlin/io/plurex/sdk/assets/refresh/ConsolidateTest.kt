@@ -12,9 +12,9 @@ class ConsolidateTest {
   private fun crypto(id: String, vararg names: Pair<String, String>) =
       Asset(id, AssetCategory.CRYPTO, names = names.associate { it.first to listOf(it.second) })
 
-  private val usd = Asset("USD", AssetCategory.FIAT, decimals = 2)
+  private val usd = Asset("USD", AssetCategory.FIAT)
   private val usdt = Asset("USDT", AssetCategory.STABLECOIN, stableFor = "USD")
-  private val btc = Asset("BTC", AssetCategory.CRYPTO, decimals = 8)
+  private val btc = Asset("BTC", AssetCategory.CRYPTO)
 
   private fun run(
       vararg observations: Observation,
@@ -133,33 +133,6 @@ class ConsolidateTest {
         .isEqualTo("possible token of what is not crypto")
     assertThat(result.asset("TSLAX")).isNull()
     assertThat(result.asset("TSLAI")?.names).isEqualTo(mapOf("binance" to listOf("TSLAI")))
-  }
-
-  // Decimals.
-
-  @Test
-  fun `an asset's decimals are the most any exchange states for it, and are never lowered`() {
-    val result =
-        run(
-            observed(
-                "binance",
-                market("PEPE/USDT", "0.00001", baseDecimals = 8, quoteDecimals = 8),
-                market("BTC/USDT", "100", baseDecimals = 5, quoteDecimals = 2),
-            ),
-            observed(
-                "bybit",
-                market("PEPE/USDT", "0.00001", baseDecimals = 0, quoteDecimals = 9),
-                market("OLD/USDT", "5", status = "Closed", baseDecimals = 4),
-                "NEW/USDC" at "3",
-            ),
-        )
-
-    assertThat(result.asset("PEPE")?.decimals).isEqualTo(8)
-    assertThat(result.asset("USDT")?.decimals).isEqualTo(9)
-    // The catalogue already had 8 for BTC, and the exchange states 5.
-    assertThat(result.asset("BTC")?.decimals).isEqualTo(8)
-    // No exchange states any for an asset whose markets give none.
-    assertThat(result.asset("NEW")?.decimals).isNull()
   }
 
   // Like with like.
@@ -418,7 +391,7 @@ class ConsolidateTest {
   // A name nothing is found by.
 
   @Test
-  fun `a name nothing is found by is a new crypto asset under the name, with no decimals`() {
+  fun `a name nothing is found by is a new crypto asset under the name`() {
     val result = run(observed("bybit", "NEW/USDT" at "7"))
 
     assertThat(result.asset("NEW")).isEqualTo(crypto("NEW", "bybit" to "NEW"))

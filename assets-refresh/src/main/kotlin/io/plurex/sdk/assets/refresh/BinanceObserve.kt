@@ -34,8 +34,6 @@ internal fun binanceMarkets(
         status = it.state,
         lastPrice = priced[it.symbol].lastPrice(),
         underlying = it.underlyingType?.takeIf { type -> type.isNotEmpty() },
-        baseDecimals = finest(it.baseAssetPrecision, it.filter("LOT_SIZE")?.stepSize.decimals()),
-        quoteDecimals = finest(it.quoteAssetPrecision, it.quotePrecision),
     )
   }
 }

@@ -2,7 +2,6 @@ package io.plurex.sdk.assets.refresh
 
 import assertk.assertThat
 import assertk.assertions.containsExactly
-import io.plurex.sdk.provider.binance.client.BinanceFilter
 import io.plurex.sdk.provider.binance.client.BinancePrice
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.client.BinanceSymbol
@@ -35,21 +34,9 @@ class BinanceObserveTest {
                 MarketKind.SPOT,
                 "TRADING",
                 "60000.10000000",
-                null,
-                null,
                 null),
             ObservedMarket(
-                "spot",
-                "LUNAUSDT",
-                "LUNA",
-                "USDT",
-                null,
-                MarketKind.SPOT,
-                "BREAK",
-                null,
-                null,
-                null,
-                null),
+                "spot", "LUNAUSDT", "LUNA", "USDT", null, MarketKind.SPOT, "BREAK", null, null),
         )
   }
 
@@ -69,29 +56,6 @@ class BinanceObserveTest {
 
     assertThat(futures.map { it.underlying }).containsExactly("COIN", "EQUITY", null)
     assertThat(spot.map { it.underlying }).containsExactly(null)
-  }
-
-  @Test
-  fun `a symbol's decimals are what Binance accounts in, and the step of a size where that is finer`() {
-    val coarse =
-        BinanceSymbol(
-            "PEPEUSDT",
-            baseAsset = "PEPE",
-            quoteAsset = "USDT",
-            baseAssetPrecision = 2,
-            quoteAssetPrecision = 2,
-            filters =
-                listOf(
-                    BinanceFilter("LOT_SIZE", stepSize = BigDecimal("0.00100000")),
-                    BinanceFilter("PRICE_FILTER", tickSize = BigDecimal("0.00000001")),
-                ))
-    val futures =
-        BinanceSymbol("BTCUSDT", baseAsset = "BTC", quoteAsset = "USDT", quotePrecision = 8)
-
-    val markets = binanceMarkets(BinanceProduct.spot, listOf(coarse, futures), emptyList())
-
-    assertThat(markets.map { it.baseDecimals to it.quoteDecimals })
-        .containsExactly(3 to 2, null to 8)
   }
 
   @Test
@@ -154,8 +118,6 @@ class BinanceObserveTest {
                 MarketKind.PERPETUAL,
                 "TRADING",
                 "60000.1",
-                null,
-                null,
                 null))
   }
 }

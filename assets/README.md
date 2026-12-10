@@ -7,7 +7,7 @@ the jar `io.plurex.sdk:assets`.
 
 The catalogue is built, and so is the refresh, the tool that keeps it up to date. The provider plugins do not use
 the catalogue to translate names yet, so a gateway gives each exchange's own names. The API has no call that serves
-the catalogue: a program reads it from the jar, or from the file in this repository.
+the catalogue yet.
 
 ## Why it is needed
 
@@ -33,8 +33,8 @@ of these cases. It also has to keep that table up to date as exchanges list asse
 - **No wrong match.** An exchange's name is translated only where we have confirmed which asset the name stands for
   on that exchange. If a name has not been confirmed, and it is also the identifier of some asset, it is not treated
   as that asset.
-- **What an asset is.** The catalogue records each asset's category and, where we know them, its decimals. For a
-  stablecoin, it also records the asset whose value the stablecoin is held to.
+- **What an asset is.** The catalogue records each asset's category. For a stablecoin, it also records the asset
+  whose value the stablecoin is held to.
 - **Nothing to configure.** The catalogue is inside the jar. A gateway fetches nothing to have it.
 - **A record of what is left out, and why.** Every name that the catalogue leaves out on purpose is listed, with the
   reason it is left out.
@@ -59,7 +59,7 @@ The catalogue is the file [`catalogue.json`](src/main/resources/io/plurex/sdk/as
 asset on each line:
 
 ```json
-{"id":"BTC","category":"CRYPTO","decimals":8,"on":["binance","bybit","valr"]}
+{"id":"BTC","category":"CRYPTO","on":["binance","bybit","valr"]}
 {"id":"USDT","category":"STABLECOIN","stableFor":"USD","on":["binance","bybit","valr"]}
 {"id":"GLM","category":"CRYPTO","on":["binance","bybit","valr"],"names":{"valr":["GNT"]}}
 {"id":"RAY","category":"CRYPTO","on":["binance","bybit"],"names":{"binance":["RAY","RAYSOL"],"bybit":["RAYDIUM"]}}
@@ -70,9 +70,12 @@ asset on each line:
 | `id` | the identifier |
 | `category` | `FIAT`, `CRYPTO` or `STABLECOIN` |
 | `stableFor` | for a stablecoin, the identifier of the asset whose value the stablecoin is held to |
-| `decimals` | the number of decimal places that the asset's amounts are accounted in: the most that any exchange states for it. It is absent where no exchange states any |
 | `on` | the providers the asset is confirmed on: for each of them, we have confirmed which of that provider's names stand for this asset |
 | `names` | for each provider that does not use the identifier alone, the names that provider uses for the asset. The first is the provider's name for the asset itself, as it appears in a balance |
+
+The record does not hold an asset's decimals. How many decimal places an amount is accounted in is each exchange's
+own choice, and exchanges differ: one accounts `ETH` in 8 places and another in 18. A market's steps, which a
+gateway gives with the market, say what an order can be.
 
 A provider's names for an asset are the ones in `names`. Where `names` has no entry for a provider in `on`, that
 provider uses the identifier and nothing else.
@@ -155,11 +158,6 @@ what confirms the asset on that provider and puts the provider in the asset's `o
   The reviewer writes the verdicts in `workspace/verdicts.json`, and the next run applies them.
 - **Nothing is taken out.** An asset that is delisted keeps its entry in the catalogue, because orders and fills
   still name it.
-
-- **Decimals come from the markets.** For each market an asset is in, the refresh takes the precision the exchange
-  states for an amount of it: the precision the exchange accounts the asset in, or the step of an order's size
-  where that is finer. An asset's decimals are the most stated for it on any market of any exchange. They can rise
-  at a refresh and are never lowered. The tick of a price is not used, because it is not a precision of an amount.
 
 `catalogue.json`, `ranking.json` and `left-as-is.json` are committed to the repository. The workspace is not. A
 second run on the same observed markets changes nothing, so the diff a refresh makes is exactly what it decided.
