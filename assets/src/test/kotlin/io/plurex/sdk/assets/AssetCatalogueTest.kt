@@ -11,13 +11,12 @@ class AssetCatalogueTest {
       Asset(
           id = "BTC",
           category = AssetCategory.CRYPTO,
-          decimals = 8,
           names = mapOf("kraken" to listOf("XBT"), "binance" to listOf("BTC")),
       )
   private val abc = Asset("ABC", AssetCategory.CRYPTO, names = mapOf("binance" to listOf("ABC")))
   private val abcSol =
       Asset("ABC.SOL", AssetCategory.CRYPTO, names = mapOf("bybit" to listOf("ABC")))
-  private val usd = Asset("USD", AssetCategory.FIAT, decimals = 2)
+  private val usd = Asset("USD", AssetCategory.FIAT)
   private val usdt = Asset("USDT", AssetCategory.STABLECOIN, stableFor = "USD")
   private val catalogue =
       AssetCatalogue(listOf(usdt, btc, usd, abcSol, abc), ranking = listOf("USDT", "BTC"))
@@ -99,8 +98,8 @@ class AssetCatalogueTest {
         .isEqualTo(
             """
             [
-              {"id":"BTC","category":"CRYPTO","decimals":8,"on":["binance","kraken"],"names":{"kraken":["XBT"]}},
-              {"id":"USD","category":"FIAT","decimals":2,"on":[]},
+              {"id":"BTC","category":"CRYPTO","on":["binance","kraken"],"names":{"kraken":["XBT"]}},
+              {"id":"USD","category":"FIAT","on":[]},
               {"id":"USDT","category":"STABLECOIN","stableFor":"USD","on":[]}
             ]
             """

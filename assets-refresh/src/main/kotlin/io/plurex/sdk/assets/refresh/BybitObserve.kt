@@ -62,10 +62,6 @@ internal fun bybitMarkets(
             status = it.status,
             lastPrice = prices[it.symbol].lastPrice(),
             underlying = it.symbolType?.takeIf { type -> type.isNotEmpty() },
-            baseDecimals =
-                finest(
-                    it.lotSizeFilter.basePrecision.decimals(), it.lotSizeFilter.qtyStep.decimals()),
-            quoteDecimals = it.lotSizeFilter.quotePrecision.decimals(),
         )
       }
 }

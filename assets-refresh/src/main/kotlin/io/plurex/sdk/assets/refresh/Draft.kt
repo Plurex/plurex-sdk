@@ -78,12 +78,6 @@ internal class Draft(assets: Collection<Asset>, left: Collection<LeftAsIs>) {
     byName.getOrPut(named.name) { mutableListOf() } += id
   }
 
-  /** Raises the decimals of the asset [id] to [decimals]. They are never lowered. */
-  fun raiseDecimals(id: String, decimals: Int) {
-    val asset = assets.getValue(id)
-    if (decimals > (asset.decimals ?: -1)) assets[id] = asset.copy(decimals = decimals)
-  }
-
   /** Leaves [named] as it is for [reason]. A name already left keeps the reason it has. */
   fun leave(named: Named, reason: String) {
     check(named !in mapped) { "$named is mapped" }

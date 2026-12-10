@@ -31,23 +31,7 @@ data class ObservedMarket(
      * the exchange says none.
      */
     val underlying: String?,
-    /**
-     * How many decimals the exchange states for an amount of the base: the finest of the precision
-     * it accounts the asset in and the step of an order's size. Null where it states neither.
-     */
-    val baseDecimals: Int?,
-    /**
-     * How many decimals the exchange accounts the quote in. Null where it does not say. The tick of
-     * a price is not it: a market quoted in BTC can have a tick far finer than any amount of BTC.
-     */
-    val quoteDecimals: Int?,
 )
-
-/** How many decimals a step such as `0.001` has. A step of a whole number has none. */
-internal fun BigDecimal?.decimals(): Int? = this?.stripTrailingZeros()?.scale()?.coerceAtLeast(0)
-
-/** The most of the decimals given, or null where none is. */
-internal fun finest(vararg decimals: Int?): Int? = decimals.filterNotNull().maxOrNull()
 
 /** What a market is, from the exchange's word for its contract. */
 object MarketKind {

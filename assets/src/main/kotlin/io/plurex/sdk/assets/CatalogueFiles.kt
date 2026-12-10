@@ -12,7 +12,6 @@ private data class AssetRecord(
     val id: String,
     val category: AssetCategory,
     val stableFor: String? = null,
-    val decimals: Int? = null,
     val on: List<String> = emptyList(),
     val names: Map<String, List<String>>? = null,
 ) {
@@ -22,7 +21,7 @@ private data class AssetRecord(
     require(names == null || others.isNotEmpty()) { "$id has names with nothing in them" }
     require(on.containsAll(others.keys)) { "$id has a name on a provider it is not on" }
     require(listOf(id) !in others.values) { "$id has its identifier written as a provider's name" }
-    return Asset(id, category, stableFor, decimals, on.associateWith { others[it] ?: listOf(id) })
+    return Asset(id, category, stableFor, on.associateWith { others[it] ?: listOf(id) })
   }
 }
 
@@ -53,7 +52,6 @@ fun assetsToJson(assets: Collection<Asset>): String =
                       id = asset.id,
                       category = asset.category,
                       stableFor = asset.stableFor,
-                      decimals = asset.decimals,
                       on = asset.names.keys.sorted(),
                       names =
                           asset.names

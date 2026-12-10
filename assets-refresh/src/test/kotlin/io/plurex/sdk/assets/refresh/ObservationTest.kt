@@ -14,17 +14,7 @@ class ObservationTest {
 
   private fun market(product: String, symbol: String, settlement: String? = null) =
       ObservedMarket(
-          product,
-          symbol,
-          "BTC",
-          "USDT",
-          settlement,
-          MarketKind.SPOT,
-          "Trading",
-          null,
-          null,
-          null,
-          null)
+          product, symbol, "BTC", "USDT", settlement, MarketKind.SPOT, "Trading", null, null)
 
   @Test
   fun `the markets are in order of product and then of symbol, and the time is to the second`() {
@@ -56,9 +46,7 @@ class ObservationTest {
                     MarketKind.SPOT,
                     "Trading",
                     "60000.1",
-                    "COIN",
-                    null,
-                    null)),
+                    "COIN")),
         )
 
     assertThat(observed.toJson())
@@ -77,9 +65,7 @@ class ObservationTest {
                   "kind": "spot",
                   "status": "Trading",
                   "lastPrice": "60000.1",
-                  "underlying": "COIN",
-                  "baseDecimals": null,
-                  "quoteDecimals": null
+                  "underlying": "COIN"
                 }
               ]
             }
