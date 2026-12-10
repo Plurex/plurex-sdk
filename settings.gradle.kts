@@ -61,6 +61,10 @@ include("assets")
 // catalogue. It is published nowhere.
 include("assets-refresh")
 
+// What a plugin that extends a gateway's API is written against: the services it adds, and the
+// gateway's own parts they are built on.
+include("gateway-extension")
+
 // The gateway: every host from every provider, served as the contract.
 include("gateway")
 

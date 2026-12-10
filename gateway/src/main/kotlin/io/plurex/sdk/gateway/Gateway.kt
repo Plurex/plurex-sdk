@@ -2,6 +2,7 @@ package io.plurex.sdk.gateway
 
 import io.grpc.ServerBuilder
 import io.grpc.ServerInterceptors
+import io.grpc.ServerServiceDefinition
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.protobuf.services.HealthStatusManager
 import io.plurex.sdk.execution.hosts.v1.AccountServiceGrpc
@@ -15,6 +16,7 @@ import kotlin.coroutines.EmptyCoroutineContext
  * A gateway: the contract `plurex.execution.hosts.v1`, served over [hosts], with `plurex.paper.v1`
  * for those of them that are paper hosts; the contract `plurex.execution.venues.v1`, served over
  * [venues]; and the standard gRPC health service beside them. It keeps nothing between calls.
+ * [added] are the services its plugins' extensions add, which it serves as they are given.
  *
  * [context] is what each call runs in. [log] is given what is known of a failure nobody expected,
  * which a client is told nothing of. [hostsPageSize] is how many hosts a page of `ListHosts` has,
@@ -30,6 +32,7 @@ class Gateway(
     hostsPageSize: Int = 100,
     venuesPageSize: Int = 100,
     venueStreamBuffer: Int = VENUE_STREAM_BUFFER,
+    private val added: List<ServerServiceDefinition> = emptyList(),
 ) {
   private val rules = ContractRules()
   private val health = HealthStatusManager()
@@ -53,15 +56,23 @@ class Gateway(
           .addService(ServerInterceptors.intercept(paperAccountServer, SentCredential))
           .addService(ServerInterceptors.intercept(venueServer, SentCredential))
           .addService(health.healthService)
+          .also { added.forEach(it::addService) }
 
   /** Reports the gateway and each of its services as serving, to whoever checks its health. */
-  fun serving() = SERVICES.forEach { health.setStatus(it, ServingStatus.SERVING) }
+  fun serving() =
+      (SERVICES + added.map { it.serviceDescriptor.name }).forEach {
+        health.setStatus(it, ServingStatus.SERVING)
+      }
 
   /** Reports the gateway as not serving, for good: it is shutting down. */
   fun stopping() = health.enterTerminalState()
 
   companion object {
-    /** What the health service answers for: the server as a whole, and each service by name. */
+    /**
+     * What the health service answers for whatever a gateway's plugins add: the server as a whole,
+     * and each of the gateway's own services by name. A service an extension adds is answered for
+     * by its own name too.
+     */
     val SERVICES: List<String> =
         listOf(
             HealthStatusManager.SERVICE_NAME_ALL_SERVICES,
