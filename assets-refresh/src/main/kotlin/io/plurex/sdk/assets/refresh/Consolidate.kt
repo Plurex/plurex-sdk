@@ -106,6 +106,15 @@ private class Consolidator(
       items += item(named, ask)
     }
 
+    // An asset's decimals are the most any exchange states for it, under any name it has there.
+    for (asset in draft.assets()) {
+      asset
+          .named()
+          .mapNotNull { observed[it.provider]?.decimals?.get(it.name) }
+          .maxOrNull()
+          ?.let { draft.raiseDecimals(asset.id, it) }
+    }
+
     val problems = catalogueProblems(draft.assets(), ranking)
     check(problems.isEmpty()) {
       "The run broke the catalogue's rules: ${problems.joinToString("; ")}"

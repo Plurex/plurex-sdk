@@ -18,7 +18,10 @@ data class Asset(
      * The identifier of the asset a stablecoin is held to the value of. Null for any other asset.
      */
     val stableFor: String? = null,
-    /** The precision its amounts are accounted in, or null where the catalogue does not say. */
+    /**
+     * How many decimals its amounts are accounted in: the most any exchange states for it. Null
+     * where no exchange has stated any.
+     */
     val decimals: Int? = null,
     /**
      * For each provider the asset is confirmed on, by the provider's ID, the names that provider

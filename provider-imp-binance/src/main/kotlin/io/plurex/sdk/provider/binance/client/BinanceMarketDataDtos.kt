@@ -39,6 +39,12 @@ data class BinanceSymbol(
     val contractSize: BigDecimal? = null,
     val orderTypes: List<String> = emptyList(),
     val timeInForce: List<String> = emptyList(),
+    /** How many decimals Binance accounts the base asset in. */
+    val baseAssetPrecision: Int? = null,
+    /**
+     * How many decimals the futures account the quote asset in. Spot says [quoteAssetPrecision].
+     */
+    val quotePrecision: Int? = null,
     /** How many decimals spot takes of the quote asset, as in a market order sized in it. */
     val quoteAssetPrecision: Int? = null,
     val quoteOrderQtyMarketAllowed: Boolean? = null,
