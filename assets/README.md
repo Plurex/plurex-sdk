@@ -153,6 +153,13 @@ what confirms the asset on that provider and puts the provider in the asset's `o
   and a multiple of that coin. Prices are read from markets quoted in US dollars or in a dollar stablecoin, and two
   prices agree if they are within five percent of each other. Spot prices are compared with spot prices, and perpetual
   prices with perpetual prices.
+- **One moment is not enough to call a name another name of an asset.** Two coins can share a price for a moment.
+  A name that matches nothing is asked of as a possible other name only if an asset had its price at two refreshes,
+  to within half a percent, and moved as it did over the last 24 hours, to within one percentage point. At the first
+  of the two the name waits: it is not made an asset and not asked of. If the price or the day's change does not
+  hold, the name becomes its own asset. Binance and Bybit give the change over the last 24 hours. VALR does not, so
+  a name on VALR is judged by its price at the two refreshes. The workspace's `sightings.json` holds what the last
+  refresh saw.
 - **A person or an agent decides the rest.** A possible stablecoin, a possible other name of an asset, or a ticker
   that is a currency's code is written to `workspace/review.md`, with what the rules found and a suggested verdict.
   The reviewer writes the verdicts in `workspace/verdicts.json`, and the next run applies them.

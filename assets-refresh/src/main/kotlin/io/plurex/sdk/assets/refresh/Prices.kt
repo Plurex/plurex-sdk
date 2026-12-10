@@ -2,8 +2,24 @@ package io.plurex.sdk.assets.refresh
 
 import java.math.BigDecimal
 
-/** A name's price on one provider, and the market it was read from. */
-internal data class ReferencePrice(val price: BigDecimal, val market: String)
+/**
+ * A name's price on one provider, the market it was read from, and how far that market's price
+ * moved over the last 24 hours, as a fraction, where the exchange says.
+ */
+internal data class ReferencePrice(
+    val price: BigDecimal,
+    val market: String,
+    val dayChange: BigDecimal? = null,
+)
+
+/**
+ * Whether two prices moved alike over the last 24 hours, by [RefreshSettings.DAY_CHANGE_TOLERANCE].
+ * Where either exchange gives no change there is nothing to tell them apart by, and they do.
+ */
+internal fun movedAlike(a: ReferencePrice, b: ReferencePrice): Boolean =
+    a.dayChange == null ||
+        b.dayChange == null ||
+        (a.dayChange - b.dayChange).abs() <= RefreshSettings.DAY_CHANGE_TOLERANCE
 
 /** What one provider's observation says of its names. */
 internal class ObservedNames(
@@ -51,7 +67,11 @@ internal fun pricesByKind(markets: List<ObservedMarket>): Map<String, Map<String
                     ofKind.minWith(
                         compareBy(
                             { RefreshSettings.PRICE_QUOTES.indexOf(it.quote) }, { it.symbol }))
-                ReferencePrice(BigDecimal(best.lastPrice), "${best.product}/${best.symbol}")
+                ReferencePrice(
+                    BigDecimal(best.lastPrice),
+                    "${best.product}/${best.symbol}",
+                    best.dayChange?.let(::BigDecimal),
+                )
               }
         }
 

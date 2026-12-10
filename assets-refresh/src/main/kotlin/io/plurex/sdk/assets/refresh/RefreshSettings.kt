@@ -19,6 +19,13 @@ internal object RefreshSettings {
    */
   val OTHER_NAME_TOLERANCE: BigDecimal = BigDecimal("0.005")
 
+  /**
+   * Two names move alike when their changes over the last 24 hours differ by no more than this, as
+   * a fraction of the price: a hundredth is one percentage point. The same coin on two exchanges is
+   * within it but for a thin market; two coins that only share a price seldom are.
+   */
+  val DAY_CHANGE_TOLERANCE: BigDecimal = BigDecimal("0.01")
+
   /** A name no asset is found by is a possible stablecoin when its price is this close to 1. */
   val STABLECOIN_BAND: BigDecimal = BigDecimal("0.02")
 

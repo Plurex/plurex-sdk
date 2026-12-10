@@ -41,6 +41,9 @@ interface BinanceMarketDataApi {
   /** The last price of every symbol of [product] that Binance has one of, in one request. */
   suspend fun getPrices(product: BinanceProduct): List<BinancePrice>
 
+  /** Every symbol's last price and its change over the last 24 hours, in one request. */
+  suspend fun getDayTickers(product: BinanceProduct): List<BinanceDayTicker>
+
   /** The mark price, index price and indicated funding of a futures [symbol]. */
   suspend fun getPremiumIndex(product: BinanceProduct, symbol: String): BinancePremiumIndex?
 

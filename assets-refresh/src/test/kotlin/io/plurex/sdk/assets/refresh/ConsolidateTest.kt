@@ -21,7 +21,12 @@ class ConsolidateTest {
       assets: List<Asset> = listOf(usd, usdt, btc),
       left: List<LeftAsIs> = emptyList(),
       verdicts: List<Verdict> = emptyList(),
-  ) = consolidate(observations.toList(), assets, listOf("USDT"), left, verdicts)
+      sightings: List<Sighting> = emptyList(),
+  ) = consolidate(observations.toList(), assets, listOf("USDT"), left, verdicts, sightings)
+
+  /** A sighting an earlier refresh made: the observations of these tests are a day later. */
+  private fun before(provider: String, name: String, asset: String) =
+      Sighting(provider, name, asset, "2026-12-08T10:00:00Z")
 
   private fun Consolidation.asset(id: String) = assets.singleOrNull { it.id == id }
 
@@ -422,19 +427,84 @@ class ConsolidateTest {
   }
 
   @Test
-  fun `a name nothing is found by at the price of an asset the provider lacks is a possible other name`() {
+  fun `a name at an asset's price waits for the next refresh, and is neither asked of nor made`() {
     val result =
         run(
             observed("valr", "TON/USDT" at "0.7768"),
             observed("binance", "GRAM/USDT" at "0.776"),
             assets = listOf(usd, usdt, crypto("GRAM", "binance" to "GRAM")),
         )
+
+    assertThat(result.review.items).isEmpty()
+    assertThat(result.asset("TON")).isNull()
+    assertThat(result.sightings)
+        .isEqualTo(listOf(Sighting("valr", "TON", "GRAM", "2026-12-09T10:00:00Z")))
+    assertThat(result.outcomes("valr").filterKeys { it.startsWith("waiting") }.values.toList())
+        .isEqualTo(listOf(1))
+  }
+
+  @Test
+  fun `a run on the same observation still waits`() {
+    val sighted = Sighting("valr", "TON", "GRAM", "2026-12-09T10:00:00Z")
+    val result =
+        run(
+            observed("valr", "TON/USDT" at "0.7768"),
+            observed("binance", "GRAM/USDT" at "0.776"),
+            assets = listOf(usd, usdt, crypto("GRAM", "binance" to "GRAM")),
+            sightings = listOf(sighted),
+        )
+
+    assertThat(result.review.items).isEmpty()
+    assertThat(result.sightings).isEqualTo(listOf(sighted))
+  }
+
+  @Test
+  fun `a name at an asset's price at two refreshes is a possible other name of it`() {
+    val result =
+        run(
+            observed("valr", "TON/USDT" at "0.7768"),
+            observed("binance", "GRAM/USDT" at "0.776"),
+            assets = listOf(usd, usdt, crypto("GRAM", "binance" to "GRAM")),
+            sightings = listOf(before("valr", "TON", "GRAM")),
+        )
     val item = result.item("valr", "TON")
+
+    // The sighting keeps the time of the first refresh that made it.
+    assertThat(result.sightings).isEqualTo(listOf(before("valr", "TON", "GRAM")))
 
     assertThat(item.category).isEqualTo("possible other name")
     assertThat(item.candidates.map { it.asset }).isEqualTo(listOf("GRAM"))
     assertThat(item.suggested).isEqualTo(Verdict("valr", "TON", "map", asset = "GRAM"))
     assertThat(result.asset("TON")).isNull()
+  }
+
+  @Test
+  fun `a name at an asset's price that moved otherwise over the day is its own asset`() {
+    val result =
+        run(
+            observed("bybit", market("PLAYSOUT/USDT", "0.005511", dayChange = "0.031")),
+            observed("binance", market("PLAY/USDT", "0.005508", dayChange = "-0.048")),
+            assets = listOf(usd, usdt, crypto("PLAY", "binance" to "PLAY")),
+            sightings = listOf(before("bybit", "PLAYSOUT", "PLAY")),
+        )
+
+    assertThat(result.review.items).isEmpty()
+    assertThat(result.asset("PLAYSOUT")?.names).isEqualTo(mapOf("bybit" to listOf("PLAYSOUT")))
+    assertThat(result.sightings).isEmpty()
+  }
+
+  @Test
+  fun `a name at an asset's price that moved alike over the day is a possible other name`() {
+    val result =
+        run(
+            observed("bybit", market("PLAYSOUT/USDT", "0.005511", dayChange = "-0.0480")),
+            observed("binance", market("PLAY/USDT", "0.005508", dayChange = "-0.0513")),
+            assets = listOf(usd, usdt, crypto("PLAY", "binance" to "PLAY")),
+            sightings = listOf(before("bybit", "PLAYSOUT", "PLAY")),
+        )
+
+    assertThat(result.item("bybit", "PLAYSOUT").suggested)
+        .isEqualTo(Verdict("bybit", "PLAYSOUT", "map", asset = "PLAY"))
   }
 
   @Test
@@ -444,6 +514,7 @@ class ConsolidateTest {
             observed("valr", "LIGHTER/USDT" at "1.945"),
             observed("binance", "LIT/USDT" at "1.943"),
             observed("bybit", "LIT/USDT" at "1.9445"),
+            sightings = listOf(before("valr", "LIGHTER", "LIT")),
         )
 
     assertThat(result.asset("LIT")?.names)
@@ -463,6 +534,7 @@ class ConsolidateTest {
                 market("RAYSOL/USDT", "1.2009", kind = MarketKind.PERPETUAL),
             ),
             assets = listOf(usd, usdt, crypto("RAY", "binance" to "RAY")),
+            sightings = listOf(before("binance", "RAYSOL", "RAY")),
         )
 
     val item = result.item("binance", "RAYSOL")

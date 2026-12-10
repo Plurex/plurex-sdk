@@ -36,6 +36,7 @@ enum class Outcome(val label: String) {
   REVIEW_POSSIBLE_STABLECOIN("review: possible stablecoin"),
   REVIEW_LEVERAGED_TOKEN("review: leveraged token"),
   REVIEW_MULTIPLE_UNCONFIRMED("review: multiple unconfirmed"),
+  WAITING_OTHER_NAME("waiting: has an asset's price at this refresh, and the next will tell"),
   NOT_CONSIDERED("not considered: in no market that is trading with a price");
 
   companion object {

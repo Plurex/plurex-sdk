@@ -47,7 +47,7 @@ internal fun bybitMarkets(
     instruments: List<BybitInstrument>,
     tickers: List<BybitV5Ticker>,
 ): List<ObservedMarket> {
-  val prices = tickers.associate { it.symbol to it.lastPrice }
+  val ticker = tickers.associateBy { it.symbol }
   return instruments
       .distinctBy { it.symbol }
       .map {
@@ -60,8 +60,9 @@ internal fun bybitMarkets(
             settlement = it.settleCoin?.takeIf { coin -> coin.isNotEmpty() },
             kind = bybitKind(product, it.contractType),
             status = it.status,
-            lastPrice = prices[it.symbol].lastPrice(),
+            lastPrice = ticker[it.symbol]?.lastPrice.lastPrice(),
             underlying = it.symbolType?.takeIf { type -> type.isNotEmpty() },
+            dayChange = ticker[it.symbol]?.price24hPcnt.dayChange(),
         )
       }
 }

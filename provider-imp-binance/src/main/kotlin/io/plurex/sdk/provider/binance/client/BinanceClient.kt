@@ -140,6 +140,9 @@ class BinanceClient(
   override suspend fun getPrices(product: BinanceProduct): List<BinancePrice> =
       publicGet(product, "ticker/price").answer()
 
+  override suspend fun getDayTickers(product: BinanceProduct): List<BinanceDayTicker> =
+      publicGet(product, "ticker/24hr").answer()
+
   override suspend fun getPremiumIndex(
       product: BinanceProduct,
       symbol: String,

@@ -2,7 +2,7 @@ package io.plurex.sdk.assets.refresh
 
 import assertk.assertThat
 import assertk.assertions.containsExactly
-import io.plurex.sdk.provider.binance.client.BinancePrice
+import io.plurex.sdk.provider.binance.client.BinanceDayTicker
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.client.BinanceSymbol
 import java.math.BigDecimal
@@ -20,7 +20,7 @@ class BinanceObserveTest {
                 BinanceSymbol(
                     "LUNAUSDT", baseAsset = "LUNA", quoteAsset = "USDT", status = "BREAK"),
             ),
-            listOf(BinancePrice("BTCUSDT", BigDecimal("60000.10000000"))),
+            listOf(BinanceDayTicker("BTCUSDT", BigDecimal("60000.10000000"), BigDecimal("-1.500"))),
         )
 
     assertThat(markets)
@@ -34,7 +34,9 @@ class BinanceObserveTest {
                 MarketKind.SPOT,
                 "TRADING",
                 "60000.10000000",
-                null),
+                null,
+                // Binance says -1.500, in percent.
+                "-0.015"),
             ObservedMarket(
                 "spot", "LUNAUSDT", "LUNA", "USDT", null, MarketKind.SPOT, "BREAK", null, null),
         )
@@ -78,7 +80,7 @@ class BinanceObserveTest {
                 symbol("1000PEPEUSDT_270326", "CURRENT_QUARTER"),
                 symbol("ODD", ""),
             ),
-            listOf(BinancePrice("1000PEPEUSDT", BigDecimal("0.0000123"))),
+            listOf(BinanceDayTicker("1000PEPEUSDT", BigDecimal("0.0000123"))),
         )
 
     assertThat(markets.map { listOf(it.base, it.settlement, it.kind, it.lastPrice) })
@@ -104,7 +106,7 @@ class BinanceObserveTest {
                     contractType = "PERPETUAL",
                     contractStatus = "TRADING",
                 )),
-            listOf(BinancePrice("BTCUSD_PERP", BigDecimal("60000.1"))),
+            listOf(BinanceDayTicker("BTCUSD_PERP", BigDecimal("60000.1"))),
         )
 
     assertThat(markets)

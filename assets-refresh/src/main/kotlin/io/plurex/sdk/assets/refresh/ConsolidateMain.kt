@@ -27,6 +27,7 @@ fun main() {
   val catalogueFile = RESOURCES.resolve("catalogue.json")
   val leftFile = ASSETS_MODULE.resolve("left-as-is.json")
   val verdictsFile = WORKSPACE.resolve("verdicts.json")
+  val sightingsFile = WORKSPACE.resolve("sightings.json")
 
   val observations =
       WORKSPACE.resolve("observed")
@@ -50,6 +51,9 @@ fun main() {
             verdicts =
                 if (verdictsFile.exists()) verdictsFromJson(verdictsFile.readText())
                 else emptyList(),
+            sightings =
+                if (sightingsFile.exists()) sightingsFromJson(sightingsFile.readText())
+                else emptyList(),
         )
       } catch (e: RefusedVerdicts) {
         System.err.println(e.message)
@@ -59,6 +63,7 @@ fun main() {
   catalogueFile.writeText(assetsToJson(result.assets))
   leftFile.writeText(leftAsIsToJson(result.left))
   Files.createDirectories(WORKSPACE)
+  sightingsFile.writeText(sightingsToJson(result.sightings))
   WORKSPACE.resolve("review.json").writeText(result.review.toJson())
   WORKSPACE.resolve("review.md").writeText(result.review.toMarkdown())
 
