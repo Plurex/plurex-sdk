@@ -94,4 +94,27 @@ class CatalogueRulesTest {
                 )))
         .isEqualTo(listOf("ABC is on binance under no name", "RAY has a name twice on binance"))
   }
+
+  @Test
+  fun `names by kind are for a provider with more than one name, and each is one of its names`() {
+    val ray =
+        crypto("RAY", mapOf("binance" to listOf("RAY", "RAYSOL"), "bybit" to listOf("RAYDIUM")))
+
+    assertThat(
+            namesByKindProblems(
+                listOf(ray.copy(byKind = mapOf("binance" to mapOf(MarketKind.SPOT to "RAY"))))))
+        .isEmpty()
+    assertThat(
+            namesByKindProblems(
+                listOf(
+                    ray.copy(
+                        byKind =
+                            mapOf(
+                                "binance" to mapOf(MarketKind.SPOT to "RAYX"),
+                                "bybit" to mapOf(MarketKind.SPOT to "RAYDIUM"))))))
+        .isEqualTo(
+            listOf(
+                "RAY is RAYX in a kind of market on binance, which is not a name of it",
+                "RAY has names by kind on bybit, which has one name for it or none"))
+  }
 }

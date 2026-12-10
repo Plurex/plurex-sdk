@@ -544,6 +544,34 @@ class ConsolidateTest {
   }
 
   @Test
+  fun `a provider with two names for an asset has the one it uses in each kind of market`() {
+    val baby =
+        Asset(
+            "BABY",
+            AssetCategory.CRYPTO,
+            names = mapOf("bybit" to listOf("BABY", "BABY1"), "binance" to listOf("BABY")))
+    val result =
+        run(
+            observed(
+                "bybit",
+                "BABY1/USDT" at "0.02",
+                market("BABY/USDT", "0.02", kind = MarketKind.PERPETUAL),
+            ),
+            observed("binance", "BABY/USDT" at "0.02"),
+            assets = listOf(usd, usdt, baby),
+        )
+
+    // The name on spot is the name of a balance. Binance has one name, so nothing is said of it.
+    assertThat(result.asset("BABY")?.byKind)
+        .isEqualTo(
+            mapOf(
+                "bybit" to
+                    mapOf(
+                        io.plurex.sdk.assets.MarketKind.SPOT to "BABY1",
+                        io.plurex.sdk.assets.MarketKind.PERPETUAL to "BABY")))
+  }
+
+  @Test
   fun `an asset the provider already has a name for is not what another of its names is`() {
     val result =
         run(

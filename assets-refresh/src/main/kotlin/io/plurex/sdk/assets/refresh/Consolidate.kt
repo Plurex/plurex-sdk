@@ -128,6 +128,20 @@ private class Consolidator(
       "The run broke the catalogue's rules: ${problems.joinToString("; ")}"
     }
 
+    // Where a provider has more than one name for an asset, each kind of market has the one name
+    // the provider is seen to use in it. A kind two of them are used in is left as it was.
+    for (asset in draft.assets()) {
+      for ((provider, names) in asset.names) {
+        if (names.size < 2) continue
+        val kinds = observed[provider]?.kinds ?: continue
+        names
+            .flatMap { name -> kinds[name].orEmpty().map { it to name } }
+            .groupBy({ it.first }, { it.second })
+            .forEach { (kind, used) ->
+              used.singleOrNull()?.let { draft.nameIn(asset.id, provider, kind, it) }
+            }
+      }
+    }
     items.sortWith(compareBy({ it.provider }, { it.name }, { it.category }))
     val summary =
         observed.mapValues { (provider, names) ->

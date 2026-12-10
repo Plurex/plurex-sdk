@@ -41,6 +41,32 @@ fun providerNamesProblems(assets: Collection<Asset>): List<String> =
           }
         }
 
+/**
+ * A provider has names by kind of market only where it has more than one name for the asset, and
+ * each is one of its names.
+ */
+fun namesByKindProblems(assets: Collection<Asset>): List<String> =
+    assets
+        .sortedBy { it.id }
+        .flatMap { asset ->
+          asset.byKind.toSortedMap().flatMap { (provider, byKind) ->
+            val names = asset.names[provider].orEmpty()
+            listOfNotNull(
+                "${asset.id} has names by kind on $provider, which has one name for it or none"
+                    .takeIf { names.size < 2 },
+                "${asset.id} has names by kind on $provider with no kind"
+                    .takeIf { byKind.isEmpty() },
+            ) +
+                byKind.values
+                    .distinct()
+                    .sorted()
+                    .filterNot { it in names }
+                    .map {
+                      "${asset.id} is $it in a kind of market on $provider, which is not a name of it"
+                    }
+          }
+        }
+
 /** An identifier is a ticker, or a ticker, a dot and a qualifier, of 1 to 32 characters. */
 fun identifierGrammarProblems(assets: Collection<Asset>): List<String> =
     assets.map { it.id }.filterNot(::isIdentifier).sorted().map { "$it cannot be an identifier" }
@@ -104,6 +130,7 @@ fun catalogueProblems(assets: Collection<Asset>, ranking: List<String>): List<St
     sharedIdentifierProblems(assets) +
         sharedProviderNameProblems(assets) +
         providerNamesProblems(assets) +
+        namesByKindProblems(assets) +
         identifierGrammarProblems(assets) +
         fiatCodeProblems(assets) +
         stableForProblems(assets) +
