@@ -135,6 +135,33 @@ class ConsolidateTest {
     assertThat(result.asset("TSLAI")?.names).isEqualTo(mapOf("binance" to listOf("TSLAI")))
   }
 
+  // Decimals.
+
+  @Test
+  fun `an asset's decimals are the most any exchange states for it, and are never lowered`() {
+    val result =
+        run(
+            observed(
+                "binance",
+                market("PEPE/USDT", "0.00001", baseDecimals = 8, quoteDecimals = 8),
+                market("BTC/USDT", "100", baseDecimals = 5, quoteDecimals = 2),
+            ),
+            observed(
+                "bybit",
+                market("PEPE/USDT", "0.00001", baseDecimals = 0, quoteDecimals = 9),
+                market("OLD/USDT", "5", status = "Closed", baseDecimals = 4),
+                "NEW/USDC" at "3",
+            ),
+        )
+
+    assertThat(result.asset("PEPE")?.decimals).isEqualTo(8)
+    assertThat(result.asset("USDT")?.decimals).isEqualTo(9)
+    // The catalogue already had 8 for BTC, and the exchange states 5.
+    assertThat(result.asset("BTC")?.decimals).isEqualTo(8)
+    // No exchange states any for an asset whose markets give none.
+    assertThat(result.asset("NEW")?.decimals).isNull()
+  }
+
   // Like with like.
 
   @Test

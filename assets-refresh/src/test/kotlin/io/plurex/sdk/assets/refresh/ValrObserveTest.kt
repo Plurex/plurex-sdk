@@ -44,7 +44,17 @@ class ValrObserveTest {
     assertThat(markets)
         .containsExactly(
             ObservedMarket(
-                "spot", "BTCZAR", "BTC", "ZAR", null, MarketKind.SPOT, "active", "1100000", null),
+                "spot",
+                "BTCZAR",
+                "BTC",
+                "ZAR",
+                null,
+                MarketKind.SPOT,
+                "active",
+                "1100000",
+                null,
+                8,
+                null),
             ObservedMarket(
                 "future",
                 "BTCUSDTPERP",
@@ -54,10 +64,23 @@ class ValrObserveTest {
                 MarketKind.PERPETUAL,
                 "active",
                 "60000.5",
+                null,
+                8,
                 null),
             ObservedMarket(
-                "spot", "R1ZAR", "R1", "ZAR", null, MarketKind.SPOT, "inactive", null, null),
-            ObservedMarket("basket", "ODD", "A", "B", null, MarketKind.OTHER, "active", null, null),
+                "spot",
+                "R1ZAR",
+                "R1",
+                "ZAR",
+                null,
+                MarketKind.SPOT,
+                "inactive",
+                null,
+                null,
+                8,
+                null),
+            ObservedMarket(
+                "basket", "ODD", "A", "B", null, MarketKind.OTHER, "active", null, null, 8, null),
         )
   }
 }

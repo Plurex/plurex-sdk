@@ -7,7 +7,7 @@ the jar `io.plurex.sdk:assets`.
 
 The catalogue is built, and so is the refresh, the tool that keeps it up to date. The provider plugins do not use
 the catalogue to translate names yet, so a gateway gives each exchange's own names. The API has no call that serves
-the catalogue yet.
+the catalogue: a program reads it from the jar, or from the file in this repository.
 
 ## Why it is needed
 
@@ -70,7 +70,7 @@ asset on each line:
 | `id` | the identifier |
 | `category` | `FIAT`, `CRYPTO` or `STABLECOIN` |
 | `stableFor` | for a stablecoin, the identifier of the asset whose value the stablecoin is held to |
-| `decimals` | the number of decimal places that the asset's amounts are accounted in, where the catalogue knows it |
+| `decimals` | the number of decimal places that the asset's amounts are accounted in: the most that any exchange states for it. It is absent where no exchange states any |
 | `on` | the providers the asset is confirmed on: for each of them, we have confirmed which of that provider's names stand for this asset |
 | `names` | for each provider that does not use the identifier alone, the names that provider uses for the asset. The first is the provider's name for the asset itself, as it appears in a balance |
 
@@ -155,6 +155,11 @@ what confirms the asset on that provider and puts the provider in the asset's `o
   The reviewer writes the verdicts in `workspace/verdicts.json`, and the next run applies them.
 - **Nothing is taken out.** An asset that is delisted keeps its entry in the catalogue, because orders and fills
   still name it.
+
+- **Decimals come from the markets.** For each market an asset is in, the refresh takes the precision the exchange
+  states for an amount of it: the precision the exchange accounts the asset in, or the step of an order's size
+  where that is finer. An asset's decimals are the most stated for it on any market of any exchange. They can rise
+  at a refresh and are never lowered. The tick of a price is not used, because it is not a precision of an amount.
 
 `catalogue.json`, `ranking.json` and `left-as-is.json` are committed to the repository. The workspace is not. A
 second run on the same observed markets changes nothing, so the diff a refresh makes is exactly what it decided.
