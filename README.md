@@ -157,6 +157,20 @@ For more detail:
 - The plugins in this repository are examples to read. Start with [`provider-imp-bybit`](provider-imp-bybit): Bybit has
   one API, one key and one account.
 
+## The asset catalogue
+
+Each exchange names assets its own way. Binance calls the Beam token `BEAMX` and Bybit calls it `BEAM`. `CAT` is a
+coin on Bybit and a contract on the shares of Caterpillar on Binance. The asset catalogue gives each crypto asset and
+fiat currency one identifier that means the same on every exchange, and records the names each exchange uses for it.
+
+- We maintain it, from the market lists of every exchange that has a provider plugin here.
+- It is the jar `io.plurex.sdk:assets`, with the catalogue inside it and nothing to configure.
+- An exchange's name is translated only where we have confirmed which asset it is on that exchange.
+
+The provider plugins do not translate by it yet, so a gateway still gives each exchange's own names.
+[`assets/README.md`](assets/README.md) says why it is needed, what an identifier is, what is left out and how the
+catalogue is kept up to date.
+
 ## What is in the repository
 
 The gateway:
@@ -187,6 +201,13 @@ Provider plugins:
 - Binance is split into the components `spot`, `usdm` and `coinm`, each with its own account.
   `PLUREX_PROVIDER_BINANCE_COMPONENTS` names the ones the plugin uses, separated by commas. If it is not set, the
   plugin uses every component the environment has.
+
+The asset catalogue:
+
+| Part | What it is |
+|---|---|
+| [`assets`](assets) | the catalogue: one identifier for an asset on every exchange, and the names each exchange uses |
+| [`assets-refresh`](assets-refresh) | the refresh that builds the catalogue from the exchanges' market lists. It is not released |
 
 ## What the gateway does and does not do
 

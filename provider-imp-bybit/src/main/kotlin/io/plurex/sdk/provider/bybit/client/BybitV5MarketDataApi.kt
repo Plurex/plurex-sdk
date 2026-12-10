@@ -29,6 +29,9 @@ interface BybitV5MarketDataApi {
   /** The ticker of [symbol], with the time of Bybit's answer; none where Bybit has no ticker. */
   suspend fun getTicker(category: BybitProductType, symbol: String): BybitV5TickerAnswer
 
+  /** The ticker of every market of [category] that Bybit has one of, in one request. */
+  suspend fun getTickers(category: BybitProductType): List<BybitV5Ticker>
+
   /**
    * Candles of [symbol] of one [series], newest first and at most [limit]: those that start at or
    * before [end], in milliseconds, or the newest where it is null. The first is the candle now

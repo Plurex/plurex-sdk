@@ -38,6 +38,9 @@ interface BinanceMarketDataApi {
   /** The 24 hour statistics of [symbol]; none where Binance has no ticker of it. */
   suspend fun getTicker(product: BinanceProduct, symbol: String): BinanceTicker?
 
+  /** The last price of every symbol of [product] that Binance has one of, in one request. */
+  suspend fun getPrices(product: BinanceProduct): List<BinancePrice>
+
   /** The mark price, index price and indicated funding of a futures [symbol]. */
   suspend fun getPremiumIndex(product: BinanceProduct, symbol: String): BinancePremiumIndex?
 

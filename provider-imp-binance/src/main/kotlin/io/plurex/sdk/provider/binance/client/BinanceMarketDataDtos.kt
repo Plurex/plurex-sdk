@@ -28,6 +28,8 @@ data class BinanceSymbol(
     val status: String? = null,
     val contractStatus: String? = null,
     val contractType: String? = null,
+    /** What a futures symbol is a contract on, in Binance's word: a coin, a share and so on. */
+    val underlyingType: String? = null,
     val deliveryDate: Long? = null,
     val baseAsset: String,
     val quoteAsset: String,
@@ -200,6 +202,9 @@ data class BinanceTicker(
     val baseVolume: BigDecimal? = null,
     val closeTime: Long? = null,
 )
+
+/** The price a symbol last traded at. */
+@Serializable data class BinancePrice(val symbol: String, val price: BigDecimal)
 
 /**
  * The mark and index price of a futures symbol and the funding indicated for it. A dated contract

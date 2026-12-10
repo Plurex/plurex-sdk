@@ -171,6 +171,12 @@ class BybitV5Client(
         response.time, response.check().list.firstOrNull { it.symbol == symbol })
   }
 
+  override suspend fun getTickers(category: BybitProductType): List<BybitV5Ticker> =
+      publicGet("tickers") { parameter("category", category.name) }
+          .bybitV5ResponseBody<BybitCategoryListResult<BybitV5Ticker>>()
+          .check()
+          .list
+
   override suspend fun getKlines(
       series: BybitKlineSeries,
       category: BybitProductType,

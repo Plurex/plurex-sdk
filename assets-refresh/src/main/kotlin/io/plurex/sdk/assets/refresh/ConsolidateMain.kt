@@ -1,0 +1,77 @@
+package io.plurex.sdk.assets.refresh
+
+import io.plurex.sdk.assets.assetsFromJson
+import io.plurex.sdk.assets.assetsToJson
+import io.plurex.sdk.assets.rankingFromJson
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.system.exitProcess
+import kotlinx.serialization.json.Json
+
+// Every path is from this module's directory, which the task runs in.
+private val WORKSPACE: Path = Path.of("workspace")
+private val ASSETS_MODULE: Path = Path.of("..", "assets")
+private val RESOURCES: Path = ASSETS_MODULE.resolve("src/main/resources/io/plurex/sdk/assets")
+
+/**
+ * Consolidates the observations in `workspace/observed` into the catalogue of the `assets` module.
+ * It writes the catalogue and the names left as they are in place, and the review to the workspace.
+ * Verdicts that are refused are said, nothing is written, and the exit is 1.
+ */
+fun main() {
+  val catalogueFile = RESOURCES.resolve("catalogue.json")
+  val leftFile = ASSETS_MODULE.resolve("left-as-is.json")
+  val verdictsFile = WORKSPACE.resolve("verdicts.json")
+
+  val observations =
+      WORKSPACE.resolve("observed")
+          .takeIf { it.exists() }
+          ?.listDirectoryEntries("*.json")
+          .orEmpty()
+          .sortedBy { it.name }
+          .map { Json.decodeFromString<Observation>(it.readText()) }
+  if (observations.isEmpty()) {
+    System.err.println("There is no observation in ${WORKSPACE.resolve("observed")}: run observe.")
+    exitProcess(1)
+  }
+
+  val result =
+      try {
+        consolidate(
+            observations = observations,
+            assets = assetsFromJson(catalogueFile.readText()),
+            ranking = rankingFromJson(RESOURCES.resolve("ranking.json").readText()),
+            left = leftAsIsFromJson(leftFile.readText()),
+            verdicts =
+                if (verdictsFile.exists()) verdictsFromJson(verdictsFile.readText())
+                else emptyList(),
+        )
+      } catch (e: RefusedVerdicts) {
+        System.err.println(e.message)
+        exitProcess(1)
+      }
+
+  catalogueFile.writeText(assetsToJson(result.assets))
+  leftFile.writeText(leftAsIsToJson(result.left))
+  Files.createDirectories(WORKSPACE)
+  WORKSPACE.resolve("review.json").writeText(result.review.toJson())
+  WORKSPACE.resolve("review.md").writeText(result.review.toMarkdown())
+
+  for ((provider, summary) in result.review.summary) {
+    println("$provider: ${summary.names} names, ${summary.considered} considered")
+    summary.outcomes.forEach { (outcome, count) -> println("  $count  $outcome") }
+    println("  ${summary.priceCheckFailed}  settled names whose price check failed")
+  }
+  println(
+      "The catalogue has ${result.assets.size} assets: ${catalogueFile.toAbsolutePath().normalize()}")
+  println(
+      "${result.left.size} names are left as they are: ${leftFile.toAbsolutePath().normalize()}")
+  println(
+      "${result.review.items.size} items are to be decided: " +
+          "${WORKSPACE.resolve("review.md").toAbsolutePath()}")
+}
