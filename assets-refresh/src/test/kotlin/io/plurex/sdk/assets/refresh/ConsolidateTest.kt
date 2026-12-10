@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test
 
 class ConsolidateTest {
   private fun crypto(id: String, vararg names: Pair<String, String>) =
-      Asset(id, AssetCategory.CRYPTO, names = mapOf(*names))
+      Asset(id, AssetCategory.CRYPTO, names = names.associate { it.first to listOf(it.second) })
 
   private val usd = Asset("USD", AssetCategory.FIAT, decimals = 2)
   private val usdt = Asset("USDT", AssetCategory.STABLECOIN, stableFor = "USD")
@@ -71,7 +71,7 @@ class ConsolidateTest {
                 LeftAsIs("bybit", "EURUSD", "not crypto: bybit lists it as forex"),
             ))
     assertThat(result.asset("AMD")).isNull()
-    assertThat(result.asset("ETH")?.names).isEqualTo(mapOf("binance" to "ETH"))
+    assertThat(result.asset("ETH")?.names).isEqualTo(mapOf("binance" to listOf("ETH")))
     assertThat(result.outcomes("binance")[Outcome.LEFT_NOT_CRYPTO.label]).isEqualTo(1)
   }
 
@@ -86,7 +86,7 @@ class ConsolidateTest {
         )
 
     assertThat(result.left.map { it.provider to it.name }).isEqualTo(listOf("binance" to "CAT"))
-    assertThat(result.asset("CAT")?.names).isEqualTo(mapOf("bybit" to "CAT"))
+    assertThat(result.asset("CAT")?.names).isEqualTo(mapOf("bybit" to listOf("CAT")))
   }
 
   @Test
@@ -132,7 +132,7 @@ class ConsolidateTest {
     assertThat(result.item("binance", "TSLAB").category)
         .isEqualTo("possible token of what is not crypto")
     assertThat(result.asset("TSLAX")).isNull()
-    assertThat(result.asset("TSLAI")?.names).isEqualTo(mapOf("binance" to "TSLAI"))
+    assertThat(result.asset("TSLAI")?.names).isEqualTo(mapOf("binance" to listOf("TSLAI")))
   }
 
   // Like with like.
@@ -150,7 +150,8 @@ class ConsolidateTest {
             observed("bybit", market("IOTX/USDT", "0.004321", kind = MarketKind.PERPETUAL)),
         )
 
-    assertThat(result.asset("IOTX")?.names).isEqualTo(mapOf("binance" to "IOTX", "bybit" to "IOTX"))
+    assertThat(result.asset("IOTX")?.names)
+        .isEqualTo(mapOf("binance" to listOf("IOTX"), "bybit" to listOf("IOTX")))
     assertThat(result.review.items).isEmpty()
   }
 
@@ -169,7 +170,7 @@ class ConsolidateTest {
     assertThat(result.left)
         .isEqualTo(listOf(LeftAsIs("bybit", "1000PEPE", "a multiple of an asset: 1000 PEPE")))
     assertThat(result.asset("1000PEPE")).isNull()
-    assertThat(result.asset("PEPE")?.names).isEqualTo(mapOf("bybit" to "PEPE"))
+    assertThat(result.asset("PEPE")?.names).isEqualTo(mapOf("bybit" to listOf("PEPE")))
   }
 
   @Test
@@ -230,7 +231,7 @@ class ConsolidateTest {
   fun `a fiat currency's code the provider quotes in is mapped to the fiat asset`() {
     val result = run(observed("bybit", "BTC/USD" at "100"))
 
-    assertThat(result.asset("USD")).isEqualTo(usd.copy(names = mapOf("bybit" to "USD")))
+    assertThat(result.asset("USD")).isEqualTo(usd.copy(names = mapOf("bybit" to listOf("USD"))))
     assertThat(result.outcomes("bybit")[Outcome.MAPPED_FIAT.label]).isEqualTo(1)
   }
 
@@ -239,7 +240,7 @@ class ConsolidateTest {
     val result = run(observed("valr", "BTC/ZAR" at "1800000"))
 
     assertThat(result.asset("ZAR"))
-        .isEqualTo(Asset("ZAR", AssetCategory.FIAT, names = mapOf("valr" to "ZAR")))
+        .isEqualTo(Asset("ZAR", AssetCategory.FIAT, names = mapOf("valr" to listOf("ZAR"))))
   }
 
   @Test
@@ -263,7 +264,7 @@ class ConsolidateTest {
         )
 
     assertThat(result.asset("MNT.MANTLE")?.names)
-        .isEqualTo(mapOf("bybit" to "MNT", "valr" to "MNT"))
+        .isEqualTo(mapOf("bybit" to listOf("MNT"), "valr" to listOf("MNT")))
   }
 
   // A name that is an identifier, or a name some provider uses for an asset.
@@ -274,10 +275,11 @@ class ConsolidateTest {
         run(
             observed("binance", "BTC/USDT" at "100"),
             observed("bybit", "BTC/USDT" at "104"),
-            assets = listOf(usd, usdt, btc.copy(names = mapOf("binance" to "BTC"))),
+            assets = listOf(usd, usdt, btc.copy(names = mapOf("binance" to listOf("BTC")))),
         )
 
-    assertThat(result.asset("BTC")?.names).isEqualTo(mapOf("binance" to "BTC", "bybit" to "BTC"))
+    assertThat(result.asset("BTC")?.names)
+        .isEqualTo(mapOf("binance" to listOf("BTC"), "bybit" to listOf("BTC")))
     assertThat(result.outcomes("bybit")[Outcome.MAPPED_PRICE.label]).isEqualTo(1)
     assertThat(result.outcomes("binance")[Outcome.SETTLED.label]).isEqualTo(1)
   }
@@ -288,10 +290,11 @@ class ConsolidateTest {
         run(
             observed("kraken", "XBT/USD" at "100"),
             observed("bitmex", "XBT/USD" at "101"),
-            assets = listOf(usd, usdt, btc.copy(names = mapOf("kraken" to "XBT"))),
+            assets = listOf(usd, usdt, btc.copy(names = mapOf("kraken" to listOf("XBT")))),
         )
 
-    assertThat(result.asset("BTC")?.names).isEqualTo(mapOf("bitmex" to "XBT", "kraken" to "XBT"))
+    assertThat(result.asset("BTC")?.names)
+        .isEqualTo(mapOf("bitmex" to listOf("XBT"), "kraken" to listOf("XBT")))
     assertThat(result.asset("XBT")).isNull()
   }
 
@@ -315,7 +318,7 @@ class ConsolidateTest {
                     "ABC",
                     "CRYPTO",
                     listOf(ObservedPrice("binance", "ABC", "spot/ABCUSDT", "100")))))
-    assertThat(result.asset("ABC")?.names).isEqualTo(mapOf("binance" to "ABC"))
+    assertThat(result.asset("ABC")?.names).isEqualTo(mapOf("binance" to listOf("ABC")))
   }
 
   @Test
@@ -325,7 +328,7 @@ class ConsolidateTest {
         run(
             observed("binance", "BTC/USDT" at "100"),
             observed("bybit", "BTC/EUR" at "90"),
-            assets = listOf(usd, usdt, btc.copy(names = mapOf("binance" to "BTC"))),
+            assets = listOf(usd, usdt, btc.copy(names = mapOf("binance" to listOf("BTC")))),
         )
 
     assertThat(alone.item("bybit", "BTC").category).isEqualTo("unconfirmed")
@@ -344,29 +347,44 @@ class ConsolidateTest {
             observed("valr", "BTC/USDT" at "3"),
         )
 
-    assertThat(result.asset("BTC")?.names).isEqualTo(mapOf("binance" to "BTC", "bybit" to "BTC"))
+    assertThat(result.asset("BTC")?.names)
+        .isEqualTo(mapOf("binance" to listOf("BTC"), "bybit" to listOf("BTC")))
     assertThat(result.item("valr", "BTC").category).isEqualTo("collision")
   }
 
   @Test
-  fun `a name of an asset that has another name on the provider is a collision`() {
+  fun `a second name of an asset on a provider is never given by a rule`() {
     val result =
         run(
-            observed("kraken", "BTC/USD" at "100", "XBT/USD" at "100"),
+            observed("kraken", "BTC/USD" at "100", "XBT/USD" at "100", "ETH/USD" at "7"),
+            observed("bybit", "ETH/USDT" at "3000", "XETH/USDT" at "3000"),
             observed("binance", "BTC/USDT" at "100"),
             assets =
-                listOf(usd, usdt, btc.copy(names = mapOf("kraken" to "XBT", "binance" to "BTC"))),
+                listOf(
+                    usd,
+                    usdt,
+                    btc.copy(names = mapOf("kraken" to listOf("XBT"), "binance" to listOf("BTC"))),
+                    crypto("ETH", "kraken" to "XETH", "bybit" to "ETH"),
+                ),
         )
 
-    assertThat(result.item("kraken", "BTC").category).isEqualTo("collision")
-    assertThat(result.asset("BTC")?.names).isEqualTo(mapOf("binance" to "BTC", "kraken" to "XBT"))
+    // At the price of the provider's own name of the asset it is a possible other name of it.
+    val same = result.item("kraken", "BTC")
+    assertThat(same.category).isEqualTo("possible other name")
+    assertThat(same.suggested).isEqualTo(Verdict("kraken", "BTC", "map", asset = "BTC"))
+    // At another price it is a collision. Here the kraken name XETH has no market to compare.
+    val other = result.item("kraken", "ETH")
+    assertThat(other.category).isEqualTo("collision")
+    assertThat(other.suggested).isEqualTo(Verdict("kraken", "ETH", "new"))
+    assertThat(result.asset("BTC")?.names)
+        .isEqualTo(mapOf("binance" to listOf("BTC"), "kraken" to listOf("XBT")))
   }
 
   @Test
   fun `a name of a stablecoin of the catalogue is mapped without a price`() {
     val result = run(observed("bybit", "BTC/USDT" at "100"))
 
-    assertThat(result.asset("USDT")?.names).isEqualTo(mapOf("bybit" to "USDT"))
+    assertThat(result.asset("USDT")?.names).isEqualTo(mapOf("bybit" to listOf("USDT")))
     assertThat(result.outcomes("bybit")[Outcome.MAPPED_STABLECOIN.label]).isEqualTo(1)
   }
 
@@ -390,7 +408,8 @@ class ConsolidateTest {
   fun `a new name on two providers at one price is one asset`() {
     val result = run(observed("binance", "NEW/USDT" at "7"), observed("bybit", "NEW/USDC" at "7.1"))
 
-    assertThat(result.asset("NEW")?.names).isEqualTo(mapOf("binance" to "NEW", "bybit" to "NEW"))
+    assertThat(result.asset("NEW")?.names)
+        .isEqualTo(mapOf("binance" to listOf("NEW"), "bybit" to listOf("NEW")))
   }
 
   @Test
@@ -398,7 +417,7 @@ class ConsolidateTest {
     val result =
         run(observed("binance", "NEW/USDT" at "7"), observed("bybit", "NEW/USDT" at "0.03"))
 
-    assertThat(result.asset("NEW")?.names).isEqualTo(mapOf("binance" to "NEW"))
+    assertThat(result.asset("NEW")?.names).isEqualTo(mapOf("binance" to listOf("NEW")))
     assertThat(result.item("bybit", "NEW").category).isEqualTo("collision")
   }
 
@@ -427,10 +446,29 @@ class ConsolidateTest {
             observed("bybit", "LIT/USDT" at "1.9445"),
         )
 
-    assertThat(result.asset("LIT")?.names).isEqualTo(mapOf("binance" to "LIT", "bybit" to "LIT"))
+    assertThat(result.asset("LIT")?.names)
+        .isEqualTo(mapOf("binance" to listOf("LIT"), "bybit" to listOf("LIT")))
     assertThat(result.asset("LIGHTER")).isNull()
     assertThat(result.item("valr", "LIGHTER").suggested)
         .isEqualTo(Verdict("valr", "LIGHTER", "map", asset = "LIT"))
+  }
+
+  @Test
+  fun `a new name is a possible second name of its provider's asset where one begins the other`() {
+    val result =
+        run(
+            observed(
+                "binance",
+                "RAY/USDT" at "1.2045",
+                market("RAYSOL/USDT", "1.2009", kind = MarketKind.PERPETUAL),
+            ),
+            assets = listOf(usd, usdt, crypto("RAY", "binance" to "RAY")),
+        )
+
+    val item = result.item("binance", "RAYSOL")
+    assertThat(item.category).isEqualTo("possible other name")
+    assertThat(item.suggested).isEqualTo(Verdict("binance", "RAYSOL", "map", asset = "RAY"))
+    assertThat(result.asset("RAYSOL")).isNull()
   }
 
   @Test
@@ -467,7 +505,7 @@ class ConsolidateTest {
 
   @Test
   fun `a settled name whose price is far from the asset's is reported, and nothing changes`() {
-    val settled = btc.copy(names = mapOf("binance" to "BTC", "bybit" to "BTC"))
+    val settled = btc.copy(names = mapOf("binance" to listOf("BTC"), "bybit" to listOf("BTC")))
     val result =
         run(
             observed("binance", "BTC/USDT" at "100"),
@@ -489,7 +527,11 @@ class ConsolidateTest {
 
   @Test
   fun `of three providers, only the one whose price is apart fails the price check`() {
-    val settled = btc.copy(names = mapOf("binance" to "BTC", "bybit" to "BTC", "valr" to "BTC"))
+    val settled =
+        btc.copy(
+            names =
+                mapOf(
+                    "binance" to listOf("BTC"), "bybit" to listOf("BTC"), "valr" to listOf("BTC")))
     val result =
         run(
             observed("binance", "BTC/USDT" at "100"),

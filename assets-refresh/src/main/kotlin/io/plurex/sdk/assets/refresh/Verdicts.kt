@@ -82,7 +82,7 @@ internal fun applyVerdicts(
         val id = verdict.asset!!
         if (draft.asset(id) == null) {
           val category = verdict.category?.let(AssetCategory::valueOf) ?: AssetCategory.CRYPTO
-          draft.add(Asset(id, category, verdict.stableFor, names = mapOf(named.toPair())))
+          draft.add(Asset(id, category, verdict.stableFor, names = named.alone()))
         }
         decided[named] = Outcome.VERDICT_NEW
       }
@@ -153,8 +153,6 @@ private fun problemOf(
                 "it is mapped to ${mapped.id}, and a mapping is never removed"
             mapped != null -> null
             left != null -> "it is left as it is; take it out of left-as-is.json first"
-            verdict.provider in asset.names ->
-                "$id already has the name ${asset.names[verdict.provider]} on ${verdict.provider}"
             else -> null
           }
     }

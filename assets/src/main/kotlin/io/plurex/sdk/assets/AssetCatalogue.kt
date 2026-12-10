@@ -18,14 +18,16 @@ class AssetCatalogue(assets: Collection<Asset>, val ranking: List<String>) {
   /** For each name any provider uses, the assets it is used for. */
   private val byName: Map<String, List<Asset>> =
       this.assets
-          .flatMap { asset -> asset.names.values.distinct().map { it to asset } }
+          .flatMap { asset -> asset.names.values.flatten().distinct().map { it to asset } }
           .groupBy({ it.first }, { it.second })
 
   /** For each provider, the identifier of each name the catalogue records for it. */
   private val identifiers: Map<String, Map<String, String>> =
       this.assets
           .flatMap { asset ->
-            asset.names.map { (provider, name) -> Triple(provider, name, asset.id) }
+            asset.names.flatMap { (provider, names) ->
+              names.map { Triple(provider, it, asset.id) }
+            }
           }
           .groupBy { it.first }
           .mapValues { (_, named) -> named.associate { it.second to it.third } }
@@ -51,11 +53,19 @@ class AssetCatalogue(assets: Collection<Asset>, val ranking: List<String>) {
       identifiers[provider]?.get(name) ?: name.takeIf { it !in byId }
 
   /**
-   * The name [provider] uses for the asset [identifier]. An identifier that is no asset of the
-   * catalogue is returned as it is. Null where it is an asset the provider is not confirmed on.
+   * The name [provider] uses for the asset [identifier] itself: the first of its names. An
+   * identifier that is no asset of the catalogue is returned as it is. Null where it is an asset
+   * the provider is not confirmed on.
    */
-  fun nameOn(provider: String, identifier: String): String? {
-    val asset = byId[identifier] ?: return identifier
+  fun nameOn(provider: String, identifier: String): String? = namesOn(provider, identifier)?.first()
+
+  /**
+   * Every name [provider] uses for the asset [identifier], the name of the asset itself first. An
+   * identifier that is no asset of the catalogue is the one name. Null where it is an asset the
+   * provider is not confirmed on.
+   */
+  fun namesOn(provider: String, identifier: String): List<String>? {
+    val asset = byId[identifier] ?: return listOf(identifier)
     return asset.names[provider]
   }
 

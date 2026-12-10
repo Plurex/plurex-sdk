@@ -15,13 +15,31 @@ fun sharedIdentifierProblems(assets: Collection<Asset>): List<String> =
 /** A provider's name maps to at most one asset. */
 fun sharedProviderNameProblems(assets: Collection<Asset>): List<String> =
     assets
-        .flatMap { asset -> asset.names.map { (provider, name) -> (provider to name) to asset.id } }
+        .flatMap { asset ->
+          asset.names.flatMap { (provider, names) ->
+            names.distinct().map { (provider to it) to asset.id }
+          }
+        }
         .groupBy({ it.first }, { it.second })
         .filterValues { it.size > 1 }
         .map { (named, owners) ->
           "${named.second} on ${named.first} is the name of ${owners.sorted()}"
         }
         .sorted()
+
+/** A provider an asset is on has a name for it, and no name twice. */
+fun providerNamesProblems(assets: Collection<Asset>): List<String> =
+    assets
+        .sortedBy { it.id }
+        .flatMap { asset ->
+          asset.names.toSortedMap().mapNotNull { (provider, names) ->
+            when {
+              names.isEmpty() -> "${asset.id} is on $provider under no name"
+              names.size != names.distinct().size -> "${asset.id} has a name twice on $provider"
+              else -> null
+            }
+          }
+        }
 
 /** An identifier is a ticker, or a ticker, a dot and a qualifier, of 1 to 32 characters. */
 fun identifierGrammarProblems(assets: Collection<Asset>): List<String> =
@@ -85,6 +103,7 @@ fun referenceProblems(assets: Collection<Asset>, ranking: List<String>): List<St
 fun catalogueProblems(assets: Collection<Asset>, ranking: List<String>): List<String> =
     sharedIdentifierProblems(assets) +
         sharedProviderNameProblems(assets) +
+        providerNamesProblems(assets) +
         identifierGrammarProblems(assets) +
         fiatCodeProblems(assets) +
         stableForProblems(assets) +

@@ -6,7 +6,7 @@ import assertk.assertions.isEqualTo
 import org.junit.jupiter.api.Test
 
 class CatalogueRulesTest {
-  private fun crypto(id: String, names: Map<String, String> = emptyMap()) =
+  private fun crypto(id: String, names: Map<String, List<String>> = emptyMap()) =
       Asset(id, AssetCategory.CRYPTO, names = names)
 
   private val usd = Asset("USD", AssetCategory.FIAT)
@@ -20,15 +20,15 @@ class CatalogueRulesTest {
 
   @Test
   fun `a provider's name of two assets is a problem, and the same name on two providers is not`() {
-    val abc = crypto("ABC", names = mapOf("binance" to "ABC"))
+    val abc = crypto("ABC", names = mapOf("binance" to listOf("ABC")))
 
     assertThat(
             sharedProviderNameProblems(
-                listOf(abc, crypto("ABC.SOL", names = mapOf("binance" to "ABC")))))
+                listOf(abc, crypto("ABC.SOL", names = mapOf("binance" to listOf("ABC"))))))
         .isEqualTo(listOf("ABC on binance is the name of [ABC, ABC.SOL]"))
     assertThat(
             sharedProviderNameProblems(
-                listOf(abc, crypto("ABC.SOL", names = mapOf("bybit" to "ABC")))))
+                listOf(abc, crypto("ABC.SOL", names = mapOf("bybit" to listOf("ABC"))))))
         .isEmpty()
   }
 
@@ -49,7 +49,8 @@ class CatalogueRulesTest {
     assertThat(fiatCodeProblems(listOf(crypto("ALL"))))
         .isEqualTo(listOf("ALL is a fiat currency's code and is not fiat"))
     // A provider can use a code as its name for an asset that is not the currency.
-    assertThat(fiatCodeProblems(listOf(crypto("ALL.SOL", names = mapOf("binance" to "ALL")))))
+    assertThat(
+            fiatCodeProblems(listOf(crypto("ALL.SOL", names = mapOf("binance" to listOf("ALL"))))))
         .isEmpty()
     assertThat(fiatCodeProblems(listOf(Asset("BTC", AssetCategory.FIAT))))
         .isEqualTo(listOf("BTC is fiat and is not a fiat currency's code"))
@@ -78,5 +79,19 @@ class CatalogueRulesTest {
                 "USDT is ranked more than once",
                 "USDT is stable for USD, which is not an asset",
             ))
+  }
+
+  @Test
+  fun `a provider an asset is on has a name for it, and no name twice`() {
+    val ray = crypto("RAY", names = mapOf("binance" to listOf("RAY", "RAYSOL")))
+
+    assertThat(providerNamesProblems(listOf(ray))).isEmpty()
+    assertThat(
+            providerNamesProblems(
+                listOf(
+                    crypto("ABC", names = mapOf("binance" to emptyList())),
+                    crypto("RAY", names = mapOf("binance" to listOf("RAY", "RAY"))),
+                )))
+        .isEqualTo(listOf("ABC is on binance under no name", "RAY has a name twice on binance"))
   }
 }

@@ -7,10 +7,15 @@ internal data class Named(val provider: String, val name: String) : Comparable<N
   override fun compareTo(other: Named): Int =
       compareValuesBy(this, other, { it.name }, { it.provider })
 
-  fun toPair(): Pair<String, String> = provider to name
+  /** The name as the names of an asset that has no other. */
+  fun alone(): Map<String, List<String>> = mapOf(provider to listOf(name))
 
   override fun toString(): String = "$name on $provider"
 }
+
+/** Every name the catalogue has of the asset, in order of provider. */
+internal fun Asset.named(): List<Named> =
+    names.toSortedMap().flatMap { (provider, names) -> names.map { Named(provider, it) } }
 
 /**
  * The catalogue and the names left as they are, as a run changes them. It only ever gains: an
@@ -20,14 +25,10 @@ internal class Draft(assets: Collection<Asset>, left: Collection<LeftAsIs>) {
   private val assets = assets.associateByTo(sortedMapOf()) { it.id }
   private val left = left.associateTo(sortedMapOf()) { Named(it.provider, it.name) to it.reason }
   private val mapped =
-      assets
-          .flatMap { asset ->
-            asset.names.map { (provider, name) -> Named(provider, name) to asset.id }
-          }
-          .toMap(mutableMapOf())
+      assets.flatMap { asset -> asset.named().map { it to asset.id } }.toMap(mutableMapOf())
   private val byName =
       assets
-          .flatMap { asset -> asset.names.values.map { it to asset.id } }
+          .flatMap { asset -> asset.names.values.flatten().map { it to asset.id } }
           .groupByTo(mutableMapOf(), { it.first }, { it.second })
 
   fun assets(): List<Asset> = assets.values.toList()
@@ -60,16 +61,19 @@ internal class Draft(assets: Collection<Asset>, left: Collection<LeftAsIs>) {
   fun add(asset: Asset) {
     check(asset.id !in assets) { "${asset.id} is already an asset" }
     assets[asset.id] = asset.copy(names = emptyMap())
-    asset.names.forEach { (provider, name) -> addName(asset.id, Named(provider, name)) }
+    asset.named().forEach { addName(asset.id, it) }
   }
 
-  /** Records [named] as the provider's name of the asset [id]. Saying it twice changes nothing. */
+  /**
+   * Records [named] as a name its provider uses of the asset [id], after any it already has. Saying
+   * it twice changes nothing.
+   */
   fun addName(id: String, named: Named) {
     val asset = assets.getValue(id)
     if (mapped[named] == id) return
     check(!isSettled(named)) { "$named is already settled" }
-    check(named.provider !in asset.names) { "$id already has a name on ${named.provider}" }
-    assets[id] = asset.copy(names = asset.names + named.toPair())
+    val names = asset.names[named.provider].orEmpty() + named.name
+    assets[id] = asset.copy(names = asset.names + (named.provider to names))
     mapped[named] = id
     byName.getOrPut(named.name) { mutableListOf() } += id
   }

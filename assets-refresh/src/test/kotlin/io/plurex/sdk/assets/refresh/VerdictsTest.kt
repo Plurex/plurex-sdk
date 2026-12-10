@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test
 class VerdictsTest {
   private val usd = Asset("USD", AssetCategory.FIAT)
   private val usdt = Asset("USDT", AssetCategory.STABLECOIN, stableFor = "USD")
-  private val abc = Asset("ABC", AssetCategory.CRYPTO, names = mapOf("binance" to "ABC"))
+  private val abc = Asset("ABC", AssetCategory.CRYPTO, names = mapOf("binance" to listOf("ABC")))
   private val assets = listOf(usd, usdt, abc)
 
   private val observations =
@@ -42,7 +42,8 @@ class VerdictsTest {
     // By the rules ABCD is a possible other name of ABC.
     val result = run(Verdict("bybit", "ABCD", "map", asset = "ABC"))
 
-    assertThat(result.asset("ABC")?.names).isEqualTo(mapOf("binance" to "ABC", "bybit" to "ABCD"))
+    assertThat(result.asset("ABC")?.names)
+        .isEqualTo(mapOf("binance" to listOf("ABC"), "bybit" to listOf("ABCD")))
     assertThat(result.review.items.filter { it.name == "ABCD" }).isEmpty()
     assertThat(result.review.summary.getValue("bybit").outcomes[Outcome.VERDICT_MAP.label])
         .isEqualTo(1)
@@ -57,8 +58,8 @@ class VerdictsTest {
         )
 
     assertThat(result.asset("ABC.SOL"))
-        .isEqualTo(Asset("ABC.SOL", AssetCategory.CRYPTO, names = mapOf("bybit" to "ABC")))
-    assertThat(result.asset("MNT.MANTLE")?.names).isEqualTo(mapOf("bybit" to "MNT"))
+        .isEqualTo(Asset("ABC.SOL", AssetCategory.CRYPTO, names = mapOf("bybit" to listOf("ABC"))))
+    assertThat(result.asset("MNT.MANTLE")?.names).isEqualTo(mapOf("bybit" to listOf("MNT")))
     assertThat(
             result.review.items.filter { it.provider == "bybit" && it.name in setOf("ABC", "MNT") })
         .isEmpty()
@@ -83,7 +84,7 @@ class VerdictsTest {
                 "FDUSD",
                 AssetCategory.STABLECOIN,
                 stableFor = "USD",
-                names = mapOf("binance" to "FDUSD"),
+                names = mapOf("binance" to listOf("FDUSD")),
             ))
   }
 
@@ -103,7 +104,7 @@ class VerdictsTest {
         )
 
     assertThat(result.asset("FDUSD")?.names)
-        .isEqualTo(mapOf("binance" to "FDUSD", "bybit" to "ABCD"))
+        .isEqualTo(mapOf("binance" to listOf("FDUSD"), "bybit" to listOf("ABCD")))
   }
 
   @Test
@@ -152,13 +153,14 @@ class VerdictsTest {
   }
 
   @Test
-  fun `a verdict that would give an asset two names on a provider is refused`() {
-    assertThat(
-            refused(
-                Verdict("bybit", "ABC", "map", asset = "ABC"),
-                Verdict("bybit", "ABCD", "map", asset = "ABC"),
-            ))
-        .isEqualTo(listOf("ABCD on bybit: ABC already has the name ABC on bybit"))
+  fun `a verdict of map gives an asset a second name on a provider, after the first`() {
+    val result =
+        run(
+            Verdict("bybit", "ABCD", "map", asset = "ABC"),
+            Verdict("bybit", "ABC", "map", asset = "ABC"),
+        )
+
+    assertThat(result.asset("ABC")?.names?.get("bybit")?.toSet()).isEqualTo(setOf("ABC", "ABCD"))
   }
 
   @Test

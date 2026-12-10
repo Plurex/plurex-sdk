@@ -21,10 +21,12 @@ data class Asset(
     /** The precision its amounts are accounted in, or null where the catalogue does not say. */
     val decimals: Int? = null,
     /**
-     * For each provider the asset is confirmed on, by the provider's ID, the name that provider
-     * uses, which is most often the identifier.
+     * For each provider the asset is confirmed on, by the provider's ID, the names that provider
+     * uses for it. It is most often the identifier alone. Where there is more than one, as when an
+     * exchange names a coin one way on spot and another on its perpetual, the first is the name the
+     * provider uses of the asset itself, as in a balance.
      */
-    val names: Map<String, String> = emptyMap(),
+    val names: Map<String, List<String>> = emptyMap(),
 )
 
 /** What an identifier is: a ticker, or a ticker, a dot and a qualifier, of 1 to 32 characters. */

@@ -147,12 +147,9 @@ private class Consolidator(
   private fun pricesOf(name: String): List<ObservedPrice> =
       observed.keys.mapNotNull { observedPrice(Named(it, name)) }
 
-  /** The names the catalogue has of [asset], in order of provider, but that of [except]. */
+  /** The names the catalogue has of [asset], in order of provider, but those of [except]. */
   private fun namesOf(asset: Asset, except: String? = null): List<Named> =
-      asset.names
-          .filterKeys { it != except }
-          .toSortedMap()
-          .map { (provider, name) -> Named(provider, name) }
+      asset.named().filter { it.provider != except }
 
   /** The asset's price on every provider the catalogue names it on. */
   private fun pricesOf(asset: Asset): List<ObservedPrice> =
@@ -185,22 +182,21 @@ private class Consolidator(
   private fun recheckSettled(): List<Named> {
     val failed = mutableListOf<Named>()
     for (asset in draft.assets()) {
-      for ((provider, name) in asset.names.toSortedMap()) {
-        val named = Named(provider, name)
+      for (named in asset.named()) {
         if (price(named) == null) continue
-        val others = namesOf(asset, except = provider).mapNotNull { compared(named, it) }
+        val others = namesOf(asset, except = named.provider).mapNotNull { compared(named, it) }
         val agreeing = others.count(::agree)
         if (agreeing * 2 >= others.size) continue
         failed += named
         items +=
             ReviewItem(
-                provider = provider,
-                name = name,
+                provider = named.provider,
+                name = named.name,
                 category = ReviewCategory.PRICE_CHECK_FAILED.label,
                 note =
                     "It is mapped to ${asset.id}, and its price is not that of ${asset.id} on " +
                         "the other providers. Nothing is changed.",
-                prices = pricesOf(name),
+                prices = pricesOf(named.name),
                 candidates = listOf(candidate(asset)),
                 suggested = null,
             )
@@ -391,7 +387,7 @@ private class Consolidator(
     return when {
       asset == null ->
           Decision.Make(
-              Asset(named.name, AssetCategory.FIAT, names = mapOf(named.toPair())),
+              Asset(named.name, AssetCategory.FIAT, names = named.alone()),
               Outcome.NEW_FIAT,
           )
       named.provider in asset.names -> taken(named, listOf(asset))
@@ -399,15 +395,32 @@ private class Consolidator(
     }
   }
 
-  private fun taken(named: Named, taken: List<Asset>) =
-      Decision.Ask(
-          ReviewCategory.COLLISION,
-          taken.joinToString(" ") {
-            "${it.id} already has the name ${it.names[named.provider]} on ${named.provider}."
-          } + " An asset has one name on a provider.",
-          taken,
-          verdict(named, Verdict.NEW),
-      )
+  /**
+   * The name is that of assets its provider already has under other names. A rule never gives an
+   * asset a second name on a provider: it is asked, as another name of the asset where the price is
+   * that of the provider's own name of it, and as a collision where it is not.
+   */
+  private fun taken(named: Named, taken: List<Asset>): Decision.Ask {
+    val same = taken.firstOrNull { hasPriceOfOwnName(named, it) }
+    return Decision.Ask(
+        if (same != null) ReviewCategory.POSSIBLE_OTHER_NAME else ReviewCategory.COLLISION,
+        taken.joinToString(" ") {
+          "${it.id} is already on ${named.provider} as " +
+              "${it.names.getValue(named.provider).joinToString(" and ")}."
+        } +
+            (if (same != null) " The price is that of ${same.id} there."
+            else " The price is not that of any of them there."),
+        taken,
+        if (same != null) verdict(named, Verdict.MAP, asset = same.id)
+        else verdict(named, Verdict.NEW),
+    )
+  }
+
+  /** Whether [named]'s price agrees with that of a name its own provider has of [asset]. */
+  private fun hasPriceOfOwnName(named: Named, asset: Asset): Boolean =
+      asset.names[named.provider].orEmpty().any {
+        compared(named, Named(named.provider, it))?.let(::agree) == true
+      }
 
   /** The name is an identifier, or a name some provider uses for an asset: one of [found]. */
   private fun decideFound(named: Named, found: List<Asset>): Decision {
@@ -498,11 +511,17 @@ private class Consolidator(
       )
     }
     if (own != null) {
-      // An asset the provider already has a name for cannot be the asset of another of its names.
+      // An asset the provider already has a name for is one this could be a second name of only
+      // where one name begins with the other, as RAYSOL does with RAY.
       val priced =
           draft
               .assets()
-              .filterNot { named.provider in it.names }
+              .filter { asset ->
+                asset.names[named.provider].orEmpty().let { own ->
+                  own.isEmpty() ||
+                      own.any { it.startsWith(named.name) || named.name.startsWith(it) }
+                }
+              }
               .mapNotNull { asset ->
                 namesOf(asset)
                     .mapNotNull { compared(named, it) }
@@ -515,15 +534,15 @@ private class Consolidator(
       if (priced.isNotEmpty()) {
         return Decision.Ask(
             ReviewCategory.POSSIBLE_OTHER_NAME,
-            "No asset has the name, and ${priced.size} that ${named.provider} lists under no " +
-                "name ${if (priced.size == 1) "has" else "have"} its price. The nearest are shown.",
+            "No asset has the name, and ${priced.size} that it could be another name of " +
+                "${if (priced.size == 1) "has" else "have"} its price. The nearest are shown.",
             priced.take(MOST_CANDIDATES),
             verdict(named, Verdict.MAP, asset = priced.first().id),
         )
       }
     }
     return Decision.Make(
-        Asset(named.name, AssetCategory.CRYPTO, names = mapOf(named.toPair())),
+        Asset(named.name, AssetCategory.CRYPTO, names = named.alone()),
         Outcome.NEW_CRYPTO,
     )
   }

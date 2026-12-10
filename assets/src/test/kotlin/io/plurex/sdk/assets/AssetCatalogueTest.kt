@@ -12,10 +12,11 @@ class AssetCatalogueTest {
           id = "BTC",
           category = AssetCategory.CRYPTO,
           decimals = 8,
-          names = mapOf("kraken" to "XBT", "binance" to "BTC"),
+          names = mapOf("kraken" to listOf("XBT"), "binance" to listOf("BTC")),
       )
-  private val abc = Asset("ABC", AssetCategory.CRYPTO, names = mapOf("binance" to "ABC"))
-  private val abcSol = Asset("ABC.SOL", AssetCategory.CRYPTO, names = mapOf("bybit" to "ABC"))
+  private val abc = Asset("ABC", AssetCategory.CRYPTO, names = mapOf("binance" to listOf("ABC")))
+  private val abcSol =
+      Asset("ABC.SOL", AssetCategory.CRYPTO, names = mapOf("bybit" to listOf("ABC")))
   private val usd = Asset("USD", AssetCategory.FIAT, decimals = 2)
   private val usdt = Asset("USDT", AssetCategory.STABLECOIN, stableFor = "USD")
   private val catalogue =
@@ -98,7 +99,7 @@ class AssetCatalogueTest {
         .isEqualTo(
             """
             [
-              {"id":"BTC","category":"CRYPTO","decimals":8,"on":["binance","kraken"],"names":{"kraken":"XBT"}},
+              {"id":"BTC","category":"CRYPTO","decimals":8,"on":["binance","kraken"],"names":{"kraken":["XBT"]}},
               {"id":"USD","category":"FIAT","decimals":2,"on":[]},
               {"id":"USDT","category":"STABLECOIN","stableFor":"USD","on":[]}
             ]
@@ -110,7 +111,10 @@ class AssetCatalogueTest {
   @Test
   fun `a provider's name is written only where it is not the identifier`() {
     val eth =
-        Asset("ETH", AssetCategory.CRYPTO, names = mapOf("bybit" to "ETH", "binance" to "ETH"))
+        Asset(
+            "ETH",
+            AssetCategory.CRYPTO,
+            names = mapOf("bybit" to listOf("ETH"), "binance" to listOf("ETH")))
 
     val json = assetsToJson(listOf(eth))
 
@@ -118,6 +122,30 @@ class AssetCatalogueTest {
         .isEqualTo(
             "[\n  {\"id\":\"ETH\",\"category\":\"CRYPTO\",\"on\":[\"binance\",\"bybit\"]}\n]\n")
     assertThat(assetsFromJson(json)).isEqualTo(listOf(eth))
+  }
+
+  @Test
+  fun `an asset can have more than one name on a provider, and the first is the asset's own`() {
+    val ray =
+        Asset(
+            "RAY",
+            AssetCategory.CRYPTO,
+            names = mapOf("binance" to listOf("RAY", "RAYSOL"), "bybit" to listOf("RAYDIUM")))
+    val catalogue = AssetCatalogue(listOf(ray), emptyList())
+
+    assertThat(catalogue.identifierOf("binance", "RAYSOL")).isEqualTo("RAY")
+    assertThat(catalogue.identifierOf("binance", "RAY")).isEqualTo("RAY")
+    assertThat(catalogue.nameOn("binance", "RAY")).isEqualTo("RAY")
+    assertThat(catalogue.namesOn("binance", "RAY")).isEqualTo(listOf("RAY", "RAYSOL"))
+    assertThat(catalogue.namesOn("valr", "RAY")).isNull()
+    assertThat(catalogue.namesOn("valr", "DOGE")).isEqualTo(listOf("DOGE"))
+    assertThat(catalogue.find("RAYSOL")).isEqualTo(listOf(ray))
+
+    val line =
+        """{"id":"RAY","category":"CRYPTO","on":["binance","bybit"],""" +
+            """"names":{"binance":["RAY","RAYSOL"],"bybit":["RAYDIUM"]}}"""
+    assertThat(assetsToJson(listOf(ray))).isEqualTo("[\n  $line\n]\n")
+    assertThat(assetsFromJson("[$line]")).isEqualTo(listOf(ray))
   }
 
   @Test
@@ -129,11 +157,11 @@ class AssetCatalogueTest {
         .isEqualTo("BTC is on providers that are not in order, once each")
     assertThat(refused("""{"id":"BTC","category":"CRYPTO","on":["binance","binance"]}"""))
         .isEqualTo("BTC is on providers that are not in order, once each")
-    assertThat(refused("""{"id":"BTC","category":"CRYPTO","on":[],"names":{"kraken":"XBT"}}"""))
+    assertThat(refused("""{"id":"BTC","category":"CRYPTO","on":[],"names":{"kraken":["XBT"]}}"""))
         .isEqualTo("BTC has a name on a provider it is not on")
     assertThat(
             refused(
-                """{"id":"BTC","category":"CRYPTO","on":["binance"],"names":{"binance":"BTC"}}"""))
+                """{"id":"BTC","category":"CRYPTO","on":["binance"],"names":{"binance":["BTC"]}}"""))
         .isEqualTo("BTC has its identifier written as a provider's name")
     assertThat(refused("""{"id":"BTC","category":"CRYPTO","on":["binance"],"names":{}}"""))
         .isEqualTo("BTC has names with nothing in them")
