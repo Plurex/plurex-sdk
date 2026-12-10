@@ -1,6 +1,7 @@
 package io.plurex.sdk.assets.refresh
 
 import io.plurex.sdk.assets.Asset
+import io.plurex.sdk.assets.MarketKind
 
 /** A name as a provider uses it. */
 internal data class Named(val provider: String, val name: String) : Comparable<Named> {
@@ -76,6 +77,17 @@ internal class Draft(assets: Collection<Asset>, left: Collection<LeftAsIs>) {
     assets[id] = asset.copy(names = asset.names + (named.provider to names))
     mapped[named] = id
     byName.getOrPut(named.name) { mutableListOf() } += id
+  }
+
+  /**
+   * Says that [provider] uses [name] for the asset [id] in markets of [kind]. A name the kind had
+   * before is replaced: it stays a name of the asset, and is no longer the one of that kind.
+   */
+  fun nameIn(id: String, provider: String, kind: MarketKind, name: String) {
+    val asset = assets.getValue(id)
+    check(name in asset.names[provider].orEmpty()) { "$name is no name of $id on $provider" }
+    val byKind = asset.byKind[provider].orEmpty() + (kind to name)
+    assets[id] = asset.copy(byKind = asset.byKind + (provider to byKind))
   }
 
   /** Leaves [named] as it is for [reason]. A name already left keeps the reason it has. */

@@ -33,6 +33,20 @@ class CommittedCatalogueTest {
   }
 
   @Test
+  fun `a provider with more than one name for an asset says which it uses in a kind of market`() {
+    val silent =
+        assets.flatMap { asset ->
+          asset.names
+              .filter { (provider, names) -> names.size > 1 && provider !in asset.byKind }
+              .keys
+              .map { "${asset.id} on $it" }
+        }
+
+    assertThat(silent).isEmpty()
+    assertThat(namesByKindProblems(assets)).isEmpty()
+  }
+
+  @Test
   fun `every identifier fits the grammar`() {
     assertThat(identifierGrammarProblems(assets)).isEmpty()
   }

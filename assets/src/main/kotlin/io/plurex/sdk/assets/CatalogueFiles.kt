@@ -5,7 +5,8 @@ import kotlinx.serialization.json.Json
 
 /**
  * An asset as the catalogue's file holds it. [on] is every provider the asset is confirmed on, in
- * order, and [names] is the names of each of them that does not use the identifier alone.
+ * order, [names] is the names of each of them that does not use the identifier alone, and [byKind]
+ * is the name in each kind of market of each of them that has more than one name.
  */
 @Serializable
 private data class AssetRecord(
@@ -14,6 +15,7 @@ private data class AssetRecord(
     val stableFor: String? = null,
     val on: List<String> = emptyList(),
     val names: Map<String, List<String>>? = null,
+    val byKind: Map<String, Map<MarketKind, String>>? = null,
 ) {
   fun toAsset(): Asset {
     val others = names.orEmpty()
@@ -21,7 +23,14 @@ private data class AssetRecord(
     require(names == null || others.isNotEmpty()) { "$id has names with nothing in them" }
     require(on.containsAll(others.keys)) { "$id has a name on a provider it is not on" }
     require(listOf(id) !in others.values) { "$id has its identifier written as a provider's name" }
-    return Asset(id, category, stableFor, on.associateWith { others[it] ?: listOf(id) })
+    require(byKind == null || byKind.isNotEmpty()) { "$id has names by kind with nothing in them" }
+    return Asset(
+        id,
+        category,
+        stableFor,
+        on.associateWith { others[it] ?: listOf(id) },
+        byKind.orEmpty(),
+    )
   }
 }
 
@@ -38,9 +47,9 @@ fun assetsFromJson(json: String): List<Asset> =
 
 /**
  * The catalogue file of [assets]: one asset a line, in order of identifier, with the providers it
- * is on in order, and a provider's names only where they are not the identifier alone. The same
- * assets always give the same file, so a change to the catalogue is a change to the lines of the
- * assets it touched.
+ * is on in order, a provider's names only where they are not the identifier alone, and its names by
+ * kind of market in the order of the kinds. The same assets always give the same file, so a change
+ * to the catalogue is a change to the lines of the assets it touched.
  */
 fun assetsToJson(assets: Collection<Asset>): String =
     lines(
@@ -57,6 +66,11 @@ fun assetsToJson(assets: Collection<Asset>): String =
                           asset.names
                               .filterValues { it != listOf(asset.id) }
                               .toSortedMap()
+                              .takeIf { it.isNotEmpty() },
+                      byKind =
+                          asset.byKind
+                              .toSortedMap()
+                              .mapValues { (_, names) -> names.toSortedMap() }
                               .takeIf { it.isNotEmpty() },
                   ))
             })

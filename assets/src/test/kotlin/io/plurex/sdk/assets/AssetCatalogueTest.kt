@@ -46,40 +46,39 @@ class AssetCatalogueTest {
   }
 
   @Test
-  fun `a provider's name is translated to the identifier where the catalogue records it`() {
-    assertThat(catalogue.identifierOf("kraken", "XBT")).isEqualTo("BTC")
-    assertThat(catalogue.identifierOf("binance", "BTC")).isEqualTo("BTC")
-    assertThat(catalogue.identifierOf("bybit", "ABC")).isEqualTo("ABC.SOL")
-    assertThat(catalogue.identifierOf("binance", "ABC")).isEqualTo("ABC")
+  fun `a provider's name is the asset the catalogue records it for`() {
+    assertThat(catalogue.assetOf("kraken", "XBT")).isEqualTo(btc)
+    assertThat(catalogue.assetOf("binance", "BTC")).isEqualTo(btc)
+    assertThat(catalogue.assetOf("bybit", "ABC")).isEqualTo(abcSol)
+    assertThat(catalogue.assetOf("binance", "ABC")).isEqualTo(abc)
   }
 
   @Test
-  fun `a name the catalogue does not record for the provider is returned as it is`() {
+  fun `a name the catalogue does not record for the provider is no asset`() {
     // XBT is kraken's name for BTC. It is not binance's name for anything.
-    assertThat(catalogue.identifierOf("binance", "XBT")).isEqualTo("XBT")
-    assertThat(catalogue.identifierOf("kraken", "DOGE")).isEqualTo("DOGE")
+    assertThat(catalogue.assetOf("binance", "XBT")).isNull()
+    assertThat(catalogue.assetOf("kraken", "DOGE")).isNull()
+    // Bybit's BTC has not been checked to be the catalogue's, though BTC is an identifier.
+    assertThat(catalogue.assetOf("bybit", "BTC")).isNull()
   }
 
   @Test
-  fun `a name that is the identifier of an asset the provider is not confirmed on has none`() {
-    // Bybit's BTC has not been checked to be the catalogue's, so a market under it is not offered.
-    assertThat(catalogue.identifierOf("bybit", "BTC")).isNull()
-    assertThat(catalogue.nameOn("bybit", "BTC")).isNull()
-    assertThat(catalogue.nameOn("kraken", "USDT")).isNull()
+  fun `an asset has the provider's name where the provider is confirmed on it`() {
+    assertThat(catalogue.namesOn("kraken", "BTC")).isEqualTo(listOf("XBT"))
+    assertThat(catalogue.nameOn("kraken", "BTC", MarketKind.SPOT)).isEqualTo("XBT")
+    // A provider with one name uses it in every kind of market.
+    assertThat(catalogue.nameOn("kraken", "BTC", MarketKind.PERPETUAL)).isEqualTo("XBT")
+    assertThat(catalogue.nameOn("binance", "BTC", MarketKind.SPOT)).isEqualTo("BTC")
+    assertThat(catalogue.nameOn("bybit", "ABC.SOL", MarketKind.SPOT)).isEqualTo("ABC")
   }
 
   @Test
-  fun `an identifier is translated to the provider's name where the catalogue records one`() {
-    assertThat(catalogue.nameOn("kraken", "BTC")).isEqualTo("XBT")
-    assertThat(catalogue.nameOn("binance", "BTC")).isEqualTo("BTC")
-    assertThat(catalogue.nameOn("bybit", "ABC.SOL")).isEqualTo("ABC")
-  }
-
-  @Test
-  fun `an identifier that is no asset of the catalogue is returned as it is`() {
-    assertThat(catalogue.nameOn("kraken", "DOGE")).isEqualTo("DOGE")
+  fun `an asset has no name on a provider that is not confirmed on it, and what is no asset has none`() {
+    assertThat(catalogue.namesOn("bybit", "BTC")).isNull()
+    assertThat(catalogue.nameOn("kraken", "USDT", MarketKind.SPOT)).isNull()
+    assertThat(catalogue.namesOn("kraken", "DOGE")).isNull()
     // A provider's name is not an identifier.
-    assertThat(catalogue.nameOn("kraken", "XBT")).isEqualTo("XBT")
+    assertThat(catalogue.nameOn("kraken", "XBT", MarketKind.SPOT)).isNull()
   }
 
   @Test
@@ -124,25 +123,33 @@ class AssetCatalogueTest {
   }
 
   @Test
-  fun `an asset can have more than one name on a provider, and the first is the asset's own`() {
+  fun `a provider with more than one name for an asset has one for each kind of market`() {
     val ray =
         Asset(
             "RAY",
             AssetCategory.CRYPTO,
-            names = mapOf("binance" to listOf("RAY", "RAYSOL"), "bybit" to listOf("RAYDIUM")))
+            names = mapOf("binance" to listOf("RAY", "RAYSOL"), "bybit" to listOf("RAYDIUM")),
+            byKind =
+                mapOf(
+                    "binance" to mapOf(MarketKind.PERPETUAL to "RAYSOL", MarketKind.SPOT to "RAY")),
+        )
     val catalogue = AssetCatalogue(listOf(ray), emptyList())
 
-    assertThat(catalogue.identifierOf("binance", "RAYSOL")).isEqualTo("RAY")
-    assertThat(catalogue.identifierOf("binance", "RAY")).isEqualTo("RAY")
-    assertThat(catalogue.nameOn("binance", "RAY")).isEqualTo("RAY")
+    assertThat(catalogue.assetOf("binance", "RAYSOL")).isEqualTo(ray)
+    assertThat(catalogue.assetOf("binance", "RAY")).isEqualTo(ray)
+    assertThat(catalogue.nameOn("binance", "RAY", MarketKind.SPOT)).isEqualTo("RAY")
+    assertThat(catalogue.nameOn("binance", "RAY", MarketKind.PERPETUAL)).isEqualTo("RAYSOL")
+    // Binance was never seen to list it in a dated future, so the catalogue does not say.
+    assertThat(catalogue.nameOn("binance", "RAY", MarketKind.FUTURE)).isNull()
+    assertThat(catalogue.nameOn("bybit", "RAY", MarketKind.FUTURE)).isEqualTo("RAYDIUM")
     assertThat(catalogue.namesOn("binance", "RAY")).isEqualTo(listOf("RAY", "RAYSOL"))
     assertThat(catalogue.namesOn("valr", "RAY")).isNull()
-    assertThat(catalogue.namesOn("valr", "DOGE")).isEqualTo(listOf("DOGE"))
     assertThat(catalogue.find("RAYSOL")).isEqualTo(listOf(ray))
 
     val line =
         """{"id":"RAY","category":"CRYPTO","on":["binance","bybit"],""" +
-            """"names":{"binance":["RAY","RAYSOL"],"bybit":["RAYDIUM"]}}"""
+            """"names":{"binance":["RAY","RAYSOL"],"bybit":["RAYDIUM"]},""" +
+            """"byKind":{"binance":{"spot":"RAY","perpetual":"RAYSOL"}}}"""
     assertThat(assetsToJson(listOf(ray))).isEqualTo("[\n  $line\n]\n")
     assertThat(assetsFromJson("[$line]")).isEqualTo(listOf(ray))
   }

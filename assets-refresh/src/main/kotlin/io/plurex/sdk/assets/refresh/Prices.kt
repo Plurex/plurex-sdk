@@ -1,5 +1,6 @@
 package io.plurex.sdk.assets.refresh
 
+import io.plurex.sdk.assets.MarketKind as KindOfMarket
 import java.math.BigDecimal
 
 /**
@@ -40,7 +41,22 @@ internal class ObservedNames(
      * the name is the base of. A name the exchange has no word for is not here.
      */
     val underlyings: Map<String, Set<String>>,
+    /**
+     * For each considered name, the kinds of trading market the exchange uses it in, as a base, a
+     * quote or what a market settles in. A market of a kind the catalogue has no word for is not
+     * counted.
+     */
+    val kinds: Map<String, Set<KindOfMarket>>,
 )
+
+/** The catalogue's word for each kind of market an observation has, where it has one. */
+private val KINDS: Map<String, KindOfMarket> =
+    mapOf(
+        MarketKind.SPOT to KindOfMarket.SPOT,
+        MarketKind.PERPETUAL to KindOfMarket.PERPETUAL,
+        MarketKind.FUTURE to KindOfMarket.FUTURE,
+        MarketKind.OPTION to KindOfMarket.OPTION,
+    )
 
 /** Whether the market is trading and has a price. */
 internal fun ObservedMarket.isLive(): Boolean =
@@ -119,6 +135,14 @@ internal fun observedNames(observation: Observation): ObservedNames {
               .filter { it.underlying != null }
               .groupBy({ it.base }, { it.underlying!! })
               .mapValues { (_, words) -> words.toSet() },
+      kinds =
+          live
+              .flatMap { market ->
+                val kind = KINDS[market.kind] ?: return@flatMap emptyList()
+                listOfNotNull(market.base, market.quote, market.settlement).map { it to kind }
+              }
+              .groupBy({ it.first }, { it.second })
+              .mapValues { (_, kinds) -> kinds.toSet() },
   )
 }
 

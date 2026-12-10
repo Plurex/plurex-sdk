@@ -1,9 +1,10 @@
 package io.plurex.sdk.assets
 
 /**
- * The asset catalogue: one identifier for an asset on every exchange, with what is known of it.
- * [assets] are in order of identifier, and [ranking] is the order market lists put assets in.
- * Assets that break a rule of the catalogue are refused.
+ * The asset catalogue: one identifier for an asset on every exchange, with each exchange's names
+ * for it. It says which asset a provider's name is, and what a provider calls an asset. [assets]
+ * are in order of identifier, and [ranking] is the order market lists put assets in. Assets that
+ * break a rule of the catalogue are refused.
  */
 class AssetCatalogue(assets: Collection<Asset>, val ranking: List<String>) {
   val assets: List<Asset> = assets.sortedBy { it.id }
@@ -21,13 +22,11 @@ class AssetCatalogue(assets: Collection<Asset>, val ranking: List<String>) {
           .flatMap { asset -> asset.names.values.flatten().distinct().map { it to asset } }
           .groupBy({ it.first }, { it.second })
 
-  /** For each provider, the identifier of each name the catalogue records for it. */
-  private val identifiers: Map<String, Map<String, String>> =
+  /** For each provider, the asset of each name the catalogue records for it. */
+  private val named: Map<String, Map<String, Asset>> =
       this.assets
           .flatMap { asset ->
-            asset.names.flatMap { (provider, names) ->
-              names.map { Triple(provider, it, asset.id) }
-            }
+            asset.names.flatMap { (provider, names) -> names.map { Triple(provider, it, asset) } }
           }
           .groupBy { it.first }
           .mapValues { (_, named) -> named.associate { it.second to it.third } }
@@ -44,29 +43,30 @@ class AssetCatalogue(assets: Collection<Asset>, val ranking: List<String>) {
       (listOfNotNull(byId[identifierOrName]) + byName[identifierOrName].orEmpty()).distinct()
 
   /**
-   * The identifier of the asset [provider] calls [name]. A name the catalogue does not record for
-   * that provider is returned as it is, whatever another provider means by it. Null where such a
-   * name is the identifier of an asset: the provider is not confirmed to mean that asset by it, so
-   * a market under the name is not offered.
+   * The asset [provider] calls [name], or null where the catalogue records none. A name is an asset
+   * only where it has been confirmed for that provider, whatever another provider means by it and
+   * even where it is the identifier of an asset: a share one exchange lists under a coin's ticker
+   * is not the coin.
    */
-  fun identifierOf(provider: String, name: String): String? =
-      identifiers[provider]?.get(name) ?: name.takeIf { it !in byId }
+  fun assetOf(provider: String, name: String): Asset? = named[provider]?.get(name)
 
   /**
-   * The name [provider] uses for the asset [identifier] itself: the first of its names. An
-   * identifier that is no asset of the catalogue is returned as it is. Null where it is an asset
-   * the provider is not confirmed on.
+   * Every name [provider] uses for the asset [identifier] or has used. Null where there is no such
+   * asset, or the provider is not confirmed on it.
    */
-  fun nameOn(provider: String, identifier: String): String? = namesOn(provider, identifier)?.first()
+  fun namesOn(provider: String, identifier: String): List<String>? =
+      byId[identifier]?.names?.get(provider)
 
   /**
-   * Every name [provider] uses for the asset [identifier], the name of the asset itself first. An
-   * identifier that is no asset of the catalogue is the one name. Null where it is an asset the
-   * provider is not confirmed on.
+   * The name [provider] uses for the asset [identifier] in a market of [kind]. The name in
+   * [MarketKind.SPOT] is the name of the asset itself, as in a balance. Null where there is no such
+   * asset, the provider is not confirmed on it, or the provider has more than one name for it and
+   * was never seen to list it in that kind.
    */
-  fun namesOn(provider: String, identifier: String): List<String>? {
-    val asset = byId[identifier] ?: return listOf(identifier)
-    return asset.names[provider]
+  fun nameOn(provider: String, identifier: String, kind: MarketKind): String? {
+    val asset = byId[identifier] ?: return null
+    val names = asset.names[provider] ?: return null
+    return names.singleOrNull() ?: asset.byKind[provider]?.get(kind)
   }
 
   companion object {
