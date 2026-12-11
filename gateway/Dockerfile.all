@@ -1,13 +1,13 @@
-# The gateway with every provider plugin already in /plugins: the image `gateway`,
-# and the plugin jars of the same version. It is built on the image gateway/Dockerfile makes, from
+# The gateway with every plugin already in /plugins: the image `gateway`, and the plugin jars of
+# the same version. It is built on the image gateway/Dockerfile makes, from
 # the jars Gradle puts in one directory:
 #
 #   ./gradlew :gateway:installDist :gateway:installPlugins
 #   docker build -t gateway gateway
 #   docker build -t gateway:all -f gateway/Dockerfile.all --build-arg GATEWAY_IMAGE=gateway gateway
 #
-# It holds the plugins for Binance, Bybit and VALR, and the paper plugin, which asks Plurex Cloud
-# for the paper hosts. A gateway starts whether or not a provider can be reached, and lists a
+# It holds the plugins for Binance, Bybit and VALR, the paper plugin, which asks Plurex Cloud for
+# the paper hosts, and the asset catalogue's plugin. A gateway starts whether or not a provider can be reached, and lists a
 # provider's hosts when it answers. To add a plugin, mount its jar as a file in /plugins.
 ARG GATEWAY_IMAGE
 FROM ${GATEWAY_IMAGE}

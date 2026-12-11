@@ -12,9 +12,9 @@ val testPlugins: Configuration by
       isTransitive = false
     }
 
-// The plugin jars the image `-all` holds: one for each provider, the paper plugin among them. A
-// gateway starts whether or not Plurex Cloud can be reached, and lists the paper hosts when it
-// answers.
+// The plugin jars the image `-all` holds: one for each provider, the paper plugin among them, and
+// the asset catalogue's. A gateway starts whether or not Plurex Cloud can be reached, and lists the
+// paper hosts when it answers.
 val imagePlugins: Configuration by
     configurations.creating {
       isCanBeConsumed = false
@@ -25,10 +25,17 @@ val imagePlugins: Configuration by
 // other, for gateway/Dockerfile.all to copy.
 val installPlugins by
     tasks.registering(Sync::class) {
-      description = "Puts the provider plugins of the image -all in build/install/plugins."
+      description = "Puts the plugins of the image -all in build/install/plugins."
       group = "distribution"
       from(imagePlugins)
       into(layout.buildDirectory.dir("install/plugins"))
+    }
+
+// The asset catalogue's plugin, as a user mounts it.
+val assetsPlugin: Configuration by
+    configurations.creating {
+      isCanBeConsumed = false
+      isTransitive = false
     }
 
 // A plugin that offers a venue and no host, which no provider is yet. It is built from sources of
@@ -70,6 +77,7 @@ dependencies {
   pluginRuntime(project(":provider-imp-bybit"))
   pluginRuntime(project(":provider-imp-valr"))
   pluginRuntime(project(":provider-imp-paper"))
+  pluginRuntime(project(":gateway-extension-assets"))
 
   implementation(project(":provider-lib-grpc"))
   // A plugin's extension is the gateway's GatewayExtension, as its host is the gateway's.
@@ -81,6 +89,9 @@ dependencies {
   imagePlugins(project(path = ":provider-imp-bybit", configuration = "shadowRuntimeElements"))
   imagePlugins(project(path = ":provider-imp-valr", configuration = "shadowRuntimeElements"))
   imagePlugins(project(path = ":provider-imp-paper", configuration = "shadowRuntimeElements"))
+  imagePlugins(project(path = ":gateway-extension-assets", configuration = "shadowRuntimeElements"))
+
+  assetsPlugin(project(path = ":gateway-extension-assets", configuration = "shadowRuntimeElements"))
 
   testPlugins(project(path = ":provider-imp-binance", configuration = "shadowRuntimeElements"))
   testPlugins(project(path = ":provider-imp-bybit", configuration = "shadowRuntimeElements"))
@@ -101,12 +112,14 @@ tasks.test {
   inputs.files(testPlugins).withPropertyName("testPlugins")
   inputs.files(venuePluginJar).withPropertyName("venuePlugin")
   inputs.files(extensionPluginJar).withPropertyName("extensionPlugin")
+  inputs.files(assetsPlugin).withPropertyName("assetsPlugin")
   jvmArgumentProviders.add(
       CommandLineArgumentProvider {
         listOf(
             "-Dplurex.test.plugins=${testPlugins.asPath}",
             "-Dplurex.test.venuePlugin=${venuePluginJar.get().archiveFile.get().asFile}",
-            "-Dplurex.test.extensionPlugin=${extensionPluginJar.get().archiveFile.get().asFile}")
+            "-Dplurex.test.extensionPlugin=${extensionPluginJar.get().archiveFile.get().asFile}",
+            "-Dplurex.test.assetsPlugin=${assetsPlugin.asPath}")
       })
 }
 

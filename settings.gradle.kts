@@ -65,6 +65,10 @@ include("assets-refresh")
 // gateway's own parts they are built on.
 include("gateway-extension")
 
+// The plugin that adds the asset catalogue to a gateway's API: which asset a host's name is, and
+// what another host calls it.
+include("gateway-extension-assets")
+
 // The gateway: every host from every provider, served as the contract.
 include("gateway")
 

@@ -1,7 +1,7 @@
 # A release is made by running this workflow on main and choosing which part of the version to bump. It builds
 # the gateway's two images, every module's jars and the Python package `plurex` at the next version, publishes
-# them, pushes the tag and creates the GitHub release, with each provider's plugin jar and its checksum
-# attached. The tag is the record of a release, not its trigger: pushing a tag by hand publishes nothing.
+# them, pushes the tag and creates the GitHub release, with each plugin jar and its checksum attached. The
+# tag is the record of a release, not its trigger: pushing a tag by hand publishes nothing.
 #
 # Every release goes to Artifact Registry, the images and the jars, and to the GitHub release. Each public
 # place has a switch, a variable of the environment `release`, and a release goes there only when the
@@ -184,7 +184,8 @@ jobs:
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
         run: |
           ./gradlew assemble shadowJar :gateway:installDist :gateway:installPlugins
-          ls provider-imp-*/build/libs/*-"$VERSION"-plugin.jar
+          ls provider-imp-*/build/libs/*-"$VERSION"-plugin.jar \
+            gateway-extension-assets/build/libs/*-"$VERSION"-plugin.jar
           docker build -t "$IMAGE_REGISTRY/gateway:$VERSION" \
             --label "org.opencontainers.image.version=$VERSION" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" gateway
@@ -270,7 +271,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          for jar in provider-imp-*/build/libs/*-"$VERSION"-plugin.jar; do
+          jars=(provider-imp-*/build/libs/*-"$VERSION"-plugin.jar
+            gateway-extension-assets/build/libs/*-"$VERSION"-plugin.jar)
+          for jar in "${jars[@]}"; do
             (cd "$(dirname "$jar")" && sha256sum "$(basename "$jar")" > "$(basename "$jar").sha256")
           done
           as=(--verify-tag --generate-notes --title "$VERSION")
@@ -278,8 +281,7 @@ jobs:
           if [ "$PRERELEASE" = "true" ]; then as+=(--prerelease --latest=false); fi
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" --silent
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" "${as[@]}" \
-            provider-imp-*/build/libs/*-"$VERSION"-plugin.jar \
-            provider-imp-*/build/libs/*-"$VERSION"-plugin.jar.sha256
+            "${jars[@]}" "${jars[@]/%/.sha256}"
           echo "- the GitHub release \`$VERSION\`, with the plugin jars" >> "$GITHUB_STEP_SUMMARY"
 
       # README.md and compose.yaml name the release a reader should run. Nothing here can change them, so a

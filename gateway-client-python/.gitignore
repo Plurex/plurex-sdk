@@ -1,4 +1,5 @@
 # What is generated from the contract when the package is built.
+/src/plurex/assets/
 /src/plurex/execution/
 /src/plurex/paper/
 /src/plurex/_buf/

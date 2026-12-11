@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+package plurex.assets.v1;
+
+import "buf/validate/validate.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.sdk.assets.v1";
+
+// What an asset is.
+enum AssetCategory {
+  ASSET_CATEGORY_UNSPECIFIED = 0;
+  // A currency a state issues.
+  ASSET_CATEGORY_FIAT = 1;
+  ASSET_CATEGORY_CRYPTO = 2;
+  // A crypto asset held to the value of another asset.
+  ASSET_CATEGORY_STABLECOIN = 3;
+}
+
+// The kinds of market a provider can name an asset in.
+enum MarketKind {
+  MARKET_KIND_UNSPECIFIED = 0;
+  // A market in the asset itself. A provider's name for an asset here is also its name in a balance, a deposit and a
+  // withdrawal.
+  MARKET_KIND_SPOT = 1;
+  // A perpetual, whichever asset it is settled in.
+  MARKET_KIND_PERPETUAL = 2;
+  // A future that expires, whichever asset it is settled in.
+  MARKET_KIND_FUTURE = 3;
+  MARKET_KIND_OPTION = 4;
+}
+
+// One asset of the catalogue.
+//
+// A host names every asset its own way, and hosts differ: one writes RAYDIUM where another writes RAY. The catalogue
+// gives each asset one identifier, which is the same on every host, and keeps each provider's names for it.
+message Asset {
+  // The identifier: a ticker, or a ticker, a dot and a qualifier, such as BTC or MNT.MANTLE. A fiat currency's is its
+  // ISO 4217 code. It never changes and is never given to another asset.
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[A-Z0-9]+(\\.[A-Z0-9]+)?$",
+    (buf.validate.field).string.max_len = 32
+  ];
+  AssetCategory category = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+  // The identifier of the asset a stablecoin is held to the value of; absent for any other asset.
+  optional string stable_for = 3 [(buf.validate.field).string.min_len = 1];
+  // The providers the asset is confirmed on, each with its names for it, in order of provider ID. A provider that is
+  // not here may still list something under the same name, but that has not been confirmed to be this asset.
+  repeated ProviderNames providers = 4;
+}
+
+// What one provider calls an asset.
+message ProviderNames {
+  // The provider, as a host names it in provider_id.
+  string provider_id = 1 [(buf.validate.field).required = true];
+  // Every name the provider uses for the asset or has used. Most often it is the identifier alone. Their order has no
+  // meaning.
+  repeated string names = 2 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.string.min_len = 1
+  ];
+  // For a provider with more than one name, the name it uses in each kind of market. A kind the provider was never
+  // seen to list the asset in is not here. Empty for a provider with one name, which uses it in every kind.
+  repeated KindName by_kind = 3;
+
+  message KindName {
+    MarketKind kind = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).enum.defined_only = true
+    ];
+    string name = 2 [(buf.validate.field).required = true];
+  }
+}

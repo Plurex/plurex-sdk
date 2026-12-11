@@ -1,0 +1,207 @@
+package io.plurex.sdk.gateway.extension.assets
+
+import build.buf.protovalidate.Validator
+import build.buf.protovalidate.ValidatorFactory
+import com.google.protobuf.Message
+import io.plurex.sdk.assets.Asset
+import io.plurex.sdk.assets.AssetCatalogue
+import io.plurex.sdk.assets.AssetCategory
+import io.plurex.sdk.assets.MarketKind
+import io.plurex.sdk.assets.v1.Asset as AssetP
+import io.plurex.sdk.assets.v1.AssetCategory as AssetCategoryP
+import io.plurex.sdk.assets.v1.AssetServiceGrpcKt.AssetServiceCoroutineImplBase
+import io.plurex.sdk.assets.v1.FindAssetRequest
+import io.plurex.sdk.assets.v1.FindAssetResponse
+import io.plurex.sdk.assets.v1.FindNameRequest
+import io.plurex.sdk.assets.v1.FindNameResponse
+import io.plurex.sdk.assets.v1.GetAssetRequest
+import io.plurex.sdk.assets.v1.GetAssetResponse
+import io.plurex.sdk.assets.v1.ListAssetsRequest
+import io.plurex.sdk.assets.v1.ListAssetsResponse
+import io.plurex.sdk.assets.v1.MarketKind as MarketKindP
+import io.plurex.sdk.assets.v1.ProviderNamesKt.kindName
+import io.plurex.sdk.assets.v1.asset
+import io.plurex.sdk.assets.v1.findAssetResponse
+import io.plurex.sdk.assets.v1.findNameResponse
+import io.plurex.sdk.assets.v1.getAssetResponse
+import io.plurex.sdk.assets.v1.listAssetsResponse
+import io.plurex.sdk.assets.v1.providerNames
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionError
+import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.HostKind
+import io.plurex.sdk.execution.ListingCursors
+import io.plurex.sdk.execution.contract.toStatusException
+import io.plurex.sdk.gateway.extension.GatewayCore
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * `AssetService`: the [catalogue], asked by the hosts [core] offers. The catalogue keeps names by
+ * provider, so a host is asked of by its provider, and a paper host by the provider of the host it
+ * models, whose names it uses.
+ */
+internal class AssetServer(
+    private val core: GatewayCore,
+    private val catalogue: AssetCatalogue,
+    private val pageSize: Int = PAGE_SIZE,
+    private val validator: Validator = ValidatorFactory.newBuilder().build(),
+) : AssetServiceCoroutineImplBase() {
+  /** A cursor is the identifier of the last asset of the page before. */
+  private val cursors = ListingCursors("ListAssets", 1)
+
+  private val assets: List<AssetP> = catalogue.assets.map { it.toContract() }
+  private val contract: Map<String, AssetP> = assets.associateBy { it.id }
+
+  override suspend fun findAsset(request: FindAssetRequest): FindAssetResponse = serving {
+    held(request)
+    val found = catalogue.assetOf(providerOf(request.hostId), request.name)
+    findAssetResponse { found?.let { asset = contract.getValue(it.id) } }
+  }
+
+  override suspend fun findName(request: FindNameRequest): FindNameResponse = serving {
+    held(request)
+    val found =
+        catalogue.nameOn(providerOf(request.hostId), request.assetId, request.kind.toModel())
+    findNameResponse { found?.let { name = it } }
+  }
+
+  override suspend fun getAsset(request: GetAssetRequest): GetAssetResponse = serving {
+    held(request)
+    getAssetResponse {
+      asset =
+          contract[request.assetId]
+              ?: throw refusal(
+                  ErrorCodes.NOT_FOUND, "The catalogue has no asset ${request.assetId}")
+    }
+  }
+
+  override suspend fun listAssets(request: ListAssetsRequest): ListAssetsResponse = serving {
+    held(request)
+    val from =
+        if (!request.hasCursor()) 0
+        else {
+          val after = cursors.decode(request.cursor).single()
+          // An asset is never taken out, so a cursor that was issued names one.
+          val last = assets.indexOfFirst { it.id == after }
+          if (last < 0) throw refusal(ErrorCodes.INVALID_REQUEST, "The cursor was not issued")
+          last + 1
+        }
+    val page = assets.subList(from, minOf(from + pageSize, assets.size))
+    listAssetsResponse {
+      items += page
+      if (from + page.size < assets.size) nextCursor = cursors.encode(page.last().id)
+    }
+  }
+
+  /**
+   * The provider whose names the host [hostId] uses: its own, or for a paper host that of the host
+   * it models. `NOT_FOUND` where the gateway offers no such host now, or not the host it models.
+   */
+  private fun providerOf(hostId: String): String {
+    val hosts = core.hosts.map { it.host }
+    val host =
+        hosts.find { it.id == hostId }
+            ?: throw refusal(ErrorCodes.NOT_FOUND, "This gateway lists no host $hostId")
+    return when (val kind = host.kind) {
+      HostKind.Exchange -> host.providerId
+      is HostKind.Paper ->
+          hosts.find { it.id == kind.modelHostId }?.providerId
+              ?: throw refusal(
+                  ErrorCodes.NOT_FOUND,
+                  "The paper host $hostId uses the names of its model host " +
+                      "${kind.modelHostId}, which this gateway does not list")
+    }
+  }
+
+  /** Refuses a request that breaks a rule of the contract, with an issue for each fault. */
+  private fun held(request: Message) {
+    val faults =
+        validator.validate(request).violations.map { violation ->
+          val proto = violation.toProto()
+          val path = proto.field.elementsList.joinToString(".") { it.fieldName }
+          ExecutionError.Issue(path.ifEmpty { null }, proto.message)
+        }
+    if (faults.isNotEmpty())
+        throw ExecutionHostException(
+            ExecutionError(
+                ErrorCodes.VALIDATION_FAILED,
+                faults.joinToString("; ") {
+                  it.path?.let { path -> "$path: ${it.message}" } ?: it.message
+                },
+                issues = faults))
+  }
+
+  /**
+   * Serves one call: a refusal leaves as the contract says an error does, and anything else as
+   * `UNEXPECTED_ERROR`, which says nothing of what was thrown.
+   */
+  private inline fun <T> serving(serve: () -> T): T =
+      try {
+        serve()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: ExecutionHostException) {
+        throw e.toStatusException()
+      } catch (e: Throwable) {
+        if (e is VirtualMachineError) throw e
+        throw ExecutionError(ErrorCodes.UNEXPECTED_ERROR, "Unexpected failure").toStatusException()
+      }
+
+  private companion object {
+    /** The whole catalogue is a few pages. */
+    const val PAGE_SIZE = 500
+  }
+}
+
+private fun refusal(code: String, message: String) =
+    ExecutionHostException(ExecutionError(code, message))
+
+private fun Asset.toContract(): AssetP {
+  val from = this
+  return asset {
+    id = from.id
+    category = from.category.toContract()
+    from.stableFor?.let { stableFor = it }
+    providers +=
+        from.names.toSortedMap().map { (provider, itsNames) ->
+          providerNames {
+            providerId = provider
+            names += itsNames
+            byKind +=
+                from.byKind[provider].orEmpty().toSortedMap().map { (itsKind, itsName) ->
+                  kindName {
+                    kind = itsKind.toContract()
+                    name = itsName
+                  }
+                }
+          }
+        }
+  }
+}
+
+private fun AssetCategory.toContract(): AssetCategoryP =
+    when (this) {
+      AssetCategory.FIAT -> AssetCategoryP.ASSET_CATEGORY_FIAT
+      AssetCategory.CRYPTO -> AssetCategoryP.ASSET_CATEGORY_CRYPTO
+      AssetCategory.STABLECOIN -> AssetCategoryP.ASSET_CATEGORY_STABLECOIN
+    }
+
+private fun MarketKind.toContract(): MarketKindP =
+    when (this) {
+      MarketKind.SPOT -> MarketKindP.MARKET_KIND_SPOT
+      MarketKind.PERPETUAL -> MarketKindP.MARKET_KIND_PERPETUAL
+      MarketKind.FUTURE -> MarketKindP.MARKET_KIND_FUTURE
+      MarketKind.OPTION -> MarketKindP.MARKET_KIND_OPTION
+    }
+
+/** A kind the contract's rules have let through, which is one of the four. */
+private fun MarketKindP.toModel(): MarketKind =
+    when (this) {
+      MarketKindP.MARKET_KIND_SPOT -> MarketKind.SPOT
+      MarketKindP.MARKET_KIND_PERPETUAL -> MarketKind.PERPETUAL
+      MarketKindP.MARKET_KIND_FUTURE -> MarketKind.FUTURE
+      MarketKindP.MARKET_KIND_OPTION -> MarketKind.OPTION
+      MarketKindP.MARKET_KIND_UNSPECIFIED,
+      MarketKindP.UNRECOGNIZED ->
+          throw refusal(ErrorCodes.INVALID_REQUEST, "The request cannot be read")
+    }
