@@ -18,6 +18,11 @@ import io.grpc.MethodDescriptor
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder
 import io.grpc.stub.ClientCalls
+import io.plurex.sdk.assets.v1.MarketKind
+import io.plurex.sdk.assets.v1.findAssetRequest
+import io.plurex.sdk.assets.v1.findNameRequest
+import io.plurex.sdk.assets.v1.getAssetRequest
+import io.plurex.sdk.assets.v1.listAssetsRequest
 import io.plurex.sdk.execution.CredentialType
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.ExecutionHostSource
@@ -385,6 +390,92 @@ class PluginsTest {
     assertThat(failure.message!!).contains(PluggedExtension.SERVICE)
     assertThat(failure.message!!).contains("first.jar")
     assertThat(failure.message!!).contains("second.jar")
+  }
+
+  // The asset catalogue's plugin.
+
+  /** The jar of the asset catalogue's plugin, as a user mounts it. */
+  private val assetsPlugin: Path = Path.of(System.getProperty("plurex.test.assetsPlugin"))
+
+  @Test
+  fun `the asset catalogue's plugin holds the catalogue, and nothing the gateway provides`() {
+    java.util.jar.JarFile(assetsPlugin.toFile()).use { file ->
+      val entries = file.entries().toList().map { it.name }
+      assertThat(assetsPlugin.name).contains("-plugin.jar")
+      assertThat(entries).contains("io/plurex/sdk/assets/catalogue.json")
+      assertThat(entries)
+          .contains("META-INF/services/io.plurex.sdk.gateway.extension.GatewayExtension")
+      // The contract's own classes of the service are the gateway's, as a client's are.
+      assertThat(entries.filter { it.startsWith("io/plurex/sdk/assets/v1/") }).isEmpty()
+      assertThat(entries.filter { it.startsWith("io/plurex/sdk/execution/") }).isEmpty()
+      assertThat(entries.filter { it.startsWith("io/grpc/") }).isEmpty()
+      assertThat(entries.filter { it.startsWith("com/google/") }).isEmpty()
+      assertThat(entries.filter { it.startsWith("kotlin/") }).isEmpty()
+      assertThat(entries.filter { it.startsWith("kotlinx/coroutines/") }).isEmpty()
+    }
+  }
+
+  @Test
+  fun `a gateway with the asset catalogue's plugin answers for its hosts, by their own names`() {
+    mount("binance")
+    mount("bybit")
+    assetsPlugin.copyTo(directory.resolve("assets.jar"))
+    val said = mutableListOf<String>()
+    val settings = GatewaySettings(port = 0, plugins = directory)
+
+    val running = startGateway(settings, said::add, {})
+    val channel = NettyChannelBuilder.forAddress("127.0.0.1", running.port).usePlaintext().build()
+    try {
+      assertThat(said).contains("Services from assets.jar: plurex.assets.v1.AssetService")
+      assertThat(isServing(settings, running.port)).isTrue()
+      val assets = GatewayClient(channel).assets
+      runBlocking {
+        // One asset under two hosts' names, and under two names on one host.
+        val onBybit =
+            assets.findAsset(
+                findAssetRequest {
+                  hostId = "bybit"
+                  name = "RAYDIUM"
+                })
+        val onBinance =
+            assets.findAsset(
+                findAssetRequest {
+                  hostId = "binance"
+                  name = "RAYSOL"
+                })
+        assertThat(onBybit.asset.id).isEqualTo("RAY")
+        assertThat(onBinance.asset).isEqualTo(onBybit.asset)
+        val perpetual =
+            assets.findName(
+                findNameRequest {
+                  hostId = "binance"
+                  assetId = "RAY"
+                  kind = MarketKind.MARKET_KIND_PERPETUAL
+                })
+        assertThat(perpetual.name).isEqualTo("RAYSOL")
+
+        // A host this gateway does not offer has no names here, whatever the catalogue holds.
+        val failure =
+            runCatching {
+                  assets.findAsset(
+                      findAssetRequest {
+                        hostId = "valr"
+                        name = "BTC"
+                      })
+                }
+                .exceptionOrNull() as io.grpc.StatusException
+        assertThat(failure.status.code).isEqualTo(io.grpc.Status.Code.NOT_FOUND)
+
+        val first = assets.listAssets(listAssetsRequest {})
+        assertThat(first.itemsList.size).isEqualTo(500)
+        assertThat(first.hasNextCursor()).isTrue()
+        assertThat(assets.getAsset(getAssetRequest { assetId = "USDT" }).asset.stableFor)
+            .isEqualTo("USD")
+      }
+    } finally {
+      channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS)
+      running.close(1, TimeUnit.SECONDS)
+    }
   }
 
   @Test

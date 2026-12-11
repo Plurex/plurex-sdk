@@ -13,6 +13,7 @@ from google.protobuf import any_pb2
 from google.rpc import status_pb2
 
 from plurex import CREDENTIAL_METADATA_KEY, ErrorCodes, GatewayClient, error_detail
+from plurex.assets.v1 import asset_service_pb2, asset_service_pb2_grpc, assets_pb2
 from plurex.execution.hosts.v1 import (
     account_service_pb2,
     account_service_pb2_grpc,
@@ -112,6 +113,17 @@ class Venues(venue_service_pb2_grpc.VenueServiceServicer):
         yield venue_service_pb2.SubscribeToPricesResponse(instrument=request.instruments[0])
 
 
+class Assets(asset_service_pb2_grpc.AssetServiceServicer):
+    def __init__(self, gateway: Gateway) -> None:
+        self.gateway = gateway
+
+    def FindAsset(self, request, context):
+        self.gateway.asked("FindAsset", context)
+        return asset_service_pb2.FindAssetResponse(
+            asset=assets_pb2.Asset(id="RAY", category=assets_pb2.ASSET_CATEGORY_CRYPTO)
+        )
+
+
 class PaperAccounts(paper_account_service_pb2_grpc.PaperAccountServiceServicer):
     def __init__(self, gateway: Gateway) -> None:
         self.gateway = gateway
@@ -134,6 +146,7 @@ def gateway():
     host_service_pb2_grpc.add_HostServiceServicer_to_server(Hosts(gateway), server)
     account_service_pb2_grpc.add_AccountServiceServicer_to_server(Accounts(gateway), server)
     venue_service_pb2_grpc.add_VenueServiceServicer_to_server(Venues(gateway), server)
+    asset_service_pb2_grpc.add_AssetServiceServicer_to_server(Assets(gateway), server)
     paper_account_service_pb2_grpc.add_PaperAccountServiceServicer_to_server(
         PaperAccounts(gateway), server
     )
@@ -307,6 +320,21 @@ def test_a_request_that_needs_no_credential_is_held_to_the_rules_too(gateway, cl
     assert refused.value.code() == grpc.StatusCode.INVALID_ARGUMENT
     assert [issue.path for issue in error_detail(refused.value).issues] == ["host_id"]
     assert "ListMarkets" not in gateway.metadata
+
+
+def test_the_asset_catalogue_is_asked_with_no_credential_and_held_to_the_rules(gateway, client):
+    found = client.assets.FindAsset(
+        asset_service_pb2.FindAssetRequest(host_id="bybit", name="RAYDIUM")
+    )
+    assert found.asset.id == "RAY"
+    assert gateway.credential("FindAsset") is None
+
+    with pytest.raises(grpc.RpcError) as refused:
+        client.assets.FindName(asset_service_pb2.FindNameRequest(host_id="bybit", asset_id="RAY"))
+
+    assert refused.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+    assert [issue.path for issue in error_detail(refused.value).issues] == ["kind"]
+    assert "FindName" not in gateway.metadata
 
 
 def test_a_stream_that_names_no_market_is_refused_here(gateway, client):

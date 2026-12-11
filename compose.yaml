@@ -1,4 +1,5 @@
-# Starts a gateway with every provider plugin: Binance, Bybit, VALR and paper trading.
+# Starts a gateway with every provider plugin: Binance, Bybit, VALR and paper trading. It also has
+# the asset catalogue's plugin.
 #
 #   docker compose up
 #

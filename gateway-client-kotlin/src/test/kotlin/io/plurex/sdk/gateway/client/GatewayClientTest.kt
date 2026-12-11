@@ -67,6 +67,7 @@ class GatewayClientTest {
             .addService(Accounts(submitted))
             .addService(Hosts())
             .addService(Venues())
+            .addService(Assets())
             .addService(
                 object :
                     io.plurex.sdk.paper.v1.PaperAccountServiceGrpcKt.PaperAccountServiceCoroutineImplBase() {
@@ -186,6 +187,31 @@ class GatewayClientTest {
 
     client.venues(live).listVenues(io.plurex.sdk.execution.venues.v1.listVenuesRequest {})
     assertThat(credentials.getValue("ListVenues")!!.apiKey.key).isEqualTo("live-public")
+  }
+
+  @Test
+  fun `the asset catalogue is asked with no credential, and held to the rules`() = runBlocking {
+    val found =
+        client.assets.findAsset(
+            io.plurex.sdk.assets.v1.findAssetRequest {
+              hostId = "bybit"
+              name = "RAYDIUM"
+            })
+    assertThat(found.asset.id).isEqualTo("RAY")
+    assertThat(credentials.getValue("FindAsset")).isNull()
+
+    val refused =
+        runCatching {
+              client.assets.findName(
+                  io.plurex.sdk.assets.v1.findNameRequest {
+                    hostId = "bybit"
+                    assetId = "RAY"
+                  })
+            }
+            .exceptionOrNull() as StatusException
+    assertThat(refused.status.code).isEqualTo(Status.Code.INVALID_ARGUMENT)
+    // The fake gateway has no FindName: the refusal is the client's own, with the rule broken.
+    assertThat(refused.errorDetail!!.issuesList.map { it.path }).containsExactly("kind")
   }
 
   @Test
@@ -312,6 +338,20 @@ class GatewayClientTest {
         request: io.plurex.sdk.execution.venues.v1.SubscribeToPricesRequest
     ): kotlinx.coroutines.flow.Flow<io.plurex.sdk.execution.venues.v1.SubscribeToPricesResponse> =
         kotlinx.coroutines.flow.emptyFlow()
+  }
+
+  private class Assets :
+      io.plurex.sdk.assets.v1.AssetServiceGrpcKt.AssetServiceCoroutineImplBase() {
+    override suspend fun findAsset(
+        request: io.plurex.sdk.assets.v1.FindAssetRequest
+    ): io.plurex.sdk.assets.v1.FindAssetResponse =
+        io.plurex.sdk.assets.v1.findAssetResponse {
+          asset =
+              io.plurex.sdk.assets.v1.asset {
+                id = "RAY"
+                category = io.plurex.sdk.assets.v1.AssetCategory.ASSET_CATEGORY_CRYPTO
+              }
+        }
   }
 
   private class Hosts : HostServiceCoroutineImplBase() {

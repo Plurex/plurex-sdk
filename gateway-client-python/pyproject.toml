@@ -3,8 +3,8 @@
 #   python -m build        the sdist, and from it the wheel, in dist/
 #   pip install -e .       the client as it is here, with the code generated from the contract
 #
-# The code under src/plurex/execution, src/plurex/paper and src/plurex/_buf is generated from the
-# contract when the wheel is built, by hatch_build.py. None of it is committed.
+# The code under src/plurex/assets, src/plurex/execution, src/plurex/paper and src/plurex/_buf is
+# generated from the contract when the wheel is built, by hatch_build.py. None of it is committed.
 
 [build-system]
 # grpcio-tools is pinned because the code it generates names the oldest grpcio and protobuf it runs
@@ -63,7 +63,12 @@ include = ["/src", "/tests", "/examples", "/hatch_build.py"]
 [tool.hatch.build.targets.wheel]
 packages = ["src/plurex"]
 # The generated code, which git ignores and a wheel must hold.
-artifacts = ["/src/plurex/execution/", "/src/plurex/paper/", "/src/plurex/_buf/"]
+artifacts = [
+    "/src/plurex/assets/",
+    "/src/plurex/execution/",
+    "/src/plurex/paper/",
+    "/src/plurex/_buf/",
+]
 
 [tool.hatch.build.targets.wheel.hooks.custom]
 path = "hatch_build.py"
@@ -74,7 +79,12 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 # Generated code is neither formatted nor checked.
-extend-exclude = ["src/plurex/execution", "src/plurex/paper", "src/plurex/_buf"]
+extend-exclude = [
+    "src/plurex/assets",
+    "src/plurex/execution",
+    "src/plurex/paper",
+    "src/plurex/_buf",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

@@ -4,6 +4,7 @@ import io.grpc.Channel
 import io.grpc.ClientInterceptors
 import io.grpc.Metadata
 import io.grpc.stub.MetadataUtils
+import io.plurex.sdk.assets.v1.AssetServiceGrpcKt.AssetServiceCoroutineStub
 import io.plurex.sdk.execution.hosts.v1.AccountServiceGrpcKt.AccountServiceCoroutineStub
 import io.plurex.sdk.execution.hosts.v1.HostServiceGrpcKt.HostServiceCoroutineStub
 import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutineStub
@@ -16,7 +17,8 @@ import io.plurex.sdk.paper.v1.PaperAccountServiceGrpcKt.PaperAccountServiceCorou
  * Reading the hosts and their markets needs no credential. You read a venue's market data through
  * [venues], with a credential only if the venue takes one. You read and trade an account through
  * [account], with its credential, which you keep: neither this client nor a gateway stores one. You
- * fund a paper account, and choose its fees, through [paperAccount].
+ * fund a paper account, and choose its fees, through [paperAccount]. You find which asset a host's
+ * name stands for, and what another host calls that asset, through [assets].
  *
  * Before a request is sent, it is checked against the rules written in the contract: one that
  * breaks a rule fails with `INVALID_ARGUMENT` and is never sent to the gateway.
@@ -33,6 +35,15 @@ class GatewayClient(channel: Channel) {
    * venues that take no credential or do not require one.
    */
   val venues: VenueServiceCoroutineStub = VenueServiceCoroutineStub(checked)
+
+  /**
+   * The asset catalogue: which asset a host's name stands for, and the name another host uses for
+   * the same asset. A host gives every asset under its own name, so use this where your program
+   * works across hosts. It needs no credential. A gateway serves it when it has the asset
+   * catalogue's plugin, which the image `-all` holds; where it is not served, each call fails with
+   * `UNIMPLEMENTED`.
+   */
+  val assets: AssetServiceCoroutineStub = AssetServiceCoroutineStub(checked)
 
   /**
    * The same, for a venue that takes a credential, with [credential] carried on every call. A venue

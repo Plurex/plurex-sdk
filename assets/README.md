@@ -5,9 +5,10 @@ about the asset. For example, `BTC` is Bitcoin whichever exchange you call. The 
 It is built from the market lists of every exchange that the SDK has a provider plugin for, and it is released as
 the jar `io.plurex.sdk:assets`.
 
-The catalogue is built, and so is the refresh, the tool that keeps it up to date. The provider plugins do not use
-the catalogue to translate names yet, so a gateway gives each exchange's own names. The API has no call that serves
-the catalogue yet.
+A gateway does not change an exchange's names. Each host gives its markets, balances, orders and fills under its
+own names for assets, and takes them the same way. You ask the catalogue separately from the hosts: which asset a
+host's name stands for, and what another host calls that asset. A gateway serves it as `AssetService` when it has the
+asset catalogue's plugin, which the `-all` image holds.
 
 ## Why it is needed
 
@@ -28,14 +29,18 @@ of these cases. It also has to keep that table up to date as exchanges list asse
 
 ## What it gives you
 
-- **The same identifier everywhere.** A balance of `BTC` on one exchange and a market in `BTC` on another exchange
-  are the same asset, and a program can rely on that.
-- **No wrong match.** An exchange's name is translated only where we have confirmed which asset the name stands for
-  on that exchange. If a name has not been confirmed, and it is also the identifier of some asset, it is not treated
-  as that asset.
+- **One identifier for an asset.** A balance of `GNT` on VALR and a market in `GLM` on Binance are found to be the
+  same asset, `GLM`, and a program can rely on that.
+- **The name to use on each host.** For an asset and a host, the catalogue gives the name that host uses in a spot
+  market, a perpetual, a future or an option.
+- **No wrong match.** An exchange's name is matched to an asset only where we have confirmed which asset the name
+  stands for on that exchange. If a name has not been confirmed, and it is also the identifier of some asset, it is
+  not treated as that asset.
+- **Every host as its exchange has it.** No market is left out because of its name, and what a balance or a fill
+  says is what the exchange's own pages say.
 - **What an asset is.** The catalogue records each asset's category. For a stablecoin, it also records the asset
   whose value the stablecoin is held to.
-- **Nothing to configure.** The catalogue is inside the jar. A gateway fetches nothing to have it.
+- **Nothing to configure.** The catalogue is inside the plugin's jar. A gateway fetches nothing to have it.
 - **A record of what is left out, and why.** Every name that the catalogue leaves out on purpose is listed, with the
   reason it is left out.
 
@@ -62,7 +67,7 @@ asset on each line:
 {"id":"BTC","category":"CRYPTO","on":["binance","bybit","valr"]}
 {"id":"USDT","category":"STABLECOIN","stableFor":"USD","on":["binance","bybit","valr"]}
 {"id":"GLM","category":"CRYPTO","on":["binance","bybit","valr"],"names":{"valr":["GNT"]}}
-{"id":"RAY","category":"CRYPTO","on":["binance","bybit"],"names":{"binance":["RAY","RAYSOL"],"bybit":["RAYDIUM"]}}
+{"id":"RAY","category":"CRYPTO","on":["binance","bybit"],"names":{"binance":["RAY","RAYSOL"],"bybit":["RAYDIUM"]},"byKind":{"binance":{"spot":"RAY","perpetual":"RAYSOL"}}}
 ```
 
 | Field | What it is |
@@ -71,14 +76,17 @@ asset on each line:
 | `category` | `FIAT`, `CRYPTO` or `STABLECOIN` |
 | `stableFor` | for a stablecoin, the identifier of the asset whose value the stablecoin is held to |
 | `on` | the providers the asset is confirmed on: for each of them, we have confirmed which of that provider's names stand for this asset |
-| `names` | for each provider that does not use the identifier alone, the names that provider uses for the asset. The first is the provider's name for the asset itself, as it appears in a balance |
+| `names` | for each provider that does not use the identifier alone, every name that provider uses for the asset or has used. Their order has no meaning |
+| `byKind` | for each provider with more than one name, the name it uses in each kind of market: `spot`, `perpetual`, `future` or `option`. The name on `spot` is also the name in a balance, a deposit and a withdrawal. A kind the provider was never seen to list the asset in is not there |
 
-The record does not hold an asset's decimals. How many decimal places an amount is accounted in is each exchange's
-own choice, and exchanges differ: one accounts `ETH` in 8 places and another in 18. A market's steps, which a
-gateway gives with the market, say what an order can be.
+The record does not hold an asset's decimals. Each exchange chooses how many decimal places it counts an amount in,
+and they differ: one counts `ETH` in 8 places and another in 18. The sizes and prices an order can have are in the
+market's order rules, which a gateway gives with each market.
 
 A provider's names for an asset are the ones in `names`. Where `names` has no entry for a provider in `on`, that
-provider uses the identifier and nothing else.
+provider uses the identifier and nothing else. A provider that uses one name in every kind of market has no entry in
+`byKind`. We do not set `byKind` by hand. The refresh, the tool that keeps the catalogue up to date, fills it in from
+the exchanges' market lists.
 
 Two more files go with the catalogue:
 
@@ -105,31 +113,61 @@ Leaving out shares, funds, currency pairs, commodities and indices is temporary.
 the market where the share is listed, so a share will have a qualified identifier: a ticker, a dot and a qualifier. How
 that identifier is formed is not designed yet.
 
-## Using it
+## Asking a gateway
+
+A gateway that has the asset catalogue's plugin serves `plurex.assets.v1.AssetService`. The `-all` image holds the
+plugin. For the image with no plugin, mount the jar `plurex-gateway-extension-assets-<version>-plugin.jar` at
+`/plugins` beside the provider plugins. A gateway without the plugin fails each of these calls with `UNIMPLEMENTED`.
+No call here takes a credential.
+
+| Call | What it answers |
+|---|---|
+| `FindAsset` | the asset that a name stands for on a host. The answer has no asset if the name is not confirmed as one on that host |
+| `FindName` | the name a host uses for an asset in one kind of market. Ask for the spot kind to get the name in a balance. The answer has no name if the catalogue has none |
+| `GetAsset` | one asset, by its identifier. It fails with `NOT_FOUND` if there is no such asset |
+| `ListAssets` | every asset, in order of identifier, in pages |
+
+`FindAsset` and `FindName` take the ID of a host, the same ID that the hosts' calls take. The host has to be one the
+gateway lists, or the call fails with `NOT_FOUND`. A paper host uses the names of its model host, so the gateway
+answers for a paper host by those names. For that, the gateway has to list the model host as well.
+
+To find an asset you hold on one host in the markets of another, ask twice. In Kotlin, with the client:
+
+```kotlin
+val client = GatewayClient(channel)
+
+// VALR calls Golem GNT.
+val asset = client.assets.findAsset(findAssetRequest { hostId = "valr"; name = "GNT" }).asset
+
+// asset.id is "GLM". What does Binance call it on a spot market?
+val onBinance =
+    client.assets.findName(
+        findNameRequest { hostId = "binance"; assetId = asset.id; kind = MarketKind.MARKET_KIND_SPOT })
+```
+
+A name with no asset is an answer, not an error. `FindAsset` gives no asset for `CAT` on Binance, which is a
+contract on the shares of Caterpillar, although `CAT` is the identifier of a coin. It also gives none for a name the
+catalogue leaves out, such as `1000PEPE`, and for a listing that is newer than the catalogue.
+
+## Reading the jar
+
+A program on the JVM can read the catalogue without a gateway, from the jar `io.plurex.sdk:assets`. The jar takes a
+provider's ID where a gateway takes a host's ID.
 
 ```kotlin
 val catalogue = AssetCatalogue.load()
 
-catalogue.byIdentifier("BTC")              // the asset, or null
-catalogue.find("GNT")                      // every asset the text is the identifier or a provider's name of
-catalogue.identifierOf("valr", "GNT")      // "GLM"
-catalogue.nameOn("valr", "GLM")            // "GNT"
-catalogue.namesOn("binance", "RAY")        // ["RAY", "RAYSOL"]
+catalogue.assetOf("valr", "GNT")                           // the asset GLM, or null
+catalogue.nameOn("binance", "RAY", MarketKind.PERPETUAL)   // "RAYSOL", or null
+catalogue.namesOn("binance", "RAY")                        // ["RAY", "RAYSOL"], or null
+catalogue.byIdentifier("BTC")                              // the asset, or null
+catalogue.find("GNT")                                      // every asset with GNT as its identifier or as a provider's name
 ```
 
-Translating a provider's name into an identifier with `identifierOf` has three outcomes:
-
-| The name, for that provider | `identifierOf` gives |
-|---|---|
-| is recorded for an asset | that asset's identifier |
-| is not recorded for any asset, and is not any asset's identifier | the name, unchanged |
-| is not recorded for any asset, and is the identifier of an asset that is not confirmed on that provider | null |
-
-The last outcome is the guard against a wrong match. `CAT` on Binance is not the coin `CAT`, so it has no
-translation, and a plugin that translates by the catalogue leaves out the markets under that name.
-
-`nameOn` and `namesOn` translate the other way, from an identifier to a provider's names, by the same rule. They
-give null for an asset that is not confirmed on the provider, and give back an identifier that is no asset's.
+`assetOf` gives null for a name that is not confirmed as an asset on that provider. That is the guard against a
+wrong match: `CAT` on Binance is not the coin `CAT`. `nameOn` and `namesOn` give null for an asset that is not
+confirmed on the provider, and `nameOn` also gives null where the provider has more than one name for the asset and
+was never seen to list it in that kind of market.
 
 ## How it is kept up to date
 

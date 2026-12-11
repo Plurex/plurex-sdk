@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package plurex.assets.v1;
+
+import "buf/validate/validate.proto";
+import "plurex/assets/v1/assets.proto";
+
+option java_multiple_files = true;
+option java_package = "io.plurex.sdk.assets.v1";
+
+// The asset catalogue: which asset a host's name stands for, and what another host calls the same asset. You send no
+// credential with any call here.
+//
+// A host gives its markets, balances, orders and fills under its own names for assets, and takes them the same way.
+// Use these calls when your program works across hosts and has to know which of their names are one asset.
+//
+// A gateway serves this when it has the asset catalogue's plugin. One that does not fails every call here with the
+// gRPC status UNIMPLEMENTED.
+//
+// A call that names a host takes the ID of a host this gateway lists, and fails with NOT_FOUND for any other. For a
+// paper host the answer uses the names of its model host, which are the names the paper host uses. The gateway has to
+// list the model host as well, or the call fails with NOT_FOUND.
+//
+// An error is the same as in the hosts' calls: a gRPC status with a plurex.execution.hosts.v1.ErrorDetail.
+service AssetService {
+  // Finds the asset a host's name stands for. The answer has no asset where the catalogue has none for that name on
+  // that host, which is not an error.
+  rpc FindAsset(FindAssetRequest) returns (FindAssetResponse);
+  // Finds the name a host uses for an asset in one kind of market. The answer has no name where the catalogue has
+  // none, which is not an error.
+  rpc FindName(FindNameRequest) returns (FindNameResponse);
+  // Reads one asset by its identifier. Fails with NOT_FOUND if the catalogue has no such asset.
+  rpc GetAsset(GetAssetRequest) returns (GetAssetResponse);
+  // Lists every asset, in order of identifier. The listing is paged: follow next_cursor until it is absent.
+  rpc ListAssets(ListAssetsRequest) returns (ListAssetsResponse);
+}
+
+message FindAssetRequest {
+  string host_id = 1 [(buf.validate.field).required = true];
+  // The host's name, exactly as the host gives it: the base, quote or settlement asset of a market, or the asset of a
+  // balance.
+  string name = 2 [(buf.validate.field).required = true];
+}
+
+message FindAssetResponse {
+  // Absent where the name is not confirmed as an asset on this host. That is so for a name the catalogue leaves out,
+  // such as a share or a unit like 1000PEPE, and for a listing newer than the catalogue. A name can be the identifier
+  // of an asset and still not be that asset on this host.
+  optional Asset asset = 1;
+}
+
+message FindNameRequest {
+  string host_id = 1 [(buf.validate.field).required = true];
+  // The asset's identifier.
+  string asset_id = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[A-Z0-9]+(\\.[A-Z0-9]+)?$",
+    (buf.validate.field).string.max_len = 32
+  ];
+  // The kind of market the name is for. For the name in a balance, a deposit or a withdrawal, ask for
+  // MARKET_KIND_SPOT.
+  MarketKind kind = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+}
+
+message FindNameResponse {
+  // Absent where there is no such asset, where it is not confirmed on this host, and where the host has more than one
+  // name for it and was never seen to list it in this kind of market.
+  optional string name = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message GetAssetRequest {
+  // The asset's identifier.
+  string asset_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[A-Z0-9]+(\\.[A-Z0-9]+)?$",
+    (buf.validate.field).string.max_len = 32
+  ];
+}
+
+message GetAssetResponse {
+  Asset asset = 1 [(buf.validate.field).required = true];
+}
+
+message ListAssetsRequest {
+  // next_cursor of the previous page; absent for the first page.
+  optional string cursor = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListAssetsResponse {
+  repeated Asset items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}

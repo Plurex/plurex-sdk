@@ -160,16 +160,23 @@ For more detail:
 ## The asset catalogue
 
 Each exchange names assets its own way. Binance calls the Beam token `BEAMX` and Bybit calls it `BEAM`. `CAT` is a
-coin on Bybit and a contract on the shares of Caterpillar on Binance. The asset catalogue gives each crypto asset and
-fiat currency one identifier that means the same on every exchange, and records the names each exchange uses for it.
+coin on Bybit and a contract on the shares of Caterpillar on Binance.
+
+A gateway does not change these names. Each host gives its markets, balances, orders and fills under its own names
+for assets, and takes them the same way. A program that works across hosts asks the asset catalogue which of those
+names are one asset. The catalogue gives each crypto asset and fiat currency one identifier that means the same on
+every exchange, and records the names each exchange uses for it.
 
 - We maintain it, from the market lists of every exchange that has a provider plugin here.
-- It is the jar `io.plurex.sdk:assets`, with the catalogue inside it and nothing to configure.
-- An exchange's name is translated only where we have confirmed which asset it is on that exchange.
+- A gateway serves it as `AssetService` when it has the asset catalogue's plugin, which the `-all` image holds. The
+  service has four calls: find the asset a host's name stands for, find the name a host uses for an asset in one
+  kind of market, read one asset, and list every asset.
+- A name is matched to an asset only where we have confirmed which asset it is on that exchange.
+- It is also released as the jar `io.plurex.sdk:assets`, with the catalogue inside it and nothing to configure, for a
+  program on the JVM that reads it without a gateway.
 
-The provider plugins do not translate by it yet, so a gateway still gives each exchange's own names.
-[`assets/README.md`](assets/README.md) says why it is needed, what an identifier is, what is left out and how the
-catalogue is kept up to date.
+[`assets/README.md`](assets/README.md) says why it is needed, what an identifier is, what is left out, how to ask a
+gateway and how the catalogue is kept up to date.
 
 ## What is in the repository
 
@@ -180,6 +187,7 @@ The gateway:
 | [`gateway-api`](gateway-api) | the contract, as `.proto` files: what your program is written against |
 | [`gateway`](gateway) | the gateway: one container that stores nothing and serves the API through its plugins |
 | [`gateway-extension`](gateway-extension) | what a plugin that adds its own calls to a gateway's API is written against. Such a plugin is not a provider plugin |
+| [`gateway-extension-assets`](gateway-extension-assets) | the asset catalogue's plugin, which adds `AssetService` to a gateway's API |
 | [`gateway-client-kotlin`](gateway-client-kotlin) | the Kotlin client |
 | [`gateway-client-python`](gateway-client-python) | the Python client, the package `plurex` |
 
@@ -228,9 +236,9 @@ The asset catalogue:
 
 The gateway is published as two images:
 
-- `gateway:<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading, so it needs nothing
-  else to start.
-- `gateway:<version>` holds no provider plugin. You mount the plugin jars you want at `/plugins`.
+- `gateway:<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading, and the asset
+  catalogue's plugin, so it needs nothing else to start.
+- `gateway:<version>` holds no plugin. You mount the plugin jars you want at `/plugins`.
 
 [`compose.yaml`](compose.yaml) starts a gateway from the `-all` image:
 
@@ -332,10 +340,13 @@ Every release publishes these:
 
 - Every module except the gateway, as a jar in group `io.plurex.sdk`, to a private Maven repository. Each jar comes
   with its sources, and with its test fixtures if it has any. It also comes with a javadoc jar, which holds only a note
-  that says where the documentation is. A provider plugin also has a plugin jar, `-plugin.jar`.
+  that says where the documentation is. A provider plugin, and the asset catalogue's plugin, also has a plugin jar,
+  `-plugin.jar`.
 - The gateway, as the container image `gateway`, to a private registry. The image has two tags. `<version>` holds no
-  provider plugin. `<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading.
-- The plugin jar of each provider plugin and its SHA-256 checksum, attached to the GitHub release.
+  plugin. `<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading, and the asset
+  catalogue's plugin.
+- The plugin jar of each provider plugin and of the asset catalogue's plugin, each with its SHA-256 checksum,
+  attached to the GitHub release.
 
 A release can also publish to three public places. Each place has a switch, which is a variable of the GitHub
 environment `release`. A release publishes to a place only when its variable is set to `true`.

@@ -1,0 +1,272 @@
+package io.plurex.sdk.gateway.extension.assets
+
+import assertk.assertThat
+import assertk.assertions.containsExactly
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNotNull
+import assertk.assertions.isTrue
+import io.grpc.ManagedChannel
+import io.grpc.Server
+import io.grpc.Status
+import io.grpc.StatusException
+import io.grpc.inprocess.InProcessChannelBuilder
+import io.grpc.inprocess.InProcessServerBuilder
+import io.plurex.sdk.assets.Asset
+import io.plurex.sdk.assets.AssetCatalogue
+import io.plurex.sdk.assets.AssetCategory
+import io.plurex.sdk.assets.MarketKind
+import io.plurex.sdk.assets.v1.AssetCategory as AssetCategoryP
+import io.plurex.sdk.assets.v1.AssetServiceGrpc
+import io.plurex.sdk.assets.v1.AssetServiceGrpcKt.AssetServiceCoroutineStub
+import io.plurex.sdk.assets.v1.MarketKind as MarketKindP
+import io.plurex.sdk.assets.v1.findAssetRequest
+import io.plurex.sdk.assets.v1.findNameRequest
+import io.plurex.sdk.assets.v1.getAssetRequest
+import io.plurex.sdk.assets.v1.listAssetsRequest
+import io.plurex.sdk.conformance.FakeExecutionHost
+import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionHost
+import io.plurex.sdk.execution.contract.errorDetail
+import io.plurex.sdk.execution.venue.ExecutionVenue
+import io.plurex.sdk.gateway.extension.GatewayCore
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+
+class AssetServerTest {
+  private val catalogue =
+      AssetCatalogue(
+          listOf(
+              Asset("BTC", AssetCategory.CRYPTO, names = mapOf("alpha" to listOf("XBT"))),
+              // On beta CAT is something else, which the catalogue does not hold.
+              Asset("CAT", AssetCategory.CRYPTO, names = mapOf("alpha" to listOf("CAT"))),
+              Asset(
+                  "RAY",
+                  AssetCategory.CRYPTO,
+                  names = mapOf("alpha" to listOf("RAY", "RAYSOL"), "beta" to listOf("RAYDIUM")),
+                  byKind =
+                      mapOf(
+                          "alpha" to
+                              mapOf(MarketKind.SPOT to "RAY", MarketKind.PERPETUAL to "RAYSOL"))),
+              Asset("USD", AssetCategory.FIAT, names = mapOf("beta" to listOf("USD"))),
+              Asset(
+                  "USDT",
+                  AssetCategory.STABLECOIN,
+                  stableFor = "USD",
+                  names = mapOf("alpha" to listOf("USDT"), "beta" to listOf("USDT"))),
+          ),
+          ranking = listOf("USDT", "USD", "BTC"))
+
+  private fun exchange(provider: String, id: String = provider): ExecutionHost =
+      FakeExecutionHost(account = Credential.ApiKey(provider, "key", "secret"), id = id)
+
+  private fun paper(id: String, models: String): ExecutionHost =
+      FakeExecutionHost(
+          account = Credential.PaperApiKey("paper", "plxp_key", "secret"), id = id, models = models)
+
+  /** The hosts the gateway offers, which a test adds to as a late provider does. */
+  private val offered =
+      mutableListOf(
+          exchange("alpha", id = "alpha-host"),
+          exchange("beta"),
+          paper("alpha-paper", models = "alpha-host"),
+          paper("gamma-paper", models = "gamma"))
+
+  private val core =
+      object : GatewayCore {
+        override val hosts: List<ExecutionHost>
+          get() = offered.toList()
+
+        override val venues: List<ExecutionVenue> = emptyList()
+      }
+
+  private val name = InProcessServerBuilder.generateName()
+  private val server: Server =
+      InProcessServerBuilder.forName(name)
+          .directExecutor()
+          .addService(AssetServer(core, catalogue, pageSize = 2))
+          .build()
+          .start()
+  private val channel: ManagedChannel =
+      InProcessChannelBuilder.forName(name).directExecutor().build()
+  private val assets = AssetServiceCoroutineStub(channel)
+
+  @AfterEach
+  fun close() {
+    channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS)
+    server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS)
+  }
+
+  private fun assetOf(host: String, name: String): String? = runBlocking {
+    val found =
+        assets.findAsset(
+            findAssetRequest {
+              hostId = host
+              this.name = name
+            })
+    if (found.hasAsset()) found.asset.id else null
+  }
+
+  private fun nameOf(host: String, asset: String, kind: MarketKindP): String? = runBlocking {
+    val found =
+        assets.findName(
+            findNameRequest {
+              hostId = host
+              assetId = asset
+              this.kind = kind
+            })
+    if (found.hasName()) found.name else null
+  }
+
+  private fun failureOf(call: suspend () -> Any?): StatusException =
+      runBlocking { runCatching { call() }.exceptionOrNull() } as StatusException
+
+  @Test
+  fun `a host's name is found as the asset its provider uses it for`() {
+    assertThat(assetOf("alpha-host", "XBT")).isEqualTo("BTC")
+    assertThat(assetOf("alpha-host", "RAYSOL")).isEqualTo("RAY")
+    assertThat(assetOf("beta", "RAYDIUM")).isEqualTo("RAY")
+  }
+
+  @Test
+  fun `a name that is not confirmed on the host has no asset, even an identifier`() {
+    assertThat(assetOf("alpha-host", "BTC")).isEqualTo(null)
+    assertThat(assetOf("beta", "CAT")).isEqualTo(null)
+    assertThat(assetOf("beta", "1000PEPE")).isEqualTo(null)
+  }
+
+  @Test
+  fun `an asset is given whole, its providers in order with the names of each`() = runBlocking {
+    val ray = assets.getAsset(getAssetRequest { assetId = "RAY" }).asset
+
+    assertThat(ray.category).isEqualTo(AssetCategoryP.ASSET_CATEGORY_CRYPTO)
+    assertThat(ray.hasStableFor()).isFalse()
+    assertThat(ray.providersList.map { it.providerId }).containsExactly("alpha", "beta")
+    val alpha = ray.providersList.first()
+    assertThat(alpha.namesList).containsExactly("RAY", "RAYSOL")
+    assertThat(alpha.byKindList.map { it.kind to it.name })
+        .containsExactly(
+            MarketKindP.MARKET_KIND_SPOT to "RAY", MarketKindP.MARKET_KIND_PERPETUAL to "RAYSOL")
+    assertThat(ray.providersList.last().byKindList.size).isEqualTo(0)
+
+    val usdt = assets.getAsset(getAssetRequest { assetId = "USDT" }).asset
+    assertThat(usdt.category).isEqualTo(AssetCategoryP.ASSET_CATEGORY_STABLECOIN)
+    assertThat(usdt.stableFor).isEqualTo("USD")
+  }
+
+  @Test
+  fun `the name on a host is its one name, or the one it uses in that kind of market`() {
+    assertThat(nameOf("alpha-host", "BTC", MarketKindP.MARKET_KIND_OPTION)).isEqualTo("XBT")
+    assertThat(nameOf("alpha-host", "RAY", MarketKindP.MARKET_KIND_SPOT)).isEqualTo("RAY")
+    assertThat(nameOf("alpha-host", "RAY", MarketKindP.MARKET_KIND_PERPETUAL)).isEqualTo("RAYSOL")
+    assertThat(nameOf("beta", "RAY", MarketKindP.MARKET_KIND_PERPETUAL)).isEqualTo("RAYDIUM")
+  }
+
+  @Test
+  fun `there is no name where the asset is not on the host, is not seen in the kind, or is none`() {
+    assertThat(nameOf("beta", "BTC", MarketKindP.MARKET_KIND_SPOT)).isEqualTo(null)
+    assertThat(nameOf("alpha-host", "RAY", MarketKindP.MARKET_KIND_FUTURE)).isEqualTo(null)
+    assertThat(nameOf("alpha-host", "NONE", MarketKindP.MARKET_KIND_SPOT)).isEqualTo(null)
+  }
+
+  @Test
+  fun `a paper host is asked of by the names of the host it models`() {
+    assertThat(assetOf("alpha-paper", "XBT")).isEqualTo("BTC")
+    assertThat(nameOf("alpha-paper", "RAY", MarketKindP.MARKET_KIND_PERPETUAL)).isEqualTo("RAYSOL")
+  }
+
+  @Test
+  fun `a paper host whose model host the gateway does not list is not found, and says why`() {
+    val failure = failureOf {
+      assets.findAsset(
+          findAssetRequest {
+            hostId = "gamma-paper"
+            name = "BTC"
+          })
+    }
+
+    assertThat(failure.status.code).isEqualTo(Status.Code.NOT_FOUND)
+    assertThat(failure.errorDetail()!!.code).isEqualTo(ErrorCodes.NOT_FOUND)
+    assertThat(failure.errorDetail()!!.message)
+        .isEqualTo(
+            "The paper host gamma-paper uses the names of its model host gamma, " +
+                "which this gateway does not list")
+  }
+
+  @Test
+  fun `a host the gateway does not list is not found, until it is listed`() {
+    val failure = failureOf {
+      assets.findName(
+          findNameRequest {
+            hostId = "gamma"
+            assetId = "USDT"
+            kind = MarketKindP.MARKET_KIND_SPOT
+          })
+    }
+    assertThat(failure.status.code).isEqualTo(Status.Code.NOT_FOUND)
+    assertThat(failure.errorDetail()!!.message).isEqualTo("This gateway lists no host gamma")
+
+    offered += exchange("alpha", id = "gamma")
+
+    assertThat(nameOf("gamma", "BTC", MarketKindP.MARKET_KIND_SPOT)).isEqualTo("XBT")
+    assertThat(assetOf("gamma-paper", "XBT")).isEqualTo("BTC")
+  }
+
+  @Test
+  fun `an asset the catalogue does not have is not found`() {
+    val failure = failureOf { assets.getAsset(getAssetRequest { assetId = "NONE" }) }
+
+    assertThat(failure.status.code).isEqualTo(Status.Code.NOT_FOUND)
+    assertThat(failure.errorDetail()!!.message).isEqualTo("The catalogue has no asset NONE")
+  }
+
+  @Test
+  fun `the assets are listed in pages, in order of identifier`() = runBlocking {
+    val pages = mutableListOf<List<String>>()
+    var cursor: String? = null
+    do {
+      val page = assets.listAssets(listAssetsRequest { cursor?.let { this.cursor = it } })
+      pages += page.itemsList.map { it.id }
+      cursor = page.nextCursor.takeIf { page.hasNextCursor() }
+    } while (cursor != null)
+
+    assertThat(pages).containsExactly(listOf("BTC", "CAT"), listOf("RAY", "USD"), listOf("USDT"))
+  }
+
+  @Test
+  fun `a cursor that was not issued is refused`() {
+    val failure = failureOf { assets.listAssets(listAssetsRequest { cursor = "made-up" }) }
+
+    assertThat(failure.status.code).isEqualTo(Status.Code.INVALID_ARGUMENT)
+    assertThat(failure.errorDetail()!!.code).isEqualTo(ErrorCodes.INVALID_REQUEST)
+  }
+
+  @Test
+  fun `a request that breaks the contract's rules is refused, each fault named`() {
+    val failure = failureOf {
+      assets.findName(
+          findNameRequest {
+            hostId = "beta"
+            assetId = "not an identifier"
+          })
+    }
+
+    assertThat(failure.status.code).isEqualTo(Status.Code.INVALID_ARGUMENT)
+    val detail = failure.errorDetail()!!
+    assertThat(detail.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
+    assertThat(detail.issues.map { it.path }).containsExactly("asset_id", "kind")
+  }
+
+  @Test
+  fun `the extension adds the one service, over the catalogue the jar holds`() {
+    val services = AssetsExtension().services(core)
+
+    assertThat(services.map { it.serviceDescriptor.name })
+        .containsExactly(AssetServiceGrpc.SERVICE_NAME)
+    assertThat(AssetCatalogue.load().byIdentifier("BTC")).isNotNull()
+    assertThat(services.single().methods.size == 4).isTrue()
+  }
+}

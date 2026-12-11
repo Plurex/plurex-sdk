@@ -11,7 +11,9 @@ option java_package = "io.plurex.sdk.execution.hosts.v1";
 // An amount of one asset. The value is a decimal, like every price, size, amount, leverage and ratio in this API: an
 // exact number written as a string, so that no precision is lost in a float.
 message AssetValue {
-  // An asset ID: uppercase A-Z, 0-9 and dots, 1 to 32 characters.
+  // An asset ID: uppercase A-Z, 0-9 and dots, 1 to 32 characters. Here and everywhere in this API, an asset ID is the
+  // host's own name for the asset. Two hosts can name one asset differently, and can use one name for different
+  // assets. plurex.assets.v1.AssetService says which asset a host's name stands for.
   string asset = 1 [(buf.validate.field).required = true];
   string value = 2 [
     (buf.validate.field).required = true,
@@ -66,12 +68,12 @@ enum OptionRight {
 
 // An instrument, identified by its fields and not by a host's symbol.
 message Instrument {
-  // The base asset's ID.
+  // The base asset's ID, which is the host's own name for the asset.
   string base = 1 [
     (buf.validate.field).string.pattern = "^[A-Z0-9.]{1,32}$",
     (buf.validate.field).required = true
   ];
-  // The quote asset's ID.
+  // The quote asset's ID, which is the host's own name for the asset.
   string quote = 2 [
     (buf.validate.field).string.pattern = "^[A-Z0-9.]{1,32}$",
     (buf.validate.field).required = true

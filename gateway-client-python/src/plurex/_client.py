@@ -11,6 +11,7 @@ from google.protobuf.message import Message
 from grpc import aio
 
 from plurex._errors import ErrorCodes, refusal
+from plurex.assets.v1.asset_service_pb2_grpc import AssetServiceStub
 from plurex.execution.hosts.v1.account_service_pb2_grpc import AccountServiceStub
 from plurex.execution.hosts.v1.credentials_pb2 import Credential
 from plurex.execution.hosts.v1.errors_pb2 import ErrorDetail
@@ -32,6 +33,8 @@ class GatewayClient:
     `venues`, or through `venues_with` if the venue takes a credential. You read and trade an
     account through `account`, with its credential, which you keep: neither this client nor a
     gateway stores one. You fund a paper account, and choose its fees, through `paper_account`.
+    You find which asset a host's name stands for, and what another host calls that asset, through
+    `assets`.
 
     A credential is the contract's `Credential` message. Printing one shows its secret.
 
@@ -45,6 +48,12 @@ class GatewayClient:
         """The hosts the gateway trades on, and their markets."""
         self.venues: VenueServiceStub = VenueServiceStub(self._held())
         """The venues the gateway reads and their markets, for a venue called with no credential."""
+        self.assets: AssetServiceStub = AssetServiceStub(self._held())
+        """The asset catalogue: which asset a host's name stands for, and the name another host
+        uses for the same asset. A host gives every asset under its own name, so use this where
+        your program works across hosts. It needs no credential. A gateway serves it when it has
+        the asset catalogue's plugin, which the image `-all` holds; where it is not served, each
+        call fails with `UNIMPLEMENTED`."""
 
     def venues_with(self, credential: Credential) -> VenueServiceStub:
         """The same as `venues`, with `credential` carried on every call.
