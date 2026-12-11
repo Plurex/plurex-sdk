@@ -3,9 +3,9 @@ syntax = "proto3";
 package plurex.execution.hosts.v1;
 
 import "buf/validate/validate.proto";
-import "plurex/execution/hosts/v1/common.proto";
+import "plurex/common/v1/common.proto";
+import "plurex/common/v1/rules.proto";
 import "plurex/execution/hosts/v1/markets.proto";
-import "plurex/execution/hosts/v1/rules.proto";
 
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.hosts.v1";
@@ -15,18 +15,18 @@ message Position {
   // More than zero, in native contracts (see ContractDetails); the side gives the direction.
   string size = 1 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // Absent when the host does not report it.
-  optional string entry_price = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string entry_price = 2 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // The mark price the position is valued at; absent when the host does not report it.
-  optional string mark_price = 3 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string mark_price = 3 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // The profit or loss if the position closed at mark_price, in the settlement asset; absent when the host
   // does not report it.
-  optional AssetValue unrealized_pnl = 4;
+  optional plurex.common.v1.AssetValue unrealized_pnl = 4;
   // The estimated mark price at which the position would be liquidated; absent when the host does not report it or no
   // price would liquidate it.
-  optional string liquidation_price = 5 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string liquidation_price = 5 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // The host's ID for this side's position, the same ID a transaction gives in position_id; absent when the host does
   // not report it.
   optional string id = 6 [(buf.validate.field).string.min_len = 1];
@@ -35,7 +35,7 @@ message Position {
 // The account's position in one market, as a long side and a short side. A side is absent when it is empty. In netting
 // mode at most one side is reported; in hedging mode both can be.
 message MarketPosition {
-  Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   optional Position long_side = 2;
   optional Position short_side = 3;
   // Absent when the host does not report it.
@@ -49,7 +49,7 @@ message MarketPosition {
 message AssetBalance {
   string available = 1 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
 }
 
@@ -65,19 +65,19 @@ message MarginState {
   // and loss.
   string collateral_value = 3 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // The margin in use by the group's positions and open orders.
   string initial_margin = 4 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // The equity below which the host may start closing the group's positions; absent when the host does not
   // report it.
-  optional string maintenance_margin = 5 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string maintenance_margin = 5 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // The maintenance requirement as a fraction of equity; at 1 or more, the host may start closing positions. Absent
   // when the host does not report it.
-  optional string maintenance_margin_usage = 6 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string maintenance_margin_usage = 6 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
 }
 
 // The collateral a new order in a market draws on, valued in value_asset. Other markets can draw on the same
@@ -86,17 +86,17 @@ message MarketCollateral {
   string value_asset = 1 [(buf.validate.field).required = true];
   string total = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   string available = 3 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
 }
 
 // The account's state in one market. Its form depends on the kind of market.
 message MarketState {
-  Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 
   oneof state {
     option (buf.validate.oneof).required = true;
@@ -138,10 +138,10 @@ message Wallet {
   string asset = 3 [(buf.validate.field).required = true];
   string total = 4 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   string available = 5 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
 }

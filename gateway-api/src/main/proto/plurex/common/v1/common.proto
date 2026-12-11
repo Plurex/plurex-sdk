@@ -1,12 +1,12 @@
 syntax = "proto3";
 
-package plurex.execution.hosts.v1;
+package plurex.common.v1;
 
 import "buf/validate/validate.proto";
-import "plurex/execution/hosts/v1/rules.proto";
+import "plurex/common/v1/rules.proto";
 
 option java_multiple_files = true;
-option java_package = "io.plurex.sdk.execution.hosts.v1";
+option java_package = "io.plurex.sdk.common.v1";
 
 // An amount of one asset. The value is a decimal, like every price, size, amount, leverage and ratio in this API: an
 // exact number written as a string, so that no precision is lost in a float.
@@ -17,7 +17,7 @@ message AssetValue {
   string asset = 1 [(buf.validate.field).required = true];
   string value = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
 }
 
@@ -43,7 +43,7 @@ message ContractDetails {
   optional string settlement_asset = 2 [(buf.validate.field).string.min_len = 1];
   string contract_size = 3 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   string contract_size_asset = 4 [(buf.validate.field).required = true];
 }

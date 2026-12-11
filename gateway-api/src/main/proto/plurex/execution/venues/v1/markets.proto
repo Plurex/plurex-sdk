@@ -4,8 +4,8 @@ package plurex.execution.venues.v1;
 
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
-import "plurex/execution/hosts/v1/common.proto";
-import "plurex/execution/hosts/v1/rules.proto";
+import "plurex/common/v1/common.proto";
+import "plurex/common/v1/rules.proto";
 import "plurex/execution/venues/v1/data.proto";
 
 option java_multiple_files = true;
@@ -61,12 +61,12 @@ message MarketIncrements {
   // A price on the venue is a whole multiple of this, in quote per base.
   string price = 1 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // A size on the venue is a whole multiple of this, in native contracts.
   string size = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
 }
 
@@ -79,9 +79,9 @@ message FundingTerms {
   // where the venue publishes none. The time of the next funding is given only in IndicativeFunding.
   optional google.protobuf.Duration interval = 1;
   // The highest rate one funding can have; absent where the venue publishes none.
-  optional string rate_cap = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string rate_cap = 2 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // The lowest rate one funding can have; absent where the venue publishes none.
-  optional string rate_floor = 3 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string rate_floor = 3 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
 }
 
 // How a market offers its book by price level: GetOrderBookL2 and SubscribeToOrderBookL2s.
@@ -213,9 +213,9 @@ message OpenInterestSpec {
 // How a market offers candles of one price kind: ListCandles and SubscribeToCandles of that kind.
 message CandleSeriesSpec {
   // ListCandles by instrument: the newest candles.
-  plurex.execution.hosts.v1.CursorQueryCapability list_by_instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability list_by_instrument = 1 [(buf.validate.field).required = true];
   // ListCandles by instrument, before a time.
-  plurex.execution.hosts.v1.CursorQueryCapability list_by_instrument_before = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability list_by_instrument_before = 2 [(buf.validate.field).required = true];
   // The intervals ListCandles takes; empty where neither variant is supported.
   repeated CandleInterval supported_list_intervals = 3 [
     (buf.validate.field).repeated.items.enum.defined_only = true,
@@ -242,7 +242,7 @@ message CandlesSpec {
 
 // How a perpetual market offers its finalized funding rates: ListFundingPeriods.
 message FundingPeriodsSpec {
-  plurex.execution.hosts.v1.CursorQueryCapability list_by_instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability list_by_instrument = 1 [(buf.validate.field).required = true];
 }
 
 // Which reads and streams one market has, and on what terms. If a data type is absent, the market does not have it. No
@@ -262,10 +262,10 @@ message MarketData {
 // A market on a venue: what is trading there, and what the venue reports about it. How you can trade it is given on the
 // market of a host that trades it; that market names this venue and has the same instrument.
 message Market {
-  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   // The instrument's canonical symbol, for people to read and for searching with ListMarkets.
   string symbol = 2 [(buf.validate.field).required = true];
-  plurex.execution.hosts.v1.ContractDetails contract_details = 3 [(buf.validate.field).required = true];
+  plurex.common.v1.ContractDetails contract_details = 3 [(buf.validate.field).required = true];
   MarketStatus status = 4 [(buf.validate.field).required = true];
   MarketIncrements increments = 5 [(buf.validate.field).required = true];
   // Absent on a market that is not a perpetual.

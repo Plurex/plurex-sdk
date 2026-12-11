@@ -4,7 +4,7 @@ package plurex.execution.hosts.v1;
 
 import "buf/validate/validate.proto";
 import "google/protobuf/timestamp.proto";
-import "plurex/execution/hosts/v1/common.proto";
+import "plurex/common/v1/common.proto";
 
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.hosts.v1";
@@ -45,13 +45,13 @@ message Transaction {
   string id = 1 [(buf.validate.field).required = true];
   google.protobuf.Timestamp effective_at = 2 [(buf.validate.field).required = true];
   // Signed: positive increases the balance, negative decreases it.
-  AssetValue amount = 3 [(buf.validate.field).required = true];
+  plurex.common.v1.AssetValue amount = 3 [(buf.validate.field).required = true];
   TransactionType type = 4 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
   ];
   // The related instrument; absent when unknown or not applicable.
-  optional Instrument instrument = 5;
+  optional plurex.common.v1.Instrument instrument = 5;
   // Absent when the host does not report it.
   optional string order_id = 6 [(buf.validate.field).string.min_len = 1];
   // Absent when the host does not report it.

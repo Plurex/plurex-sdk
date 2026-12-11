@@ -22,6 +22,8 @@ import grpc
 from google.protobuf.timestamp_pb2 import Timestamp
 
 from plurex import GatewayClient
+from plurex.common.v1.common_pb2 import Instrument, OrderSide
+from plurex.common.v1.credentials_pb2 import Credential
 from plurex.execution.hosts.v1.account_service_pb2 import (
     GetMarketStateRequest,
     ListClosedOrdersRequest,
@@ -34,8 +36,6 @@ from plurex.execution.hosts.v1.account_service_pb2 import (
     SetMarketPositionModeRequest,
     SubmitOrderRequest,
 )
-from plurex.execution.hosts.v1.common_pb2 import Instrument, OrderSide
-from plurex.execution.hosts.v1.credentials_pb2 import Credential
 from plurex.execution.hosts.v1.markets_pb2 import PositionMode
 from plurex.execution.hosts.v1.orders_pb2 import MarketOrderTif, MarketSizing, NewOrder
 from plurex.execution.hosts.v1.transactions_pb2 import TransactionType

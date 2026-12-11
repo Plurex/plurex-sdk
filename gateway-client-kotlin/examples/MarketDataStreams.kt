@@ -13,8 +13,8 @@ package io.plurex.sdk.examples.marketdatastreams
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Status
 import io.grpc.StatusException
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.InstrumentKt
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.venues.v1.Candle
 import io.plurex.sdk.execution.venues.v1.CandleInterval
 import io.plurex.sdk.execution.venues.v1.OrderBookLevel

@@ -4,11 +4,11 @@ package plurex.execution.hosts.v1;
 
 import "buf/validate/validate.proto";
 import "google/protobuf/timestamp.proto";
-import "plurex/execution/hosts/v1/common.proto";
+import "plurex/common/v1/common.proto";
+import "plurex/common/v1/rules.proto";
 import "plurex/execution/hosts/v1/markets.proto";
 import "plurex/execution/hosts/v1/orders.proto";
 import "plurex/execution/hosts/v1/portfolio.proto";
-import "plurex/execution/hosts/v1/rules.proto";
 import "plurex/execution/hosts/v1/transactions.proto";
 
 option java_multiple_files = true;
@@ -106,7 +106,7 @@ message GetOrderRequest {
 
   // The order with the client order ID you gave it, in one market.
   message ByClientOrderIdForInstrument {
-    Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
     string client_order_id = 2 [(buf.validate.field).required = true];
   }
 }
@@ -142,7 +142,7 @@ message GetOrdersRequest {
 
   // The orders with the client order IDs you gave them, in one market.
   message ByClientOrderIdsForInstrument {
-    Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
     repeated string client_order_ids = 2 [
       (buf.validate.field).repeated.min_items = 1,
       (buf.validate.field).repeated.items.string.min_len = 1
@@ -170,7 +170,7 @@ message ListOpenOrdersRequest {
 
   // The open orders in one market.
   message ByInstrument {
-    Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   }
 }
 
@@ -200,7 +200,7 @@ message ListClosedOrdersRequest {
 
   // The closed orders in one market.
   message ByInstrument {
-    Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   }
 
   // The closed orders before a time.
@@ -210,7 +210,7 @@ message ListClosedOrdersRequest {
 
   // The closed orders in one market before a time.
   message ByInstrumentBefore {
-    Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
     google.protobuf.Timestamp before = 2 [(buf.validate.field).required = true];
   }
 
@@ -221,7 +221,7 @@ message ListClosedOrdersRequest {
 
   // The closed orders in one market after a time.
   message ByInstrumentAfter {
-    Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
     google.protobuf.Timestamp after = 2 [(buf.validate.field).required = true];
   }
 }
@@ -254,7 +254,7 @@ message ListFillsRequest {
 
   // The executions in one market.
   message ByInstrument {
-    Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   }
 }
 
@@ -309,7 +309,7 @@ message ListMarginStatesResponse {
 }
 
 message GetMarketStateRequest {
-  Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 }
 
 message GetMarketStateResponse {
@@ -317,7 +317,7 @@ message GetMarketStateResponse {
 }
 
 message GetMarketLeverageRequest {
-  Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 }
 
 message GetMarketLeverageResponse {
@@ -325,7 +325,7 @@ message GetMarketLeverageResponse {
 }
 
 message GetMarketPositionModeRequest {
-  Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 }
 
 message GetMarketPositionModeResponse {
@@ -364,7 +364,7 @@ message CancelOrderRequest {
 
   // The order with the client order ID you gave it, in one market.
   message ByClientOrderIdForInstrument {
-    Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
     string client_order_id = 2 [(buf.validate.field).required = true];
   }
 }
@@ -398,7 +398,7 @@ message CancelOrdersRequest {
 
   // The orders with the client order IDs you gave them, in one market.
   message ByClientOrderIdsForInstrument {
-    Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
     repeated string client_order_ids = 2 [
       (buf.validate.field).repeated.min_items = 1,
       (buf.validate.field).repeated.items.string.min_len = 1
@@ -424,7 +424,7 @@ message CancelAllOrdersRequest {
 
   // The open orders in one market.
   message ByInstrument {
-    Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   }
 }
 
@@ -434,13 +434,13 @@ message CancelAllOrdersResponse {}
 // a host lets leverage be turned off, that is done at the host. While the account's setting reads Disabled, this call
 // is refused with REJECTED; turn leverage on at the host.
 message SetMarketLeverageRequest {
-  Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   // A multiple above zero, within the market's MarketLeverageSpec. A value of zero or less, outside the spec's min and
   // max, or not on its step is refused with VALIDATION_FAILED.
   string leverage = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.positive) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true,
+    (buf.validate.field).string.(plurex.common.v1.positive) = true
   ];
 }
 
@@ -449,7 +449,7 @@ message SetMarketLeverageResponse {
 }
 
 message SetMarketPositionModeRequest {
-  Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   PositionMode mode = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true

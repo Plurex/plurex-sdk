@@ -7,7 +7,7 @@ from google.protobuf import any_pb2
 from google.rpc import status_pb2
 from grpc import aio
 
-from plurex.execution.hosts.v1.errors_pb2 import ErrorDetail
+from plurex.common.v1.errors_pb2 import ErrorDetail
 
 # The trailing metadata entry gRPC carries a status's details in, as a serialized google.rpc.Status.
 _STATUS_DETAILS_KEY = "grpc-status-details-bin"

@@ -123,7 +123,7 @@ No call here takes a credential.
 | Call | What it answers |
 |---|---|
 | `FindAsset` | the asset that a name stands for on a host. The answer has no asset if the name is not confirmed as one on that host |
-| `FindName` | the name a host uses for an asset in one kind of market. Ask for the spot kind to get the name in a balance. The answer has no name if the catalogue has none |
+| `FindName` | the name a host uses for an asset in markets of one instrument type. Ask for the spot type to get the name in a balance. The answer has no name if the catalogue has none |
 | `GetAsset` | one asset, by its identifier. It fails with `NOT_FOUND` if there is no such asset |
 | `ListAssets` | every asset, in order of identifier, in pages |
 
@@ -143,7 +143,7 @@ val asset = client.assets.findAsset(findAssetRequest { hostId = "valr"; name = "
 // asset.id is "GLM". What does Binance call it on a spot market?
 val onBinance =
     client.assets.findName(
-        findNameRequest { hostId = "binance"; assetId = asset.id; kind = MarketKind.MARKET_KIND_SPOT })
+        findNameRequest { hostId = "binance"; assetId = asset.id; type = InstrumentType.INSTRUMENT_TYPE_SPOT })
 ```
 
 A name with no asset is an answer, not an error. `FindAsset` gives no asset for `CAT` on Binance, which is a

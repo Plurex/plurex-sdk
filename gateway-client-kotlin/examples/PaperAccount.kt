@@ -10,9 +10,9 @@ package io.plurex.sdk.examples.paperaccount
 
 // region setup
 import io.grpc.ManagedChannelBuilder
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
-import io.plurex.sdk.execution.hosts.v1.assetValue
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.InstrumentKt
+import io.plurex.sdk.common.v1.assetValue
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.setMarketLeverageRequest
 import io.plurex.sdk.gateway.client.GatewayClient
 import io.plurex.sdk.gateway.client.PaperApiKeyCredential

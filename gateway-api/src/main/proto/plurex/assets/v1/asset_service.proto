@@ -4,6 +4,7 @@ package plurex.assets.v1;
 
 import "buf/validate/validate.proto";
 import "plurex/assets/v1/assets.proto";
+import "plurex/common/v1/common.proto";
 
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.assets.v1";
@@ -22,13 +23,13 @@ option java_package = "io.plurex.sdk.assets.v1";
 // its model host, which are the names the paper host uses. A call fails with NOT_FOUND for a host that this gateway
 // does not list and the catalogue has no names for.
 //
-// An error is the same as in the hosts' calls: a gRPC status with a plurex.execution.hosts.v1.ErrorDetail.
+// An error is the same as in the hosts' calls: a gRPC status with a plurex.common.v1.ErrorDetail.
 service AssetService {
   // Finds the asset a host's name stands for. The answer has no asset where the catalogue has none for that name on
   // that host, which is not an error.
   rpc FindAsset(FindAssetRequest) returns (FindAssetResponse);
-  // Finds the name a host uses for an asset in one kind of market. The answer has no name where the catalogue has
-  // none, which is not an error.
+  // Finds the name a host uses for an asset in markets of one instrument type. The answer has no name where the
+  // catalogue has none, which is not an error.
   rpc FindName(FindNameRequest) returns (FindNameResponse);
   // Reads one asset by its identifier. Fails with NOT_FOUND if the catalogue has no such asset.
   rpc GetAsset(GetAssetRequest) returns (GetAssetResponse);
@@ -58,9 +59,9 @@ message FindNameRequest {
     (buf.validate.field).string.pattern = "^[A-Z0-9]+(\\.[A-Z0-9]+)?$",
     (buf.validate.field).string.max_len = 32
   ];
-  // The kind of market the name is for. For the name in a balance, a deposit or a withdrawal, ask for
-  // MARKET_KIND_SPOT.
-  MarketKind kind = 3 [
+  // The type of the instrument the name is for. A host can use one name for an asset in its spot markets and another
+  // in its perpetuals. For the name in a balance, a deposit or a withdrawal, ask for INSTRUMENT_TYPE_SPOT.
+  plurex.common.v1.InstrumentType type = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
   ];
@@ -68,7 +69,7 @@ message FindNameRequest {
 
 message FindNameResponse {
   // Absent where there is no such asset, where it is not confirmed on this host, and where the host has more than one
-  // name for it and was never seen to list it in this kind of market.
+  // name for it and was never seen to list it in markets of this type.
   optional string name = 1 [(buf.validate.field).string.min_len = 1];
 }
 

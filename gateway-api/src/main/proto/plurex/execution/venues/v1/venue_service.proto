@@ -4,7 +4,7 @@ package plurex.execution.venues.v1;
 
 import "buf/validate/validate.proto";
 import "google/protobuf/timestamp.proto";
-import "plurex/execution/hosts/v1/common.proto";
+import "plurex/common/v1/common.proto";
 import "plurex/execution/venues/v1/data.proto";
 import "plurex/execution/venues/v1/markets.proto";
 import "plurex/execution/venues/v1/venues.proto";
@@ -117,7 +117,7 @@ message ListMarketsRequest {
     (buf.validate.field).string.min_len = 1
   ];
   // Matches any type in the list; leave it empty to match every type.
-  repeated plurex.execution.hosts.v1.InstrumentType types = 4 [
+  repeated plurex.common.v1.InstrumentType types = 4 [
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
   ];
@@ -135,7 +135,7 @@ message ListMarketsResponse {
 
 message GetMarketRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
-  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
 }
 
 message GetMarketResponse {
@@ -144,7 +144,7 @@ message GetMarketResponse {
 
 message GetOrderBookL2Request {
   string venue_id = 1 [(buf.validate.field).required = true];
-  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
 }
 
 message GetOrderBookL2Response {
@@ -153,7 +153,7 @@ message GetOrderBookL2Response {
 
 message GetOrderBookL1Request {
   string venue_id = 1 [(buf.validate.field).required = true];
-  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
 }
 
 message GetOrderBookL1Response {
@@ -162,7 +162,7 @@ message GetOrderBookL1Response {
 
 message GetRecentTradesRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
-  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
 }
 
 message GetRecentTradesResponse {
@@ -173,7 +173,7 @@ message GetRecentTradesResponse {
 
 message GetPriceRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
-  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
   PriceKind kind = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
@@ -186,7 +186,7 @@ message GetPriceResponse {
 
 message GetMarketStatisticsRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
-  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
 }
 
 message GetMarketStatisticsResponse {
@@ -195,7 +195,7 @@ message GetMarketStatisticsResponse {
 
 message GetIndicativeFundingRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
-  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
 }
 
 message GetIndicativeFundingResponse {
@@ -204,7 +204,7 @@ message GetIndicativeFundingResponse {
 
 message GetOpenInterestRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
-  plurex.execution.hosts.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
 }
 
 message GetOpenInterestResponse {
@@ -234,12 +234,12 @@ message ListCandlesRequest {
 
   // The newest candles of one market.
   message ByInstrument {
-    plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   }
 
   // The candles of one market that end at or before a given time.
   message ByInstrumentBefore {
-    plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
     google.protobuf.Timestamp before = 2 [(buf.validate.field).required = true];
   }
 }
@@ -265,7 +265,7 @@ message ListFundingPeriodsRequest {
 
   // The funding periods of one perpetual.
   message ByInstrument {
-    plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   }
 }
 
@@ -279,12 +279,12 @@ message ListFundingPeriodsResponse {
 message SubscribeToOrderBookL2sRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
   // The markets of the stream: each named once, and all in one stream group.
-  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+  repeated plurex.common.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
 }
 
 message SubscribeToOrderBookL2sResponse {
   // The market this message is about.
-  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 
   oneof message {
     option (buf.validate.oneof).required = true;
@@ -299,12 +299,12 @@ message SubscribeToOrderBookL2sResponse {
 message SubscribeToOrderBookL1sRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
   // The markets of the stream: each named once, and all in one stream group.
-  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+  repeated plurex.common.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
 }
 
 message SubscribeToOrderBookL1sResponse {
   // The market this message is about.
-  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 
   oneof message {
     option (buf.validate.oneof).required = true;
@@ -319,12 +319,12 @@ message SubscribeToOrderBookL1sResponse {
 message SubscribeToTradesRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
   // The markets of the stream: each named once, and all in one stream group.
-  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+  repeated plurex.common.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
 }
 
 message SubscribeToTradesResponse {
   // The market this message is about.
-  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 
   oneof message {
     option (buf.validate.oneof).required = true;
@@ -339,7 +339,7 @@ message SubscribeToTradesResponse {
 message SubscribeToPricesRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
   // The markets of the stream: each named once, and all in one stream group.
-  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+  repeated plurex.common.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
   PriceKind kind = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
@@ -348,7 +348,7 @@ message SubscribeToPricesRequest {
 
 message SubscribeToPricesResponse {
   // The market this message is about.
-  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 
   oneof message {
     option (buf.validate.oneof).required = true;
@@ -363,12 +363,12 @@ message SubscribeToPricesResponse {
 message SubscribeToMarketStatisticsRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
   // The markets of the stream: each named once, and all in one stream group.
-  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+  repeated plurex.common.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
 }
 
 message SubscribeToMarketStatisticsResponse {
   // The market this message is about.
-  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 
   oneof message {
     option (buf.validate.oneof).required = true;
@@ -383,12 +383,12 @@ message SubscribeToMarketStatisticsResponse {
 message SubscribeToIndicativeFundingsRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
   // The markets of the stream: each named once, and all in one stream group.
-  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+  repeated plurex.common.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
 }
 
 message SubscribeToIndicativeFundingsResponse {
   // The market this message is about.
-  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 
   oneof message {
     option (buf.validate.oneof).required = true;
@@ -403,12 +403,12 @@ message SubscribeToIndicativeFundingsResponse {
 message SubscribeToOpenInterestsRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
   // The markets of the stream: each named once, and all in one stream group.
-  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+  repeated plurex.common.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
 }
 
 message SubscribeToOpenInterestsResponse {
   // The market this message is about.
-  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 
   oneof message {
     option (buf.validate.oneof).required = true;
@@ -423,7 +423,7 @@ message SubscribeToOpenInterestsResponse {
 message SubscribeToCandlesRequest {
   string venue_id = 1 [(buf.validate.field).required = true];
   // The markets of the stream: each named once, and all in one stream group.
-  repeated plurex.execution.hosts.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
+  repeated plurex.common.v1.Instrument instruments = 2 [(buf.validate.field).repeated.min_items = 1];
   PriceKind price_kind = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
@@ -436,7 +436,7 @@ message SubscribeToCandlesRequest {
 
 message SubscribeToCandlesResponse {
   // The market this message is about.
-  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 
   oneof message {
     option (buf.validate.oneof).required = true;

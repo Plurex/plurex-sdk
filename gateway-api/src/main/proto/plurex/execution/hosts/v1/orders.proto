@@ -4,9 +4,9 @@ package plurex.execution.hosts.v1;
 
 import "buf/validate/validate.proto";
 import "google/protobuf/timestamp.proto";
-import "plurex/execution/hosts/v1/common.proto";
-import "plurex/execution/hosts/v1/errors.proto";
-import "plurex/execution/hosts/v1/rules.proto";
+import "plurex/common/v1/common.proto";
+import "plurex/common/v1/errors.proto";
+import "plurex/common/v1/rules.proto";
 
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.hosts.v1";
@@ -101,8 +101,8 @@ message MarketSizing {
   oneof sizing {
     option (buf.validate.oneof).required = true;
 
-    string size = 1 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
-    string notional = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+    string size = 1 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
+    string notional = 2 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   }
 }
 
@@ -110,7 +110,7 @@ message MarketSizing {
 message Trigger {
   string price = 1 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // The direction that fires the trigger. Always set it when you submit an order. On an order read back, it is absent
   // when the host does not report it; it is never worked out from the order's side.
@@ -136,11 +136,11 @@ message Order {
   // The time of the order's last change, as the host reports it; absent when the host does not report it. It is the
   // host's own time, never the gateway's clock.
   optional google.protobuf.Timestamp updated_at = 18;
-  OrderSide side = 3 [
+  plurex.common.v1.OrderSide side = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
   ];
-  Instrument instrument = 4 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 4 [(buf.validate.field).required = true];
   OrderState state = 5 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
@@ -148,13 +148,13 @@ message Order {
   // In native contracts; see ContractDetails.
   string size_traded = 6 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // The average execution price; absent when the host does not report it.
-  optional string average_price = 7 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string average_price = 7 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // Absent when the host does not report it.
-  optional AssetValue realized_pnl = 8;
-  repeated AssetValue total_fees = 9;
+  optional plurex.common.v1.AssetValue realized_pnl = 8;
+  repeated plurex.common.v1.AssetValue total_fees = 9;
   // Absent when you did not submit one or the host does not report it.
   optional string client_order_id = 10 [(buf.validate.field).string.min_len = 1];
   // Absent when the host does not report it.
@@ -182,11 +182,11 @@ message Order {
     // In native contracts; see ContractDetails.
     string size = 1 [
       (buf.validate.field).required = true,
-      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
     ];
     string price = 2 [
       (buf.validate.field).required = true,
-      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
     ];
     // As it was submitted; absent when the host does not report it.
     optional LimitOrderTif time_in_force = 3 [
@@ -202,11 +202,11 @@ message Order {
     // In native contracts; see ContractDetails.
     string size = 1 [
       (buf.validate.field).required = true,
-      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
     ];
     string price = 2 [
       (buf.validate.field).required = true,
-      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
     ];
     // The trigger's condition is absent when the host does not report it.
     Trigger trigger = 3 [(buf.validate.field).required = true];
@@ -247,8 +247,8 @@ message Order {
 // An order to submit. Nothing in it has a default: an order that leaves out reduce_only, its time in force, post_only
 // (for a limit) or its condition (for a trigger) is refused, not given a value.
 message NewOrder {
-  Instrument instrument = 1 [(buf.validate.field).required = true];
-  OrderSide side = 2 [
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.OrderSide side = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
   ];
@@ -277,11 +277,11 @@ message NewOrder {
     // In native contracts; see ContractDetails.
     string size = 1 [
       (buf.validate.field).required = true,
-      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
     ];
     string price = 2 [
       (buf.validate.field).required = true,
-      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
     ];
     LimitOrderTif time_in_force = 3 [
       (buf.validate.field).required = true,
@@ -312,11 +312,11 @@ message NewOrder {
     // In native contracts; see ContractDetails.
     string size = 1 [
       (buf.validate.field).required = true,
-      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
     ];
     string price = 2 [
       (buf.validate.field).required = true,
-      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
     ];
     LimitOrderTif time_in_force = 3 [
       (buf.validate.field).required = true,
@@ -351,25 +351,25 @@ message Fill {
   optional string id = 1 [(buf.validate.field).string.min_len = 1];
   // The ID of the order this execution belongs to.
   string order_id = 2 [(buf.validate.field).required = true];
-  Instrument instrument = 3 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 3 [(buf.validate.field).required = true];
   // The account's side: the side of its order, not the taker's side.
-  OrderSide side = 4 [
+  plurex.common.v1.OrderSide side = 4 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
   ];
   google.protobuf.Timestamp executed_at = 5 [(buf.validate.field).required = true];
   string price = 6 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // In native contracts; see ContractDetails.
   string size = 7 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
-  repeated AssetValue fees = 8;
+  repeated plurex.common.v1.AssetValue fees = 8;
   // Absent when the host does not report it.
-  optional AssetValue realized_pnl = 9;
+  optional plurex.common.v1.AssetValue realized_pnl = 9;
   // Absent when the host does not report it.
   optional TradeRole role = 10 [
     (buf.validate.field).enum.defined_only = true,
@@ -393,7 +393,7 @@ message CancelResult {
 
   // The cancel failed. The error is the one you would get by cancelling this identifier on its own.
   message Failed {
-    ErrorDetail error = 1 [(buf.validate.field).required = true];
+    plurex.common.v1.ErrorDetail error = 1 [(buf.validate.field).required = true];
   }
 }
 

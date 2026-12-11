@@ -18,9 +18,9 @@ from decimal import Decimal
 import grpc
 
 from plurex import GatewayClient
+from plurex.common.v1.common_pb2 import AssetValue, Instrument
+from plurex.common.v1.credentials_pb2 import Credential
 from plurex.execution.hosts.v1.account_service_pb2 import SetMarketLeverageRequest
-from plurex.execution.hosts.v1.common_pb2 import AssetValue, Instrument
-from plurex.execution.hosts.v1.credentials_pb2 import Credential
 from plurex.paper.v1.paper_account_service_pb2 import (
     DepositRequest,
     GetFeeRatesRequest,

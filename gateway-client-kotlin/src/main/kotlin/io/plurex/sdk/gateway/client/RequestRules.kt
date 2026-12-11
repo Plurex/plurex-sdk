@@ -9,8 +9,8 @@ import io.grpc.ClientCall
 import io.grpc.ClientInterceptor
 import io.grpc.ForwardingClientCall.SimpleForwardingClientCall
 import io.grpc.MethodDescriptor
-import io.plurex.sdk.execution.hosts.v1.ErrorDetailKt.issue
-import io.plurex.sdk.execution.hosts.v1.errorDetail
+import io.plurex.sdk.common.v1.ErrorDetailKt.issue
+import io.plurex.sdk.common.v1.errorDetail
 
 /**
  * Holds every request to the rules written in the contract before it is sent. A request that breaks

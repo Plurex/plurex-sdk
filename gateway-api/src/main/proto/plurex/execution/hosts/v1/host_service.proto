@@ -3,7 +3,7 @@ syntax = "proto3";
 package plurex.execution.hosts.v1;
 
 import "buf/validate/validate.proto";
-import "plurex/execution/hosts/v1/common.proto";
+import "plurex/common/v1/common.proto";
 import "plurex/execution/hosts/v1/hosts.proto";
 import "plurex/execution/hosts/v1/markets.proto";
 
@@ -46,7 +46,7 @@ message ListMarketsRequest {
     (buf.validate.field).string.min_len = 1
   ];
   // Matches any type in the list; leave it empty to match every type.
-  repeated InstrumentType types = 4 [
+  repeated plurex.common.v1.InstrumentType types = 4 [
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
   ];
@@ -64,7 +64,7 @@ message ListMarketsResponse {
 
 message GetMarketRequest {
   string host_id = 1 [(buf.validate.field).required = true];
-  Instrument instrument = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
 }
 
 message GetMarketResponse {

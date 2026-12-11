@@ -3,7 +3,7 @@ package io.plurex.sdk.gateway.client
 import com.google.protobuf.Any
 import io.grpc.StatusException
 import io.grpc.protobuf.StatusProto
-import io.plurex.sdk.execution.hosts.v1.ErrorDetail
+import io.plurex.sdk.common.v1.ErrorDetail
 
 /**
  * The codes an [ErrorDetail] carries, as listed in the contract's `errors.proto`. A code not listed

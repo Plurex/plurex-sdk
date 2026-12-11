@@ -9,9 +9,9 @@ package io.plurex.sdk.examples.marketdata
 // region setup
 import com.google.protobuf.timestamp
 import io.grpc.ManagedChannelBuilder
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
-import io.plurex.sdk.execution.hosts.v1.InstrumentType
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.InstrumentKt
+import io.plurex.sdk.common.v1.InstrumentType
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.venues.v1.CandleInterval
 import io.plurex.sdk.execution.venues.v1.ListCandlesRequestKt
 import io.plurex.sdk.execution.venues.v1.MarketStatus

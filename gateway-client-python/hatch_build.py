@@ -15,7 +15,7 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 from hatchling.metadata.plugin.interface import MetadataHookInterface
 
 # The packages protoc writes, under src/plurex. Each is generated whole and holds nothing else.
-GENERATED = ("assets", "execution", "paper", "_buf")
+GENERATED = ("assets", "common", "execution", "paper", "_buf")
 
 # The repository's licence and its notice, which the package carries.
 LICENCE_FILES = ("LICENSE", "NOTICE")

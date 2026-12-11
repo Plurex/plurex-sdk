@@ -10,3 +10,7 @@ lint:
 breaking:
   use:
     - FILE
+  # For the cutover that moves the contract's shared types to plurex.common.v1, and has the asset catalogue's calls
+  # take the contract's InstrumentType. Nothing is live on the contract. To be removed once main has the cutover.
+  ignore:
+    - gateway-api/src/main/proto/plurex

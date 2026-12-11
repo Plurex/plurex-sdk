@@ -19,11 +19,11 @@ import io.plurex.sdk.assets.MarketKind
 import io.plurex.sdk.assets.v1.AssetCategory as AssetCategoryP
 import io.plurex.sdk.assets.v1.AssetServiceGrpc
 import io.plurex.sdk.assets.v1.AssetServiceGrpcKt.AssetServiceCoroutineStub
-import io.plurex.sdk.assets.v1.MarketKind as MarketKindP
 import io.plurex.sdk.assets.v1.findAssetRequest
 import io.plurex.sdk.assets.v1.findNameRequest
 import io.plurex.sdk.assets.v1.getAssetRequest
 import io.plurex.sdk.assets.v1.listAssetsRequest
+import io.plurex.sdk.common.v1.InstrumentType
 import io.plurex.sdk.conformance.FakeExecutionHost
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
@@ -113,13 +113,13 @@ class AssetServerTest {
     if (found.hasAsset()) found.asset.id else null
   }
 
-  private fun nameOf(host: String, asset: String, kind: MarketKindP): String? = runBlocking {
+  private fun nameOf(host: String, asset: String, type: InstrumentType): String? = runBlocking {
     val found =
         assets.findName(
             findNameRequest {
               hostId = host
               assetId = asset
-              this.kind = kind
+              this.type = type
             })
     if (found.hasName()) found.name else null
   }
@@ -150,10 +150,12 @@ class AssetServerTest {
     assertThat(ray.providersList.map { it.providerId }).containsExactly("alpha", "beta")
     val alpha = ray.providersList.first()
     assertThat(alpha.namesList).containsExactly("RAY", "RAYSOL")
-    assertThat(alpha.byKindList.map { it.kind to it.name })
+    assertThat(alpha.byTypeList.map { it.type to it.name })
         .containsExactly(
-            MarketKindP.MARKET_KIND_SPOT to "RAY", MarketKindP.MARKET_KIND_PERPETUAL to "RAYSOL")
-    assertThat(ray.providersList.last().byKindList.size).isEqualTo(0)
+            InstrumentType.INSTRUMENT_TYPE_SPOT to "RAY",
+            InstrumentType.INSTRUMENT_TYPE_PERP to "RAYSOL",
+            InstrumentType.INSTRUMENT_TYPE_PERP_INV to "RAYSOL")
+    assertThat(ray.providersList.last().byTypeList.size).isEqualTo(0)
 
     val usdt = assets.getAsset(getAssetRequest { assetId = "USDT" }).asset
     assertThat(usdt.category).isEqualTo(AssetCategoryP.ASSET_CATEGORY_STABLECOIN)
@@ -161,31 +163,36 @@ class AssetServerTest {
   }
 
   @Test
-  fun `the name on a host is its one name, or the one it uses in that kind of market`() {
-    assertThat(nameOf("alpha-host", "BTC", MarketKindP.MARKET_KIND_OPTION)).isEqualTo("XBT")
-    assertThat(nameOf("alpha-host", "RAY", MarketKindP.MARKET_KIND_SPOT)).isEqualTo("RAY")
-    assertThat(nameOf("alpha-host", "RAY", MarketKindP.MARKET_KIND_PERPETUAL)).isEqualTo("RAYSOL")
-    assertThat(nameOf("beta", "RAY", MarketKindP.MARKET_KIND_PERPETUAL)).isEqualTo("RAYDIUM")
+  fun `the name on a host is its one name, or the one it uses for that type of instrument`() {
+    assertThat(nameOf("alpha-host", "BTC", InstrumentType.INSTRUMENT_TYPE_OPTION)).isEqualTo("XBT")
+    assertThat(nameOf("alpha-host", "RAY", InstrumentType.INSTRUMENT_TYPE_SPOT)).isEqualTo("RAY")
+    assertThat(nameOf("alpha-host", "RAY", InstrumentType.INSTRUMENT_TYPE_PERP)).isEqualTo("RAYSOL")
+    assertThat(nameOf("alpha-host", "RAY", InstrumentType.INSTRUMENT_TYPE_PERP_INV))
+        .isEqualTo("RAYSOL")
+    assertThat(nameOf("beta", "RAY", InstrumentType.INSTRUMENT_TYPE_PERP)).isEqualTo("RAYDIUM")
   }
 
   @Test
-  fun `there is no name where the asset is not on the host, is not seen in the kind, or is none`() {
-    assertThat(nameOf("beta", "BTC", MarketKindP.MARKET_KIND_SPOT)).isEqualTo(null)
-    assertThat(nameOf("alpha-host", "RAY", MarketKindP.MARKET_KIND_FUTURE)).isEqualTo(null)
-    assertThat(nameOf("alpha-host", "NONE", MarketKindP.MARKET_KIND_SPOT)).isEqualTo(null)
+  fun `there is no name where the asset is not on the host, is not seen in the type, or is none`() {
+    assertThat(nameOf("beta", "BTC", InstrumentType.INSTRUMENT_TYPE_SPOT)).isEqualTo(null)
+    assertThat(nameOf("alpha-host", "RAY", InstrumentType.INSTRUMENT_TYPE_FUTURE_INV))
+        .isEqualTo(null)
+    assertThat(nameOf("alpha-host", "NONE", InstrumentType.INSTRUMENT_TYPE_SPOT)).isEqualTo(null)
   }
 
   @Test
   fun `a paper host is asked of by the names of the host it models`() {
     assertThat(assetOf("alpha-paper", "XBT")).isEqualTo("BTC")
-    assertThat(nameOf("alpha-paper", "RAY", MarketKindP.MARKET_KIND_PERPETUAL)).isEqualTo("RAYSOL")
+    assertThat(nameOf("alpha-paper", "RAY", InstrumentType.INSTRUMENT_TYPE_PERP))
+        .isEqualTo("RAYSOL")
   }
 
   @Test
   fun `a host the gateway does not list is answered for from the catalogue, and so is its paper host`() {
     assertThat(assetOf("beta", "RAYDIUM")).isEqualTo("RAY")
     assertThat(assetOf("beta-paper", "RAYDIUM")).isEqualTo("RAY")
-    assertThat(nameOf("beta-paper", "RAY", MarketKindP.MARKET_KIND_SPOT)).isEqualTo("RAYDIUM")
+    assertThat(nameOf("beta-paper", "RAY", InstrumentType.INSTRUMENT_TYPE_SPOT))
+        .isEqualTo("RAYDIUM")
   }
 
   @Test
@@ -200,7 +207,7 @@ class AssetServerTest {
           findNameRequest {
             hostId = "gamma"
             assetId = "USDT"
-            kind = MarketKindP.MARKET_KIND_SPOT
+            type = InstrumentType.INSTRUMENT_TYPE_SPOT
           })
     }
     assertThat(failure.status.code).isEqualTo(Status.Code.NOT_FOUND)
@@ -210,7 +217,7 @@ class AssetServerTest {
 
     offered += exchange("alpha", id = "gamma")
 
-    assertThat(nameOf("gamma", "BTC", MarketKindP.MARKET_KIND_SPOT)).isEqualTo("XBT")
+    assertThat(nameOf("gamma", "BTC", InstrumentType.INSTRUMENT_TYPE_SPOT)).isEqualTo("XBT")
     assertThat(assetOf("gamma-paper", "XBT")).isEqualTo("BTC")
   }
 
@@ -256,7 +263,7 @@ class AssetServerTest {
     assertThat(failure.status.code).isEqualTo(Status.Code.INVALID_ARGUMENT)
     val detail = failure.errorDetail()!!
     assertThat(detail.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
-    assertThat(detail.issues.map { it.path }).containsExactly("asset_id", "kind")
+    assertThat(detail.issues.map { it.path }).containsExactly("asset_id", "type")
   }
 
   @Test

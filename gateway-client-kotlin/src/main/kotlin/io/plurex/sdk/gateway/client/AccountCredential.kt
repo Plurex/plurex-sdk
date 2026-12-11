@@ -1,8 +1,8 @@
 package io.plurex.sdk.gateway.client
 
-import io.plurex.sdk.execution.hosts.v1.Credential
-import io.plurex.sdk.execution.hosts.v1.CredentialKt
-import io.plurex.sdk.execution.hosts.v1.credential
+import io.plurex.sdk.common.v1.Credential
+import io.plurex.sdk.common.v1.CredentialKt
+import io.plurex.sdk.common.v1.credential
 
 /**
  * A key and its secret, and the provider they belong to: an exchange, or a paper host. You call an

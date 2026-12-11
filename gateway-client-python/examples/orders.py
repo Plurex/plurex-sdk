@@ -18,6 +18,8 @@ from decimal import Decimal
 import grpc
 
 from plurex import GatewayClient
+from plurex.common.v1.common_pb2 import Instrument, OrderSide
+from plurex.common.v1.credentials_pb2 import Credential
 from plurex.execution.hosts.v1.account_service_pb2 import (
     CancelAllOrdersRequest,
     CancelOrderRequest,
@@ -26,8 +28,6 @@ from plurex.execution.hosts.v1.account_service_pb2 import (
     ListOpenOrdersRequest,
     SubmitOrderRequest,
 )
-from plurex.execution.hosts.v1.common_pb2 import Instrument, OrderSide
-from plurex.execution.hosts.v1.credentials_pb2 import Credential
 from plurex.execution.hosts.v1.host_service_pb2 import GetMarketRequest
 from plurex.execution.hosts.v1.orders_pb2 import (
     LimitOrderTif,

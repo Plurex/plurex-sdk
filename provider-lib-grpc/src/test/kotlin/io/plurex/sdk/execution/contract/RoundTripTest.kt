@@ -9,12 +9,12 @@ import com.google.protobuf.Descriptors.FieldDescriptor
 import com.google.protobuf.Descriptors.FileDescriptor
 import com.google.protobuf.Message
 import com.google.protobuf.Timestamp
+import io.plurex.sdk.common.v1.Credential
+import io.plurex.sdk.common.v1.ErrorDetail
 import io.plurex.sdk.execution.hosts.v1.CancelAllOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.CancelOrderRequest
 import io.plurex.sdk.execution.hosts.v1.CancelOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.CancelResult
-import io.plurex.sdk.execution.hosts.v1.Credential
-import io.plurex.sdk.execution.hosts.v1.ErrorDetail
 import io.plurex.sdk.execution.hosts.v1.Fill
 import io.plurex.sdk.execution.hosts.v1.GetOrderRequest
 import io.plurex.sdk.execution.hosts.v1.GetOrdersRequest
@@ -104,7 +104,7 @@ class RoundTripTest {
     assertThat(filled).isNotEmpty()
     assertThat(
             wrappers.filterNot {
-              val name = it.removePrefix("$PACKAGE.")
+              val name = it.removePrefix("$PACKAGE.").removePrefix("$COMMON.")
               "." !in name && (name.endsWith("Request") || name.endsWith("Response"))
             })
         .isEmpty()
@@ -173,7 +173,7 @@ class RoundTripTest {
   private fun text(field: FieldDescriptor, index: Int): String =
       when {
         field.name == "expiry" -> "2026-12-2${5 + index}"
-        field.fullName == "$PACKAGE.Credential.PaperApiKey.key" -> "plxp_${field.number}"
+        field.fullName == "$COMMON.Credential.PaperApiKey.key" -> "plxp_${field.number}"
         else -> "${field.number}${index}.5"
       }
 
@@ -189,7 +189,8 @@ class RoundTripTest {
   private fun everyMessage(): List<Descriptor> {
     val files = mutableSetOf<FileDescriptor>()
     fun collect(file: FileDescriptor) {
-      if (file.`package` == PACKAGE && files.add(file)) file.dependencies.forEach(::collect)
+      if (file.`package` in setOf(PACKAGE, COMMON) && files.add(file))
+          file.dependencies.forEach(::collect)
     }
     listOf(SubscribeToOrdersResponse.getDescriptor(), ListHostsResponse.getDescriptor()).forEach {
       collect(it.file)
@@ -201,6 +202,9 @@ class RoundTripTest {
 
   private companion object {
     const val PACKAGE = "plurex.execution.hosts.v1"
+
+    /** The package of what every other package of the contract builds on. */
+    const val COMMON = "plurex.common.v1"
     /** As many as the largest union has cases. */
     const val PICKS = 6
   }

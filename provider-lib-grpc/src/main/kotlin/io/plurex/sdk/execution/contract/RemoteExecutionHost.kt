@@ -35,7 +35,7 @@ import kotlinx.coroutines.flow.flow
 
 /**
  * The gRPC metadata entry that carries a call's credential, as a serialized
- * `plurex.execution.hosts.v1.Credential`.
+ * `plurex.common.v1.Credential`.
  */
 val CREDENTIAL_METADATA: Metadata.Key<ByteArray> =
     Metadata.Key.of("plurex-credential-bin", Metadata.BINARY_BYTE_MARSHALLER)

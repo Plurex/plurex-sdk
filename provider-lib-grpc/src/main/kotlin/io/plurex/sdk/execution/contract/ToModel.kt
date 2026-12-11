@@ -2,27 +2,29 @@ package io.plurex.sdk.execution.contract
 
 import com.google.protobuf.ProtocolMessageEnum
 import com.google.protobuf.Timestamp
+import io.plurex.sdk.common.v1.AssetValue as AssetValueP
+import io.plurex.sdk.common.v1.ContractDetails as ContractDetailsP
+import io.plurex.sdk.common.v1.ContractType as ContractTypeP
+import io.plurex.sdk.common.v1.Credential as CredentialP
+import io.plurex.sdk.common.v1.CredentialType as CredentialTypeP
+import io.plurex.sdk.common.v1.CursorQueryCapability as CursorQueryCapabilityP
+import io.plurex.sdk.common.v1.CursorResultOrdering as CursorResultOrderingP
+import io.plurex.sdk.common.v1.ErrorDetail as ErrorDetailP
+import io.plurex.sdk.common.v1.Instrument as InstrumentP
+import io.plurex.sdk.common.v1.InstrumentType as InstrumentTypeP
+import io.plurex.sdk.common.v1.OptionRight as OptionRightP
+import io.plurex.sdk.common.v1.OrderSide as OrderSideP
 import io.plurex.sdk.execution.*
 import io.plurex.sdk.execution.hosts.v1.AssetBalance as AssetBalanceP
-import io.plurex.sdk.execution.hosts.v1.AssetValue as AssetValueP
 import io.plurex.sdk.execution.hosts.v1.CancelAllOrdersRequest as CancelAllOrdersRequestP
 import io.plurex.sdk.execution.hosts.v1.CancelOrderRequest as CancelOrderRequestP
 import io.plurex.sdk.execution.hosts.v1.CancelOrdersRequest as CancelOrdersRequestP
 import io.plurex.sdk.execution.hosts.v1.CancelResult as CancelResultP
-import io.plurex.sdk.execution.hosts.v1.ContractDetails as ContractDetailsP
-import io.plurex.sdk.execution.hosts.v1.ContractType as ContractTypeP
-import io.plurex.sdk.execution.hosts.v1.Credential as CredentialP
-import io.plurex.sdk.execution.hosts.v1.CredentialType as CredentialTypeP
-import io.plurex.sdk.execution.hosts.v1.CursorQueryCapability as CursorQueryCapabilityP
-import io.plurex.sdk.execution.hosts.v1.CursorResultOrdering as CursorResultOrderingP
-import io.plurex.sdk.execution.hosts.v1.ErrorDetail as ErrorDetailP
 import io.plurex.sdk.execution.hosts.v1.Fill as FillP
 import io.plurex.sdk.execution.hosts.v1.GetOrderRequest as GetOrderRequestP
 import io.plurex.sdk.execution.hosts.v1.GetOrdersRequest as GetOrdersRequestP
 import io.plurex.sdk.execution.hosts.v1.Host as HostP
 import io.plurex.sdk.execution.hosts.v1.HostCapabilities as HostCapabilitiesP
-import io.plurex.sdk.execution.hosts.v1.Instrument as InstrumentP
-import io.plurex.sdk.execution.hosts.v1.InstrumentType as InstrumentTypeP
 import io.plurex.sdk.execution.hosts.v1.LimitOrderOptionSupport as LimitOrderOptionSupportP
 import io.plurex.sdk.execution.hosts.v1.LimitOrderSpec as LimitOrderSpecP
 import io.plurex.sdk.execution.hosts.v1.LimitOrderTif as LimitOrderTifP
@@ -49,11 +51,9 @@ import io.plurex.sdk.execution.hosts.v1.MarketState as MarketStateP
 import io.plurex.sdk.execution.hosts.v1.MarketStatus as MarketStatusP
 import io.plurex.sdk.execution.hosts.v1.NewOrder as NewOrderP
 import io.plurex.sdk.execution.hosts.v1.NotionalConstraints as NotionalConstraintsP
-import io.plurex.sdk.execution.hosts.v1.OptionRight as OptionRightP
 import io.plurex.sdk.execution.hosts.v1.Order as OrderP
 import io.plurex.sdk.execution.hosts.v1.OrderChange as OrderChangeP
 import io.plurex.sdk.execution.hosts.v1.OrderOrigin as OrderOriginP
-import io.plurex.sdk.execution.hosts.v1.OrderSide as OrderSideP
 import io.plurex.sdk.execution.hosts.v1.OrderState as OrderStateP
 import io.plurex.sdk.execution.hosts.v1.OrderTypes as OrderTypesP
 import io.plurex.sdk.execution.hosts.v1.Position as PositionP

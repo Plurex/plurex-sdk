@@ -3,8 +3,8 @@ syntax = "proto3";
 package plurex.execution.hosts.v1;
 
 import "buf/validate/validate.proto";
-import "plurex/execution/hosts/v1/common.proto";
-import "plurex/execution/hosts/v1/credentials.proto";
+import "plurex/common/v1/common.proto";
+import "plurex/common/v1/credentials.proto";
 import "plurex/execution/hosts/v1/transactions.proto";
 
 option java_multiple_files = true;
@@ -25,18 +25,18 @@ message GetOrdersCapabilities {
 
 // The variants of ListOpenOrders a host supports.
 message ListOpenOrdersCapabilities {
-  CursorQueryCapability global = 1 [(buf.validate.field).required = true];
-  CursorQueryCapability by_instrument = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability global = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability by_instrument = 2 [(buf.validate.field).required = true];
 }
 
 // The variants of ListClosedOrders a host supports.
 message ListClosedOrdersCapabilities {
-  CursorQueryCapability global = 1 [(buf.validate.field).required = true];
-  CursorQueryCapability by_instrument = 2 [(buf.validate.field).required = true];
-  CursorQueryCapability global_before = 3 [(buf.validate.field).required = true];
-  CursorQueryCapability by_instrument_before = 4 [(buf.validate.field).required = true];
-  CursorQueryCapability global_after = 5 [(buf.validate.field).required = true];
-  CursorQueryCapability by_instrument_after = 6 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability global = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability by_instrument = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability global_before = 3 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability by_instrument_before = 4 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability global_after = 5 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability by_instrument_after = 6 [(buf.validate.field).required = true];
 }
 
 // Every host lets CancelOrder identify an order by the ID the host gave it. These are the other ways this host
@@ -66,9 +66,9 @@ message SubmitOrderCapabilities {
 
 // The variants of ListFills a host supports.
 message ListFillsCapabilities {
-  CursorQueryCapability by_order_id = 1 [(buf.validate.field).required = true];
-  CursorQueryCapability global = 2 [(buf.validate.field).required = true];
-  CursorQueryCapability by_instrument = 3 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability by_order_id = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability global = 2 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability by_instrument = 3 [(buf.validate.field).required = true];
 }
 
 // What a host supports, so that your program can decide what to call from this alone. There is one field for each call
@@ -83,7 +83,7 @@ message HostCapabilities {
   ListOpenOrdersCapabilities list_open_orders = 3 [(buf.validate.field).required = true];
   ListClosedOrdersCapabilities list_closed_orders = 4 [(buf.validate.field).required = true];
   ListFillsCapabilities list_fills = 5 [(buf.validate.field).required = true];
-  CursorQueryCapability list_transactions = 6 [(buf.validate.field).required = true];
+  plurex.common.v1.CursorQueryCapability list_transactions = 6 [(buf.validate.field).required = true];
   SubmitOrderCapabilities submit_order = 7 [(buf.validate.field).required = true];
   CancelOrderCapabilities cancel_order = 8 [(buf.validate.field).required = true];
   CancelOrdersCapabilities cancel_orders = 9 [(buf.validate.field).required = true];
@@ -117,12 +117,12 @@ message Host {
 
   HostCapabilities capabilities = 4 [(buf.validate.field).required = true];
   // The instrument types the host has markets in.
-  repeated InstrumentType supported_instrument_types = 5 [
+  repeated plurex.common.v1.InstrumentType supported_instrument_types = 5 [
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
   ];
   // The kinds of credential that accounts on this host use.
-  repeated CredentialType supported_credential_types = 6 [
+  repeated plurex.common.v1.CredentialType supported_credential_types = 6 [
     (buf.validate.field).repeated.min_items = 1,
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0

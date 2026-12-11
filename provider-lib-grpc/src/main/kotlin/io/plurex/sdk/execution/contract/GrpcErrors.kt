@@ -5,10 +5,10 @@ import io.grpc.Status
 import io.grpc.StatusException
 import io.grpc.StatusRuntimeException
 import io.grpc.protobuf.StatusProto
+import io.plurex.sdk.common.v1.ErrorDetail as ErrorDetailP
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
-import io.plurex.sdk.execution.hosts.v1.ErrorDetail as ErrorDetailP
 
 // An error as the contract carries it: a gRPC status with an ErrorDetail in its details, and the
 // gRPC status each code comes with as `errors.proto` lists it.

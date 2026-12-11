@@ -12,7 +12,9 @@ package io.plurex.sdk.examples.portfolio
 // region setup
 import com.google.protobuf.timestamp
 import io.grpc.ManagedChannelBuilder
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
+import io.plurex.sdk.common.v1.InstrumentKt
+import io.plurex.sdk.common.v1.OrderSide
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.ListClosedOrdersRequestKt
 import io.plurex.sdk.execution.hosts.v1.ListFillsRequestKt
 import io.plurex.sdk.execution.hosts.v1.MarketLeverageSetting
@@ -20,11 +22,9 @@ import io.plurex.sdk.execution.hosts.v1.MarketOrderTif
 import io.plurex.sdk.execution.hosts.v1.MarketState
 import io.plurex.sdk.execution.hosts.v1.NewOrderKt
 import io.plurex.sdk.execution.hosts.v1.Order
-import io.plurex.sdk.execution.hosts.v1.OrderSide
 import io.plurex.sdk.execution.hosts.v1.PositionMode
 import io.plurex.sdk.execution.hosts.v1.TransactionType
 import io.plurex.sdk.execution.hosts.v1.getMarketStateRequest
-import io.plurex.sdk.execution.hosts.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.listClosedOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.listFillsRequest
 import io.plurex.sdk.execution.hosts.v1.listMarginStatesRequest
