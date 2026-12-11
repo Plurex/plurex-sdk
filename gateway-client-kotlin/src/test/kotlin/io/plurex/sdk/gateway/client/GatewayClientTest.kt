@@ -19,9 +19,9 @@ import io.grpc.StatusException
 import io.grpc.inprocess.InProcessChannelBuilder
 import io.grpc.inprocess.InProcessServerBuilder
 import io.plurex.sdk.execution.hosts.v1.AccountServiceGrpcKt.AccountServiceCoroutineImplBase
-import io.plurex.sdk.execution.hosts.v1.Credential
+import io.plurex.sdk.common.v1.Credential
 import io.plurex.sdk.execution.hosts.v1.HostServiceGrpcKt.HostServiceCoroutineImplBase
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
+import io.plurex.sdk.common.v1.InstrumentKt
 import io.plurex.sdk.execution.hosts.v1.ListHostsRequest
 import io.plurex.sdk.execution.hosts.v1.ListHostsResponse
 import io.plurex.sdk.execution.hosts.v1.ListWalletsRequest
@@ -29,10 +29,10 @@ import io.plurex.sdk.execution.hosts.v1.ListWalletsResponse
 import io.plurex.sdk.execution.hosts.v1.MarketOrderTif
 import io.plurex.sdk.execution.hosts.v1.NewOrder
 import io.plurex.sdk.execution.hosts.v1.NewOrderKt
-import io.plurex.sdk.execution.hosts.v1.OrderSide
+import io.plurex.sdk.common.v1.OrderSide
 import io.plurex.sdk.execution.hosts.v1.SubmitOrderRequest
 import io.plurex.sdk.execution.hosts.v1.SubmitOrderResponse
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.execution.hosts.v1.listHostsResponse
 import io.plurex.sdk.execution.hosts.v1.listWalletsRequest
@@ -128,7 +128,7 @@ class GatewayClientTest {
                 .deposit(
                     io.plurex.sdk.paper.v1.depositRequest {
                       amount =
-                          io.plurex.sdk.execution.hosts.v1.assetValue {
+                          io.plurex.sdk.common.v1.assetValue {
                             asset = "USDT"
                             value = "1000"
                           }

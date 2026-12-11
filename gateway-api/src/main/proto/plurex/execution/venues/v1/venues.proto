@@ -3,15 +3,15 @@ syntax = "proto3";
 package plurex.execution.venues.v1;
 
 import "buf/validate/validate.proto";
-import "plurex/execution/hosts/v1/common.proto";
-import "plurex/execution/hosts/v1/credentials.proto";
+import "plurex/common/v1/common.proto";
+import "plurex/common/v1/credentials.proto";
 
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.venues.v1";
 
 // The credential used to call a venue, for venues that take one.
 //
-// It is a plurex.execution.hosts.v1.Credential, sent the same way as for an account call: serialized in the call's
+// It is a plurex.common.v1.Credential, sent the same way as for an account call: serialized in the call's
 // metadata under the key `plurex-credential-bin`, never in a message. On a stream you give it once, and it holds for
 // the life of the stream.
 message VenueCredential {
@@ -19,7 +19,7 @@ message VenueCredential {
   // same keys names it in its own provider_id.
   string provider_id = 1 [(buf.validate.field).required = true];
   // The kinds of credential the venue takes.
-  repeated plurex.execution.hosts.v1.CredentialType supported_credential_types = 2 [
+  repeated plurex.common.v1.CredentialType supported_credential_types = 2 [
     (buf.validate.field).repeated.min_items = 1,
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
@@ -68,7 +68,7 @@ message Venue {
   string id = 1 [(buf.validate.field).required = true];
   VenueCapabilities capabilities = 2 [(buf.validate.field).required = true];
   // The instrument types the venue has markets for.
-  repeated plurex.execution.hosts.v1.InstrumentType supported_instrument_types = 3 [
+  repeated plurex.common.v1.InstrumentType supported_instrument_types = 3 [
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
   ];

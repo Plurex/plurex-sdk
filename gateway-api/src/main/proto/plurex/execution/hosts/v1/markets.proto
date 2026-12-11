@@ -3,9 +3,9 @@ syntax = "proto3";
 package plurex.execution.hosts.v1;
 
 import "buf/validate/validate.proto";
-import "plurex/execution/hosts/v1/common.proto";
+import "plurex/common/v1/common.proto";
+import "plurex/common/v1/rules.proto";
 import "plurex/execution/hosts/v1/orders.proto";
-import "plurex/execution/hosts/v1/rules.proto";
 
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.hosts.v1";
@@ -15,7 +15,7 @@ message PriceConstraints {
   // A valid price is a whole multiple of this, in quote per base.
   string increment = 1 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
 }
 
@@ -24,26 +24,26 @@ message SizeConstraints {
   // A valid size is a whole multiple of this.
   string increment = 1 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // The smallest accepted size, inclusive; absent when the host publishes none.
-  optional string min = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string min = 2 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
 }
 
 // Rules for the notional you send, in quote. The size you get is the notional divided by the fill price, and can be
 // below the market's minimum size.
 message NotionalConstraints {
   // A valid notional is a whole multiple of this; absent when the host publishes none.
-  optional string increment = 1 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string increment = 1 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // The smallest accepted notional, inclusive; absent when the host publishes none.
-  optional string min = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string min = 2 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
 }
 
 // Rules for an order's value, in quote. The value is computed from the order's price and size, as ContractDetails
 // describes, and you never send it.
 message ValueConstraints {
   // The smallest accepted value, inclusive; absent when the host publishes none.
-  optional string min = 1 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string min = 1 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
 }
 
 // The unit a market order's amount is given in.
@@ -224,16 +224,16 @@ enum MarketSettingEffectScope {
 message MarketLeverageSpec {
   string min = 1 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   string max = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // Positive. Irrelevant when min equals max.
   string step = 3 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // Whether GetMarketLeverage is supported on this market.
   bool supports_get = 4;
@@ -280,7 +280,7 @@ message MarketLeverageSetting {
   message Enabled {
     string leverage = 1 [
       (buf.validate.field).required = true,
-      (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
     ];
   }
 
@@ -327,10 +327,10 @@ message MarketStatus {
 // A market a host lists, with its contract details, order rules and account settings. A market is listed whether or not
 // the host takes orders on it now; its status says which.
 message Market {
-  Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   // The instrument's canonical symbol, for people to read and for searching with ListMarkets.
   string symbol = 2 [(buf.validate.field).required = true];
-  ContractDetails contract_details = 3 [(buf.validate.field).required = true];
+  plurex.common.v1.ContractDetails contract_details = 3 [(buf.validate.field).required = true];
   OrderTypes order_types = 4 [(buf.validate.field).required = true];
   MarketSettingSpecs setting_specs = 5 [(buf.validate.field).required = true];
   // The ID of the venue this market trades on; it is one of the host's venue_ids. This market's data is that of the

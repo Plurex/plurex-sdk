@@ -10,8 +10,8 @@ package io.plurex.sdk.examples.quickstartgateway
 
 // region setup
 import io.grpc.ManagedChannelBuilder
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.InstrumentKt
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.execution.hosts.v1.listWalletsRequest
 import io.plurex.sdk.execution.venues.v1.getOrderBookL2Request

@@ -16,7 +16,7 @@ import io.plurex.sdk.execution.contract.toOrderBookL2sResponse
 import io.plurex.sdk.execution.contract.toPricesResponse
 import io.plurex.sdk.execution.contract.toTrades
 import io.plurex.sdk.execution.contract.toTradesResponse
-import io.plurex.sdk.execution.hosts.v1.Instrument
+import io.plurex.sdk.common.v1.Instrument
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.execution.venue.requireCredential
 import io.plurex.sdk.execution.venues.v1.GetIndicativeFundingRequest

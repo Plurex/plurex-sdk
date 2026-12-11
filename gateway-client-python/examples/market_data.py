@@ -18,7 +18,7 @@ import grpc
 from google.protobuf.timestamp_pb2 import Timestamp
 
 from plurex import GatewayClient
-from plurex.execution.hosts.v1.common_pb2 import Instrument, InstrumentType
+from plurex.common.v1.common_pb2 import Instrument, InstrumentType
 from plurex.execution.venues.v1.data_pb2 import CandleInterval, PriceKind
 from plurex.execution.venues.v1.markets_pb2 import DataSource
 from plurex.execution.venues.v1.venue_service_pb2 import (

@@ -12,7 +12,7 @@ import io.grpc.protobuf.StatusProto
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
-import io.plurex.sdk.execution.hosts.v1.ErrorDetail
+import io.plurex.sdk.common.v1.ErrorDetail
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.jupiter.api.Test
@@ -21,7 +21,7 @@ class GrpcErrorsTest {
   /** Each code with the gRPC status it comes with, read from the table in `errors.proto`. */
   private val listed: Map<String, Status.Code> =
       Files.readAllLines(
-              Path.of("../gateway-api/src/main/proto/plurex/execution/hosts/v1/errors.proto"))
+              Path.of("../gateway-api/src/main/proto/plurex/common/v1/errors.proto"))
           .mapNotNull { Regex("^//   ([A-Z_]+) +([A-Z_]+) ").find(it) }
           .associate { it.groupValues[1] to Status.Code.valueOf(it.groupValues[2]) }
 

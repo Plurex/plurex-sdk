@@ -15,8 +15,8 @@ import os
 import grpc
 
 from plurex import GatewayClient
+from plurex.common.v1.common_pb2 import Instrument
 from plurex.execution.hosts.v1.account_service_pb2 import GetOrderRequest
-from plurex.execution.hosts.v1.common_pb2 import Instrument
 from plurex.execution.hosts.v1.host_service_pb2 import GetMarketRequest, ListHostsRequest
 from plurex.execution.venues.v1.markets_pb2 import DataSource
 from plurex.execution.venues.v1.venue_service_pb2 import (

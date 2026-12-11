@@ -1,10 +1,10 @@
 package io.plurex.sdk.gateway.client.examples
 
 import io.grpc.StatusException
-import io.plurex.sdk.execution.hosts.v1.Instrument
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
+import io.plurex.sdk.common.v1.Instrument
+import io.plurex.sdk.common.v1.InstrumentKt
 import io.plurex.sdk.execution.hosts.v1.Market as HostMarket
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.venues.v1.DataSource
 import io.plurex.sdk.execution.venues.v1.IndicativeFunding
 import io.plurex.sdk.execution.venues.v1.Market
@@ -81,7 +81,7 @@ suspend fun perpetuals(venues: VenueServiceCoroutineStub, venueId: String): List
         venues.listMarkets(
             listMarketsRequest {
               this.venueId = venueId
-              types += io.plurex.sdk.execution.hosts.v1.InstrumentType.INSTRUMENT_TYPE_PERP
+              types += io.plurex.sdk.common.v1.InstrumentType.INSTRUMENT_TYPE_PERP
               cursor?.let { this.cursor = it }
             })
     markets += page.itemsList

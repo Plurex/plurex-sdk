@@ -21,6 +21,8 @@ import time
 import grpc
 
 from plurex import GatewayClient
+from plurex.common.v1.common_pb2 import Instrument, OrderSide
+from plurex.common.v1.credentials_pb2 import Credential
 from plurex.execution.hosts.v1.account_service_pb2 import (
     GetOrderRequest,
     ListTransactionsRequest,
@@ -28,8 +30,6 @@ from plurex.execution.hosts.v1.account_service_pb2 import (
     SubscribeToOrdersRequest,
     SubscribeToTransactionsRequest,
 )
-from plurex.execution.hosts.v1.common_pb2 import Instrument, OrderSide
-from plurex.execution.hosts.v1.credentials_pb2 import Credential
 from plurex.execution.hosts.v1.orders_pb2 import MarketOrderTif, MarketSizing, NewOrder, OrderState
 
 channel = grpc.insecure_channel(os.environ.get("PLUREX_GATEWAY", "localhost:7070"))

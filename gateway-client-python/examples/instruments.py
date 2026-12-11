@@ -14,7 +14,7 @@ import os
 import grpc
 
 from plurex import GatewayClient
-from plurex.execution.hosts.v1.common_pb2 import ContractType, Instrument, InstrumentType
+from plurex.common.v1.common_pb2 import ContractType, Instrument, InstrumentType
 from plurex.execution.hosts.v1.host_service_pb2 import GetMarketRequest, ListMarketsRequest
 
 channel = grpc.insecure_channel(os.environ.get("PLUREX_GATEWAY", "localhost:7070"))

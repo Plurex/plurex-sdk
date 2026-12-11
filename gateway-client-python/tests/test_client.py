@@ -14,18 +14,18 @@ from google.rpc import status_pb2
 
 from plurex import CREDENTIAL_METADATA_KEY, ErrorCodes, GatewayClient, error_detail
 from plurex.assets.v1 import asset_service_pb2, asset_service_pb2_grpc, assets_pb2
+from plurex.common.v1 import common_pb2
+from plurex.common.v1.credentials_pb2 import Credential
+from plurex.common.v1.errors_pb2 import ErrorDetail
 from plurex.execution.hosts.v1 import (
     account_service_pb2,
     account_service_pb2_grpc,
-    common_pb2,
     host_service_pb2,
     host_service_pb2_grpc,
     hosts_pb2,
     orders_pb2,
     portfolio_pb2,
 )
-from plurex.execution.hosts.v1.credentials_pb2 import Credential
-from plurex.execution.hosts.v1.errors_pb2 import ErrorDetail
 from plurex.execution.venues.v1 import data_pb2, venue_service_pb2, venue_service_pb2_grpc
 from plurex.paper.v1 import paper_account_service_pb2, paper_account_service_pb2_grpc
 
@@ -384,8 +384,7 @@ def test_a_channel_for_asyncio_is_served_the_same_way(gateway):
 
 def test_the_codes_are_the_ones_the_contract_lists():
     contract = (
-        Path(__file__).parents[2]
-        / "gateway-api/src/main/proto/plurex/execution/hosts/v1/errors.proto"
+        Path(__file__).parents[2] / "gateway-api/src/main/proto/plurex/common/v1/errors.proto"
     )
     if not contract.is_file():
         pytest.skip("the contract is read from the repository, which is not here")

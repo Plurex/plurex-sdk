@@ -77,7 +77,7 @@ class GatewayClient(channel: Channel) {
   companion object {
     /**
      * The metadata entry a credential is sent in, as a serialized
-     * `plurex.execution.hosts.v1.Credential`.
+     * `plurex.common.v1.Credential`.
      */
     val CREDENTIAL: Metadata.Key<ByteArray> =
         Metadata.Key.of("plurex-credential-bin", Metadata.BINARY_BYTE_MARSHALLER)

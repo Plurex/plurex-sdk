@@ -12,9 +12,9 @@ from grpc import aio
 
 from plurex._errors import ErrorCodes, refusal
 from plurex.assets.v1.asset_service_pb2_grpc import AssetServiceStub
+from plurex.common.v1.credentials_pb2 import Credential
+from plurex.common.v1.errors_pb2 import ErrorDetail
 from plurex.execution.hosts.v1.account_service_pb2_grpc import AccountServiceStub
-from plurex.execution.hosts.v1.credentials_pb2 import Credential
-from plurex.execution.hosts.v1.errors_pb2 import ErrorDetail
 from plurex.execution.hosts.v1.host_service_pb2_grpc import HostServiceStub
 from plurex.execution.venues.v1.venue_service_pb2_grpc import VenueServiceStub
 from plurex.paper.v1.paper_account_service_pb2_grpc import PaperAccountServiceStub

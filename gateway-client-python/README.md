@@ -62,7 +62,7 @@ account carries the credential of that account. You keep the credential. The gat
 import os
 
 from plurex.execution.hosts.v1.account_service_pb2 import ListWalletsRequest
-from plurex.execution.hosts.v1.credentials_pb2 import Credential
+from plurex.common.v1.credentials_pb2 import Credential
 
 credential = Credential(
     provider_id="bybit",

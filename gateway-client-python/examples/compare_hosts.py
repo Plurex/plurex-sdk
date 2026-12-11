@@ -17,7 +17,7 @@ import grpc
 from google.protobuf.json_format import MessageToDict
 
 from plurex import GatewayClient
-from plurex.execution.hosts.v1.common_pb2 import Instrument
+from plurex.common.v1.common_pb2 import Instrument
 from plurex.execution.hosts.v1.host_service_pb2 import GetMarketRequest, ListHostsRequest
 
 

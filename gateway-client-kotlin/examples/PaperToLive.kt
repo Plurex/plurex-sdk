@@ -11,10 +11,10 @@ package io.plurex.sdk.examples.papertolive
 // region setup
 import io.grpc.Channel
 import io.grpc.ManagedChannelBuilder
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
+import io.plurex.sdk.common.v1.InstrumentKt
 import io.plurex.sdk.execution.hosts.v1.Wallet
 import io.plurex.sdk.execution.hosts.v1.getMarketRequest
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.listWalletsRequest
 import io.plurex.sdk.gateway.client.AccountCredential
 import io.plurex.sdk.gateway.client.ApiKeyCredential

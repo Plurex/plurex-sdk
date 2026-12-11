@@ -10,9 +10,9 @@ package io.plurex.sdk.examples.comparehosts
 // region setup
 import com.google.protobuf.Message
 import io.grpc.ManagedChannelBuilder
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
+import io.plurex.sdk.common.v1.InstrumentKt
 import io.plurex.sdk.execution.hosts.v1.getMarketRequest
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.gateway.client.GatewayClient
 

@@ -18,13 +18,13 @@ import os
 import grpc
 
 from plurex import ErrorCodes, GatewayClient, error_detail
+from plurex.common.v1.common_pb2 import Instrument, OrderSide
+from plurex.common.v1.credentials_pb2 import Credential
 from plurex.execution.hosts.v1.account_service_pb2 import (
     CancelOrderRequest,
     ListWalletsRequest,
     SubmitOrderRequest,
 )
-from plurex.execution.hosts.v1.common_pb2 import Instrument, OrderSide
-from plurex.execution.hosts.v1.credentials_pb2 import Credential
 from plurex.execution.hosts.v1.host_service_pb2 import ListHostsRequest, ListMarketsRequest
 from plurex.execution.hosts.v1.orders_pb2 import LimitOrderTif, NewOrder, OrderState
 

@@ -20,7 +20,7 @@ from decimal import Decimal
 import grpc
 
 from plurex import GatewayClient
-from plurex.execution.hosts.v1.common_pb2 import Instrument
+from plurex.common.v1.common_pb2 import Instrument
 from plurex.execution.venues.v1.data_pb2 import CandleInterval, PriceKind
 from plurex.execution.venues.v1.venue_service_pb2 import (
     GetOrderBookL2Request,

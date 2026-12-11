@@ -213,6 +213,7 @@ subprojects {
             classDirectories.files.map {
               fileTree(it) {
                 exclude(
+                    "io/plurex/sdk/common/v1/**",
                     "io/plurex/sdk/execution/hosts/v1/**",
                     "io/plurex/sdk/paper/v1/**",
                     "io/plurex/sdk/assets/v1/**")

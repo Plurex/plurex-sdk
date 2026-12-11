@@ -9,9 +9,9 @@ package io.plurex.sdk.examples.errors
 // region setup
 import io.grpc.ManagedChannelBuilder
 import io.grpc.StatusException
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
+import io.plurex.sdk.common.v1.InstrumentKt
 import io.plurex.sdk.execution.hosts.v1.getMarketRequest
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.gateway.client.GatewayClient
 import io.plurex.sdk.gateway.client.errorDetail
 

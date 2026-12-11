@@ -8,12 +8,12 @@ package io.plurex.sdk.examples.instruments
 
 // region setup
 import io.grpc.ManagedChannelBuilder
-import io.plurex.sdk.execution.hosts.v1.ContractType
-import io.plurex.sdk.execution.hosts.v1.Instrument
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
-import io.plurex.sdk.execution.hosts.v1.InstrumentType
+import io.plurex.sdk.common.v1.ContractType
+import io.plurex.sdk.common.v1.Instrument
+import io.plurex.sdk.common.v1.InstrumentKt
+import io.plurex.sdk.common.v1.InstrumentType
 import io.plurex.sdk.execution.hosts.v1.getMarketRequest
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.listMarketsRequest
 import io.plurex.sdk.gateway.client.GatewayClient
 

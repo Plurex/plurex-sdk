@@ -3,9 +3,9 @@ syntax = "proto3";
 package plurex.paper.v1;
 
 import "buf/validate/validate.proto";
-import "plurex/execution/hosts/v1/common.proto";
+import "plurex/common/v1/common.proto";
+import "plurex/common/v1/rules.proto";
 import "plurex/execution/hosts/v1/portfolio.proto";
-import "plurex/execution/hosts/v1/rules.proto";
 
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.paper.v1";
@@ -28,7 +28,7 @@ option java_package = "io.plurex.sdk.paper.v1";
 // command safe to repeat: if you cannot tell whether a deposit or a withdrawal went through, read ListTransactions
 // before you send it again.
 //
-// An error is a gRPC status that carries an ErrorDetail, with the same codes as plurex.execution.hosts.v1.
+// An error is a gRPC status that carries a plurex.common.v1.ErrorDetail, with the same codes as every other call.
 service PaperAccountService {
   // Reads the fee tiers the account can be on, and the one it is on.
   rpc GetFeeSettings(GetFeeSettingsRequest) returns (GetFeeSettingsResponse);
@@ -51,12 +51,12 @@ message FeeRates {
   // Charged when the fill added liquidity.
   string maker_percent = 1 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // Charged when the fill took liquidity.
   string taker_percent = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // The number of decimal places a fee is rounded to, which depends on the asset the fee is charged in. Absent on a
   // tier's rates, which belong to no one market.
@@ -97,7 +97,7 @@ message GetFeeSettingsResponse {
 }
 
 message GetFeeRatesRequest {
-  plurex.execution.hosts.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 }
 
 message GetFeeRatesResponse {
@@ -117,7 +117,7 @@ message SetFeeTierResponse {
 
 message DepositRequest {
   // The amount to add, which must be more than zero.
-  plurex.execution.hosts.v1.AssetValue amount = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.AssetValue amount = 1 [(buf.validate.field).required = true];
 }
 
 message DepositResponse {
@@ -127,7 +127,7 @@ message DepositResponse {
 
 message WithdrawRequest {
   // The amount to take out, which must be more than zero.
-  plurex.execution.hosts.v1.AssetValue amount = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.AssetValue amount = 1 [(buf.validate.field).required = true];
 }
 
 message WithdrawResponse {

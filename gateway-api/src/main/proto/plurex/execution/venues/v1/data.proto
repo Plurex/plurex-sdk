@@ -5,8 +5,8 @@ package plurex.execution.venues.v1;
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
-import "plurex/execution/hosts/v1/common.proto";
-import "plurex/execution/hosts/v1/rules.proto";
+import "plurex/common/v1/common.proto";
+import "plurex/common/v1/rules.proto";
 
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.venues.v1";
@@ -90,12 +90,12 @@ message StatisticsWindow {
 message OrderBookLevel {
   string price = 1 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // Zero only in a stream's update, where it means the level has been removed.
   string size = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
 }
 
@@ -132,15 +132,15 @@ message Trade {
   optional string id = 1 [(buf.validate.field).string.min_len = 1];
   string price = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // In native contracts.
   string size = 3 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // The taker's side; absent where the venue does not say. Each market says whether its venue does.
-  optional plurex.execution.hosts.v1.OrderSide taker_side = 4 [
+  optional plurex.common.v1.OrderSide taker_side = 4 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
@@ -161,7 +161,7 @@ message Price {
     (buf.validate.field).enum.defined_only = true
   ];
   // In quote per base; absent when the venue does not currently report one.
-  optional string price = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string price = 2 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // Absent where the venue gives no time.
   optional google.protobuf.Timestamp observed_at = 3;
   google.protobuf.Timestamp received_at = 4 [(buf.validate.field).required = true];
@@ -172,15 +172,15 @@ message Price {
 message MarketStatistics {
   StatisticsWindow window = 1 [(buf.validate.field).required = true];
   // The price at the start of the window.
-  optional string open = 2 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
-  optional string high = 3 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
-  optional string low = 4 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string open = 2 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
+  optional string high = 3 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
+  optional string low = 4 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // The last price before the window.
-  optional string previous_close = 5 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string previous_close = 5 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // The amount traded, in the base asset.
-  optional string volume_base = 6 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string volume_base = 6 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // The amount traded, in the quote asset.
-  optional string volume_quote = 7 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string volume_quote = 7 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // Absent where the venue gives no time.
   optional google.protobuf.Timestamp observed_at = 8;
   google.protobuf.Timestamp received_at = 9 [(buf.validate.field).required = true];
@@ -191,7 +191,7 @@ message MarketStatistics {
 message IndicativeFunding {
   // A fraction of position value for one funding: 0.0001 is one basis point. When positive, longs pay shorts. Absent
   // when the venue currently indicates none.
-  optional string rate = 1 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string rate = 1 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // When the next funding happens; absent when the venue does not say.
   optional google.protobuf.Timestamp next_funding_time = 2;
   // Absent where the venue gives no time.
@@ -202,7 +202,7 @@ message IndicativeFunding {
 // The open interest of a market.
 message OpenInterest {
   // Absent when the venue does not currently report one.
-  optional string amount = 1 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string amount = 1 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   OpenInterestUnit unit = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
@@ -218,24 +218,24 @@ message Candle {
   google.protobuf.Timestamp end_at = 2 [(buf.validate.field).required = true];
   string open = 3 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   string high = 4 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   string low = 5 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   string close = 6 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // The amount traded, in the asset it names; absent when the venue does not report it.
-  optional plurex.execution.hosts.v1.AssetValue volume = 7;
+  optional plurex.common.v1.AssetValue volume = 7;
   // The value traded, in the asset it names; absent when the venue does not report it.
-  optional plurex.execution.hosts.v1.AssetValue turnover = 8;
+  optional plurex.common.v1.AssetValue turnover = 8;
 }
 
 // Candles of one market, of one price kind and one interval, oldest first.
@@ -255,10 +255,10 @@ message FundingPeriod {
   // A fraction of position value for this funding: 0.0001 is one basis point. When positive, longs paid shorts.
   string rate = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
   // The length of the period; absent where the venue does not report it with the period.
   optional google.protobuf.Duration interval = 3;
   // The price the funding was settled at; absent where the venue does not report it with the period.
-  optional string settlement_price = 4 [(buf.validate.field).string.(plurex.execution.hosts.v1.decimal) = true];
+  optional string settlement_price = 4 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
 }

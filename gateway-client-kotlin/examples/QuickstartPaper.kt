@@ -11,14 +11,14 @@ package io.plurex.sdk.examples.quickstartpaper
 import io.grpc.ManagedChannelBuilder
 import io.plurex.sdk.execution.hosts.v1.CancelOrderRequestKt
 import io.plurex.sdk.execution.hosts.v1.GetOrderRequestKt
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
+import io.plurex.sdk.common.v1.InstrumentKt
 import io.plurex.sdk.execution.hosts.v1.LimitOrderTif
 import io.plurex.sdk.execution.hosts.v1.NewOrderKt
-import io.plurex.sdk.execution.hosts.v1.OrderSide
+import io.plurex.sdk.common.v1.OrderSide
 import io.plurex.sdk.execution.hosts.v1.cancelOrderRequest
 import io.plurex.sdk.execution.hosts.v1.getMarketRequest
 import io.plurex.sdk.execution.hosts.v1.getOrderRequest
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.execution.hosts.v1.newOrder
 import io.plurex.sdk.execution.hosts.v1.submitOrderRequest

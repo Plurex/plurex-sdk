@@ -22,7 +22,7 @@ option java_package = "io.plurex.sdk.assets.v1";
 // its model host, which are the names the paper host uses. A call fails with NOT_FOUND for a host that this gateway
 // does not list and the catalogue has no names for.
 //
-// An error is the same as in the hosts' calls: a gRPC status with a plurex.execution.hosts.v1.ErrorDetail.
+// An error is the same as in the hosts' calls: a gRPC status with a plurex.common.v1.ErrorDetail.
 service AssetService {
   // Finds the asset a host's name stands for. The answer has no asset where the catalogue has none for that name on
   // that host, which is not an error.

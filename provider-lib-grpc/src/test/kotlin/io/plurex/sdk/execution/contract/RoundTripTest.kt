@@ -13,8 +13,8 @@ import io.plurex.sdk.execution.hosts.v1.CancelAllOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.CancelOrderRequest
 import io.plurex.sdk.execution.hosts.v1.CancelOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.CancelResult
-import io.plurex.sdk.execution.hosts.v1.Credential
-import io.plurex.sdk.execution.hosts.v1.ErrorDetail
+import io.plurex.sdk.common.v1.Credential
+import io.plurex.sdk.common.v1.ErrorDetail
 import io.plurex.sdk.execution.hosts.v1.Fill
 import io.plurex.sdk.execution.hosts.v1.GetOrderRequest
 import io.plurex.sdk.execution.hosts.v1.GetOrdersRequest

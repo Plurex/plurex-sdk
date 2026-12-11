@@ -23,7 +23,7 @@ import io.plurex.sdk.execution.hosts.v1.CancelOrderRequest
 import io.plurex.sdk.execution.hosts.v1.CancelOrderResponse
 import io.plurex.sdk.execution.hosts.v1.CancelOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.CancelOrdersResponse
-import io.plurex.sdk.execution.hosts.v1.Credential as CredentialP
+import io.plurex.sdk.common.v1.Credential as CredentialP
 import io.plurex.sdk.execution.hosts.v1.GetMarketLeverageRequest
 import io.plurex.sdk.execution.hosts.v1.GetMarketLeverageResponse
 import io.plurex.sdk.execution.hosts.v1.GetMarketPositionModeRequest

@@ -16,7 +16,7 @@ import io.plurex.sdk.execution.hosts.v1.CancelOrderRequestKt
 import io.plurex.sdk.execution.hosts.v1.CancelOrdersRequestKt
 import io.plurex.sdk.execution.hosts.v1.CancelResult
 import io.plurex.sdk.execution.hosts.v1.GetOrderRequestKt
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
+import io.plurex.sdk.common.v1.InstrumentKt
 import io.plurex.sdk.execution.hosts.v1.LimitOrderTif
 import io.plurex.sdk.execution.hosts.v1.ListOpenOrdersRequestKt
 import io.plurex.sdk.execution.hosts.v1.MarketOrderTif
@@ -24,7 +24,7 @@ import io.plurex.sdk.execution.hosts.v1.MarketStatus
 import io.plurex.sdk.execution.hosts.v1.NewOrder
 import io.plurex.sdk.execution.hosts.v1.NewOrderKt
 import io.plurex.sdk.execution.hosts.v1.Order
-import io.plurex.sdk.execution.hosts.v1.OrderSide
+import io.plurex.sdk.common.v1.OrderSide
 import io.plurex.sdk.execution.hosts.v1.TriggerCondition
 import io.plurex.sdk.execution.hosts.v1.TriggerReferencePrice
 import io.plurex.sdk.execution.hosts.v1.cancelAllOrdersRequest
@@ -32,7 +32,7 @@ import io.plurex.sdk.execution.hosts.v1.cancelOrderRequest
 import io.plurex.sdk.execution.hosts.v1.cancelOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.getMarketRequest
 import io.plurex.sdk.execution.hosts.v1.getOrderRequest
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.listOpenOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.marketSizing
 import io.plurex.sdk.execution.hosts.v1.newOrder

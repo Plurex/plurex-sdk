@@ -11,9 +11,9 @@ import com.google.protobuf.Descriptors.FileDescriptor
 import com.google.protobuf.DynamicMessage
 import com.google.protobuf.Message
 import io.plurex.sdk.execution.hosts.v1.CancelOrdersRequestKt
-import io.plurex.sdk.execution.hosts.v1.CredentialKt
+import io.plurex.sdk.common.v1.CredentialKt
 import io.plurex.sdk.execution.hosts.v1.Host
-import io.plurex.sdk.execution.hosts.v1.InstrumentKt
+import io.plurex.sdk.common.v1.InstrumentKt
 import io.plurex.sdk.execution.hosts.v1.LimitOrderTif
 import io.plurex.sdk.execution.hosts.v1.Market
 import io.plurex.sdk.execution.hosts.v1.MarketOrderSizingType
@@ -24,13 +24,13 @@ import io.plurex.sdk.execution.hosts.v1.NewOrderKt.Dsl as NewOrderDsl
 import io.plurex.sdk.execution.hosts.v1.Order
 import io.plurex.sdk.execution.hosts.v1.OrderKt
 import io.plurex.sdk.execution.hosts.v1.OrderOriginKt
-import io.plurex.sdk.execution.hosts.v1.OrderSide
+import io.plurex.sdk.common.v1.OrderSide
 import io.plurex.sdk.execution.hosts.v1.SubscribeToOrdersResponse
 import io.plurex.sdk.execution.hosts.v1.Trigger
 import io.plurex.sdk.execution.hosts.v1.TriggerCondition
 import io.plurex.sdk.execution.hosts.v1.cancelOrdersRequest
-import io.plurex.sdk.execution.hosts.v1.credential
-import io.plurex.sdk.execution.hosts.v1.instrument
+import io.plurex.sdk.common.v1.credential
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.marketOrderOptionSupport
 import io.plurex.sdk.execution.hosts.v1.marketOrderSizingSupport
 import io.plurex.sdk.execution.hosts.v1.marketOrderSpec
@@ -303,7 +303,7 @@ class ContractRulesTest {
     val deposit =
         io.plurex.sdk.paper.v1.depositRequest {
           amount =
-              io.plurex.sdk.execution.hosts.v1.assetValue {
+              io.plurex.sdk.common.v1.assetValue {
                 asset = "USDT"
                 value = "1000"
               }
@@ -454,7 +454,7 @@ class ContractRulesTest {
         io.plurex.sdk.execution.venues.v1.venueCredential {
           providerId = "valr"
           supportedCredentialTypes +=
-              io.plurex.sdk.execution.hosts.v1.CredentialType.CREDENTIAL_TYPE_API_KEY
+              io.plurex.sdk.common.v1.CredentialType.CREDENTIAL_TYPE_API_KEY
           required = true
         }
 
