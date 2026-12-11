@@ -169,8 +169,8 @@ every exchange, and records the names each exchange uses for it.
 
 - We maintain it, from the market lists of every exchange that has a provider plugin here.
 - A gateway serves it as `AssetService` when it has the asset catalogue's plugin, which the `-all` image holds. The
-  service has four calls: find the asset a host's name stands for, find the name a host uses for an asset in one
-  kind of market, read one asset, and list every asset.
+  service has four calls: find the asset a host's name stands for, find the name a host uses for an asset in markets
+  of one instrument type, read one asset, and list every asset.
 - A name is matched to an asset only where we have confirmed which asset it is on that exchange.
 - It is also released as the jar `io.plurex.sdk:assets`, with the catalogue inside it and nothing to configure, for a
   program on the JVM that reads it without a gateway.

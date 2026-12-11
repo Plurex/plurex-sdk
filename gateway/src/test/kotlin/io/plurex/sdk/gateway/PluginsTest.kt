@@ -18,7 +18,6 @@ import io.grpc.MethodDescriptor
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder
 import io.grpc.stub.ClientCalls
-import io.plurex.sdk.assets.v1.MarketKind
 import io.plurex.sdk.assets.v1.findAssetRequest
 import io.plurex.sdk.assets.v1.findNameRequest
 import io.plurex.sdk.assets.v1.getAssetRequest
@@ -450,7 +449,7 @@ class PluginsTest {
                 findNameRequest {
                   hostId = "binance"
                   assetId = "RAY"
-                  kind = MarketKind.MARKET_KIND_PERPETUAL
+                  type = io.plurex.sdk.common.v1.InstrumentType.INSTRUMENT_TYPE_PERP
                 })
         assertThat(perpetual.name).isEqualTo("RAYSOL")
 

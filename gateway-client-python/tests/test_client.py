@@ -333,7 +333,7 @@ def test_the_asset_catalogue_is_asked_with_no_credential_and_held_to_the_rules(g
         client.assets.FindName(asset_service_pb2.FindNameRequest(host_id="bybit", asset_id="RAY"))
 
     assert refused.value.code() == grpc.StatusCode.INVALID_ARGUMENT
-    assert [issue.path for issue in error_detail(refused.value).issues] == ["kind"]
+    assert [issue.path for issue in error_detail(refused.value).issues] == ["type"]
     assert "FindName" not in gateway.metadata
 
 

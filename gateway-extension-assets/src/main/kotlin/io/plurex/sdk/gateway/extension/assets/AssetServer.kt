@@ -18,8 +18,7 @@ import io.plurex.sdk.assets.v1.GetAssetRequest
 import io.plurex.sdk.assets.v1.GetAssetResponse
 import io.plurex.sdk.assets.v1.ListAssetsRequest
 import io.plurex.sdk.assets.v1.ListAssetsResponse
-import io.plurex.sdk.assets.v1.MarketKind as MarketKindP
-import io.plurex.sdk.assets.v1.ProviderNamesKt.kindName
+import io.plurex.sdk.assets.v1.ProviderNamesKt.typeName
 import io.plurex.sdk.assets.v1.asset
 import io.plurex.sdk.assets.v1.findAssetResponse
 import io.plurex.sdk.assets.v1.findNameResponse
@@ -32,6 +31,7 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.HostKind
 import io.plurex.sdk.execution.ListingCursors
 import io.plurex.sdk.execution.contract.toStatusException
+import io.plurex.sdk.common.v1.InstrumentType
 import io.plurex.sdk.gateway.extension.GatewayCore
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -65,8 +65,7 @@ internal class AssetServer(
 
   override suspend fun findName(request: FindNameRequest): FindNameResponse = serving {
     held(request)
-    val found =
-        catalogue.nameOn(providerOf(request.hostId), request.assetId, request.kind.toModel())
+    val found = catalogue.nameOn(providerOf(request.hostId), request.assetId, request.type.toKind())
     findNameResponse { found?.let { name = it } }
   }
 
@@ -170,13 +169,17 @@ private fun Asset.toContract(): AssetP {
           providerNames {
             providerId = provider
             names += itsNames
-            byKind +=
-                from.byKind[provider].orEmpty().toSortedMap().map { (itsKind, itsName) ->
-                  kindName {
-                    kind = itsKind.toContract()
-                    name = itsName
-                  }
-                }
+            byType +=
+                from.byKind[provider]
+                    .orEmpty()
+                    .flatMap { (kind, itsName) -> kind.types().map { it to itsName } }
+                    .sortedBy { (itsType, _) -> itsType.number }
+                    .map { (itsType, itsName) ->
+                      typeName {
+                        type = itsType
+                        name = itsName
+                      }
+                    }
           }
         }
   }
@@ -189,22 +192,21 @@ private fun AssetCategory.toContract(): AssetCategoryP =
       AssetCategory.STABLECOIN -> AssetCategoryP.ASSET_CATEGORY_STABLECOIN
     }
 
-private fun MarketKind.toContract(): MarketKindP =
+/**
+ * The instrument types of a kind of market. The catalogue keeps a provider's name by kind, because
+ * an exchange names an asset by the product and not by how its contract settles.
+ */
+private fun MarketKind.types(): List<InstrumentType> =
     when (this) {
-      MarketKind.SPOT -> MarketKindP.MARKET_KIND_SPOT
-      MarketKind.PERPETUAL -> MarketKindP.MARKET_KIND_PERPETUAL
-      MarketKind.FUTURE -> MarketKindP.MARKET_KIND_FUTURE
-      MarketKind.OPTION -> MarketKindP.MARKET_KIND_OPTION
+      MarketKind.SPOT -> listOf(InstrumentType.INSTRUMENT_TYPE_SPOT)
+      MarketKind.PERPETUAL ->
+          listOf(InstrumentType.INSTRUMENT_TYPE_PERP, InstrumentType.INSTRUMENT_TYPE_PERP_INV)
+      MarketKind.FUTURE ->
+          listOf(InstrumentType.INSTRUMENT_TYPE_FUTURE, InstrumentType.INSTRUMENT_TYPE_FUTURE_INV)
+      MarketKind.OPTION -> listOf(InstrumentType.INSTRUMENT_TYPE_OPTION)
     }
 
-/** A kind the contract's rules have let through, which is one of the four. */
-private fun MarketKindP.toModel(): MarketKind =
-    when (this) {
-      MarketKindP.MARKET_KIND_SPOT -> MarketKind.SPOT
-      MarketKindP.MARKET_KIND_PERPETUAL -> MarketKind.PERPETUAL
-      MarketKindP.MARKET_KIND_FUTURE -> MarketKind.FUTURE
-      MarketKindP.MARKET_KIND_OPTION -> MarketKind.OPTION
-      MarketKindP.MARKET_KIND_UNSPECIFIED,
-      MarketKindP.UNRECOGNIZED ->
-          throw refusal(ErrorCodes.INVALID_REQUEST, "The request cannot be read")
-    }
+/** The kind of market of a type the contract's rules have let through, which is one of the six. */
+private fun InstrumentType.toKind(): MarketKind =
+    MarketKind.entries.firstOrNull { this in it.types() }
+        ?: throw refusal(ErrorCodes.INVALID_REQUEST, "The request cannot be read")

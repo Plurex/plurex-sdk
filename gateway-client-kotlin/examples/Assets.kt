@@ -8,10 +8,10 @@ package io.plurex.sdk.examples.assets
 
 // region setup
 import io.grpc.ManagedChannelBuilder
-import io.plurex.sdk.assets.v1.MarketKind
 import io.plurex.sdk.assets.v1.findAssetRequest
 import io.plurex.sdk.assets.v1.findNameRequest
 import io.plurex.sdk.assets.v1.listAssetsRequest
+import io.plurex.sdk.common.v1.InstrumentType
 import io.plurex.sdk.gateway.client.GatewayClient
 
 suspend fun main() {
@@ -41,7 +41,7 @@ suspend fun main() {
           findNameRequest {
             hostId = "bybit-paper"
             assetId = asset.id
-            kind = MarketKind.MARKET_KIND_PERPETUAL
+            type = InstrumentType.INSTRUMENT_TYPE_PERP
           })
   if (answer.hasName()) println(answer.name)
   // endregion

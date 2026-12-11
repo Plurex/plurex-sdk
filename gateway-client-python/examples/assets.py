@@ -20,7 +20,7 @@ from plurex.assets.v1.asset_service_pb2 import (
     FindNameRequest,
     ListAssetsRequest,
 )
-from plurex.assets.v1.assets_pb2 import MARKET_KIND_PERPETUAL
+from plurex.common.v1.common_pb2 import INSTRUMENT_TYPE_PERP
 
 channel = grpc.insecure_channel(os.environ.get("PLUREX_GATEWAY", "localhost:7070"))
 gateway = GatewayClient(channel)
@@ -37,7 +37,7 @@ assert asset.id == "RAY"
 # region find-name
 # The name another host uses for the same asset, in a perpetual.
 answer = gateway.assets.FindName(
-    FindNameRequest(host_id="bybit-paper", asset_id=asset.id, kind=MARKET_KIND_PERPETUAL)
+    FindNameRequest(host_id="bybit-paper", asset_id=asset.id, type=INSTRUMENT_TYPE_PERP)
 )
 if answer.HasField("name"):
     print(answer.name)

@@ -211,7 +211,7 @@ class GatewayClientTest {
             .exceptionOrNull() as StatusException
     assertThat(refused.status.code).isEqualTo(Status.Code.INVALID_ARGUMENT)
     // The fake gateway has no FindName: the refusal is the client's own, with the rule broken.
-    assertThat(refused.errorDetail!!.issuesList.map { it.path }).containsExactly("kind")
+    assertThat(refused.errorDetail!!.issuesList.map { it.path }).containsExactly("type")
   }
 
   @Test
