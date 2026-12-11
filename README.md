@@ -327,9 +327,9 @@ To run every example of both clients, with the Python client installed as above:
 .github/scripts/run-examples.sh
 ```
 
-It starts a gateway whose only plugin is [`provider-fake`](provider-fake), so the examples need no API key and no
-network. It gives each example a new gateway, and it fails if any example fails. The check on every pull request runs
-it.
+It starts a gateway whose only provider plugin is [`provider-fake`](provider-fake), so the examples need no API key
+and no network. The gateway also has the asset catalogue's plugin. It gives each example a new gateway, and it fails
+if any example fails. The check on every pull request runs it.
 
 ## Releasing
 

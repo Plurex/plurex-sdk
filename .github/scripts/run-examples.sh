@@ -7,6 +7,7 @@
 # The gateway has one provider plugin, the fake one (provider-fake): an exchange, its paper host
 # and its venue in memory, under the names the examples use. So an example needs no key and no
 # network, and what it does to an account is real: an order it submits rests, fills or is refused.
+# It also has the asset catalogue's plugin, which answers for those hosts.
 # Each example gets a gateway of its own, so that none sees what another left behind.
 #
 # An example passes when it ends with no error. One that follows a stream never ends: it says
@@ -36,10 +37,11 @@ trap 'stop_gateway; rm -rf "$work"' EXIT
 
 # A jar's name holds the version, which changes with every commit: one left from an earlier build would be a
 # second plugin offering the same hosts.
-rm -f provider-fake/build/libs/*-plugin.jar
-./gradlew -q :gateway:installDist :provider-fake:shadowJar :gateway-client-kotlin:examplesClasspath
+rm -f provider-fake/build/libs/*-plugin.jar gateway-extension-assets/build/libs/*-plugin.jar
+./gradlew -q :gateway:installDist :provider-fake:shadowJar :gateway-extension-assets:shadowJar \
+  :gateway-client-kotlin:examplesClasspath
 mkdir "$work/plugins"
-cp provider-fake/build/libs/*-plugin.jar "$work/plugins/"
+cp provider-fake/build/libs/*-plugin.jar gateway-extension-assets/build/libs/*-plugin.jar "$work/plugins/"
 classpath="$(paste -sd: gateway-client-kotlin/build/examples.classpath)"
 
 export PLUREX_GATEWAY_PORT="$port"
