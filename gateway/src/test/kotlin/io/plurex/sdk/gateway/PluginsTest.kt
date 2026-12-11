@@ -454,12 +454,19 @@ class PluginsTest {
                 })
         assertThat(perpetual.name).isEqualTo("RAYSOL")
 
-        // A host this gateway does not offer has no names here, whatever the catalogue holds.
+        // The catalogue is in the plugin, so it answers for an exchange with no plugin here.
+        val onValr =
+            assets.findAsset(
+                findAssetRequest {
+                  hostId = "valr"
+                  name = "GNT"
+                })
+        assertThat(onValr.asset.id).isEqualTo("GLM")
         val failure =
             runCatching {
                   assets.findAsset(
                       findAssetRequest {
-                        hostId = "valr"
+                        hostId = "nowhere"
                         name = "BTC"
                       })
                 }

@@ -67,12 +67,15 @@ class AssetServerTest {
       FakeExecutionHost(
           account = Credential.PaperApiKey("paper", "plxp_key", "secret"), id = id, models = models)
 
-  /** The hosts the gateway offers, which a test adds to as a late provider does. */
+  /**
+   * The hosts the gateway offers, which a test adds to as a late provider does. The host of beta is
+   * not among them: the catalogue has its names all the same.
+   */
   private val offered =
       mutableListOf(
           exchange("alpha", id = "alpha-host"),
-          exchange("beta"),
           paper("alpha-paper", models = "alpha-host"),
+          paper("beta-paper", models = "beta"),
           paper("gamma-paper", models = "gamma"))
 
   private val core =
@@ -179,25 +182,19 @@ class AssetServerTest {
   }
 
   @Test
-  fun `a paper host whose model host the gateway does not list is not found, and says why`() {
-    val failure = failureOf {
-      assets.findAsset(
-          findAssetRequest {
-            hostId = "gamma-paper"
-            name = "BTC"
-          })
-    }
-
-    assertThat(failure.status.code).isEqualTo(Status.Code.NOT_FOUND)
-    assertThat(failure.errorDetail()!!.code).isEqualTo(ErrorCodes.NOT_FOUND)
-    assertThat(failure.errorDetail()!!.message)
-        .isEqualTo(
-            "The paper host gamma-paper uses the names of its model host gamma, " +
-                "which this gateway does not list")
+  fun `a host the gateway does not list is answered for from the catalogue, and so is its paper host`() {
+    assertThat(assetOf("beta", "RAYDIUM")).isEqualTo("RAY")
+    assertThat(assetOf("beta-paper", "RAYDIUM")).isEqualTo("RAY")
+    assertThat(nameOf("beta-paper", "RAY", MarketKindP.MARKET_KIND_SPOT)).isEqualTo("RAYDIUM")
   }
 
   @Test
-  fun `a host the gateway does not list is not found, until it is listed`() {
+  fun `a paper host that models a host the catalogue has no names for has no asset for any name`() {
+    assertThat(assetOf("gamma-paper", "BTC")).isEqualTo(null)
+  }
+
+  @Test
+  fun `a host neither the gateway nor the catalogue knows is not found, until it is listed`() {
     val failure = failureOf {
       assets.findName(
           findNameRequest {
@@ -207,7 +204,9 @@ class AssetServerTest {
           })
     }
     assertThat(failure.status.code).isEqualTo(Status.Code.NOT_FOUND)
-    assertThat(failure.errorDetail()!!.message).isEqualTo("This gateway lists no host gamma")
+    assertThat(failure.errorDetail()!!.code).isEqualTo(ErrorCodes.NOT_FOUND)
+    assertThat(failure.errorDetail()!!.message)
+        .isEqualTo("This gateway lists no host gamma, and the catalogue has no names for one")
 
     offered += exchange("alpha", id = "gamma")
 

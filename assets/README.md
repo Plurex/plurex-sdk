@@ -127,9 +127,10 @@ No call here takes a credential.
 | `GetAsset` | one asset, by its identifier. It fails with `NOT_FOUND` if there is no such asset |
 | `ListAssets` | every asset, in order of identifier, in pages |
 
-`FindAsset` and `FindName` take the ID of a host, the same ID that the hosts' calls take. The host has to be one the
-gateway lists, or the call fails with `NOT_FOUND`. A paper host uses the names of its model host, so the gateway
-answers for a paper host by those names. For that, the gateway has to list the model host as well.
+`FindAsset` and `FindName` take the ID of a host, the same ID that the hosts' calls take. The catalogue is inside
+the plugin, so the gateway answers for an exchange's host whether or not it has that exchange's provider plugin. A
+paper host uses the names of its model host, so the gateway answers for a paper host that it lists by those names.
+A call fails with `NOT_FOUND` for a host that the gateway does not list and the catalogue has no names for.
 
 To find an asset you hold on one host in the markets of another, ask twice. In Kotlin, with the client:
 

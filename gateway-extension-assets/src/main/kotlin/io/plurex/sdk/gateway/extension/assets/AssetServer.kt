@@ -36,9 +36,11 @@ import io.plurex.sdk.gateway.extension.GatewayCore
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * `AssetService`: the [catalogue], asked by the hosts [core] offers. The catalogue keeps names by
- * provider, so a host is asked of by its provider, and a paper host by the provider of the host it
- * models, whose names it uses.
+ * `AssetService`: the [catalogue], asked by a host's ID. The catalogue keeps an exchange's names by
+ * its provider's ID, which is also its host's ID wherever the gateway does not say otherwise. A
+ * paper host is asked of by the host it models, whose names it uses. The catalogue is in the jar,
+ * so it answers for an exchange whose plugin the gateway does not have; [core] is asked only what a
+ * paper host models, and which provider a host that is listed is of.
  */
 internal class AssetServer(
     private val core: GatewayCore,
@@ -51,6 +53,9 @@ internal class AssetServer(
 
   private val assets: List<AssetP> = catalogue.assets.map { it.toContract() }
   private val contract: Map<String, AssetP> = assets.associateBy { it.id }
+
+  /** The providers the catalogue has names for. */
+  private val known: Set<String> = catalogue.assets.flatMapTo(mutableSetOf()) { it.names.keys }
 
   override suspend fun findAsset(request: FindAssetRequest): FindAssetResponse = serving {
     held(request)
@@ -94,23 +99,21 @@ internal class AssetServer(
   }
 
   /**
-   * The provider whose names the host [hostId] uses: its own, or for a paper host that of the host
-   * it models. `NOT_FOUND` where the gateway offers no such host now, or not the host it models.
+   * The provider whose names the host [hostId] uses. A paper host the gateway lists uses the names
+   * of the host it models. A host the gateway lists is of the provider it says; one it does not
+   * list is taken to have its provider's ID. `NOT_FOUND` where the gateway lists no such host and
+   * the catalogue has no names under that ID.
    */
   private fun providerOf(hostId: String): String {
     val hosts = core.hosts.map { it.host }
-    val host =
-        hosts.find { it.id == hostId }
-            ?: throw refusal(ErrorCodes.NOT_FOUND, "This gateway lists no host $hostId")
-    return when (val kind = host.kind) {
-      HostKind.Exchange -> host.providerId
-      is HostKind.Paper ->
-          hosts.find { it.id == kind.modelHostId }?.providerId
-              ?: throw refusal(
-                  ErrorCodes.NOT_FOUND,
-                  "The paper host $hostId uses the names of its model host " +
-                      "${kind.modelHostId}, which this gateway does not list")
-    }
+    val listed = hosts.find { it.id == hostId }
+    val exchange = (listed?.kind as? HostKind.Paper)?.modelHostId ?: hostId
+    val provider = hosts.find { it.id == exchange }?.providerId ?: exchange
+    if (listed == null && provider !in known)
+        throw refusal(
+            ErrorCodes.NOT_FOUND,
+            "This gateway lists no host $hostId, and the catalogue has no names for one")
+    return provider
   }
 
   /** Refuses a request that breaks a rule of the contract, with an issue for each fault. */
