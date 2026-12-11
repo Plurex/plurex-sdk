@@ -17,9 +17,10 @@ option java_package = "io.plurex.sdk.assets.v1";
 // A gateway serves this when it has the asset catalogue's plugin. One that does not fails every call here with the
 // gRPC status UNIMPLEMENTED.
 //
-// A call that names a host takes the ID of a host this gateway lists, and fails with NOT_FOUND for any other. For a
-// paper host the answer uses the names of its model host, which are the names the paper host uses. The gateway has to
-// list the model host as well, or the call fails with NOT_FOUND.
+// A call that names a host takes the host's ID. The catalogue is part of the gateway's plugin, so it answers for a
+// host whether or not this gateway lists it. For a paper host that this gateway lists, the answer uses the names of
+// its model host, which are the names the paper host uses. A call fails with NOT_FOUND for a host that this gateway
+// does not list and the catalogue has no names for.
 //
 // An error is the same as in the hosts' calls: a gRPC status with a plurex.execution.hosts.v1.ErrorDetail.
 service AssetService {
