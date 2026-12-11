@@ -17,6 +17,10 @@ import io.grpc.StatusRuntimeException
 import io.grpc.health.v1.HealthCheckRequest
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.health.v1.HealthGrpc
+import io.plurex.sdk.common.v1.Credential as CredentialP
+import io.plurex.sdk.common.v1.InstrumentKt
+import io.plurex.sdk.common.v1.OrderSide
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.conformance.FakeExecutionHost
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.CredentialType
@@ -34,14 +38,10 @@ import io.plurex.sdk.execution.contract.errorDetail
 import io.plurex.sdk.execution.contract.grpcStatusOf
 import io.plurex.sdk.execution.contract.toContract
 import io.plurex.sdk.execution.hosts.v1.AccountServiceGrpcKt.AccountServiceCoroutineStub
-import io.plurex.sdk.common.v1.Credential as CredentialP
-import io.plurex.sdk.common.v1.InstrumentKt
 import io.plurex.sdk.execution.hosts.v1.LimitOrderTif
 import io.plurex.sdk.execution.hosts.v1.NewOrderKt
-import io.plurex.sdk.common.v1.OrderSide
 import io.plurex.sdk.execution.hosts.v1.SubmitOrderRequest
 import io.plurex.sdk.execution.hosts.v1.getMarketRequest
-import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.execution.hosts.v1.listMarketsRequest
 import io.plurex.sdk.execution.hosts.v1.listWalletsRequest

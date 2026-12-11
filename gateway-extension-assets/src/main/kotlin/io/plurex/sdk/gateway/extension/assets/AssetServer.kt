@@ -25,13 +25,13 @@ import io.plurex.sdk.assets.v1.findNameResponse
 import io.plurex.sdk.assets.v1.getAssetResponse
 import io.plurex.sdk.assets.v1.listAssetsResponse
 import io.plurex.sdk.assets.v1.providerNames
+import io.plurex.sdk.common.v1.InstrumentType
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.HostKind
 import io.plurex.sdk.execution.ListingCursors
 import io.plurex.sdk.execution.contract.toStatusException
-import io.plurex.sdk.common.v1.InstrumentType
 import io.plurex.sdk.gateway.extension.GatewayCore
 import kotlin.coroutines.cancellation.CancellationException
 

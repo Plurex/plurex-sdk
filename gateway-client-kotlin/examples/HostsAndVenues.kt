@@ -8,11 +8,11 @@ package io.plurex.sdk.examples.hostsandvenues
 
 // region setup
 import io.grpc.ManagedChannelBuilder
-import io.plurex.sdk.execution.hosts.v1.Host
 import io.plurex.sdk.common.v1.InstrumentKt
+import io.plurex.sdk.common.v1.instrument
+import io.plurex.sdk.execution.hosts.v1.Host
 import io.plurex.sdk.execution.hosts.v1.MarketStatus
 import io.plurex.sdk.execution.hosts.v1.getMarketRequest
-import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.execution.venues.v1.MarketStatus as VenueMarketStatus
 import io.plurex.sdk.execution.venues.v1.getMarketRequest as getVenueMarketRequest

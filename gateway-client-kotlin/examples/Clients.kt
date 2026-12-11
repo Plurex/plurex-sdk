@@ -12,15 +12,15 @@ package io.plurex.sdk.examples.clients
 // region setup
 import io.grpc.ManagedChannelBuilder
 import io.grpc.StatusException
-import io.plurex.sdk.execution.hosts.v1.CancelOrderRequestKt
 import io.plurex.sdk.common.v1.InstrumentKt
+import io.plurex.sdk.common.v1.OrderSide
+import io.plurex.sdk.common.v1.instrument
+import io.plurex.sdk.execution.hosts.v1.CancelOrderRequestKt
 import io.plurex.sdk.execution.hosts.v1.LimitOrderTif
 import io.plurex.sdk.execution.hosts.v1.ListOpenOrdersRequestKt
 import io.plurex.sdk.execution.hosts.v1.NewOrderKt
-import io.plurex.sdk.common.v1.OrderSide
 import io.plurex.sdk.execution.hosts.v1.cancelOrderRequest
 import io.plurex.sdk.execution.hosts.v1.copy
-import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.execution.hosts.v1.listMarketsRequest
 import io.plurex.sdk.execution.hosts.v1.listOpenOrdersRequest

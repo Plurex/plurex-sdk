@@ -10,8 +10,9 @@ package io.plurex.sdk.examples.conventions
 
 // region setup
 import io.grpc.ManagedChannelBuilder
-import io.plurex.sdk.execution.hosts.v1.GetOrderRequestKt
 import io.plurex.sdk.common.v1.InstrumentKt
+import io.plurex.sdk.common.v1.instrument
+import io.plurex.sdk.execution.hosts.v1.GetOrderRequestKt
 import io.plurex.sdk.execution.hosts.v1.ListClosedOrdersRequestKt
 import io.plurex.sdk.execution.hosts.v1.ListFillsRequestKt
 import io.plurex.sdk.execution.hosts.v1.ListOpenOrdersRequestKt
@@ -20,7 +21,6 @@ import io.plurex.sdk.execution.hosts.v1.OrderState
 import io.plurex.sdk.execution.hosts.v1.SubscribeToOrdersResponse
 import io.plurex.sdk.execution.hosts.v1.copy
 import io.plurex.sdk.execution.hosts.v1.getOrderRequest
-import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.listClosedOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.listFillsRequest
 import io.plurex.sdk.execution.hosts.v1.listMarketsRequest

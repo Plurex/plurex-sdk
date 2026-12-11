@@ -23,12 +23,12 @@ import io.plurex.sdk.assets.v1.findAssetRequest
 import io.plurex.sdk.assets.v1.findNameRequest
 import io.plurex.sdk.assets.v1.getAssetRequest
 import io.plurex.sdk.assets.v1.listAssetsRequest
+import io.plurex.sdk.common.v1.InstrumentType
 import io.plurex.sdk.conformance.FakeExecutionHost
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.contract.errorDetail
-import io.plurex.sdk.common.v1.InstrumentType
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.gateway.extension.GatewayCore
 import java.util.concurrent.TimeUnit

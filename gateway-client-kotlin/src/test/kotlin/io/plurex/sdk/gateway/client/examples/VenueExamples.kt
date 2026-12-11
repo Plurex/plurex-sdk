@@ -3,8 +3,8 @@ package io.plurex.sdk.gateway.client.examples
 import io.grpc.StatusException
 import io.plurex.sdk.common.v1.Instrument
 import io.plurex.sdk.common.v1.InstrumentKt
-import io.plurex.sdk.execution.hosts.v1.Market as HostMarket
 import io.plurex.sdk.common.v1.instrument
+import io.plurex.sdk.execution.hosts.v1.Market as HostMarket
 import io.plurex.sdk.execution.venues.v1.DataSource
 import io.plurex.sdk.execution.venues.v1.IndicativeFunding
 import io.plurex.sdk.execution.venues.v1.Market

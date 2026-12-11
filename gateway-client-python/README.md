@@ -50,8 +50,10 @@ each call.
 | `gateway.venues_with(credential)` | the same, for a venue that takes an API key |
 | `gateway.account(credential)` | reading and trading one account |
 | `gateway.paper_account(credential)` | adding and removing the funds of a paper account, and choosing its fees |
+| `gateway.assets` | the asset catalogue: which asset a host's name stands for, and what another host calls it |
 
-The requests and responses are in `plurex.execution.hosts.v1`, `plurex.execution.venues.v1` and `plurex.paper.v1`.
+The requests and responses are in `plurex.execution.hosts.v1`, `plurex.execution.venues.v1`, `plurex.paper.v1` and
+`plurex.assets.v1`. What they share, such as `Instrument`, `Credential` and `ErrorDetail`, is in `plurex.common.v1`.
 
 ## The credential
 

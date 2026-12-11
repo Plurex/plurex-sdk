@@ -4,6 +4,22 @@ The contract of the gRPC API, as `.proto` files under `src/main/proto`. They are
 client in any language from them, and the Kotlin code for the messages and services in this repository is generated from
 them.
 
+The contract has five packages. Four hold the services, and each of them builds on the fifth, `plurex.common.v1`.
+
+## `plurex.common.v1`
+
+What every other package uses. It has no service.
+
+| File | Holds |
+|---|---|
+| `common.proto` | how a market is named and described: `Instrument`, `InstrumentType` and `ContractDetails`; an amount of an asset, `AssetValue`; the side of an order; and how a paged query describes itself |
+| `credentials.proto` | the `Credential` that a call carries |
+| `errors.proto` | the `ErrorDetail` that a failed call carries, and the list of error codes |
+| `rules.proto` | the contract's own validation rules, `decimal` and `positive` |
+
+No package with a service imports another, with one exception: `plurex.paper.v1` is about an account on a host, and
+uses the `Wallet` of `plurex.execution.hosts.v1`.
+
 ## `plurex.execution.hosts.v1`
 
 Trading on execution hosts. A host is the exchange or broker that holds an account, or a paper host that simulates
@@ -101,8 +117,8 @@ What a paper account has that an exchange's account does not. It is a separate c
 | `PaperAccountService` | putting simulated funds into a paper account and taking them out, and the fees it is charged | that account's `PaperApiKey` |
 
 - **You call it the same way as `AccountService`**: with the account's credential in the call's metadata, and no host ID
-  or account ID in any request. It uses the `Instrument`, `AssetValue`, `Wallet` and error codes of
-  `plurex.execution.hosts.v1`.
+  or account ID in any request. It uses the `Instrument`, `AssetValue` and error codes of `plurex.common.v1`, and the
+  `Wallet` of `plurex.execution.hosts.v1`.
 - **It is served where paper hosts are**: by Plurex Cloud, and by a gateway for the paper hosts it offers.
   A call with an exchange's `ApiKey` is refused with `INVALID_CREDENTIAL`.
 - **A deposit or a withdrawal returns the wallet as it is afterwards**, and appears in the account's transactions as
@@ -110,6 +126,22 @@ What a paper account has that an exchange's account does not. It is a separate c
 - **Fees come in tiers**: a host offers a list of tiers, each with default rates and with rates for the markets a
   pattern matches, and an account is on one tier. A rate is a percentage of the value traded.
 - **You cannot create or delete a paper account here.** A key is issued for an account that already exists.
+
+## `plurex.assets.v1`
+
+The asset catalogue. Each host has its own names for assets, so two hosts can name one asset differently. The
+catalogue gives each asset one identifier and keeps the names each exchange uses for it.
+[`assets/README.md`](../assets/README.md) says what the catalogue is.
+
+| Service | Is | Credential |
+|---|---|---|
+| `AssetService` | which asset a host's name stands for, the name a host uses for an asset in markets of one instrument type, and the catalogue's assets | none |
+
+- **A gateway serves it when it has the asset catalogue's plugin.** That plugin is not a provider plugin: it adds
+  this service and no host. The gateway's image with the tag `-all` holds it.
+- **A call takes a host's ID**, and the catalogue answers whether or not the gateway lists that host. For a paper host,
+  the catalogue answers with the names of its model host.
+- **A name with no asset is an answer, not an error.** The response then has no asset in it.
 
 ## How the contract is written
 
