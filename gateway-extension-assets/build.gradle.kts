@@ -3,8 +3,10 @@ plugins { alias(libs.plugins.shadow) }
 dependencies {
   api(project(":gateway-extension"))
 
-  implementation(project(":assets"))
-  // The catalogue's service as the contract has it, and an error as the contract carries one.
+  // The catalogue, and its service as the contract has it: both are in what the server is made of.
+  api(project(":assets"))
+  api(project(":gateway-api"))
+  // An error as the contract carries one.
   implementation(project(":provider-lib-grpc"))
 
   testImplementation(testFixtures(project(":provider-conformance")))
