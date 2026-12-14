@@ -90,7 +90,7 @@ class AssetServerTest {
   private val server: Server =
       InProcessServerBuilder.forName(name)
           .directExecutor()
-          .addService(AssetServer(core, catalogue, pageSize = 2))
+          .addService(AssetServer(catalogue, GatewayHosts(core), pageSize = 2))
           .build()
           .start()
   private val channel: ManagedChannel =
@@ -213,7 +213,7 @@ class AssetServerTest {
     assertThat(failure.status.code).isEqualTo(Status.Code.NOT_FOUND)
     assertThat(failure.errorDetail()!!.code).isEqualTo(ErrorCodes.NOT_FOUND)
     assertThat(failure.errorDetail()!!.message)
-        .isEqualTo("This gateway lists no host gamma, and the catalogue has no names for one")
+        .isEqualTo("No host gamma is listed, and the catalogue has no names for one")
 
     offered += exchange("alpha", id = "gamma")
 

@@ -29,25 +29,35 @@ import io.plurex.sdk.common.v1.InstrumentType
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
-import io.plurex.sdk.execution.HostKind
 import io.plurex.sdk.execution.ListingCursors
 import io.plurex.sdk.execution.contract.toStatusException
-import io.plurex.sdk.gateway.extension.GatewayCore
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * `AssetService`: the [catalogue], asked by a host's ID. The catalogue keeps an exchange's names by
- * its provider's ID, which is also its host's ID wherever the gateway does not say otherwise. A
- * paper host is asked of by the host it models, whose names it uses. The catalogue is in the jar,
- * so it answers for an exchange whose plugin the gateway does not have; [core] is asked only what a
- * paper host models, and which provider a host that is listed is of.
+ * Which provider's names a host uses, as whoever serves the catalogue knows its hosts. The provider
+ * of an exchange's host is that host's provider. The provider of a paper host is the provider of
+ * the host it models, whose names it uses. Null for a host that is not listed.
  */
-internal class AssetServer(
-    private val core: GatewayCore,
+fun interface ListedHosts {
+  suspend fun providerOf(hostId: String): String?
+}
+
+/**
+ * `AssetService`: the [catalogue], asked by a host's ID. The catalogue keeps an exchange's names by
+ * its provider's ID, so [listed] says which provider's names a listed host uses. A host that is not
+ * listed is taken to have its provider's ID: the catalogue is in the jar, so it answers for an
+ * exchange whose host nobody here offers.
+ *
+ * A gateway serves it through [AssetsExtension]. Anything else that offers hosts by the contract,
+ * as Plurex Cloud offers its paper hosts, serves the same class over its own hosts.
+ */
+class AssetServer(
     private val catalogue: AssetCatalogue,
+    private val listed: ListedHosts,
     private val pageSize: Int = PAGE_SIZE,
-    private val validator: Validator = ValidatorFactory.newBuilder().build(),
 ) : AssetServiceCoroutineImplBase() {
+  private val validator: Validator = ValidatorFactory.newBuilder().build()
+
   /** A cursor is the identifier of the last asset of the page before. */
   private val cursors = ListingCursors("ListAssets", 1)
 
@@ -98,22 +108,16 @@ internal class AssetServer(
   }
 
   /**
-   * The provider whose names the host [hostId] uses. A paper host the gateway lists uses the names
-   * of the host it models. A host the gateway lists is of the provider it says; one it does not
-   * list is taken to have its provider's ID. `NOT_FOUND` where the gateway lists no such host and
-   * the catalogue has no names under that ID.
+   * The provider whose names the host [hostId] uses: what [listed] says of a host that is listed,
+   * and the ID itself for one that is not. `NOT_FOUND` where no such host is listed and the
+   * catalogue has no names under that ID.
    */
-  private fun providerOf(hostId: String): String {
-    val hosts = core.hosts.map { it.host }
-    val listed = hosts.find { it.id == hostId }
-    val exchange = (listed?.kind as? HostKind.Paper)?.modelHostId ?: hostId
-    val provider = hosts.find { it.id == exchange }?.providerId ?: exchange
-    if (listed == null && provider !in known)
-        throw refusal(
-            ErrorCodes.NOT_FOUND,
-            "This gateway lists no host $hostId, and the catalogue has no names for one")
-    return provider
-  }
+  private suspend fun providerOf(hostId: String): String =
+      listed.providerOf(hostId)
+          ?: hostId.takeIf { it in known }
+          ?: throw refusal(
+              ErrorCodes.NOT_FOUND,
+              "No host $hostId is listed, and the catalogue has no names for one")
 
   /** Refuses a request that breaks a rule of the contract, with an issue for each fault. */
   private fun held(request: Message) {
@@ -137,7 +141,7 @@ internal class AssetServer(
    * Serves one call: a refusal leaves as the contract says an error does, and anything else as
    * `UNEXPECTED_ERROR`, which says nothing of what was thrown.
    */
-  private inline fun <T> serving(serve: () -> T): T =
+  private suspend inline fun <T> serving(crossinline serve: suspend () -> T): T =
       try {
         serve()
       } catch (e: CancellationException) {
@@ -149,9 +153,9 @@ internal class AssetServer(
         throw ExecutionError(ErrorCodes.UNEXPECTED_ERROR, "Unexpected failure").toStatusException()
       }
 
-  private companion object {
+  companion object {
     /** The whole catalogue is a few pages. */
-    const val PAGE_SIZE = 500
+    const val PAGE_SIZE: Int = 500
   }
 }
 
