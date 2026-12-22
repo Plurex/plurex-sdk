@@ -98,6 +98,8 @@ its market data.
   an API key that you made in that environment.
 - Bybit's `demo` has no public streams, so its venue cannot open a stream there.
 - The venues of Binance and Bybit also give market data for the dated futures.
+- The Binance host leaves two kinds of order and position out of what it shows you: those in dated futures, and those
+  in a coin whose name is not written in Latin letters and digits. You can see them on Binance's own site.
 - **Recorded conformance** says which checks of the conformance suite a plugin has passed against its exchange, in any
   environment, in runs that are on record. "Gaps" means that at least one check that applies has no recorded pass. Each
   record lists every gap and what would close it.
@@ -276,10 +278,11 @@ The gateway reads each exchange's list of markets when it starts. It adds the ex
 has the list, so your first call does not wait for it. This usually takes a few seconds. The gateway waits up to 15
 seconds for the lists before it takes calls.
 
-After that, the gateway reads each list again every hour, in the background. Your calls do not wait for this. The one
-exception, on Bybit and VALR, is a call that finds an order or a position in a market that is not in the list, for
-example a market the exchange has just added or removed. The gateway then asks the exchange about that market, and the
-call waits for the answer.
+After that, the gateway reads each list again every hour, in the background. Your calls do not wait for this.
+
+There is one exception. A call may find an order or a position in a market that is not in the list, for example a
+market the exchange has just added. The gateway then asks the exchange about that market, and the call waits for the
+answer. If the exchange does not know the market either, the call fails with `UPSTREAM_FAILURE` and names the market.
 
 ## When a provider cannot be reached
 
