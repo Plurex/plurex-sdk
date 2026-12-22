@@ -124,6 +124,38 @@ class BinanceExecutionHostTest {
   }
 
   @Test
+  fun `once an order in a market listed since is given, every call about orders takes the market`() {
+    marketData.lists(BinanceProduct.spot, "NEW")
+    val order =
+        """{"symbol":"NEWUSDT","orderId":1,"clientOrderId":"c1","price":"4","origQty":"1",
+          "executedQty":"0","cummulativeQuoteQty":"0","status":"NEW","timeInForce":"GTC",
+          "type":"LIMIT","side":"BUY","time":100,"updateTime":100}"""
+    binance.on("GET", BinanceProduct.spot, "v3/openOrders") { "[$order]" }
+    binance.on("GET", BinanceProduct.usdm, "v1/openOrders") { "[]" }
+    binance.on("GET", BinanceProduct.coinm, "v1/openOrders") { "[]" }
+    binance.on("GET", BinanceProduct.spot, "v3/order") { order }
+    binance.on("GET", BinanceProduct.spot, "v3/allOrders") { "[]" }
+    binance.on("GET", BinanceProduct.spot, "v3/myTrades") { "[]" }
+    binance.on("DELETE", BinanceProduct.spot, "v3/order") { order }
+    binance.on("DELETE", BinanceProduct.spot, "v3/openOrders") { "[]" }
+
+    runBlocking {
+      val given = testObj.listOpenOrders(ACCOUNT, OrdersScope.Global, null).items.single()
+      val market = OrdersScope.ByInstrument(given.instrument)
+      val byClientId = OrderIdentifier.ByClientOrderIdForInstrument(given.instrument, "c1")
+      assertThat(testObj.listOpenOrders(ACCOUNT, market, null).items).containsExactly(given)
+      assertThat(testObj.getOrder(ACCOUNT, byClientId)).isEqualTo(given)
+      testObj.listClosedOrders(ACCOUNT, ClosedOrdersQuery(market), null)
+      testObj.listFills(ACCOUNT, FillsQuery.ByInstrument(given.instrument), null)
+      testObj.cancelOrder(ACCOUNT, byClientId)
+      testObj.cancelAllOrders(ACCOUNT, market)
+      // A new order is held to the market's rules, which come with the next list of markets.
+      assertThat(codeOf { testObj.getMarketState(ACCOUNT, given.instrument) })
+          .isEqualTo(ErrorCodes.NOT_FOUND)
+    }
+  }
+
+  @Test
   fun `the provider is one host and one venue, of the APIs it was made for`() {
     val provider = BinanceProvider(binance, marketData, setOf(BinanceProduct.spot))
     val (host, venue) = runBlocking { provider.hosts().single() to provider.venues().single() }

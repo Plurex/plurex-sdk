@@ -82,11 +82,12 @@ class BinancePortfolio(
           .flatMap { product ->
             positions(credential, product)
                 .groupBy { it.symbol }
+                // Binance also answers with contracts the account has nothing in.
+                .filterValues { sides -> sides.any { it.positionAmt.signum() != 0 } }
                 .mapNotNull { (symbol, sides) ->
                   markets.named(product, symbol)?.let { sides.toMarketPosition(it) }
                 }
           }
-          .filter { it.longSide != null || it.shortSide != null }
 
   /** One group for each asset a futures account margins, or one for a USDⓈ-M account as a whole. */
   suspend fun marginStates(credential: Credential.ApiKey): List<MarginState> =

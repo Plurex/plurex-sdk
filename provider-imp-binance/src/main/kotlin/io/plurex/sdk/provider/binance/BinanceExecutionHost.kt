@@ -178,14 +178,14 @@ class BinanceExecutionHost(
   override suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order {
     val account = apiKey(credential)
     capabilities.requireGetOrder(order)
-    listed(order.instrument())
+    known(order.instrument())
     return this.orders.get(account, order)
   }
 
   override suspend fun getOrders(credential: Credential, orders: OrderIdentifiers): List<Order> {
     val account = apiKey(credential)
     capabilities.requireGetOrders(orders)
-    listed(orders.instrument())
+    known(orders.instrument())
     return this.orders.getSeveral(account, orders)
   }
 
@@ -196,7 +196,7 @@ class BinanceExecutionHost(
   ): Page<Order> {
     val account = apiKey(credential)
     capabilities.requireListOpenOrders(scope)
-    listed(scope.instrument())
+    known(scope.instrument())
     return orders.listOpen(account, scope, cursor)
   }
 
@@ -207,7 +207,7 @@ class BinanceExecutionHost(
   ): Page<Order> {
     val account = apiKey(credential)
     capabilities.requireListClosedOrders(query)
-    listed(query.scope.instrument())
+    known(query.scope.instrument())
     return orders.listClosed(account, query, cursor)
   }
 
@@ -218,7 +218,7 @@ class BinanceExecutionHost(
   ): Page<Fill> {
     val account = apiKey(credential)
     capabilities.requireListFills(query)
-    listed(query.instrument())
+    known(query.instrument())
     return orders.listFills(account, query, cursor)
   }
 
@@ -261,7 +261,7 @@ class BinanceExecutionHost(
   override suspend fun cancelOrder(credential: Credential, order: OrderIdentifier) {
     val account = apiKey(credential)
     capabilities.requireCancelOrder(order)
-    listed(order.instrument())
+    known(order.instrument())
     orders.cancel(account, order)
   }
 
@@ -271,14 +271,14 @@ class BinanceExecutionHost(
   ): List<CancelResult> {
     val account = apiKey(credential)
     capabilities.requireCancelOrders(orders)
-    listed(orders.instrument())
+    known(orders.instrument())
     return this.orders.cancelSeveral(account, orders)
   }
 
   override suspend fun cancelAllOrders(credential: Credential, scope: OrdersScope) {
     val account = apiKey(credential)
     capabilities.requireCancelAllOrders(scope)
-    listed(scope.instrument())
+    known(scope.instrument())
     orders.cancelAll(account, scope)
   }
 
@@ -333,16 +333,24 @@ class BinanceExecutionHost(
    * found.
    */
   private fun listed(instrument: Instrument): Market {
-    if (instrument.product() !in products)
-        throw binanceError(
-            ErrorCodes.NOT_SUPPORTED, "The host binance has no ${instrument.type} markets")
+    requireOfThisHost(instrument)
     return markets.get(instrument)
   }
 
-  /** As [listed], for a call that may name no market. */
-  @JvmName("listedOrNone")
-  private fun listed(instrument: Instrument?) {
-    if (instrument != null) listed(instrument)
+  /**
+   * As [listed], for a call about orders already made, which may name no market and needs no more
+   * than its name.
+   */
+  private fun known(instrument: Instrument?) {
+    if (instrument == null) return
+    requireOfThisHost(instrument)
+    markets.named(instrument)
+  }
+
+  private fun requireOfThisHost(instrument: Instrument) {
+    if (instrument.product() !in products)
+        throw binanceError(
+            ErrorCodes.NOT_SUPPORTED, "The host binance has no ${instrument.type} markets")
   }
 
   private companion object {

@@ -449,22 +449,46 @@ class BinanceOrders(
 
   /**
    * Cancels every open order of a market, which Binance does in one request, or of the account,
-   * which it does not: there every market that has an open order is cancelled in turn.
+   * which it does not: there every symbol that has an open order is cancelled in turn. It goes by
+   * Binance's own symbols, so it cancels the orders the host leaves out of its listings too, and
+   * one whose market it cannot tell holds up no other. An API whose orders cannot be listed is a
+   * cancel that failed, unless none can.
    */
   suspend fun cancelAll(credential: Credential.ApiKey, scope: OrdersScope) {
     when (scope) {
-      is OrdersScope.ByInstrument -> cancelAllIn(credential, markets.named(scope.instrument))
+      is OrdersScope.ByInstrument ->
+          cancelAllIn(
+              credential, scope.instrument.product(), markets.named(scope.instrument).symbol)
       OrdersScope.Global -> {
-        val withOrders =
-            openOrders(credential).map { it.instrument }.distinct().map { markets.named(it) }
-        cancelEach(withOrders.map { market -> suspend { cancelAllIn(credential, market) } })
+        val listings =
+            products.map { product ->
+              product to
+                  try {
+                    Result.success(openIn(credential, product).map { it.symbol }.distinct())
+                  } catch (e: ExecutionHostException) {
+                    Result.failure(e)
+                  }
+            }
+        if (listings.all { (_, symbols) -> symbols.isFailure })
+            listings.firstOrNull()?.second?.getOrThrow()
+        cancelEach(
+            listings.flatMap { (product, symbols) ->
+              symbols.fold(
+                  onSuccess = {
+                    it.map { symbol -> suspend { cancelAllIn(credential, product, symbol) } }
+                  },
+                  onFailure = { listOf(suspend { throw it }) })
+            })
       }
     }
   }
 
   /** Spot refuses to cancel every order of a symbol that has none, which is nothing to cancel. */
-  private suspend fun cancelAllIn(credential: Credential.ApiKey, market: NamedSymbol) {
-    val product = market.instrument.product()
+  private suspend fun cancelAllIn(
+      credential: Credential.ApiKey,
+      product: BinanceProduct,
+      symbol: String,
+  ) {
     val spot = product == BinanceProduct.spot
     try {
       client.signedSend(
@@ -472,24 +496,31 @@ class BinanceOrders(
           credential,
           product,
           product.path(if (spot) "openOrders" else "allOpenOrders"),
-          listOf("symbol" to market.symbol))
+          listOf("symbol" to symbol))
     } catch (e: ExecutionHostException) {
       if (e.error.code != ErrorCodes.ORDER_NOT_FOUND) throw e
     }
   }
 
-  /** Every open order of the account, on each of the host's APIs, but those the host leaves out. */
+  /**
+   * Every open order of the account, on each of the host's APIs, but those the host leaves out. A
+   * futures order that waits for a trigger is in Binance's algo service, which has a listing of its
+   * own that the host does not read, so it is not among them.
+   */
   internal suspend fun openOrders(credential: Credential.ApiKey): List<Order> =
       BinanceProduct.entries
           .filter { it in products }
           .flatMap { product ->
-            client
-                .signedGet(credential, product, product.path("openOrders"), emptyList())
-                .read<List<BinanceOrder>>()
-                .mapNotNull { order ->
-                  markets.named(product, order.symbol)?.let { order.toOrder(it.instrument) }
-                }
+            openIn(credential, product).mapNotNull { order ->
+              markets.named(product, order.symbol)?.let { order.toOrder(it.instrument) }
+            }
           }
+
+  private suspend fun openIn(
+      credential: Credential.ApiKey,
+      product: BinanceProduct,
+  ): List<BinanceOrder> =
+      client.signedGet(credential, product, product.path("openOrders"), emptyList()).read()
 
   private suspend fun find(credential: Credential.ApiKey, order: OrderIdentifier): Order? {
     val (market, parameter) = located(order) ?: return null

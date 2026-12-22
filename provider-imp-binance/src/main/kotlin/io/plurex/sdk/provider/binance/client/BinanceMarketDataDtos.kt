@@ -95,12 +95,15 @@ object BinanceContractType {
 
   /** A perpetual of an equity, a commodity or a market not yet listed, on USDⓈ-M. */
   const val TRADIFI_PERPETUAL = "TRADIFI_PERPETUAL"
+
+  /** A perpetual Binance is closing down, whose positions it settles. */
+  const val PERPETUAL_DELIVERING = "PERPETUAL_DELIVERING"
   const val CURRENT_MONTH = "CURRENT_MONTH"
   const val NEXT_MONTH = "NEXT_MONTH"
   const val CURRENT_QUARTER = "CURRENT_QUARTER"
   const val NEXT_QUARTER = "NEXT_QUARTER"
 
-  val PERPETUALS = setOf(PERPETUAL, TRADIFI_PERPETUAL)
+  val PERPETUALS = setOf(PERPETUAL, TRADIFI_PERPETUAL, PERPETUAL_DELIVERING)
   val DATED = setOf(CURRENT_MONTH, NEXT_MONTH, CURRENT_QUARTER, NEXT_QUARTER)
 }
 

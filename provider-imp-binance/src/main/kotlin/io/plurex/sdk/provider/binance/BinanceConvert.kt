@@ -22,6 +22,9 @@ import java.time.ZoneOffset
  */
 private val ASSET = Regex("^[A-Z0-9.]{1,32}$")
 
+internal val BinanceSymbol.isNameable: Boolean
+  get() = ASSET.matches(baseAsset) && ASSET.matches(quoteAsset)
+
 /**
  * The instrument a symbol of [product] is, or null for one no instrument names: a contract of a
  * kind the kit has none of, or a symbol of an asset the contract cannot name. A perpetual of USDⓈ-M
@@ -33,7 +36,7 @@ internal fun BinanceSymbol.toInstrument(product: BinanceProduct): Instrument? {
       deliveryDate
           ?.takeIf { it > 0 }
           ?.let { JavaInstant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate() }
-  if (!ASSET.matches(baseAsset) || !ASSET.matches(quoteAsset)) return null
+  if (!isNameable) return null
   return when (product) {
     BinanceProduct.spot -> Instrument.Spot(baseAsset, quoteAsset)
     BinanceProduct.usdm ->
@@ -45,7 +48,7 @@ internal fun BinanceSymbol.toInstrument(product: BinanceProduct): Instrument? {
         }
     BinanceProduct.coinm ->
         when (contractType) {
-          BinanceContractType.PERPETUAL -> Instrument.PerpInv(baseAsset, quoteAsset)
+          in BinanceContractType.PERPETUALS -> Instrument.PerpInv(baseAsset, quoteAsset)
           in BinanceContractType.DATED ->
               expiry()?.let { Instrument.FutureInv(baseAsset, quoteAsset, it) }
           else -> null

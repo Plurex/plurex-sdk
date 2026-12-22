@@ -31,8 +31,12 @@ import io.plurex.sdk.provider.binance.FakeBinanceExchangeInfo
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.isNumber
 import io.plurex.sdk.provider.binance.warmMarkets
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
@@ -247,7 +251,7 @@ class BinanceMarketsTest {
           .isEqualTo(
               ExecutionError(
                   ErrorCodes.UPSTREAM_FAILURE,
-                  "The account has an order or a position in GONEUSDT (spot), which Binance does not list"))
+                  "The account has an order or a position in GONEUSDT (spot), and Binance does not list it as a market this host knows"))
       assertThat(refused(BinanceProduct.usdm).code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     }
     assertThat(binance.spotAskedAbout).containsExactly("GONEUSDT")
@@ -260,6 +264,59 @@ class BinanceMarketsTest {
       assertThat(testObj.named(BinanceProduct.spot, "GONEUSDT")).isNotNull()
       assertThat(testObj.named(BinanceProduct.usdm, "GONEUSDT")).isNotNull()
     }
+  }
+
+  @Test
+  fun `asking a futures API about one symbol is no answer about another listed since`() {
+    val testObj = warmMarkets(binance)
+    runCatching { runBlocking { testObj.named(BinanceProduct.usdm, "GONEUSDT") } }
+    binance.lists(BinanceProduct.usdm, "NEW")
+
+    assertThat(runBlocking { testObj.named(BinanceProduct.usdm, "NEWUSDT") }?.instrument)
+        .isEqualTo(Instrument.Perp("NEW", "USDT"))
+  }
+
+  @Test
+  fun `calls that wait for one answer share it when it is a failure, and it stands for a few seconds`() {
+    val time = TestTimeSource()
+    val testObj = warmMarkets(binance, timeSource = time)
+    val reads = binance.reads
+    binance.fails = ExecutionHostException(ExecutionError(ErrorCodes.RATE_LIMITED, "Too many"))
+    binance.takes = 50.milliseconds
+    suspend fun asked(product: BinanceProduct) = runCatching { testObj.named(product, "NEWUSDT") }
+
+    val refused = runBlocking { List(5) { async { asked(BinanceProduct.usdm) } }.awaitAll() }
+
+    assertThat(refused.map { (it.exceptionOrNull() as ExecutionHostException).error.code })
+        .isEqualTo(List(5) { ErrorCodes.RATE_LIMITED })
+    assertThat(binance.reads).isEqualTo(reads + 1)
+
+    binance.fails = null
+    binance.lists(BinanceProduct.usdm, "NEW")
+    time += 5.seconds
+    assertThat(runBlocking { asked(BinanceProduct.usdm) }.getOrNull()).isNotNull()
+  }
+
+  @Test
+  fun `a perpetual Binance is closing down is still one`() {
+    binance.lists(BinanceProduct.usdm, "OLD") { copy(contractType = "PERPETUAL_DELIVERING") }
+
+    assertThat(runBlocking { warmMarkets(binance).named(BinanceProduct.usdm, "OLDUSDT") })
+        .isNotNull()
+  }
+
+  @Test
+  fun `a symbol of a kind of contract not known here keeps the name it had, and is a failure where it had none`() {
+    binance.lists(BinanceProduct.usdm, "OLD")
+    val testObj = warmMarkets(binance)
+    binance.lists(BinanceProduct.usdm, "OLD") { copy(contractType = "SOMETHING_NEW") }
+    binance.lists(BinanceProduct.usdm, "ODD") { copy(contractType = "SOMETHING_NEW") }
+
+    val odd = runCatching { runBlocking { testObj.named(BinanceProduct.usdm, "ODDUSDT") } }
+
+    assertThat((odd.exceptionOrNull() as ExecutionHostException).error.code)
+        .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+    assertThat(runBlocking { testObj.named(BinanceProduct.usdm, "OLDUSDT") }).isNotNull()
   }
 
   @Test

@@ -378,6 +378,46 @@ class BinanceOrdersTest {
   }
 
   @Test
+  fun `cancelling every order goes by Binance's symbols, so none is left for want of a name`() {
+    fun openIn(vararg symbols: String) =
+        symbols.joinToString(",", "[", "]") { order(1, 100, "NEW").replace("BTCUSDT", it) }
+    binance.on("GET", BinanceProduct.spot, "v3/openOrders") {
+      openIn("BTCUSDT", "GONEUSDT", "币安人生USDT", "BTCUSDT")
+    }
+    binance.on("GET", BinanceProduct.usdm, "v1/openOrders") { openIn("BTCUSDT_261225") }
+    binance.on("GET", BinanceProduct.coinm, "v1/openOrders") { "[]" }
+    binance.on("DELETE", BinanceProduct.spot, "v3/openOrders") { "[]" }
+    binance.on("DELETE", BinanceProduct.usdm, "v1/allOpenOrders") { """{"code":200}""" }
+
+    runBlocking { testObj.cancelAll(ACCOUNT, OrdersScope.Global) }
+
+    assertThat(binance.asked.filter { it.method == "DELETE" }.map { it.parameters["symbol"] })
+        .containsExactly("BTCUSDT", "GONEUSDT", "币安人生USDT", "BTCUSDT_261225")
+    assertThat(exchangeInfo.spotAskedAbout).isEmpty()
+  }
+
+  @Test
+  fun `an API whose orders cannot be listed is a cancel that failed, and the others' are cancelled`() {
+    binance.on("GET", BinanceProduct.spot, "v3/openOrders") { "[${order(1, 100, "NEW")}]" }
+    binance.on("GET", BinanceProduct.usdm, "v1/openOrders") { refuse(-1001, "Internal error.") }
+    binance.on("GET", BinanceProduct.coinm, "v1/openOrders") { refuse(-1001, "Internal error.") }
+    binance.on("DELETE", BinanceProduct.spot, "v3/openOrders") { "[]" }
+
+    val partly = errorOf { testObj.cancelAll(ACCOUNT, OrdersScope.Global) }
+
+    assertThat(partly?.code).isEqualTo(ErrorCodes.CANCEL_ALL_FAILED)
+    assertThat(partly?.issues?.size).isEqualTo(2)
+    assertThat(binance.asked("DELETE", "v3/openOrders").size).isEqualTo(1)
+
+    // Where none can be listed, nothing was cancelled, and why is what Binance said.
+    binance.on("GET", BinanceProduct.spot, "v3/openOrders") {
+      refuse(-2015, "Invalid API-key, IP, or permissions for action.", 401)
+    }
+    assertThat(errorOf { testObj.cancelAll(ACCOUNT, OrdersScope.Global) }?.code)
+        .isEqualTo(ErrorCodes.CREDENTIAL_REJECTED)
+  }
+
+  @Test
   fun `an open order in a symbol Binance does not list fails the listing, which names it`() {
     binance.on("GET", BinanceProduct.spot, "v3/openOrders") {
       "[${order(1, 100, "NEW")},${order(2, 100, "NEW").replace("BTCUSDT", "GONEUSDT")}]"

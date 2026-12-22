@@ -113,6 +113,19 @@ class BinancePortfolioTest {
   }
 
   @Test
+  fun `a contract the account has nothing in is no position, whatever it is`() {
+    binance.on("GET", BinanceProduct.usdm, "v3/positionRisk") { "[]" }
+    binance.on("GET", BinanceProduct.coinm, "v1/positionRisk") {
+      """[{"symbol":"GONEUSD_PERP","positionSide":"BOTH","positionAmt":"0"}]"""
+    }
+    val reads = exchangeInfo.reads
+
+    assertThat(runBlocking { testObj.openPositions(account) }).isEmpty()
+
+    assertThat(exchangeInfo.reads).isEqualTo(reads)
+  }
+
+  @Test
   fun `a position in a market listed since is given, in what the contract settles in`() {
     exchangeInfo.lists(BinanceProduct.usdm, "NEW")
     binance.on("GET", BinanceProduct.usdm, "v3/positionRisk") {
