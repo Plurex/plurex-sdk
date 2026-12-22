@@ -23,6 +23,7 @@ import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.client.BinanceSpotAccount
 import io.plurex.sdk.provider.binance.client.binanceError
 import io.plurex.sdk.provider.binance.host.markets.BinanceMarkets
+import io.plurex.sdk.provider.binance.host.markets.NamedSymbol
 import io.plurex.sdk.provider.binance.host.orders.path
 import io.plurex.sdk.provider.binance.host.orders.product
 import io.plurex.sdk.provider.binance.host.orders.read
@@ -73,8 +74,7 @@ class BinancePortfolio(
           }
 
   /**
-   * The markets the account has a position in. A position in a dated future, which the host has no
-   * market of, is not among them.
+   * The markets the account has a position in, but for what the host leaves out, as a dated future.
    */
   suspend fun openPositions(credential: Credential.ApiKey): List<MarketPosition> =
       BinanceProduct.entries
@@ -82,11 +82,12 @@ class BinancePortfolio(
           .flatMap { product ->
             positions(credential, product)
                 .groupBy { it.symbol }
+                // Binance also answers with contracts the account has nothing in.
+                .filterValues { sides -> sides.any { it.positionAmt.signum() != 0 } }
                 .mapNotNull { (symbol, sides) ->
                   markets.named(product, symbol)?.let { sides.toMarketPosition(it) }
                 }
           }
-          .filter { it.longSide != null || it.shortSide != null }
 
   /** One group for each asset a futures account margins, or one for a USDⓈ-M account as a whole. */
   suspend fun marginStates(credential: Credential.ApiKey): List<MarginState> =
@@ -151,7 +152,7 @@ class BinancePortfolio(
         position =
             positions(credential, product, market.symbol)
                 .filter { it.symbol == market.symbol }
-                .toMarketPosition(market),
+                .toMarketPosition(NamedSymbol(market)),
     )
   }
 
@@ -245,11 +246,11 @@ private fun BigDecimal?.stated(what: String): BigDecimal =
  * its amount under zero when it is short, and a row a side when it is. The mode is what the rows
  * say, and none when Binance lists no row.
  */
-internal fun List<BinancePositionRisk>.toMarketPosition(market: Market): MarketPosition {
+internal fun List<BinancePositionRisk>.toMarketPosition(market: NamedSymbol): MarketPosition {
   var long: Position? = null
   var short: Position? = null
   var mode: PositionMode? = null
-  val asset = market.contractDetails.settlementAsset
+  val asset = market.settlementAsset
   forEach { row ->
     val position = row.toPosition(asset)
     when (row.positionSide) {

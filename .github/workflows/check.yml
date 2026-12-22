@@ -1,10 +1,13 @@
 name: Check
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+  # Not on a push: what a merge puts on main is the code its pull request tested. Only a run on main saves the
+  # build cache that pull requests start from, and that is what this one is for.
+  schedule:
+    - cron: "37 3 * * 1"
 
 permissions:
   contents: read

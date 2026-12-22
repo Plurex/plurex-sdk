@@ -46,6 +46,7 @@ import io.plurex.sdk.provider.binance.host.BINANCE_FUTURES_RETENTION
 import io.plurex.sdk.provider.binance.host.BINANCE_FUTURES_WINDOW
 import io.plurex.sdk.provider.binance.host.Dated
 import io.plurex.sdk.provider.binance.host.markets.BinanceMarkets
+import io.plurex.sdk.provider.binance.host.markets.NamedSymbol
 import io.plurex.sdk.provider.binance.host.pageBack
 import io.plurex.sdk.provider.binance.host.pageOfWindows
 import io.plurex.sdk.provider.binance.host.rowsBetween
@@ -145,7 +146,7 @@ class BinanceOrders(
         client
             .signedSend(BinanceSend.POST, credential, product, product.path("order"), parameters)
             .read<BinanceOrder>()
-    if (spot) return placed.toOrder(market)
+    if (spot) return placed.toOrder(market.instrument)
     // A futures API answers with the time it took the order, as the time of its last change. That
     // is when the order was made, and the clock stands in for that alone where Binance gives none.
     val taken = placed.updateTime?.let { Instant.fromEpochMilliseconds(it) }
@@ -196,7 +197,7 @@ class BinanceOrders(
         when (scope) {
           OrdersScope.Global -> openOrders(credential)
           is OrdersScope.ByInstrument -> {
-            val market = markets.get(scope.instrument)
+            val market = markets.named(scope.instrument)
             val product = scope.instrument.product()
             client
                 .signedGet(
@@ -205,7 +206,7 @@ class BinanceOrders(
                     product.path("openOrders"),
                     listOf("symbol" to market.symbol))
                 .read<List<BinanceOrder>>()
-                .map { it.toOrder(market) }
+                .map { it.toOrder(market.instrument) }
           }
         }
     return Page(open.filterNot { it.state.isClosed() }.sortedByDescending { it.createdAt })
@@ -230,7 +231,7 @@ class BinanceOrders(
             ?: throw binanceError(
                 ErrorCodes.NOT_SUPPORTED,
                 "Binance lists closed orders for only one market at a time")
-    val market = markets.get(instrument)
+    val market = markets.named(instrument)
     val product = instrument.product()
     val now = clock.now()
     val before = (query.bound as? TimeBound.Before)?.before
@@ -250,7 +251,7 @@ class BinanceOrders(
                     "limit" to limit.toString()))
             .read<List<BinanceOrder>>()
     fun List<BinanceOrder>.closed() =
-        map { it.toOrder(market) }
+        map { it.toOrder(instrument) }
             .filter { it.state.isClosed() }
             .sortedWith(compareByDescending<Order> { it.createdAt }.thenByDescending { it.id })
 
@@ -299,9 +300,9 @@ class BinanceOrders(
             val id =
                 parseOrderId(query.orderId)
                     ?: throw ExecutionHostException(orderNotFound("order ${query.orderId}"))
-            markets.get(id.instrument) to id.nativeId
+            markets.named(id.instrument) to id.nativeId
           }
-          is FillsQuery.ByInstrument -> markets.get(query.instrument) to null
+          is FillsQuery.ByInstrument -> markets.named(query.instrument) to null
           FillsQuery.Global ->
               throw binanceError(
                   ErrorCodes.NOT_SUPPORTED, "Binance lists fills for only one market at a time")
@@ -448,22 +449,46 @@ class BinanceOrders(
 
   /**
    * Cancels every open order of a market, which Binance does in one request, or of the account,
-   * which it does not: there every market that has an open order is cancelled in turn.
+   * which it does not: there every symbol that has an open order is cancelled in turn. It goes by
+   * Binance's own symbols, so it cancels the orders the host leaves out of its listings too, and
+   * one whose market it cannot tell holds up no other. An API whose orders cannot be listed is a
+   * cancel that failed, unless none can.
    */
   suspend fun cancelAll(credential: Credential.ApiKey, scope: OrdersScope) {
     when (scope) {
-      is OrdersScope.ByInstrument -> cancelAllIn(credential, markets.get(scope.instrument))
+      is OrdersScope.ByInstrument ->
+          cancelAllIn(
+              credential, scope.instrument.product(), markets.named(scope.instrument).symbol)
       OrdersScope.Global -> {
-        val withOrders =
-            openOrders(credential).map { it.instrument }.distinct().map { markets.get(it) }
-        cancelEach(withOrders.map { market -> suspend { cancelAllIn(credential, market) } })
+        val listings =
+            products.map { product ->
+              product to
+                  try {
+                    Result.success(openIn(credential, product).map { it.symbol }.distinct())
+                  } catch (e: ExecutionHostException) {
+                    Result.failure(e)
+                  }
+            }
+        if (listings.all { (_, symbols) -> symbols.isFailure })
+            listings.firstOrNull()?.second?.getOrThrow()
+        cancelEach(
+            listings.flatMap { (product, symbols) ->
+              symbols.fold(
+                  onSuccess = {
+                    it.map { symbol -> suspend { cancelAllIn(credential, product, symbol) } }
+                  },
+                  onFailure = { listOf(suspend { throw it }) })
+            })
       }
     }
   }
 
   /** Spot refuses to cancel every order of a symbol that has none, which is nothing to cancel. */
-  private suspend fun cancelAllIn(credential: Credential.ApiKey, market: Market) {
-    val product = market.instrument.product()
+  private suspend fun cancelAllIn(
+      credential: Credential.ApiKey,
+      product: BinanceProduct,
+      symbol: String,
+  ) {
     val spot = product == BinanceProduct.spot
     try {
       client.signedSend(
@@ -471,24 +496,31 @@ class BinanceOrders(
           credential,
           product,
           product.path(if (spot) "openOrders" else "allOpenOrders"),
-          listOf("symbol" to market.symbol))
+          listOf("symbol" to symbol))
     } catch (e: ExecutionHostException) {
       if (e.error.code != ErrorCodes.ORDER_NOT_FOUND) throw e
     }
   }
 
-  /** Every open order of the account, on each of the host's APIs, in a market the host lists. */
+  /**
+   * Every open order of the account, on each of the host's APIs, but those the host leaves out. A
+   * futures order that waits for a trigger is in Binance's algo service, which has a listing of its
+   * own that the host does not read, so it is not among them.
+   */
   internal suspend fun openOrders(credential: Credential.ApiKey): List<Order> =
       BinanceProduct.entries
           .filter { it in products }
           .flatMap { product ->
-            client
-                .signedGet(credential, product, product.path("openOrders"), emptyList())
-                .read<List<BinanceOrder>>()
-                .mapNotNull { order ->
-                  markets.named(product, order.symbol)?.let { order.toOrder(it) }
-                }
+            openIn(credential, product).mapNotNull { order ->
+              markets.named(product, order.symbol)?.let { order.toOrder(it.instrument) }
+            }
           }
+
+  private suspend fun openIn(
+      credential: Credential.ApiKey,
+      product: BinanceProduct,
+  ): List<BinanceOrder> =
+      client.signedGet(credential, product, product.path("openOrders"), emptyList()).read()
 
   private suspend fun find(credential: Credential.ApiKey, order: OrderIdentifier): Order? {
     val (market, parameter) = located(order) ?: return null
@@ -499,14 +531,14 @@ class BinanceOrders(
    * The market an order is in and what Binance is asked for it by, or null for an ID that is none
    * of this host's. A client's ID is found only with its market, which the capabilities say.
    */
-  private suspend fun located(order: OrderIdentifier): Pair<Market, Pair<String, String>>? =
+  private fun located(order: OrderIdentifier): Pair<NamedSymbol, Pair<String, String>>? =
       when (order) {
         is OrderIdentifier.ById ->
             parseOrderId(order.orderId)?.let {
-              markets.get(it.instrument) to ("orderId" to it.nativeId)
+              markets.named(it.instrument) to ("orderId" to it.nativeId)
             }
         is OrderIdentifier.ByClientOrderIdForInstrument ->
-            markets.get(order.instrument) to ("origClientOrderId" to order.clientOrderId)
+            markets.named(order.instrument) to ("origClientOrderId" to order.clientOrderId)
         is OrderIdentifier.ByClientOrderId ->
             throw binanceError(
                 ErrorCodes.NOT_SUPPORTED,
@@ -515,7 +547,7 @@ class BinanceOrders(
 
   private suspend fun read(
       credential: Credential.ApiKey,
-      market: Market,
+      market: NamedSymbol,
       parameter: Pair<String, String>,
   ): Order? {
     val product = market.instrument.product()
@@ -527,7 +559,7 @@ class BinanceOrders(
               product.path("order"),
               listOf("symbol" to market.symbol, parameter))
           .read<BinanceOrder>()
-          .toOrder(market)
+          .toOrder(market.instrument)
     } catch (e: ExecutionHostException) {
       if (e.error.code == ErrorCodes.ORDER_NOT_FOUND) null else throw e
     }

@@ -1,16 +1,20 @@
 package io.plurex.sdk.provider.binance
 
 import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.provider.binance.client.BINANCE_JSON
 import io.plurex.sdk.provider.binance.client.BinanceClientApi
 import io.plurex.sdk.provider.binance.client.BinanceExchangeInfo
 import io.plurex.sdk.provider.binance.client.BinanceMarketDataApi
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.client.BinanceSend
+import io.plurex.sdk.provider.binance.client.BinanceSymbol
 import io.plurex.sdk.provider.binance.client.binanceRefusal
 import io.plurex.sdk.provider.lib.ws.StreamProtocol
 import io.plurex.sdk.provider.lib.ws.TextSender
+import kotlin.time.Duration
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonElement
@@ -117,10 +121,53 @@ internal class FakeBinanceExchangeInfo(
 ) : BinanceMarketDataApi by delegate {
   var reads = 0
 
+  /** Each symbol spot was asked about alone. */
+  val spotAskedAbout = mutableListOf<String>()
+  private val listedSince = mutableListOf<Pair<BinanceProduct, BinanceSymbol>>()
+
+  /** What a read fails with while it is set, and how long any read takes. */
+  var fails: ExecutionHostException? = null
+  var takes: Duration = Duration.ZERO
+
+  /** Lists [base] against USDT on [product], as BTC is listed there but for what [but] changes. */
+  fun lists(
+      product: BinanceProduct,
+      base: String,
+      but: BinanceSymbol.() -> BinanceSymbol = { this },
+  ) {
+    listedSince.removeAll { it.first == product && it.second.baseAsset == base }
+    listedSince +=
+        product to
+            recorded(product)
+                .symbols
+                .first { it.symbol == "BTCUSDT" }
+                .copy(symbol = "${base}USDT", baseAsset = base)
+                .but()
+  }
+
   override suspend fun getExchangeInfo(product: BinanceProduct): BinanceExchangeInfo {
     reads++
-    return decoded("${product.name}-exchangeInfo.json")
+    answered()
+    val recorded = recorded(product)
+    return recorded.copy(
+        symbols = recorded.symbols + listedSince.filter { it.first == product }.map { it.second })
   }
+
+  override suspend fun getSpotSymbol(symbol: String): BinanceSymbol? {
+    spotAskedAbout += symbol
+    answered()
+    return listedSince
+        .firstOrNull { it.first == BinanceProduct.spot && it.second.symbol == symbol }
+        ?.second
+  }
+
+  private suspend fun answered() {
+    delay(takes)
+    fails?.let { throw it }
+  }
+
+  private fun recorded(product: BinanceProduct): BinanceExchangeInfo =
+      decoded("${product.name}-exchangeInfo.json")
 }
 
 /** A market data API of which nothing is to be asked. */

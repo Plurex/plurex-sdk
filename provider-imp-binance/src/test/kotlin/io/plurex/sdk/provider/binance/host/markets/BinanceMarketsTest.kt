@@ -3,12 +3,16 @@ package io.plurex.sdk.provider.binance.host.markets
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
+import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import io.plurex.sdk.execution.ContractType
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionError
+import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.LimitOrderTif
 import io.plurex.sdk.execution.Market
@@ -27,6 +31,12 @@ import io.plurex.sdk.provider.binance.FakeBinanceExchangeInfo
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.isNumber
 import io.plurex.sdk.provider.binance.warmMarkets
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
@@ -175,17 +185,155 @@ class BinanceMarketsTest {
   }
 
   @Test
-  fun `a symbol is read back as its market, on the API it is of`() {
+  fun `a symbol is read back by its name, on the API it is of, and nothing is asked`() {
     val testObj = warmMarkets(binance)
+    val reads = binance.reads
     runBlocking {
       assertThat(testObj.named(BinanceProduct.spot, "BTCUSDT")?.instrument)
           .isEqualTo(Instrument.Spot("BTC", "USDT"))
-      assertThat(testObj.named(BinanceProduct.usdm, "BTCUSDT")?.instrument)
-          .isEqualTo(Instrument.Perp("BTC", "USDT"))
-      assertThat(testObj.named(BinanceProduct.coinm, "BTCUSD_PERP")).isNotNull()
-      // A dated future is none of the host's.
-      assertThat(testObj.named(BinanceProduct.usdm, "BTCUSDT_261225")).isNull()
+      val linear = testObj.named(BinanceProduct.usdm, "BTCUSDT")
+      assertThat(linear?.instrument).isEqualTo(Instrument.Perp("BTC", "USDT"))
+      assertThat(linear?.settlementAsset).isEqualTo("USDT")
+      val inverse = testObj.named(BinanceProduct.coinm, "BTCUSD_PERP")
+      assertThat(inverse?.settlementAsset).isEqualTo("BTC")
+      assertThat(testObj.named(Instrument.PerpInv("BTC", "USD")).symbol).isEqualTo("BTCUSD_PERP")
       assertThat(testObj.list(MarketsQuery(), null).items.size).isEqualTo(9)
     }
+    assertThat(binance.reads).isEqualTo(reads)
+    assertThat(binance.spotAskedAbout).isEmpty()
+  }
+
+  @Test
+  fun `a dated future is left out, and so is a symbol of an asset the contract cannot name`() {
+    binance.lists(BinanceProduct.spot, "币安人生")
+    val testObj = warmMarkets(binance)
+    runBlocking {
+      assertThat(testObj.named(BinanceProduct.usdm, "BTCUSDT_261225")).isNull()
+      assertThat(testObj.named(BinanceProduct.spot, "币安人生USDT")).isNull()
+    }
+    // Binance lists both, so it is asked about neither.
+    assertThat(binance.spotAskedAbout).isEmpty()
+  }
+
+  @Test
+  fun `a symbol listed since the markets were loaded is asked about once, spot's alone and a futures API's with the rest`() {
+    val testObj = warmMarkets(binance)
+    binance.lists(BinanceProduct.spot, "NEW")
+    binance.lists(BinanceProduct.usdm, "NEW")
+    val reads = binance.reads
+
+    repeat(3) {
+      runBlocking {
+        assertThat(testObj.named(BinanceProduct.spot, "NEWUSDT")?.instrument)
+            .isEqualTo(Instrument.Spot("NEW", "USDT"))
+        assertThat(testObj.named(BinanceProduct.usdm, "NEWUSDT")?.instrument)
+            .isEqualTo(Instrument.Perp("NEW", "USDT"))
+      }
+    }
+
+    assertThat(binance.spotAskedAbout).containsExactly("NEWUSDT")
+    assertThat(binance.reads).isEqualTo(reads + 1)
+    assertThat(testObj.named(Instrument.Perp("NEW", "USDT")).symbol).isEqualTo("NEWUSDT")
+  }
+
+  @Test
+  fun `a symbol Binance does not list is a failure that names it, and is asked about once a minute`() {
+    val time = TestTimeSource()
+    val testObj = warmMarkets(binance, timeSource = time)
+    val reads = binance.reads
+    fun refused(product: BinanceProduct) =
+        (runCatching { runBlocking { testObj.named(product, "GONEUSDT") } }.exceptionOrNull()
+                as ExecutionHostException)
+            .error
+
+    repeat(3) {
+      assertThat(refused(BinanceProduct.spot))
+          .isEqualTo(
+              ExecutionError(
+                  ErrorCodes.UPSTREAM_FAILURE,
+                  "The account has an order or a position in GONEUSDT (spot), and Binance does not list it as a market this host knows"))
+      assertThat(refused(BinanceProduct.usdm).code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+    }
+    assertThat(binance.spotAskedAbout).containsExactly("GONEUSDT")
+    assertThat(binance.reads).isEqualTo(reads + 1)
+
+    binance.lists(BinanceProduct.spot, "GONE")
+    binance.lists(BinanceProduct.usdm, "GONE")
+    time += 1.minutes
+    runBlocking {
+      assertThat(testObj.named(BinanceProduct.spot, "GONEUSDT")).isNotNull()
+      assertThat(testObj.named(BinanceProduct.usdm, "GONEUSDT")).isNotNull()
+    }
+  }
+
+  @Test
+  fun `asking a futures API about one symbol is no answer about another listed since`() {
+    val testObj = warmMarkets(binance)
+    runCatching { runBlocking { testObj.named(BinanceProduct.usdm, "GONEUSDT") } }
+    binance.lists(BinanceProduct.usdm, "NEW")
+
+    assertThat(runBlocking { testObj.named(BinanceProduct.usdm, "NEWUSDT") }?.instrument)
+        .isEqualTo(Instrument.Perp("NEW", "USDT"))
+  }
+
+  @Test
+  fun `calls that wait for one answer share it when it is a failure, and it stands for a few seconds`() {
+    val time = TestTimeSource()
+    val testObj = warmMarkets(binance, timeSource = time)
+    val reads = binance.reads
+    binance.fails = ExecutionHostException(ExecutionError(ErrorCodes.RATE_LIMITED, "Too many"))
+    binance.takes = 50.milliseconds
+    suspend fun asked(product: BinanceProduct) = runCatching { testObj.named(product, "NEWUSDT") }
+
+    val refused = runBlocking { List(5) { async { asked(BinanceProduct.usdm) } }.awaitAll() }
+
+    assertThat(refused.map { (it.exceptionOrNull() as ExecutionHostException).error.code })
+        .isEqualTo(List(5) { ErrorCodes.RATE_LIMITED })
+    assertThat(binance.reads).isEqualTo(reads + 1)
+
+    binance.fails = null
+    binance.lists(BinanceProduct.usdm, "NEW")
+    time += 5.seconds
+    assertThat(runBlocking { asked(BinanceProduct.usdm) }.getOrNull()).isNotNull()
+  }
+
+  @Test
+  fun `a perpetual Binance is closing down is still one`() {
+    binance.lists(BinanceProduct.usdm, "OLD") { copy(contractType = "PERPETUAL_DELIVERING") }
+
+    assertThat(runBlocking { warmMarkets(binance).named(BinanceProduct.usdm, "OLDUSDT") })
+        .isNotNull()
+  }
+
+  @Test
+  fun `a symbol of a kind of contract not known here keeps the name it had, and is a failure where it had none`() {
+    binance.lists(BinanceProduct.usdm, "OLD")
+    val testObj = warmMarkets(binance)
+    binance.lists(BinanceProduct.usdm, "OLD") { copy(contractType = "SOMETHING_NEW") }
+    binance.lists(BinanceProduct.usdm, "ODD") { copy(contractType = "SOMETHING_NEW") }
+
+    val odd = runCatching { runBlocking { testObj.named(BinanceProduct.usdm, "ODDUSDT") } }
+
+    assertThat((odd.exceptionOrNull() as ExecutionHostException).error.code)
+        .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+    assertThat(runBlocking { testObj.named(BinanceProduct.usdm, "OLDUSDT") }).isNotNull()
+  }
+
+  @Test
+  fun `history asks nothing about a symbol that is not known`() {
+    val testObj = warmMarkets(binance)
+    val reads = binance.reads
+
+    assertThat(testObj.ifKnown(BinanceProduct.usdm, "GONEUSDT")).isNull()
+
+    assertThat(binance.reads).isEqualTo(reads)
+  }
+
+  @Test
+  fun `an instrument Binance has no symbol of is not found`() {
+    val refused = runCatching { warmMarkets(binance).named(Instrument.Spot("GONE", "USDT")) }
+
+    assertThat((refused.exceptionOrNull() as ExecutionHostException).error.code)
+        .isEqualTo(ErrorCodes.NOT_FOUND)
   }
 }

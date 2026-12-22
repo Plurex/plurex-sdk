@@ -39,7 +39,8 @@ import org.junit.jupiter.api.Test
  */
 class BinanceOrderStreamTest {
   private val binance = FakeBinanceClient()
-  private val markets = warmMarkets(FakeBinanceExchangeInfo())
+  private val exchangeInfo = FakeBinanceExchangeInfo()
+  private val markets = warmMarkets(exchangeInfo)
   private val frames = recorded("testnet-user-stream.jsonl").lines().filter { it.isNotBlank() }
   private val sent = mutableListOf<String>()
   private val sender = TextSender { sent += it }
@@ -192,6 +193,22 @@ class BinanceOrderStreamTest {
     assertThat(filled.order.createdAt).isEqualTo(Instant.fromEpochMilliseconds(1568879465650))
     // Its time of the trade is when the order last changed.
     assertThat(filled.order.updatedAt).isEqualTo(Instant.fromEpochMilliseconds(1568879465650))
+  }
+
+  @Test
+  fun `a push of an order in a market listed since is told, and of one in a dated future is not`() {
+    exchangeInfo.lists(BinanceProduct.usdm, "NEW")
+    val merger = BinanceOrderMerger(markets)
+    fun merged(symbol: String) = runBlocking {
+      val signal =
+          BinanceFuturesUserStream(BinanceProduct.usdm)
+              .received(futuresUpdate.replace("BTCUSDT", symbol), sender)
+              .single()
+      merger.merge((signal as NativeFeedSignal.Message).native) { null }
+    }
+
+    assertThat(merged("NEWUSDT").single().order.id).isEqualTo("NEW-USDT-PERP::8886774")
+    assertThat(merged("BTCUSDT_261225")).isEmpty()
   }
 
   @Test

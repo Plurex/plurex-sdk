@@ -173,14 +173,6 @@ internal constructor(
           ?: throw ExecutionHostException(
               ExecutionError(ErrorCodes.NOT_FOUND, "The $owner has no market $instrument"))
 
-  /**
-   * Refuses as [list] and [get] do when there are no markets to read, for a caller that finds
-   * markets by a key of its own among those [onLoaded] gave it.
-   */
-  fun requireUsable() {
-    usable()
-  }
-
   private fun usable(): Held {
     val now = held ?: throw unavailable("has not been loaded yet")
     if (now.heldSince.elapsedNow() > longestHold)

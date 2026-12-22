@@ -14,6 +14,12 @@ interface BinanceMarketDataApi {
   suspend fun getExchangeInfo(product: BinanceProduct): BinanceExchangeInfo
 
   /**
+   * What [getExchangeInfo] has of one symbol of spot's, or null for one Binance does not list.
+   * Spot's API alone answers about one symbol: a futures API answers with all it has.
+   */
+  suspend fun getSpotSymbol(symbol: String): BinanceSymbol?
+
+  /**
    * The funding terms of the perpetuals of [product] that Binance has set apart from its default. A
    * perpetual it does not name is funded on the default terms, which no answer states.
    */

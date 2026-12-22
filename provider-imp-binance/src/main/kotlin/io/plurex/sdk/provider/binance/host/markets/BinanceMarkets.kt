@@ -1,5 +1,7 @@
 package io.plurex.sdk.provider.binance.host.markets
 
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.LimitOrderOptionSupport
@@ -33,6 +35,7 @@ import io.plurex.sdk.execution.TriggerReferencePricePolicy
 import io.plurex.sdk.execution.ValueConstraints
 import io.plurex.sdk.execution.allAtOnce
 import io.plurex.sdk.provider.binance.BINANCE_ID
+import io.plurex.sdk.provider.binance.client.BinanceContractType
 import io.plurex.sdk.provider.binance.client.BinanceFilterType
 import io.plurex.sdk.provider.binance.client.BinanceMarketDataApi
 import io.plurex.sdk.provider.binance.client.BinanceOrderType
@@ -40,28 +43,43 @@ import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.client.BinanceSymbol
 import io.plurex.sdk.provider.binance.client.BinanceSymbolStatus
 import io.plurex.sdk.provider.binance.client.BinanceTimeInForce
+import io.plurex.sdk.provider.binance.client.binanceError
 import io.plurex.sdk.provider.binance.contractDetails
-import io.plurex.sdk.provider.binance.host.orders.productOrNull
+import io.plurex.sdk.provider.binance.isNameable
 import io.plurex.sdk.provider.binance.toInstrument
 import java.math.BigDecimal
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The markets Binance's host takes orders on, from the exchange information of the [products] it is
  * made for: spot, and the perpetuals of USDⓈ-M and of COIN-M. Each trades on Binance's own venue.
  * Dated futures are the venue's alone.
  *
- * It is also where a symbol of Binance's is read back as its market, for what Binance lists by
- * symbol: the open orders of an account, and the orders its streams push.
- *
  * They are loaded by [warmUp], and refreshed from then on until [close], as [MarketCatalogue] says.
+ *
+ * It is also where a symbol of Binance's is read back, for what Binance lists by symbol: the open
+ * orders of an account, its positions, and the orders its streams push. That needs a symbol's name
+ * alone, a [NamedSymbol], and not its rules, so it goes by every symbol Binance has ever answered
+ * with, whether or not the host takes orders on it.
  */
 class BinanceMarkets(
     private val client: BinanceMarketDataApi,
     val products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : AutoCloseable {
-  @Volatile private var bySymbol: Map<Pair<BinanceProduct, String>, Market> = emptyMap()
+  @Volatile private var names = Names()
 
-  private val catalogue = MarketCatalogue(onLoaded = ::index, load = ::load)
+  /** Each API is asked by one call at a time, and holds up no other API's. */
+  private val asking = BinanceProduct.entries.associateWith { Mutex() }
+  private val asked = ConcurrentHashMap<Pair<BinanceProduct, String>, Asked>()
+
+  private val catalogue = MarketCatalogue(load = ::load)
 
   suspend fun warmUp() = catalogue.warmUp()
 
@@ -71,11 +89,31 @@ class BinanceMarkets(
 
   fun get(instrument: Instrument): Market = catalogue.get(instrument)
 
-  /** The market of a symbol of [product], or null for one the host has no market of. */
-  fun named(product: BinanceProduct, symbol: String): Market? {
-    catalogue.requireUsable()
-    return bySymbol[product to symbol]
+  /**
+   * What a symbol of [product] is, for an order or a position in it, or null for one the host
+   * leaves out: a dated future, or a symbol of an asset the contract cannot name.
+   *
+   * Binance is asked about a symbol it has not answered with yet, as one it has just listed is, at
+   * most once a minute. One it does not list either, or lists as a kind of contract not known here,
+   * is a failure and names the symbol: an order or a position is there, and to leave it out would
+   * say that it is not.
+   */
+  suspend fun named(product: BinanceProduct, symbol: String): NamedSymbol? {
+    if (!names.has(product, symbol)) ask(product, symbol)
+    if (!names.has(product, symbol))
+        throw binanceError(
+            ErrorCodes.UPSTREAM_FAILURE,
+            "The account has an order or a position in $symbol (${product.name}), and Binance does not " +
+                "list it as a market this host knows")
+    return names.of(product, symbol)
   }
+
+  /** As [named] where Binance has answered with the symbol, and null where not. It asks nothing. */
+  fun ifKnown(product: BinanceProduct, symbol: String): NamedSymbol? = names.of(product, symbol)
+
+  /** The symbol of [instrument], which need not be one the host takes orders on now. */
+  fun named(instrument: Instrument): NamedSymbol =
+      names.of(instrument) ?: NamedSymbol(catalogue.get(instrument))
 
   /**
    * Every market of the host's products that an instrument names and that has rules to trade by.
@@ -84,19 +122,100 @@ class BinanceMarkets(
       BinanceProduct.entries
           .filter { it in products }
           .allAtOnce { product ->
-            client.getExchangeInfo(product).symbols.mapNotNull { it.toMarket(product) }
+            val symbols = client.getExchangeInfo(product).symbols
+            keep(product, symbols)
+            symbols.mapNotNull { it.toMarket(product) }
           }
           .flatten()
 
-  private fun index(markets: List<Market>) {
-    bySymbol =
-        markets
-            .mapNotNull { market ->
-              market.instrument.productOrNull()?.let { (it to market.symbol) to market }
-            }
-            .toMap()
+  /** When Binance was asked about a symbol, and what the asking failed with where it did. */
+  private class Asked(val at: TimeMark, val failure: ExecutionHostException?)
+
+  /**
+   * Spot answers about one symbol. A futures API answers only with all it has. The calls that wait
+   * while one asks take what it is told: the names, or the failure, which stands for a few seconds
+   * so that Binance is not asked again by each of them in turn.
+   */
+  private suspend fun ask(product: BinanceProduct, symbol: String) {
+    asking.getValue(product).withLock {
+      if (names.has(product, symbol)) return
+      asked[product to symbol]?.let { last ->
+        val since = last.at.elapsedNow()
+        if (last.failure != null && since < FAILURE_STANDS) throw last.failure
+        if (last.failure == null && since < ASKED_AGAIN_AFTER) return
+      }
+      val failure =
+          try {
+            keep(
+                product,
+                if (product == BinanceProduct.spot) listOfNotNull(client.getSpotSymbol(symbol))
+                else client.getExchangeInfo(product).symbols)
+            null
+          } catch (e: ExecutionHostException) {
+            e
+          }
+      asked[product to symbol] = Asked(timeSource.markNow(), failure)
+      failure?.let { throw it }
+    }
+  }
+
+  /**
+   * A symbol that cannot be told, for a kind of contract not known here, keeps the name it had, and
+   * is not known where it had none.
+   */
+  private fun keep(product: BinanceProduct, symbols: List<BinanceSymbol>) {
+    val told =
+        symbols
+            .filter { it.named(product) != null || it.isLeftOut(product) }
+            .associate { (product to it.symbol) to it.named(product) }
+    synchronized(this) { names += told }
+  }
+
+  /** Null for a symbol that Binance lists and the host leaves out. */
+  private class Names(
+      private val bySymbol: Map<Pair<BinanceProduct, String>, NamedSymbol?> = emptyMap()
+  ) {
+    private val byInstrument = bySymbol.values.filterNotNull().associateBy { it.instrument }
+
+    fun has(product: BinanceProduct, symbol: String) = (product to symbol) in bySymbol
+
+    fun of(product: BinanceProduct, symbol: String) = bySymbol[product to symbol]
+
+    fun of(instrument: Instrument) = byInstrument[instrument]
+
+    operator fun plus(more: Map<Pair<BinanceProduct, String>, NamedSymbol?>) =
+        Names(bySymbol + more)
+  }
+
+  private companion object {
+    val ASKED_AGAIN_AFTER = 1.minutes
+    val FAILURE_STANDS = 5.seconds
   }
 }
+
+/**
+ * A symbol of Binance's as the host names it, which is enough to find, read and cancel what is in
+ * it. The rules a new order is held to are its [Market]'s.
+ */
+class NamedSymbol(
+    val symbol: String,
+    val instrument: Instrument,
+    /** What a contract settles in. Spot settles in nothing. */
+    val settlementAsset: String?,
+) {
+  constructor(
+      market: Market
+  ) : this(market.symbol, market.instrument, market.contractDetails.settlementAsset)
+}
+
+private fun BinanceSymbol.named(product: BinanceProduct): NamedSymbol? =
+    toInstrument(product)
+        ?.takeIf { it.type in HOSTED }
+        ?.let { NamedSymbol(symbol, it, marginAsset?.takeIf { asset -> asset.isNotBlank() }) }
+
+/** Whether the host leaves the symbol out: a dated future, or one the contract cannot name. */
+private fun BinanceSymbol.isLeftOut(product: BinanceProduct): Boolean =
+    !isNameable || (product != BinanceProduct.spot && contractType in BinanceContractType.DATED)
 
 /**
  * Whether the host takes orders on a market, from Binance's word for the symbol. It does on one

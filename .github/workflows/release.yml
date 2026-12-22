@@ -63,7 +63,8 @@ jobs:
     permissions:
       contents: write # push the version tag and create the GitHub release
       id-token: write # sign in to Google and to PyPI
-      actions: read # read the Check run of the commit
+      actions: read # read the Check run of the commit's pull request
+      pull-requests: read # find that pull request
       packages: write # push the images to ghcr.io
     # The switches, each read once: `true` or `false`.
     env:
@@ -84,18 +85,11 @@ jobs:
           service_account: ${{ vars.GCP_PUBLISHER }}
           token_format: access_token
 
-      # The Check workflow runs on every push to main, so a release reads its result instead of running it
-      # again.
+      # Check ran on the commit's pull request, so a release reads its result instead of running it again.
       - name: The commit passed Check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          result=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow check.yml --commit "$GITHUB_SHA" \
-            --event push --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')
-          if [ "$result" != "completed success" ]; then
-            echo "::error::Check on $GITHUB_SHA is '${result:-not found}', not a completed success"
-            exit 1
-          fi
+        run: .github/scripts/passed.sh check.yml
 
       # The tag is pushed only when the registries hold the release, so a run that fails before publishing
       # tags nothing and can be run again. The builds are told the version, as PLUREX_SDK_VERSION: a commit
