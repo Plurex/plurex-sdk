@@ -78,8 +78,16 @@ class BinanceClient(
 
   // Market data, which takes no key.
 
+  /**
+   * Spot's answer is asked for without the permission sets of each symbol, which nothing here
+   * reads: they are eleven of its eighteen megabytes (measured 2026-12-22).
+   */
   override suspend fun getExchangeInfo(product: BinanceProduct): BinanceExchangeInfo =
-      publicGet(product, "exchangeInfo").answer()
+      publicGet(
+              product,
+              "exchangeInfo",
+              "showPermissionSets" to "false".takeIf { product == BinanceProduct.spot })
+          .answer()
 
   override suspend fun getFundingInfo(product: BinanceProduct): List<BinanceFundingInfo> =
       publicGet(product, "fundingInfo").answer()

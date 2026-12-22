@@ -31,6 +31,7 @@ import io.plurex.sdk.execution.TriggerOrderSupport
 import io.plurex.sdk.execution.TriggerReferencePrice
 import io.plurex.sdk.execution.TriggerReferencePricePolicy
 import io.plurex.sdk.execution.ValueConstraints
+import io.plurex.sdk.execution.allAtOnce
 import io.plurex.sdk.provider.binance.BINANCE_ID
 import io.plurex.sdk.provider.binance.client.BinanceFilterType
 import io.plurex.sdk.provider.binance.client.BinanceMarketDataApi
@@ -51,24 +52,28 @@ import java.math.BigDecimal
  *
  * It is also where a symbol of Binance's is read back as its market, for what Binance lists by
  * symbol: the open orders of an account, and the orders its streams push.
+ *
+ * They are loaded by [warmUp], and refreshed from then on until [close], as [MarketCatalogue] says.
  */
 class BinanceMarkets(
     private val client: BinanceMarketDataApi,
-    private val products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
-) {
+    val products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
+) : AutoCloseable {
   @Volatile private var bySymbol: Map<Pair<BinanceProduct, String>, Market> = emptyMap()
 
   private val catalogue = MarketCatalogue(onLoaded = ::index, load = ::load)
 
-  suspend fun list(query: MarketsQuery, cursor: String?): Page<Market> =
-      catalogue.list(query, cursor)
+  suspend fun warmUp() = catalogue.warmUp()
 
-  suspend fun get(instrument: Instrument): Market = catalogue.get(instrument)
+  override fun close() = catalogue.close()
+
+  fun list(query: MarketsQuery, cursor: String?): Page<Market> = catalogue.list(query, cursor)
+
+  fun get(instrument: Instrument): Market = catalogue.get(instrument)
 
   /** The market of a symbol of [product], or null for one the host has no market of. */
-  suspend fun named(product: BinanceProduct, symbol: String): Market? {
-    // The catalogue loads on its first use, and again when what it holds has aged.
-    catalogue.list(MarketsQuery(), null)
+  fun named(product: BinanceProduct, symbol: String): Market? {
+    catalogue.requireUsable()
     return bySymbol[product to symbol]
   }
 
@@ -78,9 +83,10 @@ class BinanceMarkets(
   suspend fun load(): List<Market> =
       BinanceProduct.entries
           .filter { it in products }
-          .flatMap { product ->
+          .allAtOnce { product ->
             client.getExchangeInfo(product).symbols.mapNotNull { it.toMarket(product) }
           }
+          .flatten()
 
   private fun index(markets: List<Market>) {
     bySymbol =

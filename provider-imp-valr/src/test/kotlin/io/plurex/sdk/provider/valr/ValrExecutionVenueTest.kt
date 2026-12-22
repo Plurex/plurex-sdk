@@ -42,7 +42,7 @@ class ValrExecutionVenueTest {
         override fun now() = now
       }
   private val valr = FakeValrMarketData(clock).withVenueMarkets()
-  private val testObj = ValrExecutionVenue(valr, clock)
+  private val testObj = warmVenue(valr, clock)
 
   private val btcZar = Instrument.Spot("BTC", "ZAR")
   private val btcPerp = Instrument.Perp("BTC", "USDT")
@@ -58,7 +58,7 @@ class ValrExecutionVenueTest {
           ?.code
 
   /** The reads made of VALR since the markets were loaded. */
-  private fun reads() = valr.calls.drop(4)
+  private fun reads() = valr.calls
 
   @Test
   fun `the venue describes itself, with a key of VALR's that it takes and does not require`() {
@@ -104,7 +104,7 @@ class ValrExecutionVenueTest {
   }
 
   @Test
-  fun `markets are listed, searched and read by instrument, and loaded once`() {
+  fun `markets are listed, searched and read by instrument, and VALR is asked nothing`() {
     val all = runBlocking { testObj.listMarkets() }
     val perps = runBlocking { testObj.listMarkets(MarketsQuery(search = "PERP")) }
     val one = runBlocking { testObj.getMarket(btcPerp) }
@@ -116,8 +116,7 @@ class ValrExecutionVenueTest {
     assertThat(one.symbol).isEqualTo("BTCUSDTPERP")
     assertThat(codeOf { testObj.getMarket(Instrument.Spot("NO", "PE")) })
         .isEqualTo(ErrorCodes.NOT_FOUND)
-    assertThat(valr.calls)
-        .containsExactly("currencyPairs", "orderTypes", "marketSummary", "futuresInfo")
+    assertThat(valr.calls).isEmpty()
   }
 
   @Test

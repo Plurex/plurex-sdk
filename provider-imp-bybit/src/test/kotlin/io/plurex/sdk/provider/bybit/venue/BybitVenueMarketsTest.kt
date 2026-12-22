@@ -24,11 +24,14 @@ import io.plurex.sdk.provider.bybit.FakeBybitMarketData
 import io.plurex.sdk.provider.bybit.client.BybitContractType
 import io.plurex.sdk.provider.bybit.client.BybitProductType
 import io.plurex.sdk.provider.bybit.client.BybitV5InstrumentStatus
+import io.plurex.sdk.provider.bybit.client.BybitV5MarketDataApi
 import io.plurex.sdk.provider.bybit.host.markets.contractDetails
 import io.plurex.sdk.provider.bybit.withVenueMarkets
 import java.math.BigDecimal
 import java.time.LocalDate
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
@@ -252,5 +255,26 @@ class BybitVenueMarketsTest {
   fun `everything a market has is Bybit's own`() {
     assertThat(markets.map { it.data }.toString().contains("EMULATED")).isEqualTo(false)
     assertThat(markets.map { it.data }.toString()).contains("NATIVE")
+  }
+
+  @Test
+  fun `the lists are asked for three at a time at most, which leaves an order a request to go by`() {
+    var going = 0
+    var most = 0
+    val slow =
+        object : BybitV5MarketDataApi by bybit {
+          override suspend fun getInstruments(category: BybitProductType, status: String?) =
+              try {
+                most = maxOf(most, ++going)
+                delay(10.milliseconds)
+                bybit.getInstruments(category, status)
+              } finally {
+                going--
+              }
+        }
+
+    runBlocking { BybitVenueMarkets(slow).load() }
+
+    assertThat(most).isEqualTo(3)
   }
 }

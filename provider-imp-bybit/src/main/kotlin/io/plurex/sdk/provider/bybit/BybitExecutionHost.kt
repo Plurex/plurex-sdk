@@ -67,6 +67,7 @@ import io.plurex.sdk.execution.requireSubscribeToOrders
 import io.plurex.sdk.execution.requireSubscribeToTransactions
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.execution.venue.ExecutionVenueSource
+import io.plurex.sdk.execution.venue.VenueMarketCatalogue
 import io.plurex.sdk.provider.bybit.client.BybitEnv
 import io.plurex.sdk.provider.bybit.client.BybitV5Client
 import io.plurex.sdk.provider.bybit.client.BybitV5ClientApi
@@ -79,6 +80,7 @@ import io.plurex.sdk.provider.bybit.host.orders.BybitOrders
 import io.plurex.sdk.provider.bybit.host.orders.category
 import io.plurex.sdk.provider.bybit.host.portfolio.BybitPortfolio
 import io.plurex.sdk.provider.bybit.host.settings.BybitSettings
+import io.plurex.sdk.provider.bybit.venue.BybitVenueMarkets
 import java.math.BigDecimal
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
@@ -88,10 +90,12 @@ import kotlinx.coroutines.flow.Flow
  * fills, its leverage and position mode in a market, its transactions, and its orders as they
  * change. Bybit has no feed of an account's transactions, so that stream is refused as not
  * supported, and the description says so.
+ *
+ * It reads its markets from [markets], which whoever makes it warms up and closes.
  */
 class BybitExecutionHost(
     client: BybitV5ClientApi,
-    private val markets: MarketCatalogue = MarketCatalogue(load = BybitMarkets(client)::load),
+    private val markets: MarketCatalogue,
     clock: Clock = Clock.System,
 ) : ExecutionHost {
   private val portfolio = BybitPortfolio(client)
@@ -299,14 +303,14 @@ class BybitExecutionHost(
    * of instrument this host has none of is not supported, and a market it does not list is not
    * found.
    */
-  private suspend fun listed(instrument: Instrument): Market {
+  private fun listed(instrument: Instrument): Market {
     instrument.category()
     return markets.get(instrument)
   }
 
   /** As [listed], for a call that may name no market. */
   @JvmName("listedOrNone")
-  private suspend fun listed(instrument: Instrument?) {
+  private fun listed(instrument: Instrument?) {
     if (instrument != null) listed(instrument)
   }
 
@@ -373,6 +377,9 @@ class BybitExecutionHost(
  * gateway's environment ([ProviderSettings]). `env` says which Bybit it trades on and reads,
  * production with nothing set. It has a client of its own that it closes when it is closed. Making
  * it calls nobody. Given clients, it leaves them to whoever made them.
+ *
+ * It lists its host once the host's markets are loaded, and its venue once the venue's are, and
+ * from then on refreshes them in the background until it is closed.
  */
 class BybitProvider
 private constructor(
@@ -401,14 +408,24 @@ private constructor(
 
   override val target = ProviderTarget(BYBIT_ID, environment)
 
-  private val host = BybitExecutionHost(client)
-  private val venue = BybitExecutionVenue(marketData)
+  private val hostMarkets = MarketCatalogue(load = BybitMarkets(client)::load)
+  private val venueMarkets = VenueMarketCatalogue(load = BybitVenueMarkets(marketData)::load)
+  private val host = BybitExecutionHost(client, hostMarkets)
+  private val venue = BybitExecutionVenue(marketData, venueMarkets)
 
-  override suspend fun hosts(): List<ExecutionHost> = listOf(host)
+  override suspend fun hosts(): List<ExecutionHost> {
+    hostMarkets.warmUp()
+    return listOf(host)
+  }
 
-  override suspend fun venues(): List<ExecutionVenue> = listOf(venue)
+  override suspend fun venues(): List<ExecutionVenue> {
+    venueMarkets.warmUp()
+    return listOf(venue)
+  }
 
   override fun close() {
+    hostMarkets.close()
+    venueMarkets.close()
     owned?.close()
   }
 }

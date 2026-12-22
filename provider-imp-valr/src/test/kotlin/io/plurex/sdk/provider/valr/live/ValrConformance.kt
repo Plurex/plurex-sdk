@@ -14,8 +14,7 @@ import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionVenue
 import io.plurex.sdk.provider.valr.VALR_ENVIRONMENTS
 import io.plurex.sdk.provider.valr.VALR_ID
-import io.plurex.sdk.provider.valr.ValrExecutionHost
-import io.plurex.sdk.provider.valr.ValrExecutionVenue
+import io.plurex.sdk.provider.valr.ValrProvider
 import io.plurex.sdk.provider.valr.client.ValrClient
 
 /*
@@ -101,24 +100,28 @@ internal val VALR_CONFORMANCE =
           val bad = setUp.env.valrBadCredential(account)
           val missing = setUp.env.valrMissingOrderId()
           val client = ValrClient()
+          val provider = ValrProvider(client, client)
           try {
             ValrTopOfBook().use { topOfBook ->
               // Every answer and stream message is held to the contract's rules as well.
-              val host = ContractCheckingExecutionHost(ValrExecutionHost(client))
+              val host = ContractCheckingExecutionHost(provider.hosts().single())
               Conformance.assess(
                   host, account, topOfBook, run.config(host, bad, missing), run::select)
             }
           } finally {
+            provider.close()
             client.close()
           }
         },
         venue = { setUp, run ->
           ProviderEnvironment.from(setUp.settings, "VALR", VALR_ENVIRONMENTS)
           val client = ValrClient()
+          val provider = ValrProvider(client, client)
           try {
-            val venue = ContractCheckingExecutionVenue(ValrExecutionVenue(client))
+            val venue = ContractCheckingExecutionVenue(provider.venues().single())
             VenueConformance.assess(venue, setUp.credential, run.config(), run::select)
           } finally {
+            provider.close()
             client.close()
           }
         })

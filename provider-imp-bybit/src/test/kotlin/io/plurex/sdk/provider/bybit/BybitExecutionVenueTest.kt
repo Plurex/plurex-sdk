@@ -47,7 +47,7 @@ class BybitExecutionVenueTest {
         override fun now() = now
       }
   private val bybit = FakeBybitMarketData(clock).apply { withVenueMarkets() }
-  private val testObj = BybitExecutionVenue(bybit, clock = clock)
+  private val testObj = warmVenue(bybit, clock)
 
   private val spot = Instrument.Spot("BTC", "USDT")
   private val ethSpot = Instrument.Spot("ETH", "USDT")
@@ -57,7 +57,7 @@ class BybitExecutionVenueTest {
   private val closed = Instrument.Perp("OLD", "USDT")
 
   /** The reads made of Bybit beside the listing of its instruments. */
-  private fun reads() = bybit.calls.filterNot { it.startsWith("getInstruments") }
+  private fun reads() = bybit.calls
 
   private fun refusal(block: suspend () -> Unit): ExecutionHostException =
       assertThrows<ExecutionHostException> { runBlocking { block() } }

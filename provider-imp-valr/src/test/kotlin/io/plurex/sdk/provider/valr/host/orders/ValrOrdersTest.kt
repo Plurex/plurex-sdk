@@ -19,7 +19,6 @@ import io.plurex.sdk.execution.FillsQuery
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.LimitOrderTif
 import io.plurex.sdk.execution.ListingCursors
-import io.plurex.sdk.execution.MarketCatalogue
 import io.plurex.sdk.execution.MarketOrderTif
 import io.plurex.sdk.execution.MarketSizing
 import io.plurex.sdk.execution.NewOrder
@@ -39,9 +38,9 @@ import io.plurex.sdk.provider.valr.FakeValrClient
 import io.plurex.sdk.provider.valr.FakeValrOrder
 import io.plurex.sdk.provider.valr.VALR_ID
 import io.plurex.sdk.provider.valr.client.*
-import io.plurex.sdk.provider.valr.host.markets.ValrMarkets
 import io.plurex.sdk.provider.valr.valrAccountTradeFixture
 import io.plurex.sdk.provider.valr.valrRefusal
+import io.plurex.sdk.provider.valr.warmMarkets
 import io.plurex.sdk.provider.valr.withMarkets
 import java.math.BigDecimal
 import kotlin.time.Clock
@@ -68,7 +67,7 @@ class ValrOrdersTest {
         withMarkets()
         now = { placedAt }
       }
-  private val testObj = ValrOrders(client, MarketCatalogue(load = ValrMarkets(client)::load), clock)
+  private val testObj = ValrOrders(client, warmMarkets(client), clock)
 
   private fun bd(value: String) = BigDecimal(value)
 
@@ -83,9 +82,8 @@ class ValrOrdersTest {
 
   private fun CancelResult.code(): String? = (this as? CancelResult.Failed)?.error?.code
 
-  /** The calls made of VALR's account, which is every call but the markets' load. */
-  private fun accountCalls() =
-      client.calls.filterNot { it == "currencyPairs" || it == "orderTypes" }
+  /** The calls made of VALR since the markets were loaded. */
+  private fun accountCalls() = client.calls
 
   private val limit =
       NewOrder.Limit(

@@ -1,9 +1,11 @@
 package io.plurex.sdk.execution.venue
 
 import io.plurex.sdk.execution.InstrumentCatalogue
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.TimeSource
+import kotlinx.coroutines.Dispatchers
 
 /**
  * A venue's markets, held in memory, for a venue that serves [ExecutionVenue.listMarkets] and
@@ -21,6 +23,8 @@ class VenueMarketCatalogue(
      * is up to the caller; anything it throws does not fail the load, and is not passed on.
      */
     onLoaded: suspend (List<VenueMarket>) -> Unit = {},
+    /** What the markets are refreshed in. A job in it that ends, ends the refreshing. */
+    context: CoroutineContext = Dispatchers.Default,
     load: suspend () -> List<VenueMarket>,
 ) :
     InstrumentCatalogue<VenueMarket>(
@@ -31,5 +35,6 @@ class VenueMarketCatalogue(
         timeSource = timeSource,
         startWith = startWith,
         onLoaded = onLoaded,
+        context = context,
         load = load,
     )

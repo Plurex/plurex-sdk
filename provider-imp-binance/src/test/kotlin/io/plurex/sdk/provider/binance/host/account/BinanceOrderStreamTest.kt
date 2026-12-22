@@ -17,11 +17,11 @@ import io.plurex.sdk.provider.binance.ACCOUNT
 import io.plurex.sdk.provider.binance.FakeBinanceClient
 import io.plurex.sdk.provider.binance.FakeBinanceExchangeInfo
 import io.plurex.sdk.provider.binance.client.BinanceProduct
-import io.plurex.sdk.provider.binance.host.markets.BinanceMarkets
 import io.plurex.sdk.provider.binance.host.orders.BinanceOrders
 import io.plurex.sdk.provider.binance.isNumber
 import io.plurex.sdk.provider.binance.recorded
 import io.plurex.sdk.provider.binance.refuse
+import io.plurex.sdk.provider.binance.warmMarkets
 import io.plurex.sdk.provider.lib.ws.TextSender
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
@@ -39,7 +39,7 @@ import org.junit.jupiter.api.Test
  */
 class BinanceOrderStreamTest {
   private val binance = FakeBinanceClient()
-  private val markets = BinanceMarkets(FakeBinanceExchangeInfo())
+  private val markets = warmMarkets(FakeBinanceExchangeInfo())
   private val frames = recorded("testnet-user-stream.jsonl").lines().filter { it.isNotBlank() }
   private val sent = mutableListOf<String>()
   private val sender = TextSender { sent += it }

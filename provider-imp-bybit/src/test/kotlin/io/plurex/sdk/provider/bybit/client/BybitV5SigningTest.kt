@@ -7,14 +7,17 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.provider.bybit.BYBIT_ID
+import io.plurex.sdk.provider.bybit.BybitProvider
 import io.plurex.sdk.provider.bybit.bybitV5PositionFixture
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.runBlocking
@@ -288,4 +291,50 @@ class BybitV5SigningTest {
 
   private inline fun errorOf(block: () -> Unit) =
       (runCatching(block).exceptionOrNull() as ExecutionHostException).error
+
+  @Test
+  fun `once a host is offered, a call that names markets by symbol reads no list of them`() {
+    val asked = CopyOnWriteArrayList<String>()
+    var listed = true
+    val engine = MockEngine { request ->
+      asked += request.url.encodedPath
+      val category = request.url.parameters["category"]
+      val items =
+          when {
+            request.url.encodedPath == "/v5/market/instruments-info" -> {
+              if (!listed) return@MockEngine respond("", HttpStatusCode.ServiceUnavailable)
+              when (category) {
+                "spot" ->
+                    """{"symbol":"BTCUSDT","baseCoin":"BTC","quoteCoin":"USDT","status":"Trading",
+                      "lotSizeFilter":{"basePrecision":"0.000001","minOrderQty":"0.000001"},
+                      "priceFilter":{"tickSize":"0.1"}}"""
+                else -> ""
+              }
+            }
+            category == "spot" && request.url.parameters["orderFilter"] in setOf(null, "Order") ->
+                """{"symbol":"BTCUSDT","orderId":"1","orderStatus":"New","qty":"1","side":"Buy",
+                  "price":"1","orderType":"Limit","timeInForce":"GTC","createdTime":"1",
+                  "updatedTime":"1"}"""
+            else -> ""
+          }
+      respond("""{"retCode":0,"retMsg":"OK","result":{"category":"$category","list":[$items]}}""")
+    }
+    HttpClient(engine).use { http ->
+      val client = BybitV5Client(httpClient = http)
+      BybitProvider(client, client).use { provider ->
+        runBlocking {
+          val host = provider.hosts().single()
+          // Bybit's list goes away with the host's first call still to come.
+          listed = false
+          asked.clear()
+
+          val open = host.listOpenOrders(Credential.ApiKey(BYBIT_ID, "key", "secret"))
+
+          assertThat(open.items.map { it.instrument }.distinct())
+              .isEqualTo(listOf(Instrument.Spot("BTC", "USDT")))
+          assertThat(asked.distinct()).isEqualTo(listOf("/v5/order/realtime"))
+        }
+      }
+    }
+  }
 }

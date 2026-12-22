@@ -15,8 +15,11 @@ import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.OrderIdentifiers
 import io.plurex.sdk.provider.valr.VALR_ID
+import io.plurex.sdk.provider.valr.ValrProvider
 import java.math.BigDecimal
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.time.Instant
@@ -496,5 +499,51 @@ class ValrClientTest {
         """{"orderId":"order-1","orderStatusType":"Filled","currencyPair":"BTCZAR","averagePrice":"100000","originalPrice":"100000","remainingQuantity":"0","originalQuantity":"0.5","total":"50000","totalFee":"0.0005","feeCurrency":"BTC","orderSide":"buy","orderType":"limit","failedReason":"","orderUpdatedAt":"2025-01-01T00:00:01.000Z","orderCreatedAt":"2025-01-01T00:00:00.000Z"}"""
     const val CONDITIONAL_ORDER =
         """{"orderId":"order-2","triggerOrderSide":"SELL","triggerOrderType":"LIMIT","currencyPair":"BTCUSDTPERP","createdAt":"2025-01-01T00:00:00.000Z","updatedAt":"2025-01-01T00:00:00.000Z","triggerType":"MARK_PRICE","conditionalType":"TAKE_PROFIT","quantity":"0.5","takeProfitTriggerPrice":"120000"}"""
+  }
+
+  @Test
+  fun `once a host is offered, a cancel by the caller's ID reads no list of markets`() {
+    val asked = CopyOnWriteArrayList<String>()
+    var listed = true
+    val engine = MockEngine { request ->
+      val path = request.url.encodedPath
+      asked += "${request.method.value} $path"
+      when {
+        path.startsWith("/v1/public/") && !listed -> respond("", HttpStatusCode.ServiceUnavailable)
+        path == "/v1/public/pairs" ->
+            respond(
+                """[{"symbol":"BTCZAR","baseCurrency":"BTC","quoteCurrency":"ZAR",
+                  "shortName":"BTC/ZAR","active":true,"minBaseAmount":"0.000008",
+                  "maxBaseAmount":"1","minQuoteAmount":"10","maxQuoteAmount":"1500000",
+                  "tickSize":"1","baseDecimalPlaces":"8","marginTradingAllowed":true,
+                  "currencyPairType":"SPOT"}]""")
+        path == "/v1/public/ordertypes" ->
+            respond("""[{"currencyPair":"BTCZAR","orderTypes":["LIMIT","MARKET"]}]""")
+        path == "/v1/orders/open" ->
+            respond(
+                """[{"orderId":"native","customerOrderId":"mine","side":"buy","type":"limit",
+                  "price":"100","currencyPair":"BTCZAR","createdAt":"2026-12-22T04:00:00Z",
+                  "status":"Placed","originalQuantity":"1","remainingQuantity":"1",
+                  "filledPercentage":"0"}]""")
+        path == "/v1/orders/conditionals" -> respond("[]")
+        else -> respond("{}")
+      }
+    }
+    HttpClient(engine).use { http ->
+      val client = ValrClient(httpClient = http)
+      ValrProvider(client, client).use { provider ->
+        runBlocking {
+          val host = provider.hosts().single()
+          // VALR's list goes away with the host's first call still to come.
+          listed = false
+          asked.clear()
+
+          host.cancelOrders(credential, OrderIdentifiers.ByClientOrderIds(listOf("mine")))
+
+          assertThat(asked.filter { "/v1/public/" in it }).isEqualTo(emptyList())
+          assertThat(asked.count { it.startsWith("DELETE ") }).isEqualTo(1)
+        }
+      }
+    }
   }
 }

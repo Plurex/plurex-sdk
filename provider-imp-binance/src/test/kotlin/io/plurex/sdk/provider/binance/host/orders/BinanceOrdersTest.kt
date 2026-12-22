@@ -30,9 +30,9 @@ import io.plurex.sdk.provider.binance.ACCOUNT
 import io.plurex.sdk.provider.binance.FakeBinanceClient
 import io.plurex.sdk.provider.binance.FakeBinanceExchangeInfo
 import io.plurex.sdk.provider.binance.client.BinanceProduct
-import io.plurex.sdk.provider.binance.host.markets.BinanceMarkets
 import io.plurex.sdk.provider.binance.recorded
 import io.plurex.sdk.provider.binance.refuse
+import io.plurex.sdk.provider.binance.warmMarkets
 import java.math.BigDecimal
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -48,7 +48,7 @@ class BinanceOrdersTest {
         override fun now() = now
       }
   private val binance = FakeBinanceClient()
-  private val markets = BinanceMarkets(FakeBinanceExchangeInfo())
+  private val markets = warmMarkets(FakeBinanceExchangeInfo())
   private val testObj = BinanceOrders(binance, markets, clock = clock)
 
   private val spot = Instrument.Spot("BTC", "USDT")

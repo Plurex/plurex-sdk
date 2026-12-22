@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test
  */
 class BybitVenueConformanceTest {
   private val bybit = FakeBybitMarketData().apply { withVenueMarkets() }
-  private val venue = ContractCheckingExecutionVenue(BybitExecutionVenue(bybit))
+  private val venue = ContractCheckingExecutionVenue(warmVenue(bybit))
   private val config =
       VenueConformanceConfig(
           patience = 300.milliseconds,

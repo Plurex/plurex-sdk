@@ -273,4 +273,19 @@ class BinanceClientTest {
     assertThat(spotTop.updateId).isEqualTo(104188730746)
     assertThat(spotTop.time).isNull()
   }
+
+  @Test
+  fun `spot's list of symbols is asked for without what makes it large, which only spot has`() {
+    repeat(2) { answer("""{"symbols":[]}""") }
+
+    runBlocking {
+      client().getExchangeInfo(BinanceProduct.spot)
+      client().getExchangeInfo(BinanceProduct.usdm)
+    }
+
+    assertThat(requests.map { it.url.toString() })
+        .containsExactly(
+            "https://api.binance.com/api/v3/exchangeInfo?showPermissionSets=false",
+            "https://fapi.binance.com/fapi/v1/exchangeInfo")
+  }
 }

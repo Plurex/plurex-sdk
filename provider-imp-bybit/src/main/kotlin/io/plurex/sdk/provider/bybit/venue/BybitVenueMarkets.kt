@@ -4,6 +4,7 @@ import io.plurex.sdk.execution.CursorQueryCapability
 import io.plurex.sdk.execution.CursorResultOrdering
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.InstrumentType
+import io.plurex.sdk.execution.allAtOnce
 import io.plurex.sdk.execution.venue.CandleInterval
 import io.plurex.sdk.execution.venue.CandleSeriesSpec
 import io.plurex.sdk.execution.venue.CandlesSpec
@@ -69,9 +70,13 @@ internal class BybitVenueMarkets(private val client: BybitV5MarketDataApi) {
    * status, so each status is asked for, and a market it gives twice is taken as it was first
    * given. An option, and an entry with no increment or no delivery date to name it by, is left
    * out.
+   *
+   * The products are asked for at once, and each one's statuses in turn. An HTTP client sends five
+   * requests to an exchange at a time and queues the rest, so nine at once would hold up an order
+   * sent on the same client.
    */
   suspend fun load(): List<VenueMarket> =
-      BYBIT_VENUE_PRODUCTS.flatMap { product ->
+      BYBIT_VENUE_PRODUCTS.allAtOnce { product ->
             // Spot has one listing, of what is trading, whatever status is asked for.
             val statuses = if (product == BybitProductType.spot) listOf(null) else LISTED_STATUSES
             statuses
@@ -79,6 +84,7 @@ internal class BybitVenueMarkets(private val client: BybitV5MarketDataApi) {
                 .distinctBy { it.symbol }
                 .mapNotNull { it.toVenueMarket(product) }
           }
+          .flatten()
           .distinctBy { it.instrument }
 
   private companion object {

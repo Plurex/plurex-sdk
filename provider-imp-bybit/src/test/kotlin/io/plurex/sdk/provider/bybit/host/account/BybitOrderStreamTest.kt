@@ -29,6 +29,7 @@ import io.plurex.sdk.provider.bybit.client.BybitV5OrderStatus
 import io.plurex.sdk.provider.bybit.client.BybitV5OrderType
 import io.plurex.sdk.provider.bybit.client.bybitError
 import io.plurex.sdk.provider.bybit.host.orders.toOrder
+import io.plurex.sdk.provider.bybit.warmMarkets
 import io.plurex.sdk.provider.bybit.withMarkets
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
@@ -45,7 +46,7 @@ class BybitOrderStreamTest {
   private val client = FakeBybitV5Client().apply { withMarkets() }
 
   /** The stream as the host serves it. */
-  private val testObj = BybitExecutionHost(client)
+  private val testObj = BybitExecutionHost(client, warmMarkets(client))
 
   private fun bd(value: String) = BigDecimal(value)
 

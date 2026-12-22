@@ -270,6 +270,17 @@ docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" gateway:0.7
 The gateway ignores the `.sha256` files in the directory. To add a plugin to the `-all` image, mount its jar as a
 file in `/plugins`.
 
+## Lists of markets
+
+The gateway reads each exchange's list of markets when it starts. It adds the exchange's host and venue only once it
+has the list, so your first call does not wait for it. This usually takes a few seconds. The gateway waits up to 15
+seconds for the lists before it takes calls.
+
+After that, the gateway reads each list again every hour, in the background. Your calls do not wait for this. The one
+exception, on Bybit and VALR, is a call that finds an order or a position in a market that is not in the list, for
+example a market the exchange has just added or removed. The gateway then asks the exchange about that market, and the
+call waits for the answer.
+
 ## When a provider cannot be reached
 
 A gateway does not need every provider to be reachable, either when it starts or later.
@@ -292,8 +303,8 @@ A gateway does not need every provider to be reachable, either when it starts or
   provider does not answer in time, the call fails with `UPSTREAM_TIMEOUT`. A stream ends with `UNAVAILABLE`. Calls
   to other providers are not affected. When the provider can be reached again, make the call again. For a stream,
   read the current state and then open the stream again.
-- The gateway reads an exchange's list of markets once an hour. If the exchange cannot be reached then, the gateway
-  keeps using the list it has, until that list is two hours old. After that, a call that needs the list fails with
+- If the gateway cannot read an exchange's list of markets again, it keeps using the list it has and keeps trying. It
+  waits a minute at most between tries. Once the list is two hours old, a call that needs it fails with
   `UNAVAILABLE` until the exchange answers.
 
 ## Building

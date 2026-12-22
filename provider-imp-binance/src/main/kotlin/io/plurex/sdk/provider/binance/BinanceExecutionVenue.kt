@@ -47,7 +47,6 @@ import io.plurex.sdk.provider.binance.venue.BinanceMarkStream
 import io.plurex.sdk.provider.binance.venue.BinanceTickerStream
 import io.plurex.sdk.provider.binance.venue.BinanceTopStream
 import io.plurex.sdk.provider.binance.venue.BinanceTradeStream
-import io.plurex.sdk.provider.binance.venue.BinanceVenueMarkets
 import io.plurex.sdk.provider.binance.venue.product
 import io.plurex.sdk.provider.binance.venue.toBinanceInterval
 import io.plurex.sdk.provider.binance.venue.toBinanceKlineSeries
@@ -72,12 +71,13 @@ import kotlinx.coroutines.flow.flow
 /**
  * Binance as an execution venue, over the public market data of its three APIs: its spot markets,
  * the perpetuals of USDⓈ-M and COIN-M and their dated futures, with what each reports. It takes no
- * credential, and ignores one that is sent. One made for some of the three APIs is of those alone.
+ * credential, and ignores one that is sent. One made for some of the three APIs is of those alone,
+ * as its [markets] are.
  *
- * Nothing is kept but the market catalogue. A read is one request to Binance, converted. A stream
- * is one connection to a stream endpoint of the product its markets are of, with those markets
- * subscribed to as it opens: what it holds of them is its own and is gone with it, and it does not
- * connect again.
+ * Nothing is kept but the market catalogue, which whoever makes the venue warms up and closes. A
+ * read is one request to Binance, converted. A stream is one connection to a stream endpoint of the
+ * product its markets are of, with those markets subscribed to as it opens: what it holds of them
+ * is its own and is gone with it, and it does not connect again.
  *
  * Everything a market has is Binance's own, but the stream of its best bid and ask, which is the
  * top of the partial book Binance pushes ten times a second and is declared as emulated. Binance
@@ -87,10 +87,9 @@ import kotlinx.coroutines.flow.flow
  */
 class BinanceExecutionVenue(
     private val client: BinanceMarketDataApi,
+    private val markets: VenueMarketCatalogue,
     private val clock: Clock = Clock.System,
     products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
-    private val markets: VenueMarketCatalogue =
-        VenueMarketCatalogue(load = BinanceVenueMarkets(client, clock, products)::load),
 ) : ExecutionVenue {
 
   override val venue =

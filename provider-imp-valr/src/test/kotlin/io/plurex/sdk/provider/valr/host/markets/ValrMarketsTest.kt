@@ -5,6 +5,7 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
+import io.plurex.sdk.conformance.warmedUp
 import io.plurex.sdk.execution.ContractDetails
 import io.plurex.sdk.execution.ContractType
 import io.plurex.sdk.execution.Instrument
@@ -212,9 +213,9 @@ class ValrMarketsTest {
 
   @Test
   fun `one market is read by its instrument`() {
-    val catalogue = MarketCatalogue(load = testObj::load)
+    val catalogue = MarketCatalogue(load = testObj::load).warmedUp()
 
-    val actual = runBlocking { catalogue.get(Instrument.Spot("LTC", "BTC")) }
+    val actual = catalogue.get(Instrument.Spot("LTC", "BTC"))
 
     assertThat(actual.instrument).isEqualTo(Instrument.Spot("LTC", "BTC"))
     assertThat(actual.orderTypes.limit.price.increment).isEqualTo(bd("0.001"))
@@ -224,9 +225,9 @@ class ValrMarketsTest {
   fun `the markets are found by a query`() {
     client.pairs = listOf(ltcBtc, valrPairFixture("BTCUSDT", "BTC", "USDT"))
     client.marketOrderTypes = null
-    val catalogue = MarketCatalogue(load = testObj::load)
+    val catalogue = MarketCatalogue(load = testObj::load).warmedUp()
 
-    val actual = runBlocking { catalogue.list(MarketsQuery(base = "BTC")).items }
+    val actual = catalogue.list(MarketsQuery(base = "BTC")).items
 
     assertThat(actual.map { it.instrument }).containsExactly(Instrument.Spot("BTC", "USDT"))
   }

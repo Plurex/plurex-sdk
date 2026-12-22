@@ -18,10 +18,10 @@ import io.plurex.sdk.provider.binance.FakeBinanceClient
 import io.plurex.sdk.provider.binance.FakeBinanceExchangeInfo
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.host.account.BinanceTransactions
-import io.plurex.sdk.provider.binance.host.markets.BinanceMarkets
 import io.plurex.sdk.provider.binance.host.settings.BinanceSettings
 import io.plurex.sdk.provider.binance.isNumber
 import io.plurex.sdk.provider.binance.refuse
+import io.plurex.sdk.provider.binance.warmMarkets
 import java.math.BigDecimal
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -34,7 +34,7 @@ import org.junit.jupiter.api.Test
  */
 class BinancePortfolioTest {
   private val binance = FakeBinanceClient()
-  private val markets = BinanceMarkets(FakeBinanceExchangeInfo())
+  private val markets = warmMarkets(FakeBinanceExchangeInfo())
   private val settings = BinanceSettings(binance)
   private val testObj = BinancePortfolio(binance, markets, settings)
   private val account: Credential.ApiKey = ACCOUNT

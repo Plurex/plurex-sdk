@@ -38,11 +38,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * While a source has yet to answer, a call for a host or a venue that is not listed is refused with
  * `UNAVAILABLE`, as [notListed] says: the host or the venue may be that source's.
  *
- * [gather] asks every source once and adds what has answered by then; [keepAsking] goes on with the
- * rest. [say] is given a source's hosts or venues when it answers late, and [warn] why a source is
- * not ready, or why what it answered was not added. [context] is what the asking runs in. [wait]
- * waits between two tries, and [jitter] gives a number from 0 to 1 that says how much of that fifth
- * is taken off; a test replaces both.
+ * [gather] asks every source once, gives them [startLimit] to answer, and adds what has answered by
+ * then; [keepAsking] goes on with the rest. [say] is given a source's hosts or venues when it
+ * answers late, and [warn] why a source is not ready, or why what it answered was not added.
+ * [context] is what the asking runs in. [wait] waits between two tries, and [jitter] gives a number
+ * from 0 to 1 that says how much of that fifth is taken off; a test replaces both.
  */
 class GatewaySources(
     plugins: List<Plugin>,
@@ -51,6 +51,7 @@ class GatewaySources(
     context: CoroutineContext = Dispatchers.Default,
     private val wait: suspend (Duration) -> Unit = { delay(it) },
     private val tryLimit: Duration = TRY_LIMIT,
+    private val startLimit: Duration = START_LIMIT,
     private val jitter: () -> Double = { Random.nextDouble() },
 ) : AutoCloseable {
   val hosts: GatewayHosts = GatewayHosts { waiting(hostAskers) }
@@ -135,9 +136,10 @@ class GatewaySources(
       askers.filter { !it.done }.map { Waiting(it.plugin, it.why) }.distinctBy { it.plugin }
 
   /**
-   * Asks every source once, and adds the hosts and venues of each that has answered by the time all
-   * have been asked. That is every source that answers without waiting on anything, as an
-   * exchange's does. It does not wait for the others.
+   * Asks every source once, all at the same time, and adds the hosts and venues of each that
+   * answers. It returns when each has answered or failed, and after [startLimit] whatever is still
+   * being asked. An exchange's plugin answers once it has its markets, so a gateway that serves
+   * after this has the hosts and venues of every provider it could reach, ready to be called.
    *
    * What can be known now stops a gateway as it always has, with a [GatewayStartException] that
    * names the plugin: among the sources that answered, a host or a venue whose description the
@@ -147,6 +149,7 @@ class GatewaySources(
   fun gather() {
     try {
       for (asker in askers) asker.start()
+      runBlocking { withTimeoutOrNull(startLimit) { askers.forEach { it.first.join() } } }
       answered(hostAskers, hosts::add)
       answered(venueAskers, venues::add)
     } catch (e: Throwable) {
@@ -155,9 +158,8 @@ class GatewaySources(
     }
   }
 
-  // Started where it is called from, so that a source that answers without waiting has answered.
   private fun <T> Asker<T>.start() {
-    first = scope.async(start = CoroutineStart.UNDISPATCHED) { attempt() }
+    first = scope.async { attempt() }
   }
 
   private fun <T> answered(askers: List<Asker<T>>, add: (List<T>) -> String?) {
@@ -221,7 +223,8 @@ class GatewaySources(
           try {
             Result.success(ask())
           } catch (e: Throwable) {
-            if (e is VirtualMachineError) throw e
+            // Whatever it is, running out of memory over one exchange's list included, it is this
+            // source that is not ready, and the others are served.
             currentCoroutineContext().ensureActive()
             Result.failure(e)
           }
@@ -269,10 +272,17 @@ class GatewaySources(
     const val JITTER = 0.2
 
     /**
-     * How long one try of a source has to answer: longer than a provider plugin gives its own
-     * provider, so that a plugin's own reason is the one that is said.
+     * How long one try of a source has to answer: longer than the 30 seconds a provider plugin
+     * gives a request to its own provider, so that a plugin's own reason is the one that is said.
      */
-    val TRY_LIMIT = 30.seconds
+    val TRY_LIMIT = 60.seconds
+
+    /**
+     * How long a gateway that starts waits for its sources' first answers: long enough for an
+     * exchange's market lists, and not so long that a provider that hangs keeps the others from
+     * being served.
+     */
+    val START_LIMIT = 15.seconds
 
     private val CLOSE_WAIT = 5.seconds
   }

@@ -18,7 +18,10 @@ interface ValrClientPublicApi {
 
   suspend fun orderTypes(): List<ValrMarketOrderTypes>
 
-  /** Instruments by symbol from the currency pairs, cached. */
+  /**
+   * Instruments by symbol, from the last time [currencyPairs] was read. The pairs are read here
+   * only when they never were: a host's markets are loaded, and refreshed, by reading them.
+   */
   suspend fun symbolsToInstruments(): Map<String, Instrument>
 
   /** Reloads the cache for symbols listed after it was built; reloads are rate limited. */

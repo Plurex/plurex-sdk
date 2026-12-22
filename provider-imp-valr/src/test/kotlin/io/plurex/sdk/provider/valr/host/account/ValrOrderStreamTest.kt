@@ -27,6 +27,7 @@ import io.plurex.sdk.provider.valr.client.ValrStatusTypes
 import io.plurex.sdk.provider.valr.client.valrError
 import io.plurex.sdk.provider.valr.collected
 import io.plurex.sdk.provider.valr.host.orders.toOrder
+import io.plurex.sdk.provider.valr.warmMarkets
 import io.plurex.sdk.provider.valr.withMarkets
 import java.math.BigDecimal
 import kotlin.time.Instant
@@ -40,7 +41,7 @@ class ValrOrderStreamTest {
   private val client = FakeValrClient().apply { withMarkets() }
 
   /** The stream as the host serves it. */
-  private val testObj = ValrExecutionHost(client)
+  private val testObj = ValrExecutionHost(client, warmMarkets(client))
 
   private fun bd(value: String) = BigDecimal(value)
 

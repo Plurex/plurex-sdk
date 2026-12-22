@@ -14,8 +14,7 @@ import io.plurex.sdk.execution.ProviderEnvironment
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionVenue
 import io.plurex.sdk.provider.bybit.BYBIT_ID
-import io.plurex.sdk.provider.bybit.BybitExecutionHost
-import io.plurex.sdk.provider.bybit.BybitExecutionVenue
+import io.plurex.sdk.provider.bybit.BybitProvider
 import io.plurex.sdk.provider.bybit.client.BybitEnv
 import io.plurex.sdk.provider.bybit.client.BybitV5Client
 
@@ -177,24 +176,29 @@ internal val BYBIT_CONFORMANCE =
           val missing = setUp.env.bybitMissingOrderId()
           val bybit = BybitEnv.from(setUp.settings)
           val client = BybitV5Client(bybit)
+          val provider = BybitProvider(client, client, bybit.environment)
           try {
             // The suite prices its orders from the tickers of the same Bybit the orders go to.
             BybitTopOfBook(bybit).use { topOfBook ->
               // Every answer and stream message is held to the contract's rules as well.
-              val host = ContractCheckingExecutionHost(BybitExecutionHost(client))
+              val host = ContractCheckingExecutionHost(provider.hosts().single())
               Conformance.assess(
                   host, account, topOfBook, run.config(host, bad, missing), run::select)
             }
           } finally {
+            provider.close()
             client.close()
           }
         },
         venue = { setUp, run ->
-          val client = BybitV5Client(BybitEnv.from(setUp.settings))
+          val bybit = BybitEnv.from(setUp.settings)
+          val client = BybitV5Client(bybit)
+          val provider = BybitProvider(client, client, bybit.environment)
           try {
-            val venue = ContractCheckingExecutionVenue(BybitExecutionVenue(client))
+            val venue = ContractCheckingExecutionVenue(provider.venues().single())
             VenueConformance.assess(venue, null, run.config(), run::select)
           } finally {
+            provider.close()
             client.close()
           }
         })

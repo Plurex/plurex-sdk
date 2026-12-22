@@ -123,11 +123,12 @@ internal constructor(
 
 /**
  * Starts a gateway: finds its plugins, asks each for its hosts and venues and for the services it
- * adds, and serves. It does not wait for a plugin that does not answer at once: it serves what it
- * has, goes on asking, and adds that plugin's hosts and venues when it answers, as [GatewaySources]
- * says. Throws [GatewayStartException], with nothing left running, when a plugin or a setting is at
- * fault, or there is no plugin to ask. [say] is given what a gateway reports of itself as it starts
- * and stops, and [warn] its problems.
+ * adds, and serves. It waits a short time for the plugins' first answers. It does not wait longer
+ * for a plugin that has not answered by then, or that has failed: it serves what it has, goes on
+ * asking, and adds that plugin's hosts and venues when it answers, as [GatewaySources] says. Throws
+ * [GatewayStartException], with nothing left running, when a plugin or a setting is at fault, or
+ * there is no plugin to ask. [say] is given what a gateway reports of itself as it starts and
+ * stops, and [warn] its problems.
  */
 fun startGateway(
     settings: GatewaySettings,
@@ -138,7 +139,8 @@ fun startGateway(
 /**
  * Starts a gateway over [plugins], which it closes when it is closed or does not start. [context]
  * is what the plugins are asked in, [wait] waits between two tries, [tryLimit] is how long one try
- * has, and [jitter] shortens a wait, each as [GatewaySources] takes it.
+ * has, [startLimit] is how long the first answers are waited for, and [jitter] shortens a wait,
+ * each as [GatewaySources] takes it.
  */
 internal fun startGateway(
     settings: GatewaySettings,
@@ -148,9 +150,10 @@ internal fun startGateway(
     context: CoroutineContext = Dispatchers.Default,
     wait: suspend (Duration) -> Unit = { delay(it) },
     tryLimit: Duration = GatewaySources.TRY_LIMIT,
+    startLimit: Duration = GatewaySources.START_LIMIT,
     jitter: () -> Double = { Random.nextDouble() },
 ): RunningGateway {
-  val sources = GatewaySources(plugins, say, warn, context, wait, tryLimit, jitter)
+  val sources = GatewaySources(plugins, say, warn, context, wait, tryLimit, startLimit, jitter)
   try {
     sources.gather()
     val hosts = sources.hosts
@@ -321,14 +324,19 @@ internal object QuietNameResolution {
  * hosts and venues it offers to build on. It does not start when an extension cannot make its
  * services, adds none, or adds one with the name of a service the gateway already has.
  *
+ * **Starting.** An exchange's plugin lists its host and its venue once it has read the exchange's
+ * list of markets. The gateway waits up to 15 seconds for its plugins to answer, and then takes
+ * calls. So the first call to a host that is listed does not wait for the host's markets. The lists
+ * are read again every hour, in the background.
+ *
  * **A provider that cannot be reached.** The gateway does not wait for a plugin that cannot list
  * its hosts or venues, and does not stop because of it. It starts and serves the hosts and venues
  * it has. On standard error it says which plugin is not ready and why. It asks that plugin again
  * after one second, then after longer waits, up to one minute apart. When the plugin answers, the
  * gateway adds its hosts and venues and prints them. Nothing is restarted. A host or venue that is
  * listed stays listed. If a plugin answers late with an ID that another plugin already has, the
- * gateway does not add that plugin's hosts or venues, and says so. A plugin that has not answered
- * 30 seconds after it was asked is not ready either, and is asked again.
+ * gateway does not add that plugin's hosts or venues, and says so. A plugin that has not answered a
+ * minute after it was asked is not ready either, and is asked again.
  *
  * While a plugin is not ready, a call for a host, a venue or a provider that is not listed fails
  * with `UNAVAILABLE`, and its message names that plugin. Once every plugin has answered, such a

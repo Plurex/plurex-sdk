@@ -18,7 +18,6 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.FillsQuery
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.LimitOrderTif
-import io.plurex.sdk.execution.MarketCatalogue
 import io.plurex.sdk.execution.MarketOrderTif
 import io.plurex.sdk.execution.MarketSizing
 import io.plurex.sdk.execution.NewOrder
@@ -42,7 +41,7 @@ import io.plurex.sdk.provider.bybit.bybitV5LimitOrderFixture
 import io.plurex.sdk.provider.bybit.bybitV5MarketOrderFixture
 import io.plurex.sdk.provider.bybit.bybitV5StopLimitOrderFixture
 import io.plurex.sdk.provider.bybit.client.*
-import io.plurex.sdk.provider.bybit.host.markets.BybitMarkets
+import io.plurex.sdk.provider.bybit.warmMarkets
 import io.plurex.sdk.provider.bybit.withMarkets
 import java.math.BigDecimal
 import kotlin.time.Clock
@@ -76,8 +75,7 @@ class BybitOrdersTest {
                     symbols.getValue(BybitProductType.inverse) + ("ETHUSD" to ethInverse))
         now = { (this@BybitOrdersTest.now - 1.minutes).toEpochMilliseconds() }
       }
-  private val testObj =
-      BybitOrders(client, MarketCatalogue(load = BybitMarkets(client)::load), clock)
+  private val testObj = BybitOrders(client, warmMarkets(client), clock)
 
   private fun bd(value: String) = BigDecimal(value)
 
@@ -89,8 +87,7 @@ class BybitOrdersTest {
   private fun CancelResult.code(): String? = (this as? CancelResult.Failed)?.error?.code
 
   /** The calls made of Bybit's order endpoints, which is every call but the markets' load. */
-  private fun orderCalls() =
-      client.calls.filterNot { it == "getInstruments" || it.contains("ymbolsToInstruments") }
+  private fun orderCalls() = client.calls.filterNot { it.contains("ymbolsToInstruments") }
 
   /** An order Bybit holds, working unless [status] says otherwise. */
   private fun hold(

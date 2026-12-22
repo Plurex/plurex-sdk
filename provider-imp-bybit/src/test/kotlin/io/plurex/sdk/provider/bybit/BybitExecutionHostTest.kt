@@ -34,7 +34,6 @@ import io.plurex.sdk.execution.LimitOrderTif
 import io.plurex.sdk.execution.ListClosedOrdersCapabilities
 import io.plurex.sdk.execution.ListFillsCapabilities
 import io.plurex.sdk.execution.ListOpenOrdersCapabilities
-import io.plurex.sdk.execution.MarketCatalogue
 import io.plurex.sdk.execution.MarketLeverageSetting
 import io.plurex.sdk.execution.MarketPositionModeSpec
 import io.plurex.sdk.execution.MarketSettingEffectScope
@@ -59,7 +58,6 @@ import io.plurex.sdk.execution.TransactionType
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.provider.bybit.client.*
 import io.plurex.sdk.provider.bybit.client.BybitEnv
-import io.plurex.sdk.provider.bybit.host.markets.BybitMarkets
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
@@ -115,8 +113,7 @@ class BybitExecutionHostTest {
       }
 
   /** One market a page, so that the listing has to be followed to its end. */
-  private val testObj =
-      BybitExecutionHost(client, MarketCatalogue(pageSize = 1, load = BybitMarkets(client)::load))
+  private val testObj = BybitExecutionHost(client, warmMarkets(client, pageSize = 1))
 
   private fun codeOf(call: suspend () -> Any?): String? =
       (runCatching { runBlocking { call() } }.exceptionOrNull() as? ExecutionHostException)
@@ -222,11 +219,20 @@ class BybitExecutionHostTest {
   }
 
   @Test
-  fun `the provider offers the one host`() {
-    val hosts = runBlocking { BybitProvider(client, FakeBybitMarketData()).hosts() }
+  fun `the provider offers the one host, once it has loaded its markets`() {
+    client.calls.clear()
+    val provider = BybitProvider(client, FakeBybitMarketData())
+    assertThat(client.calls).isEmpty()
+
+    val hosts = runBlocking { provider.hosts() }
 
     assertThat(hosts.map { it.host.id }).containsExactly(BYBIT_ID)
     assertThat(hosts.single()).isInstanceOf(BybitExecutionHost::class)
+    val loaded = client.calls.toList()
+    assertThat(loaded).containsExactly("getInstruments", "getInstruments", "getInstruments")
+    assertThat(runBlocking { hosts.single().getMarket(btcPerp) }.instrument).isEqualTo(btcPerp)
+    assertThat(client.calls).isEqualTo(loaded)
+    provider.close()
   }
 
   @Test
@@ -243,7 +249,7 @@ class BybitExecutionHostTest {
     assertThat(codeOf { testObj.listMarkets(cursor = "not a cursor") })
         .isEqualTo(ErrorCodes.INVALID_REQUEST)
     // The markets are held: Bybit is asked once for each of its three categories.
-    assertThat(client.calls).containsExactly("getInstruments", "getInstruments", "getInstruments")
+    assertThat(client.calls).isEmpty()
   }
 
   @Test
@@ -345,7 +351,7 @@ class BybitExecutionHostTest {
 
     for (call in calls) assertThat(codeOf(call)).isEqualTo(ErrorCodes.NOT_SUPPORTED)
     assertThat(codeOf { testObj.getMarket(future) }).isEqualTo(ErrorCodes.NOT_FOUND)
-    assertThat(client.calls.toSet()).isEqualTo(setOf("getInstruments"))
+    assertThat(client.calls).isEmpty()
   }
 
   @Test

@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test
  */
 class ValrVenueConformanceTest {
   private val valr = FakeValrMarketData().withVenueMarkets()
-  private val venue = ContractCheckingExecutionVenue(ValrExecutionVenue(valr))
+  private val venue = ContractCheckingExecutionVenue(warmVenue(valr))
   private val config =
       VenueConformanceConfig(
           patience = 300.milliseconds,
