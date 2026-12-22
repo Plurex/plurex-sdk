@@ -67,6 +67,7 @@ import io.plurex.sdk.execution.requireSubscribeToOrders
 import io.plurex.sdk.execution.requireSubscribeToTransactions
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.execution.venue.ExecutionVenueSource
+import io.plurex.sdk.execution.venue.VenueMarketCatalogue
 import io.plurex.sdk.provider.binance.client.BinanceClient
 import io.plurex.sdk.provider.binance.client.BinanceClientApi
 import io.plurex.sdk.provider.binance.client.BinanceEndpoints
@@ -81,6 +82,7 @@ import io.plurex.sdk.provider.binance.host.orders.BinanceOrders
 import io.plurex.sdk.provider.binance.host.orders.product
 import io.plurex.sdk.provider.binance.host.portfolio.BinancePortfolio
 import io.plurex.sdk.provider.binance.host.settings.BinanceSettings
+import io.plurex.sdk.provider.binance.venue.BinanceVenueMarkets
 import java.math.BigDecimal
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
@@ -103,14 +105,15 @@ import kotlinx.coroutines.flow.Flow
  *   order has an ID and a life apart from the order it becomes, so futures markets have none.
  * - Its account streams push changes to balances that no listing can be matched to, so there is no
  *   transaction stream.
+ *
+ * It is of the APIs its [markets] are of, which whoever makes it warms up and closes.
  */
 class BinanceExecutionHost(
     client: BinanceClientApi,
-    marketData: BinanceMarketDataApi,
-    private val products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
+    private val markets: BinanceMarkets,
     clock: Clock = Clock.System,
 ) : ExecutionHost {
-  private val markets = BinanceMarkets(marketData, products)
+  private val products = markets.products
   private val settings = BinanceSettings(client)
   private val portfolio = BinancePortfolio(client, markets, settings, products)
   private val orders = BinanceOrders(client, markets, products, clock)
@@ -329,7 +332,7 @@ class BinanceExecutionHost(
    * kind of instrument this host has none of is not supported, and a market it does not list is not
    * found.
    */
-  private suspend fun listed(instrument: Instrument): Market {
+  private fun listed(instrument: Instrument): Market {
     if (instrument.product() !in products)
         throw binanceError(
             ErrorCodes.NOT_SUPPORTED, "The host binance has no ${instrument.type} markets")
@@ -338,7 +341,7 @@ class BinanceExecutionHost(
 
   /** As [listed], for a call that may name no market. */
   @JvmName("listedOrNone")
-  private suspend fun listed(instrument: Instrument?) {
+  private fun listed(instrument: Instrument?) {
     if (instrument != null) listed(instrument)
   }
 
@@ -410,6 +413,9 @@ class BinanceExecutionHost(
  * production with nothing set, and `components` which of the three APIs it is of, every one the
  * environment has with nothing set. It has a client of its own that it closes when it is closed.
  * Making it calls nobody. Given clients, it leaves them to whoever made them.
+ *
+ * It lists its host once the host's markets are loaded, and its venue once the venue's are, and
+ * from then on refreshes them in the background until it is closed.
  */
 class BinanceProvider
 private constructor(
@@ -457,14 +463,25 @@ private constructor(
       ProviderTarget(
           BINANCE_ID, environment, BinanceProduct.entries.filter { it in products }.map { it.name })
 
-  private val host = BinanceExecutionHost(client, marketData, products)
-  private val venue = BinanceExecutionVenue(marketData, products = products)
+  private val hostMarkets = BinanceMarkets(marketData, products)
+  private val venueMarkets =
+      VenueMarketCatalogue(load = BinanceVenueMarkets(marketData, Clock.System, products)::load)
+  private val host = BinanceExecutionHost(client, hostMarkets)
+  private val venue = BinanceExecutionVenue(marketData, venueMarkets, products = products)
 
-  override suspend fun hosts(): List<ExecutionHost> = listOf(host)
+  override suspend fun hosts(): List<ExecutionHost> {
+    hostMarkets.warmUp()
+    return listOf(host)
+  }
 
-  override suspend fun venues(): List<ExecutionVenue> = listOf(venue)
+  override suspend fun venues(): List<ExecutionVenue> {
+    venueMarkets.warmUp()
+    return listOf(venue)
+  }
 
   override fun close() {
+    hostMarkets.close()
+    venueMarkets.close()
     owned?.close()
   }
 }

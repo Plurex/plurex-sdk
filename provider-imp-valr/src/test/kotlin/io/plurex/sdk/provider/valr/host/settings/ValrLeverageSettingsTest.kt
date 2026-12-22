@@ -17,6 +17,7 @@ import io.plurex.sdk.provider.valr.ValrExecutionHost
 import io.plurex.sdk.provider.valr.client.ValrAccountLeverageInformation
 import io.plurex.sdk.provider.valr.client.ValrAccountMarginStatus
 import io.plurex.sdk.provider.valr.client.ValrSetLeverageRequest
+import io.plurex.sdk.provider.valr.warmMarkets
 import io.plurex.sdk.provider.valr.withMarkets
 import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
@@ -32,7 +33,7 @@ class ValrLeverageSettingsTest {
   private val settings = ValrLeverageSettings(client)
 
   /** The host, which holds a call to the market's own spec before the settings are asked. */
-  private val host = ValrExecutionHost(client)
+  private val host = ValrExecutionHost(client, warmMarkets(client))
 
   private val testObj =
       object {
@@ -53,7 +54,7 @@ class ValrLeverageSettingsTest {
     val actual = runBlocking { testObj.get(account, perp) }
 
     assertThat(actual).isEqualTo(MarketLeverageSetting.Disabled)
-    assertThat(client.calls).containsExactly("currencyPairs", "orderTypes", "accountMarginStatus")
+    assertThat(client.calls).containsExactly("accountMarginStatus")
   }
 
   @Test
@@ -130,6 +131,6 @@ class ValrLeverageSettingsTest {
         .isEqualTo(ErrorCodes.NOT_SUPPORTED)
     assertThat(errorOf { testObj.get(account, Instrument.Perp("SOL", "USDT")) }?.code)
         .isEqualTo(ErrorCodes.NOT_FOUND)
-    assertThat(client.calls).containsExactly("currencyPairs", "orderTypes")
+    assertThat(client.calls).isEmpty()
   }
 }

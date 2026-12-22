@@ -45,7 +45,6 @@ import io.plurex.sdk.provider.bybit.venue.BybitKlineStream
 import io.plurex.sdk.provider.bybit.venue.BybitTickerStream
 import io.plurex.sdk.provider.bybit.venue.BybitTopStream
 import io.plurex.sdk.provider.bybit.venue.BybitTradeStream
-import io.plurex.sdk.provider.bybit.venue.BybitVenueMarkets
 import io.plurex.sdk.provider.bybit.venue.bookTime
 import io.plurex.sdk.provider.bybit.venue.requireTopicsFit
 import io.plurex.sdk.provider.bybit.venue.toBybitInterval
@@ -72,18 +71,17 @@ import kotlinx.coroutines.flow.flow
  * linear and inverse perpetuals and its dated futures, with what each reports. It takes no
  * credential, and ignores one that is sent.
  *
- * Nothing is kept but the market catalogue. A read is one request to Bybit, converted. A stream is
- * one connection to the public endpoint of the product its markets are of, with those markets
- * subscribed to as it opens: what it holds of them is its own and is gone with it, and it does not
- * connect again.
+ * Nothing is kept but the market catalogue, which whoever makes the venue warms up and closes. A
+ * read is one request to Bybit, converted. A stream is one connection to the public endpoint of the
+ * product its markets are of, with those markets subscribed to as it opens: what it holds of them
+ * is its own and is gone with it, and it does not connect again.
  *
  * Everything a market has is Bybit's own, and nothing is emulated: Bybit pushes candles of trades
  * at every interval, and has a book of one level for the best bid and ask.
  */
 class BybitExecutionVenue(
     private val client: BybitV5MarketDataApi,
-    private val markets: VenueMarketCatalogue =
-        VenueMarketCatalogue(load = BybitVenueMarkets(client)::load),
+    private val markets: VenueMarketCatalogue,
     private val clock: Clock = Clock.System,
 ) : ExecutionVenue {
 

@@ -26,6 +26,7 @@ import io.plurex.sdk.provider.binance.BINANCE_ID
 import io.plurex.sdk.provider.binance.FakeBinanceExchangeInfo
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.isNumber
+import io.plurex.sdk.provider.binance.warmMarkets
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
@@ -175,7 +176,7 @@ class BinanceMarketsTest {
 
   @Test
   fun `a symbol is read back as its market, on the API it is of`() {
-    val testObj = BinanceMarkets(binance)
+    val testObj = warmMarkets(binance)
     runBlocking {
       assertThat(testObj.named(BinanceProduct.spot, "BTCUSDT")?.instrument)
           .isEqualTo(Instrument.Spot("BTC", "USDT"))

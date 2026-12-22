@@ -30,6 +30,7 @@ import io.plurex.sdk.execution.TriggerOrderSupport
 import io.plurex.sdk.execution.TriggerReferencePrice
 import io.plurex.sdk.execution.TriggerReferencePricePolicy
 import io.plurex.sdk.execution.ValueConstraints
+import io.plurex.sdk.execution.allAtOnce
 import io.plurex.sdk.provider.bybit.BYBIT_ID
 import io.plurex.sdk.provider.bybit.client.BybitContractType
 import io.plurex.sdk.provider.bybit.client.BybitInstrument
@@ -51,18 +52,24 @@ class BybitMarkets(private val client: BybitV5ClientApi) {
    * with its status. A market Bybit has closed has left that listing, and is not a market here.
    */
   suspend fun load(): List<Market> =
-      listed(BybitProductType.spot, contractType = null) +
-          listed(BybitProductType.linear, BybitContractType.LinearPerpetual) +
-          listed(BybitProductType.inverse, BybitContractType.InversePerpetual)
+      LISTED.entries
+          .allAtOnce { (product, contractType) ->
+            client
+                .getInstruments(product)
+                .filter { contractType == null || it.contractType == contractType }
+                .map { it.toMarket(product) }
+          }
+          .flatten()
 
-  private suspend fun listed(
-      productType: BybitProductType,
-      contractType: BybitContractType?,
-  ): List<Market> =
-      client
-          .getInstruments(productType)
-          .filter { contractType == null || it.contractType == contractType }
-          .map { it.toMarket(productType) }
+  private companion object {
+    /** The products the host has markets of, each with the kind of contract taken from it. */
+    val LISTED =
+        mapOf(
+            BybitProductType.spot to null,
+            BybitProductType.linear to BybitContractType.LinearPerpetual,
+            BybitProductType.inverse to BybitContractType.InversePerpetual,
+        )
+  }
 }
 
 /**

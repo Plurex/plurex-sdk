@@ -20,6 +20,7 @@ import io.plurex.sdk.provider.bybit.client.BybitLeverageSet
 import io.plurex.sdk.provider.bybit.client.BybitProductType
 import io.plurex.sdk.provider.bybit.client.PositionModeSet
 import io.plurex.sdk.provider.bybit.client.bybitRetCodeError
+import io.plurex.sdk.provider.bybit.warmMarkets
 import io.plurex.sdk.provider.bybit.withMarkets
 import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
@@ -47,7 +48,7 @@ class BybitSettingsTest {
       }
 
   /** The settings as the host serves them, held to what the host declares and its markets say. */
-  private val testObj = BybitExecutionHost(client)
+  private val testObj = BybitExecutionHost(client, warmMarkets(client))
 
   private fun bd(value: String) = BigDecimal(value)
 
@@ -189,8 +190,7 @@ class BybitSettingsTest {
 
     for (call in calls(btcSpot)) assertThat(codeOf(call)).isEqualTo(ErrorCodes.NOT_SUPPORTED)
     for (call in calls(unlisted)) assertThat(codeOf(call)).isEqualTo(ErrorCodes.NOT_FOUND)
-    // Nothing but the markets was asked of Bybit.
-    assertThat(client.calls.toSet()).isEqualTo(setOf("getInstruments"))
+    assertThat(client.calls).isEmpty()
   }
 
   @Test

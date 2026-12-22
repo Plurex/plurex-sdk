@@ -70,7 +70,7 @@ fun FillsQuery.instrument(): Instrument? = (this as? FillsQuery.ByInstrument)?.i
  * so that a call naming a market the exchange does not have is refused before the exchange is
  * asked.
  */
-suspend fun MarketCatalogue.requireListed(instrument: Instrument?) {
+fun MarketCatalogue.requireListed(instrument: Instrument?) {
   if (instrument != null) get(instrument)
 }
 

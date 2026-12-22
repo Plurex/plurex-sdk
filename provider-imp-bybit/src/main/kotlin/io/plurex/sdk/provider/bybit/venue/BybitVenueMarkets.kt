@@ -4,6 +4,7 @@ import io.plurex.sdk.execution.CursorQueryCapability
 import io.plurex.sdk.execution.CursorResultOrdering
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.InstrumentType
+import io.plurex.sdk.execution.allAtOnce
 import io.plurex.sdk.execution.venue.CandleInterval
 import io.plurex.sdk.execution.venue.CandleSeriesSpec
 import io.plurex.sdk.execution.venue.CandlesSpec
@@ -71,14 +72,16 @@ internal class BybitVenueMarkets(private val client: BybitV5MarketDataApi) {
    * out.
    */
   suspend fun load(): List<VenueMarket> =
-      BYBIT_VENUE_PRODUCTS.flatMap { product ->
+      BYBIT_VENUE_PRODUCTS.allAtOnce { product ->
             // Spot has one listing, of what is trading, whatever status is asked for.
             val statuses = if (product == BybitProductType.spot) listOf(null) else LISTED_STATUSES
             statuses
-                .flatMap { client.getInstruments(product, it) }
+                .allAtOnce { client.getInstruments(product, it) }
+                .flatten()
                 .distinctBy { it.symbol }
                 .mapNotNull { it.toVenueMarket(product) }
           }
+          .flatten()
           .distinctBy { it.instrument }
 
   private companion object {

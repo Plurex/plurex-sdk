@@ -3,6 +3,7 @@ package io.plurex.sdk.provider.binance.venue
 import io.plurex.sdk.execution.CursorQueryCapability
 import io.plurex.sdk.execution.CursorResultOrdering
 import io.plurex.sdk.execution.InstrumentType
+import io.plurex.sdk.execution.allAtOnce
 import io.plurex.sdk.execution.venue.CandleInterval
 import io.plurex.sdk.execution.venue.CandleSeriesSpec
 import io.plurex.sdk.execution.venue.CandlesSpec
@@ -87,7 +88,7 @@ internal class BinanceVenueMarkets(
     val now = clock.now()
     return BinanceProduct.entries
         .filter { it in products }
-        .flatMap { product ->
+        .allAtOnce { product ->
           val funding =
               if (product == BinanceProduct.spot) emptyMap()
               else client.getFundingInfo(product).associateBy { it.symbol }
@@ -95,6 +96,7 @@ internal class BinanceVenueMarkets(
             it.toVenueMarket(product, funding[it.symbol], now)
           }
         }
+        .flatten()
   }
 }
 

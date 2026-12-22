@@ -15,8 +15,7 @@ import io.plurex.sdk.execution.ProviderEnvironment
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionVenue
 import io.plurex.sdk.provider.binance.BINANCE_ID
-import io.plurex.sdk.provider.binance.BinanceExecutionHost
-import io.plurex.sdk.provider.binance.BinanceExecutionVenue
+import io.plurex.sdk.provider.binance.BinanceProvider
 import io.plurex.sdk.provider.binance.client.BinanceClient
 import io.plurex.sdk.provider.binance.client.BinanceEndpoints
 import io.plurex.sdk.provider.binance.client.BinanceProduct
@@ -251,25 +250,28 @@ internal val BINANCE_CONFORMANCE =
           val bad = setUp.env.binanceBadCredential(account)
           val missing = setUp.env.binanceMissingOrderId(products)
           val client = BinanceClient(BinanceEndpoints.from(setUp.settings))
+          val provider = BinanceProvider(client, client, products)
           try {
             // The suite prices its orders from the book of the same Binance the orders go to.
-            val topOfBook = BinanceTopOfBook(BinanceExecutionVenue(client, products = products))
+            val topOfBook = BinanceTopOfBook(provider.venues().single())
             // Every answer and stream message is held to the contract's rules as well.
-            val host = ContractCheckingExecutionHost(BinanceExecutionHost(client, client, products))
+            val host = ContractCheckingExecutionHost(provider.hosts().single())
             Conformance.assess(
                 host, account, topOfBook, run.config(host, bad, missing), run::select)
           } finally {
+            provider.close()
             client.close()
           }
         },
         venue = { setUp, run ->
           val products = BinanceProduct.from(setUp.settings)
           val client = BinanceClient(BinanceEndpoints.from(setUp.settings))
+          val provider = BinanceProvider(client, client, products)
           try {
-            val venue =
-                ContractCheckingExecutionVenue(BinanceExecutionVenue(client, products = products))
+            val venue = ContractCheckingExecutionVenue(provider.venues().single())
             VenueConformance.assess(venue, null, run.config(), run::select)
           } finally {
+            provider.close()
             client.close()
           }
         })

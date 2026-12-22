@@ -30,8 +30,10 @@ import org.junit.jupiter.api.Test
 class BinanceExecutionHostTest {
   private val binance = FakeBinanceClient()
   private val marketData = FakeBinanceExchangeInfo()
-  private val testObj = ContractCheckingExecutionHost(BinanceExecutionHost(binance, marketData))
-  private val spotOnly = BinanceExecutionHost(binance, marketData, setOf(BinanceProduct.spot))
+  private val testObj =
+      ContractCheckingExecutionHost(BinanceExecutionHost(binance, warmMarkets(marketData)))
+  private val spotOnly =
+      BinanceExecutionHost(binance, warmMarkets(marketData, setOf(BinanceProduct.spot)))
   private val spot = Instrument.Spot("BTC", "USDT")
 
   private fun codeOf(block: suspend () -> Unit) =

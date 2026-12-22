@@ -39,6 +39,7 @@ class VenueMarketCatalogueTest {
 
   private fun catalogue(pageSize: Int = 100) =
       VenueMarketCatalogue(pageSize = pageSize) { all.reversed() }
+          .also { runBlocking { it.warmUp() } }
 
   @Test
   fun `a venue's markets are listed as a host's are, by type then base then quote`() = runBlocking {
@@ -95,6 +96,7 @@ class VenueMarketCatalogueTest {
   fun `two markets with one instrument are held as the last of them`() = runBlocking {
     val renamed = market(btcSpot.instrument, symbol = "XBTUSDT")
     val catalogue = VenueMarketCatalogue { listOf(btcSpot, renamed) }
+    catalogue.warmUp()
 
     assertThat(catalogue.list().items).containsExactly(renamed)
   }

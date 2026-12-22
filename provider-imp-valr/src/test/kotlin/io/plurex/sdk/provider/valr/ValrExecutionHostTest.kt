@@ -5,6 +5,7 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualByComparingTo
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
@@ -37,7 +38,6 @@ import io.plurex.sdk.execution.LimitOrderTif
 import io.plurex.sdk.execution.ListClosedOrdersCapabilities
 import io.plurex.sdk.execution.ListFillsCapabilities
 import io.plurex.sdk.execution.ListOpenOrdersCapabilities
-import io.plurex.sdk.execution.MarketCatalogue
 import io.plurex.sdk.execution.MarketLeverageSetting
 import io.plurex.sdk.execution.MarketOrderTif
 import io.plurex.sdk.execution.MarketSizing
@@ -69,7 +69,6 @@ import io.plurex.sdk.provider.valr.client.ValrStatusTypes
 import io.plurex.sdk.provider.valr.client.ValrTransactionRecord
 import io.plurex.sdk.provider.valr.client.ValrTransactionTypeInfo
 import io.plurex.sdk.provider.valr.client.valrError
-import io.plurex.sdk.provider.valr.host.markets.ValrMarkets
 import java.math.BigDecimal
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -112,18 +111,19 @@ class ValrExecutionHostTest {
         summaries = listOf(ValrMarketSummary("BTCUSDTPERP", markPrice = BigDecimal("61000")))
       }
 
-  /** One market a page, so that the listing has to be followed to its end. */
-  private val testObj =
-      ValrExecutionHost(client, MarketCatalogue(pageSize = 1, load = ValrMarkets(client)::load))
+  /**
+   * One market a page, so that the listing has to be followed to its end. Made at its first call,
+   * with the markets the test has given VALR by then.
+   */
+  private val testObj by lazy { ValrExecutionHost(client, warmMarkets(client, pageSize = 1)) }
 
   private fun codeOf(call: suspend () -> Any?): String? =
       (runCatching { runBlocking { call() } }.exceptionOrNull() as? ExecutionHostException)
           ?.error
           ?.code
 
-  /** The calls made of VALR's account, which is every call but the markets' load. */
-  private fun accountCalls() =
-      client.calls.filterNot { it == "currencyPairs" || it == "orderTypes" }
+  /** The calls made of VALR since the markets were loaded. */
+  private fun accountCalls() = client.calls
 
   @Test
   fun `the host says what it is, and declares what it does and nothing it does not`() {
@@ -218,11 +218,19 @@ class ValrExecutionHostTest {
   }
 
   @Test
-  fun `the provider offers the one host`() {
-    val hosts = runBlocking { ValrProvider(client, FakeValrMarketData()).hosts() }
+  fun `the provider offers the one host, once it has loaded its markets`() {
+    val provider = ValrProvider(client, FakeValrMarketData())
+    assertThat(client.calls).isEmpty()
+
+    val hosts = runBlocking { provider.hosts() }
 
     assertThat(hosts.map { it.host.id }).containsExactly(VALR_ID)
     assertThat(hosts.single()).isInstanceOf(ValrExecutionHost::class)
+    val loaded = client.calls.toList()
+    assertThat(loaded).containsExactly("currencyPairs", "orderTypes")
+    assertThat(runBlocking { hosts.single().listMarkets() }.items.isEmpty()).isFalse()
+    assertThat(client.calls).isEqualTo(loaded)
+    provider.close()
   }
 
   @Test
@@ -239,7 +247,7 @@ class ValrExecutionHostTest {
     assertThat(codeOf { testObj.listMarkets(cursor = "not a cursor") })
         .isEqualTo(ErrorCodes.INVALID_REQUEST)
     // The markets are held: VALR is asked once for its pairs and once for their order types.
-    assertThat(client.calls).containsExactly("currencyPairs", "orderTypes")
+    assertThat(client.calls).isEmpty()
   }
 
   @Test

@@ -45,7 +45,6 @@ import io.plurex.sdk.provider.valr.client.ValrTradeStreamEvent
 import io.plurex.sdk.provider.valr.client.valrError
 import io.plurex.sdk.provider.valr.venue.VALR_CANDLE_SECONDS
 import io.plurex.sdk.provider.valr.venue.VALR_STREAM_GROUP
-import io.plurex.sdk.provider.valr.venue.ValrVenueMarkets
 import io.plurex.sdk.provider.valr.venue.toCandle
 import io.plurex.sdk.provider.valr.venue.toFundingPeriod
 import io.plurex.sdk.provider.valr.venue.toIndicativeFunding
@@ -77,14 +76,14 @@ import kotlinx.coroutines.flow.flow
  * stream's socket is signed. Without one they are read from its public routes, which it caches for
  * up to half a minute, and VALR closes a stream's socket fifteen minutes after it opened.
  *
- * The markets are VALR's pairs, loaded when first asked for and again each hour.
+ * The markets are VALR's pairs, read from [markets], which whoever makes the venue warms up and
+ * closes.
  */
 class ValrExecutionVenue(
     private val client: ValrMarketDataApi,
+    private val markets: VenueMarketCatalogue,
     private val clock: Clock = Clock.System,
 ) : ExecutionVenue {
-  private val markets = VenueMarketCatalogue(load = ValrVenueMarkets(client)::load)
-
   override val venue: Venue =
       Venue(
           id = VALR_ID,

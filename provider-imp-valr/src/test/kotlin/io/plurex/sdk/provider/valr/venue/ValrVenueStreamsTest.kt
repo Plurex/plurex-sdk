@@ -20,7 +20,6 @@ import io.plurex.sdk.execution.venue.VenueStreamMessage
 import io.plurex.sdk.provider.valr.FakeValrMarketData
 import io.plurex.sdk.provider.valr.FakeValrSocket
 import io.plurex.sdk.provider.valr.VALR_ID
-import io.plurex.sdk.provider.valr.ValrExecutionVenue
 import io.plurex.sdk.provider.valr.client.ValrMarketDataApi
 import io.plurex.sdk.provider.valr.client.ValrMarketSummary
 import io.plurex.sdk.provider.valr.client.ValrOrderBook
@@ -29,6 +28,7 @@ import io.plurex.sdk.provider.valr.client.ValrTrade
 import io.plurex.sdk.provider.valr.client.ValrTradeStreamEvent
 import io.plurex.sdk.provider.valr.client.ValrTradeStreamMessage
 import io.plurex.sdk.provider.valr.client.valrError
+import io.plurex.sdk.provider.valr.warmVenue
 import io.plurex.sdk.provider.valr.withVenueMarkets
 import java.math.BigDecimal
 import kotlin.time.Clock
@@ -50,7 +50,7 @@ class ValrVenueStreamsTest {
         override fun now() = now
       }
   private val valr = FakeValrMarketData(clock).withVenueMarkets()
-  private val testObj = ValrExecutionVenue(valr, clock)
+  private val testObj = warmVenue(valr, clock)
 
   private val btcZar = Instrument.Spot("BTC", "ZAR")
   private val ethZar = Instrument.Spot("ETH", "ZAR")
@@ -214,7 +214,7 @@ class ValrVenueStreamsTest {
       }
     }
     val venue =
-        ValrExecutionVenue(
+        warmVenue(
             object : ValrMarketDataApi by quiet {
               override suspend fun recentTrades(pair: Instrument, credential: Credential.ApiKey?) =
                   emptyList<ValrTrade>()

@@ -79,6 +79,7 @@ class OrderNamingTest {
   @Test
   fun `a market the catalogue does not list is not found, and no market is no question`() {
     val catalogue = MarketCatalogue { emptyList() }
+    runBlocking { catalogue.warmUp() }
 
     assertThat(codeOf { catalogue.requireListed(perp) }).isEqualTo(ErrorCodes.NOT_FOUND)
     assertThat(codeOf { catalogue.requireListed(null) }).isNull()

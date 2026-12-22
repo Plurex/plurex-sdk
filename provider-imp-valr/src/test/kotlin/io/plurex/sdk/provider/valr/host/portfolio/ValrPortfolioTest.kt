@@ -13,7 +13,6 @@ import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
-import io.plurex.sdk.execution.MarketCatalogue
 import io.plurex.sdk.execution.MarketLeverageSetting
 import io.plurex.sdk.execution.MarketPosition
 import io.plurex.sdk.execution.MarketState
@@ -26,11 +25,11 @@ import io.plurex.sdk.provider.valr.client.ValrAccountMarginStatus
 import io.plurex.sdk.provider.valr.client.ValrCurrencyPairTypes
 import io.plurex.sdk.provider.valr.client.ValrMarketSummary
 import io.plurex.sdk.provider.valr.client.ValrPositionSide
-import io.plurex.sdk.provider.valr.host.markets.ValrMarkets
 import io.plurex.sdk.provider.valr.inTurn
 import io.plurex.sdk.provider.valr.marginInformationFixture
 import io.plurex.sdk.provider.valr.valrPairFixture
 import io.plurex.sdk.provider.valr.valrPositionFixture
+import io.plurex.sdk.provider.valr.warmMarkets
 import io.plurex.sdk.provider.valr.withMarkets
 import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
@@ -42,7 +41,8 @@ class ValrPortfolioTest {
   private val spot = Instrument.Spot("BTC", "USDT")
 
   private val client = FakeValrClient().apply { withMarkets() }
-  private val testObj = ValrPortfolio(client, MarketCatalogue(load = ValrMarkets(client)::load))
+  /** Made at its first call, with the markets the test has given VALR by then. */
+  private val testObj by lazy { ValrPortfolio(client, warmMarkets(client)) }
 
   private fun bd(value: String) = BigDecimal(value)
 

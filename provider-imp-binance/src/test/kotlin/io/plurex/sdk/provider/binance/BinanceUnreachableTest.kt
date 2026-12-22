@@ -2,11 +2,13 @@ package io.plurex.sdk.provider.binance
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import assertk.assertions.isNotNull
+import assertk.assertions.isFalse
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.ProviderSettings
+import io.plurex.sdk.provider.binance.client.BinanceClient
+import io.plurex.sdk.provider.binance.client.BinanceEndpoints
 import java.net.ServerSocket
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.toList
@@ -16,8 +18,9 @@ import org.junit.jupiter.api.Test
 
 /**
  * The plugin for Binance when Binance cannot be reached: nobody listens where its requests go. It
- * is made and lists its host and venue all the same, a read fails with `UNAVAILABLE` and does not
- * hang, and a stream ends with `UNAVAILABLE`.
+ * is made all the same. It lists its host and its venue only once their markets are loaded, and
+ * until then fails with `UNAVAILABLE` and does not hang. A host that has its markets still reads
+ * them while Binance is away, and a call or a stream on an account fails with `UNAVAILABLE`.
  *
  * These are tests of the plugin and not checks of the conformance suite: the suite's checks run
  * against the exchange itself, which cannot be made to go away.
@@ -26,8 +29,8 @@ class BinanceUnreachableTest {
   /** A port of this machine that nothing listens on. */
   private val closed = ServerSocket(0).use { it.localPort }
 
-  /** The plugin as a gateway makes it, with each of Binance's addresses set to the closed port. */
-  private fun provider(): BinanceProvider {
+  /** Settings with each of Binance's addresses set to the closed port. */
+  private fun settings(): ProviderSettings {
     val rest = "http://127.0.0.1:$closed"
     val stream = "ws://127.0.0.1:$closed"
     val settings =
@@ -39,8 +42,11 @@ class BinanceUnreachableTest {
             "PLUREX_PROVIDER_BINANCE_USDM_STREAM_URL" to stream,
             "PLUREX_PROVIDER_BINANCE_COINM_REST_URL" to rest,
             "PLUREX_PROVIDER_BINANCE_COINM_STREAM_URL" to stream)
-    return BinanceProvider(ProviderSettings(BINANCE_ID, settings::get))
+    return ProviderSettings(BINANCE_ID, settings::get)
   }
+
+  /** The plugin as a gateway makes it. */
+  private fun provider() = BinanceProvider(settings())
 
   private val account = Credential.ApiKey(BINANCE_ID, "a-key", "a-secret")
 
@@ -52,34 +58,20 @@ class BinanceUnreachableTest {
   }
 
   @Test
-  fun `it is made, and lists its host and its venue, without reaching Binance`() {
+  fun `it is made, and lists neither its host nor its venue while Binance is away, and says so soon`() {
     provider().use { provider ->
-      runBlocking {
-        withTimeout(15.seconds) {
-          assertThat(provider.hosts().single().host.id).isNotNull()
-          assertThat(provider.venues().single().venue.id).isNotNull()
-        }
-      }
+      assertThat(codeOf { provider.hosts() }).isEqualTo(ErrorCodes.UNAVAILABLE)
+      assertThat(codeOf { provider.venues() }).isEqualTo(ErrorCodes.UNAVAILABLE)
     }
   }
 
   @Test
-  fun `a read fails as unavailable, and soon`() {
-    provider().use { provider ->
-      val host = runBlocking { provider.hosts().single() }
-      val venue = runBlocking { provider.venues().single() }
+  fun `once its markets are loaded, they are read while Binance is away, and an account is not`() {
+    BinanceClient(BinanceEndpoints.from(settings())).use { client ->
+      val host = BinanceExecutionHost(client, warmMarkets(FakeBinanceExchangeInfo()))
 
-      assertThat(codeOf { host.listMarkets() }).isEqualTo(ErrorCodes.UNAVAILABLE)
-      assertThat(codeOf { venue.listMarkets() }).isEqualTo(ErrorCodes.UNAVAILABLE)
+      assertThat(runBlocking { host.listMarkets() }.items.isEmpty()).isFalse()
       assertThat(codeOf { host.listWallets(account) }).isEqualTo(ErrorCodes.UNAVAILABLE)
-    }
-  }
-
-  @Test
-  fun `a stream ends as unavailable, and soon`() {
-    provider().use { provider ->
-      val host = runBlocking { provider.hosts().single() }
-
       assertThat(codeOf { host.subscribeToOrders(account).toList() })
           .isEqualTo(ErrorCodes.UNAVAILABLE)
     }

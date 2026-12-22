@@ -65,6 +65,7 @@ import io.plurex.sdk.execution.requireSubscribeToOrders
 import io.plurex.sdk.execution.requireSubscribeToTransactions
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.execution.venue.ExecutionVenueSource
+import io.plurex.sdk.execution.venue.VenueMarketCatalogue
 import io.plurex.sdk.provider.valr.client.ValrClient
 import io.plurex.sdk.provider.valr.client.ValrClientApi
 import io.plurex.sdk.provider.valr.client.ValrMarketDataApi
@@ -75,6 +76,7 @@ import io.plurex.sdk.provider.valr.host.markets.ValrMarkets
 import io.plurex.sdk.provider.valr.host.orders.ValrOrders
 import io.plurex.sdk.provider.valr.host.portfolio.ValrPortfolio
 import io.plurex.sdk.provider.valr.host.settings.ValrLeverageSettings
+import io.plurex.sdk.provider.valr.venue.ValrVenueMarkets
 import java.math.BigDecimal
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
@@ -84,10 +86,12 @@ import kotlinx.coroutines.flow.Flow
  * account's portfolio, its orders and fills, its transactions and its leverage, and follows the
  * account's orders and transactions as they change. VALR has no position mode to read or set: that
  * is refused as not supported, and the description says so.
+ *
+ * It reads its markets from [markets], which whoever makes it warms up and closes.
  */
 class ValrExecutionHost(
     client: ValrClientApi,
-    private val markets: MarketCatalogue = MarketCatalogue(load = ValrMarkets(client)::load),
+    private val markets: MarketCatalogue,
     clock: Clock = Clock.System,
 ) : ExecutionHost {
   private val portfolio = ValrPortfolio(client, markets)
@@ -291,11 +295,11 @@ class ValrExecutionHost(
    * of instrument this host has none of is not supported, and a market it does not list is not
    * found.
    */
-  private suspend fun listed(instrument: Instrument): Market = markets.get(instrument.onValr())
+  private fun listed(instrument: Instrument): Market = markets.get(instrument.onValr())
 
   /** As [listed], for a call that may name no market. */
   @JvmName("listedOrNone")
-  private suspend fun listed(instrument: Instrument?) {
+  private fun listed(instrument: Instrument?) {
     if (instrument != null) listed(instrument)
   }
 
@@ -371,6 +375,9 @@ val VALR_ENVIRONMENTS: Set<ProviderEnvironment> = setOf(ProviderEnvironment.PROD
  * VALR has no other environment, and any other is refused. It has a client of its own that it
  * closes when it is closed. Making it calls nobody. Given a client, it leaves that client to
  * whoever made it.
+ *
+ * It lists its host once the host's markets are loaded, and its venue once the venue's are, and
+ * from then on refreshes them in the background until it is closed.
  */
 class ValrProvider
 private constructor(
@@ -393,14 +400,24 @@ private constructor(
 
   override val target = ProviderTarget(VALR_ID, ProviderEnvironment.PROD)
 
-  private val host = ValrExecutionHost(client)
-  private val venue = ValrExecutionVenue(marketData)
+  private val hostMarkets = MarketCatalogue(load = ValrMarkets(client)::load)
+  private val venueMarkets = VenueMarketCatalogue(load = ValrVenueMarkets(marketData)::load)
+  private val host = ValrExecutionHost(client, hostMarkets)
+  private val venue = ValrExecutionVenue(marketData, venueMarkets)
 
-  override suspend fun hosts(): List<ExecutionHost> = listOf(host)
+  override suspend fun hosts(): List<ExecutionHost> {
+    hostMarkets.warmUp()
+    return listOf(host)
+  }
 
-  override suspend fun venues(): List<ExecutionVenue> = listOf(venue)
+  override suspend fun venues(): List<ExecutionVenue> {
+    venueMarkets.warmUp()
+    return listOf(venue)
+  }
 
   override fun close() {
+    hostMarkets.close()
+    venueMarkets.close()
     owned?.close()
   }
 }

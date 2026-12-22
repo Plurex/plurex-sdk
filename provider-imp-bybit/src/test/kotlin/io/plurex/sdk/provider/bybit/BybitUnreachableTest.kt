@@ -2,7 +2,7 @@ package io.plurex.sdk.provider.bybit
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import assertk.assertions.isNotNull
+import assertk.assertions.isFalse
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -22,8 +22,9 @@ import org.junit.jupiter.api.Test
 
 /**
  * The plugin for Bybit when Bybit cannot be reached: nobody listens where its requests go. It is
- * made and lists its host and venue all the same, a read fails with `UNAVAILABLE` and does not
- * hang, and a stream ends with `UNAVAILABLE`.
+ * made all the same. It lists its host and its venue only once their markets are loaded, and until
+ * then fails with `UNAVAILABLE` and does not hang. A host that has its markets still reads them
+ * while Bybit is away, and a call or a stream on an account fails with `UNAVAILABLE`.
  *
  * These are tests of the plugin and not checks of the conformance suite: the suite's checks run
  * against the exchange itself, which cannot be made to go away.
@@ -82,34 +83,23 @@ class BybitUnreachableTest {
   }
 
   @Test
-  fun `it is made, and lists its host and its venue, without reaching Bybit`() {
+  fun `it is made, and lists neither its host nor its venue while Bybit is away, and says so soon`() {
     provider().use { provider ->
-      runBlocking {
-        withTimeout(15.seconds) {
-          assertThat(provider.hosts().single().host.id).isNotNull()
-          assertThat(provider.venues().single().venue.id).isNotNull()
-        }
-      }
+      assertThat(codeOf { provider.hosts() }).isEqualTo(ErrorCodes.UNAVAILABLE)
+      assertThat(codeOf { provider.venues() }).isEqualTo(ErrorCodes.UNAVAILABLE)
     }
   }
 
   @Test
-  fun `a read fails as unavailable, and soon`() {
-    provider().use { provider ->
-      val host = runBlocking { provider.hosts().single() }
-      val venue = runBlocking { provider.venues().single() }
+  fun `once its markets are loaded, they are read while Bybit is away, and an account is not`() {
+    unreachable().use { http ->
+      val host =
+          BybitExecutionHost(
+              BybitV5Client(httpClient = http),
+              warmMarkets(FakeBybitV5Client().apply { withMarkets() }))
 
-      assertThat(codeOf { host.listMarkets() }).isEqualTo(ErrorCodes.UNAVAILABLE)
-      assertThat(codeOf { venue.listMarkets() }).isEqualTo(ErrorCodes.UNAVAILABLE)
+      assertThat(runBlocking { host.listMarkets() }.items.isEmpty()).isFalse()
       assertThat(codeOf { host.listWallets(account) }).isEqualTo(ErrorCodes.UNAVAILABLE)
-    }
-  }
-
-  @Test
-  fun `a stream ends as unavailable, and soon`() {
-    provider().use { provider ->
-      val host = runBlocking { provider.hosts().single() }
-
       assertThat(codeOf { host.subscribeToOrders(account).toList() })
           .isEqualTo(ErrorCodes.UNAVAILABLE)
     }
