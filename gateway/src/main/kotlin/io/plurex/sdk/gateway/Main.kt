@@ -123,11 +123,12 @@ internal constructor(
 
 /**
  * Starts a gateway: finds its plugins, asks each for its hosts and venues and for the services it
- * adds, and serves. It does not wait for a plugin that does not answer at once: it serves what it
- * has, goes on asking, and adds that plugin's hosts and venues when it answers, as [GatewaySources]
- * says. Throws [GatewayStartException], with nothing left running, when a plugin or a setting is at
- * fault, or there is no plugin to ask. [say] is given what a gateway reports of itself as it starts
- * and stops, and [warn] its problems.
+ * adds, and serves. It waits a short time for the plugins' first answers. It does not wait longer
+ * for a plugin that has not answered by then, or that has failed: it serves what it has, goes on
+ * asking, and adds that plugin's hosts and venues when it answers, as [GatewaySources] says. Throws
+ * [GatewayStartException], with nothing left running, when a plugin or a setting is at fault, or
+ * there is no plugin to ask. [say] is given what a gateway reports of itself as it starts and
+ * stops, and [warn] its problems.
  */
 fun startGateway(
     settings: GatewaySettings,
@@ -138,7 +139,8 @@ fun startGateway(
 /**
  * Starts a gateway over [plugins], which it closes when it is closed or does not start. [context]
  * is what the plugins are asked in, [wait] waits between two tries, [tryLimit] is how long one try
- * has, and [jitter] shortens a wait, each as [GatewaySources] takes it.
+ * has, [startLimit] is how long the first answers are waited for, and [jitter] shortens a wait,
+ * each as [GatewaySources] takes it.
  */
 internal fun startGateway(
     settings: GatewaySettings,
@@ -148,9 +150,10 @@ internal fun startGateway(
     context: CoroutineContext = Dispatchers.Default,
     wait: suspend (Duration) -> Unit = { delay(it) },
     tryLimit: Duration = GatewaySources.TRY_LIMIT,
+    startLimit: Duration = GatewaySources.START_LIMIT,
     jitter: () -> Double = { Random.nextDouble() },
 ): RunningGateway {
-  val sources = GatewaySources(plugins, say, warn, context, wait, tryLimit, jitter)
+  val sources = GatewaySources(plugins, say, warn, context, wait, tryLimit, startLimit, jitter)
   try {
     sources.gather()
     val hosts = sources.hosts

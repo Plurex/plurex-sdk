@@ -113,7 +113,8 @@ class HeldWaits {
  * A gateway over [hosts] and [venues], served in this process. Every call runs on one thread, so
  * that a host made for one thread, as the fake is, is called from one. [others] are plugins beside
  * the one that offers [hosts] and [venues]; a source of theirs that is not ready is asked again
- * after [waits], and one try of it has [tryLimit].
+ * after [waits], and one try of it has [tryLimit]. The first answers are waited for up to
+ * [startLimit].
  */
 class InProcessGateway(
     vararg hosts: ExecutionHost,
@@ -124,6 +125,7 @@ class InProcessGateway(
     others: List<Plugin> = emptyList(),
     waits: HeldWaits = HeldWaits(),
     tryLimit: Duration = GatewaySources.TRY_LIMIT,
+    startLimit: Duration = GatewaySources.START_LIMIT,
 ) : AutoCloseable {
   /** What the gateway logged of failures nobody expected. */
   val logged = CopyOnWriteArrayList<String>()
@@ -137,7 +139,10 @@ class InProcessGateway(
           Plugin("test", listOf(FixedSource(hosts.toList())), listOf(FixedVenueSource(venues)))) +
           others
   private val sources =
-      GatewaySources(plugins, said::add, warned::add, waits.context, waits.wait, tryLimit) { 0.0 }
+      GatewaySources(
+              plugins, said::add, warned::add, waits.context, waits.wait, tryLimit, startLimit) {
+                0.0
+              }
           .also { it.gather() }
   val gateway =
       Gateway(

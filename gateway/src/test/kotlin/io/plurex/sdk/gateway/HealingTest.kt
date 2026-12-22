@@ -25,8 +25,12 @@ import io.plurex.sdk.gateway.client.GatewayClient
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -215,7 +219,8 @@ class HealingTest {
             steady,
             others = listOf(Plugin("silent.jar", listOf(hanging))),
             waits = waits,
-            tryLimit = 50.milliseconds)
+            tryLimit = 50.milliseconds,
+            startLimit = Duration.ZERO)
     gateway.use {
       // It is being asked, and nothing waits on it.
       assertThat(gateway.listed()).containsExactly("steady")
@@ -288,6 +293,51 @@ class HealingTest {
         .containsExactly(1L, 2L, 4L, 8L, 16L, 32L, 60L, 60L, 60L, 60L, 60L)
   }
 
+  /** A source that answers once [ready] is completed. */
+  private fun answeringWhen(ready: Deferred<Unit>, host: ExecutionHost) =
+      object : ExecutionHostSource {
+        override suspend fun hosts(): List<ExecutionHost> {
+          ready.await()
+          return listOf(host)
+        }
+      }
+
+  @Test
+  fun `a gateway that starts waits for a source that takes a moment, and has its hosts`() {
+    val warming = CompletableDeferred<Unit>()
+    val slow = answeringWhen(warming, ScriptedHost("slow"))
+    val finishing = thread {
+      Thread.sleep(200)
+      warming.complete(Unit)
+    }
+
+    InProcessGateway(steady, others = listOf(Plugin("slow.jar", listOf(slow))), waits = waits)
+        .use { gateway -> assertThat(gateway.listed()).containsExactly("slow", "steady") }
+
+    finishing.join()
+    assertThat(waits.waits).isEmpty()
+  }
+
+  @Test
+  fun `a gateway that starts waits no longer than its limit, and adds the hosts when they come`() {
+    val warming = CompletableDeferred<Unit>()
+    val slow = answeringWhen(warming, ScriptedHost("slow"))
+
+    InProcessGateway(
+            steady,
+            others = listOf(Plugin("slow.jar", listOf(slow))),
+            waits = waits,
+            startLimit = 50.milliseconds)
+        .use { gateway ->
+          assertThat(gateway.listed()).containsExactly("steady")
+          warming.complete(Unit)
+          until { gateway.said.isNotEmpty() }
+          assertThat(gateway.said).containsExactly("Hosts from slow.jar: slow")
+          assertThat(gateway.listed()).containsExactly("steady", "slow")
+          assertThat(gateway.warned).isEmpty()
+        }
+  }
+
   @Test
   fun `a gateway whose only plugin is not ready starts with no host, and is healthy`() {
     val settings = GatewaySettings(port = 0, plugins = Path.of("not-looked-at"))
@@ -329,7 +379,15 @@ class HealingTest {
     val plugins = listOf(Plugin("away.jar", listOf(late)), Plugin("silent.jar", listOf(silent)))
     val warned = mutableListOf<String>()
 
-    val running = startGateway(settings, plugins, {}, warned::add, waits.context, waits.wait)
+    val running =
+        startGateway(
+            settings,
+            plugins,
+            {},
+            warned::add,
+            waits.context,
+            waits.wait,
+            startLimit = 50.milliseconds)
     assertThat(isServing(settings, running.port)).isTrue()
     running.close(1, TimeUnit.SECONDS)
 

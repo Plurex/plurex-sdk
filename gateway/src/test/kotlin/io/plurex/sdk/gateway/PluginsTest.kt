@@ -27,6 +27,7 @@ import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.ExecutionHostSource
 import io.plurex.sdk.execution.HostKind
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
+import io.plurex.sdk.execution.hosts.v1.listMarketsRequest
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.execution.venue.VenueCredential
 import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutineStub
@@ -39,6 +40,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.KeyStore
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.jar.JarOutputStream
 import kotlin.io.path.copyTo
@@ -46,15 +48,41 @@ import kotlin.io.path.createDirectory
 import kotlin.io.path.name
 import kotlin.io.path.outputStream
 import kotlin.io.path.writeText
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
 /**
  * A gateway started as a user starts it, over the plugin jars the providers' builds make: the files
- * a user mounts. No test here calls an exchange: a provider calls nobody until it is called.
+ * a user mounts. No test here calls an exchange: what a plugin asks of its own goes to
+ * [StandInExchanges].
  */
 class PluginsTest {
+  companion object {
+    private lateinit var exchanges: StandInExchanges
+
+    @JvmStatic
+    @BeforeAll
+    fun standIn() {
+      exchanges = StandInExchanges()
+    }
+
+    @JvmStatic @AfterAll fun standDown() = exchanges.close()
+  }
+
+  @BeforeEach
+  fun reachable() {
+    exchanges.away = false
+    exchanges.asked.clear()
+  }
+
   @TempDir lateinit var directory: Path
 
   /** The plugin jars the build made, by the provider each is of. */
@@ -586,6 +614,60 @@ class PluginsTest {
   }
 
   @Test
+  fun `a gateway that serves has its exchanges' markets, and no call for one asks the exchange`() {
+    mount("bybit")
+    mount("valr")
+    val running = startGateway(GatewaySettings(port = 0, plugins = directory), {}, {})
+    val channel = NettyChannelBuilder.forAddress("127.0.0.1", running.port).usePlaintext().build()
+    try {
+      // The exchanges go away with the gateway's first call still to come.
+      exchanges.away = true
+      exchanges.asked.clear()
+      val gateway = GatewayClient(channel)
+      val listed = runBlocking {
+        listOf("bybit", "valr").associateWith { id ->
+          gateway.hosts.listMarkets(listMarketsRequest { hostId = id }).itemsList.map { it.symbol }
+        }
+      }
+      assertThat(listed).isEqualTo(mapOf("bybit" to listOf("BTCUSDT"), "valr" to listOf("BTCZAR")))
+      assertThat(exchanges.asked).isEmpty()
+    } finally {
+      channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS)
+      running.close(1, TimeUnit.SECONDS)
+    }
+  }
+
+  @Test
+  fun `an exchange that is away when the gateway starts has its host listed once it answers`() {
+    mount("bybit")
+    exchanges.away = true
+    val said = CopyOnWriteArrayList<String>()
+    val warned = CopyOnWriteArrayList<String>()
+
+    val running =
+        startGateway(GatewaySettings(port = 0, plugins = directory), said::add, warned::add)
+    try {
+      assertThat(running.hosts.all).isEmpty()
+      runBlocking {
+        withTimeout(10.seconds) { while (warned.size < 2) delay(10.milliseconds) }
+        for (what in listOf("hosts", "venues")) assertThat(
+                warned.single {
+                  it.startsWith("The provider plugin bybit.jar cannot list its $what yet")
+                })
+            .contains("UNAVAILABLE: Bybit could not be reached")
+
+        exchanges.away = false
+        withTimeout(20.seconds) {
+          while (running.hosts.all.isEmpty() || running.venues.all.isEmpty()) delay(10.milliseconds)
+        }
+      }
+      assertThat(running.hosts.all.map { it.described.id }).containsExactly("bybit")
+    } finally {
+      running.close(1, TimeUnit.SECONDS)
+    }
+  }
+
+  @Test
   fun `a gateway says where each provider is pointed, and its components where it is split`() {
     mount("binance")
     val said = mutableListOf<String>()
@@ -652,35 +734,7 @@ class PluginsTest {
   private fun selfSigned(name: String): Pair<Path, Path> {
     val store = directory.resolve("../store-${System.nanoTime()}.p12").normalize()
     val password = "changeit"
-    val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
-    val made =
-        ProcessBuilder(
-                keytool,
-                "-genkeypair",
-                "-alias",
-                "gateway",
-                "-keyalg",
-                "RSA",
-                "-keysize",
-                "2048",
-                "-dname",
-                "CN=$name",
-                "-ext",
-                "san=dns:$name",
-                "-validity",
-                "2",
-                "-storetype",
-                "PKCS12",
-                "-keystore",
-                store.toString(),
-                "-storepass",
-                password,
-                "-keypass",
-                password)
-            .redirectErrorStream(true)
-            .start()
-    made.inputStream.readAllBytes()
-    check(made.waitFor() == 0) { "keytool made no certificate" }
+    makeKeyStore(store, listOf(name), password)
     val keys = KeyStore.getInstance("PKCS12")
     Files.newInputStream(store).use { keys.load(it, password.toCharArray()) }
     Files.delete(store)
