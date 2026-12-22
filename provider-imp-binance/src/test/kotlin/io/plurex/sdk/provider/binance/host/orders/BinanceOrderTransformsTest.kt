@@ -30,6 +30,7 @@ import io.plurex.sdk.provider.binance.client.BinancePositionSide
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.decoded
 import io.plurex.sdk.provider.binance.host.markets.BinanceMarkets
+import io.plurex.sdk.provider.binance.host.markets.NamedSymbol
 import io.plurex.sdk.provider.binance.isNumber
 import java.math.BigDecimal
 import kotlin.time.Instant
@@ -48,7 +49,7 @@ class BinanceOrderTransformsTest {
 
   private fun market(name: String): Market = markets.single { it.instrument.name() == name }
 
-  private fun order(name: String): Order = decoded<BinanceOrder>(name).toOrder(spot)
+  private fun order(name: String): Order = decoded<BinanceOrder>(name).toOrder(spot.instrument)
 
   /** `GET /fapi/v1/order` as Binance's page gives it, filled in part. */
   private val futuresOrder =
@@ -103,11 +104,17 @@ class BinanceOrderTransformsTest {
     assertThat(order("testnet-market-result.json").updatedAt)
         .isEqualTo(Instant.fromEpochMilliseconds(1796289764748))
     // A futures order has updateTime as spot's does.
-    assertThat(BINANCE_JSON.decodeFromString<BinanceOrder>(futuresOrder).toOrder(perp).updatedAt)
+    assertThat(
+            BINANCE_JSON.decodeFromString<BinanceOrder>(futuresOrder)
+                .toOrder(perp.instrument)
+                .updatedAt)
         .isEqualTo(Instant.fromEpochMilliseconds(1579276756075))
     val untimed =
         BinanceOrder(symbol = "BTCUSDT", orderId = 1, status = "NEW", type = "LIMIT", side = "BUY")
-    assertThat(untimed.toOrder(spot, createdAt = Instant.fromEpochMilliseconds(5)).updatedAt)
+    assertThat(
+            untimed
+                .toOrder(spot.instrument, createdAt = Instant.fromEpochMilliseconds(5))
+                .updatedAt)
         .isNull()
   }
 
@@ -186,14 +193,14 @@ class BinanceOrderTransformsTest {
                   side = side.toBinanceSide(),
                   type = spotTriggerType(side, condition, limit = true),
                   price = BigDecimal("50000"))
-      val read = native.toOrder(spot).type as Order.TriggerLimit
+      val read = native.toOrder(spot.instrument).type as Order.TriggerLimit
       assertThat(read.trigger.condition).isEqualTo(condition)
     }
   }
 
   @Test
   fun `a futures order says its average price, its side of a hedged position and post only`() {
-    val order = BINANCE_JSON.decodeFromString<BinanceOrder>(futuresOrder).toOrder(perp)
+    val order = BINANCE_JSON.decodeFromString<BinanceOrder>(futuresOrder).toOrder(perp.instrument)
 
     assertThat(order.id).isEqualTo("BTC-USDT-PERP::1917641")
     assertThat(order.state).isEqualTo(OrderState.LIVE)
@@ -219,23 +226,31 @@ class BinanceOrderTransformsTest {
         .isEqualTo(BinancePositionSide.SHORT)
 
     val native = BINANCE_JSON.decodeFromString<BinanceOrder>(futuresOrder)
-    assertThat(native.copy(side = "SELL", positionSide = "LONG").toOrder(perp).positionEffect)
+    assertThat(
+            native
+                .copy(side = "SELL", positionSide = "LONG")
+                .toOrder(perp.instrument)
+                .positionEffect)
         .isEqualTo(PositionEffect.CLOSE)
-    assertThat(native.copy(positionSide = "BOTH").toOrder(perp).positionEffect).isNull()
+    assertThat(native.copy(positionSide = "BOTH").toOrder(perp.instrument).positionEffect).isNull()
   }
 
   @Test
   fun `an order Binance made itself says so in its client ID`() {
     val native = BINANCE_JSON.decodeFromString<BinanceOrder>(futuresOrder)
-    assertThat(native.copy(clientOrderId = "autoclose-1700000000000").toOrder(perp).origin)
+    assertThat(
+            native.copy(clientOrderId = "autoclose-1700000000000").toOrder(perp.instrument).origin)
         .isEqualTo(OrderOrigin.Liquidation)
-    assertThat(native.copy(clientOrderId = "adl_autoclose").toOrder(perp).origin)
+    assertThat(native.copy(clientOrderId = "adl_autoclose").toOrder(perp.instrument).origin)
         .isEqualTo(OrderOrigin.Other("ADL"))
   }
 
   @Test
   fun `spot's trades are fills, with the fee where one was charged`() {
-    val fills = decoded<List<BinanceAccountTrade>>("testnet-mytrades.json").map { it.toFill(spot) }
+    val fills =
+        decoded<List<BinanceAccountTrade>>("testnet-mytrades.json").map {
+          it.toFill(NamedSymbol(spot))
+        }
 
     val bought = fills.first()
     assertThat(bought.id).isEqualTo("BTCUSDT:58104")
@@ -254,7 +269,7 @@ class BinanceOrderTransformsTest {
         decoded<List<BinanceAccountTrade>>("testnet-mytrades.json")
             .first()
             .copy(commission = BigDecimal("0.0000002"))
-            .toFill(spot)
+            .toFill(NamedSymbol(spot))
     assertThat(charged.fees).containsExactly(AssetValue("BTC", BigDecimal("0.0000002")))
   }
 
@@ -267,7 +282,7 @@ class BinanceOrderTransformsTest {
               "price":"8800","qty":"1","realizedPnl":"0.00012","marginAsset":"BTC",
               "baseQty":"0.01136364","commission":"0.00000454","commissionAsset":"BTC",
               "time":1569514978020,"positionSide":"BOTH","buyer":false,"maker":true}""")
-    val fill = trade.toFill(inverse)
+    val fill = trade.toFill(NamedSymbol(inverse))
 
     assertThat(fill.id).isEqualTo("BTCUSD_PERP:20")
     assertThat(fill.orderId).isEqualTo("BTC-USD-PERPINV::7")

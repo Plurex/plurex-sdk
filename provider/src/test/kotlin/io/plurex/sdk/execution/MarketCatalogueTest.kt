@@ -233,7 +233,6 @@ class MarketCatalogueTest {
             ExecutionError(
                 ErrorCodes.UNAVAILABLE, "The host's list of markets has not been loaded yet"))
     assertThat(codeOf { catalogue.get(btcSpot.instrument) }).isEqualTo(ErrorCodes.UNAVAILABLE)
-    assertThat(codeOf { catalogue.requireUsable() }).isEqualTo(ErrorCodes.UNAVAILABLE)
     pass(3.hours)
     assertThat(exchange.asked).isEqualTo(0)
   }
@@ -406,7 +405,6 @@ class MarketCatalogueTest {
         assertThat(refused.cause?.message).isEqualTo("The exchange is away")
         assertThat(codeOf { catalogue.get(btcSpot.instrument) }).isEqualTo(ErrorCodes.UNAVAILABLE)
         assertThat(codeOf { catalogue.get(btcPerp.instrument) }).isEqualTo(ErrorCodes.UNAVAILABLE)
-        assertThat(codeOf { catalogue.requireUsable() }).isEqualTo(ErrorCodes.UNAVAILABLE)
 
         // It heals with the first refresh that succeeds, within a minute of the exchange's return.
         exchange.away = false

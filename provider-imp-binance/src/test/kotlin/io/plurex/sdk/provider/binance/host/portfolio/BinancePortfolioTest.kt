@@ -34,7 +34,8 @@ import org.junit.jupiter.api.Test
  */
 class BinancePortfolioTest {
   private val binance = FakeBinanceClient()
-  private val markets = warmMarkets(FakeBinanceExchangeInfo())
+  private val exchangeInfo = FakeBinanceExchangeInfo()
+  private val markets = warmMarkets(exchangeInfo)
   private val settings = BinanceSettings(binance)
   private val testObj = BinancePortfolio(binance, markets, settings)
   private val account: Credential.ApiKey = ACCOUNT
@@ -109,6 +110,20 @@ class BinancePortfolioTest {
     assertThat(short.longSide).isNull()
     assertThat(short.shortSide?.size).isNumber("3")
     assertThat(short.shortSide?.unrealizedPnl?.asset).isEqualTo("BTC")
+  }
+
+  @Test
+  fun `a position in a market listed since is given, in what the contract settles in`() {
+    exchangeInfo.lists(BinanceProduct.usdm, "NEW")
+    binance.on("GET", BinanceProduct.usdm, "v3/positionRisk") {
+      """[{"symbol":"NEWUSDT","positionSide":"BOTH","positionAmt":"2","unRealizedProfit":"3"}]"""
+    }
+    binance.on("GET", BinanceProduct.coinm, "v1/positionRisk") { "[]" }
+
+    val position = runBlocking { testObj.openPositions(account) }.single()
+
+    assertThat(position.instrument).isEqualTo(Instrument.Perp("NEW", "USDT"))
+    assertThat(position.longSide?.unrealizedPnl).isEqualTo(AssetValue("USDT", BigDecimal("3")))
   }
 
   @Test

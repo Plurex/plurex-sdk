@@ -1,6 +1,7 @@
 package io.plurex.sdk.provider.binance.host.orders
 
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
@@ -48,7 +49,8 @@ class BinanceOrdersTest {
         override fun now() = now
       }
   private val binance = FakeBinanceClient()
-  private val markets = warmMarkets(FakeBinanceExchangeInfo())
+  private val exchangeInfo = FakeBinanceExchangeInfo()
+  private val markets = warmMarkets(exchangeInfo)
   private val testObj = BinanceOrders(binance, markets, clock = clock)
 
   private val spot = Instrument.Spot("BTC", "USDT")
@@ -347,6 +349,44 @@ class BinanceOrdersTest {
     assertThat(page.items.map { it.id }).containsExactly("BTC-USDT-PERP::2", "BTC-USDT-SPOT::1")
     assertThat(page.nextCursor).isNull()
     assertThat(binance.asked.all { it.parameters.isEmpty() }).isEqualTo(true)
+  }
+
+  @Test
+  fun `an order in a market listed since is among the open orders, and is read and cancelled by its ID and with the rest`() {
+    exchangeInfo.lists(BinanceProduct.spot, "NEW")
+    exchangeInfo.lists(BinanceProduct.usdm, "NEW")
+    fun inNew(id: Long) = order(id, 100L * id, "NEW").replace("BTCUSDT", "NEWUSDT")
+    binance.on("GET", BinanceProduct.spot, "v3/openOrders") { "[${inNew(1)}]" }
+    binance.on("GET", BinanceProduct.usdm, "v1/openOrders") { "[${inNew(2)}]" }
+    binance.on("GET", BinanceProduct.coinm, "v1/openOrders") { "[]" }
+    binance.on("GET", BinanceProduct.usdm, "v1/order") { inNew(2) }
+    binance.on("DELETE", BinanceProduct.usdm, "v1/order") { inNew(2) }
+    binance.on("DELETE", BinanceProduct.spot, "v3/openOrders") { "[]" }
+    binance.on("DELETE", BinanceProduct.usdm, "v1/allOpenOrders") { """{"code":200}""" }
+
+    runBlocking {
+      val open = testObj.listOpen(ACCOUNT, OrdersScope.Global, null).items
+      assertThat(open.map { it.id }).containsExactly("NEW-USDT-PERP::2", "NEW-USDT-SPOT::1")
+      val found = OrderIdentifier.ById("NEW-USDT-PERP::2")
+      assertThat(testObj.get(ACCOUNT, found)).isEqualTo(open.first())
+      testObj.cancel(ACCOUNT, found)
+      testObj.cancelAll(ACCOUNT, OrdersScope.Global)
+    }
+
+    assertThat(binance.asked.filter { it.method == "DELETE" }.map { it.parameters["symbol"] })
+        .containsExactly("NEWUSDT", "NEWUSDT", "NEWUSDT")
+  }
+
+  @Test
+  fun `an open order in a symbol Binance does not list fails the listing, which names it`() {
+    binance.on("GET", BinanceProduct.spot, "v3/openOrders") {
+      "[${order(1, 100, "NEW")},${order(2, 100, "NEW").replace("BTCUSDT", "GONEUSDT")}]"
+    }
+
+    val error = errorOf { testObj.listOpen(ACCOUNT, OrdersScope.Global, null) }
+
+    assertThat(error?.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+    assertThat(error?.message.orEmpty()).contains("GONEUSDT")
   }
 
   @Test

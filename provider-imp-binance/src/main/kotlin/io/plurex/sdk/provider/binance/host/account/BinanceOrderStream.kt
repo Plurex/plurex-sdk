@@ -113,10 +113,10 @@ class BinanceOrderStream(
 
 /**
  * A pushed order as the host reads the same order, in the market its symbol is listed as, so that
- * the stream's orders and the listings' are one. An order of a symbol the host has no market of, as
- * a dated future is, is not the host's and is left out. A futures push does not say when its order
- * was made: that is what the stream already holds for the order, and for one it first sees, the
- * time of the push, which is then the report that Binance took it.
+ * the stream's orders and the listings' are one. An order of a symbol the host leaves out, as a
+ * dated future is, is left out. A futures push does not say when its order was made: that is what
+ * the stream already holds for the order, and for one it first sees, the time of the push, which is
+ * then the report that Binance took it.
  */
 internal class BinanceOrderMerger(private val markets: BinanceMarkets) :
     OrderMerger<BinanceOrderPush> {
@@ -131,7 +131,7 @@ internal class BinanceOrderMerger(private val markets: BinanceMarkets) :
         else cached(native.orderId.toOrderId(market.instrument))
     return listOf(
         MergedOrder(
-            order = native.toOrder(market, createdAt = held?.createdAt),
+            order = native.toOrder(market.instrument, createdAt = held?.createdAt),
             rejection =
                 if (native.status == BinanceOrderStatus.REJECTED)
                     OrderChange.Rejected(nativeDescription = message.rejectReason)

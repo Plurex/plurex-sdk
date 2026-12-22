@@ -82,7 +82,7 @@ class BinanceTransactions(
                       val income = dated.row
                       val symbol = income.symbol?.takeIf { it.isNotBlank() }
                       income.toTransaction(
-                          dated.id, symbol?.let { markets.named(product, it) }?.instrument)
+                          dated.id, symbol?.let { markets.ifKnown(product, it) }?.instrument)
                     }
               }
               .sortedWith(

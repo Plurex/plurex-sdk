@@ -6,7 +6,6 @@ import io.plurex.sdk.execution.Fill
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.LimitOrderTif
-import io.plurex.sdk.execution.Market
 import io.plurex.sdk.execution.MarketOrderId
 import io.plurex.sdk.execution.MarketOrderTif
 import io.plurex.sdk.execution.MarketSizing
@@ -31,6 +30,7 @@ import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.client.BinanceSide
 import io.plurex.sdk.provider.binance.client.BinanceTimeInForce
 import io.plurex.sdk.provider.binance.client.binanceError
+import io.plurex.sdk.provider.binance.host.markets.NamedSymbol
 import java.math.BigDecimal
 import java.math.MathContext
 import kotlin.time.Instant
@@ -163,8 +163,8 @@ private fun limitTif(timeInForce: String?): LimitOrderTif? =
     }
 
 /**
- * An order of Binance's as the host's order in [market]. What has traded is averaged from what spot
- * says was paid for it, and is the average a futures API states. Binance reports fees with an
+ * An order of Binance's as the host's order in [instrument]. What has traded is averaged from what
+ * spot says was paid for it, and is the average a futures API states. Binance reports fees with an
  * order's trades and not with the order, so an order has none here. Its last change is at the time
  * Binance gives for one: `updateTime` where the order is read, listed or placed on a futures API,
  * and the time of the transaction where spot answers a placing or either stream reports a change.
@@ -172,8 +172,7 @@ private fun limitTif(timeInForce: String?): LimitOrderTif? =
  * A futures order Binance made itself says so in the client ID it gave it. An order of a type the
  * host does not place, such as one its algo service made, is read as what it now is on the book.
  */
-internal fun BinanceOrder.toOrder(market: Market, createdAt: Instant? = null): Order {
-  val instrument = market.instrument
+internal fun BinanceOrder.toOrder(instrument: Instrument, createdAt: Instant? = null): Order {
   val spot = instrument.type == InstrumentType.SPOT
   val side = orderSide(this.side)
   val traded = executedQty ?: BigDecimal.ZERO
@@ -267,7 +266,7 @@ private fun futuresOrigin(clientOrderId: String?, type: String): OrderOrigin {
  * and none is listed where it charged nothing. A futures trade says what it realized, in the asset
  * the contract settles in.
  */
-internal fun BinanceAccountTrade.toFill(market: Market): Fill {
+internal fun BinanceAccountTrade.toFill(market: NamedSymbol): Fill {
   val instrument = market.instrument
   val bought = isBuyer ?: buyer
   val made = isMaker ?: maker
@@ -293,8 +292,9 @@ internal fun BinanceAccountTrade.toFill(market: Market): Fill {
                   ?.let { AssetValue(it, commission ?: BigDecimal.ZERO) }),
       realizedPnl =
           realizedPnl?.let { pnl ->
-            (marginAsset?.takeIf { it.isNotBlank() } ?: market.contractDetails.settlementAsset)
-                ?.let { AssetValue(it, pnl) }
+            (marginAsset?.takeIf { it.isNotBlank() } ?: market.settlementAsset)?.let {
+              AssetValue(it, pnl)
+            }
           },
       role = made?.let { if (it) TradeRole.MAKER else TradeRole.TAKER },
   )

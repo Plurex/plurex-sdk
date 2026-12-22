@@ -7,6 +7,7 @@ import io.plurex.sdk.provider.binance.client.BinanceExchangeInfo
 import io.plurex.sdk.provider.binance.client.BinanceMarketDataApi
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.client.BinanceSend
+import io.plurex.sdk.provider.binance.client.BinanceSymbol
 import io.plurex.sdk.provider.binance.client.binanceRefusal
 import io.plurex.sdk.provider.lib.ws.StreamProtocol
 import io.plurex.sdk.provider.lib.ws.TextSender
@@ -117,10 +118,36 @@ internal class FakeBinanceExchangeInfo(
 ) : BinanceMarketDataApi by delegate {
   var reads = 0
 
+  /** Each symbol spot was asked about alone. */
+  val spotAskedAbout = mutableListOf<String>()
+  private val listedSince = mutableListOf<Pair<BinanceProduct, BinanceSymbol>>()
+
+  /** Lists [base] against USDT on [product], as BTC is listed there. */
+  fun lists(product: BinanceProduct, base: String) {
+    listedSince +=
+        product to
+            recorded(product)
+                .symbols
+                .first { it.symbol == "BTCUSDT" }
+                .copy(symbol = "${base}USDT", baseAsset = base)
+  }
+
   override suspend fun getExchangeInfo(product: BinanceProduct): BinanceExchangeInfo {
     reads++
-    return decoded("${product.name}-exchangeInfo.json")
+    val recorded = recorded(product)
+    return recorded.copy(
+        symbols = recorded.symbols + listedSince.filter { it.first == product }.map { it.second })
   }
+
+  override suspend fun getSpotSymbol(symbol: String): BinanceSymbol? {
+    spotAskedAbout += symbol
+    return listedSince
+        .firstOrNull { it.first == BinanceProduct.spot && it.second.symbol == symbol }
+        ?.second
+  }
+
+  private fun recorded(product: BinanceProduct): BinanceExchangeInfo =
+      decoded("${product.name}-exchangeInfo.json")
 }
 
 /** A market data API of which nothing is to be asked. */

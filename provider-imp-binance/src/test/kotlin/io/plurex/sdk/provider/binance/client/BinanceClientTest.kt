@@ -288,4 +288,23 @@ class BinanceClientTest {
             "https://api.binance.com/api/v3/exchangeInfo?showPermissionSets=false",
             "https://fapi.binance.com/fapi/v1/exchangeInfo")
   }
+
+  @Test
+  fun `spot is asked about one symbol, and one it does not list is none`() {
+    answer(
+        """{"symbols":[{"symbol":"NEWUSDT","status":"TRADING","baseAsset":"NEW","quoteAsset":"USDT"}]}""")
+    answer("""{"code":-1121,"msg":"Invalid symbol."}""", HttpStatusCode.BadRequest)
+    answer("""{"code":-1003,"msg":"Too many requests."}""", HttpStatusCode.TooManyRequests)
+
+    runBlocking {
+      assertThat(client().getSpotSymbol("NEWUSDT")?.baseAsset).isEqualTo("NEW")
+      assertThat(client().getSpotSymbol("GONEUSDT")).isNull()
+    }
+    assertThat(errorOf { client().getSpotSymbol("ANYUSDT") }?.code)
+        .isEqualTo(ErrorCodes.RATE_LIMITED)
+
+    assertThat(requests.first().url.toString())
+        .isEqualTo(
+            "https://api.binance.com/api/v3/exchangeInfo?symbol=NEWUSDT&showPermissionSets=false")
+  }
 }

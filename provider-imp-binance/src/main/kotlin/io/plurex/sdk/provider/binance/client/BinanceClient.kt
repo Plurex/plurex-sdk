@@ -89,6 +89,20 @@ class BinanceClient(
               "showPermissionSets" to "false".takeIf { product == BinanceProduct.spot })
           .answer()
 
+  override suspend fun getSpotSymbol(symbol: String): BinanceSymbol? =
+      try {
+        publicGet(
+                BinanceProduct.spot,
+                "exchangeInfo",
+                "symbol" to symbol,
+                "showPermissionSets" to "false")
+            .answer<BinanceExchangeInfo>()
+            .symbols
+            .firstOrNull { it.symbol == symbol }
+      } catch (e: ExecutionHostException) {
+        if (e.error.nativeCode == NO_SUCH_SYMBOL) null else throw e
+      }
+
   override suspend fun getFundingInfo(product: BinanceProduct): List<BinanceFundingInfo> =
       publicGet(product, "fundingInfo").answer()
 
@@ -421,3 +435,6 @@ private fun percentEncoded(value: String): String = buildString {
     else append('%').append("%02X".format(byte.toInt() and 0xFF))
   }
 }
+
+/** The code of Binance's refusal to answer about a symbol it does not list. */
+private const val NO_SUCH_SYMBOL = "-1121"
