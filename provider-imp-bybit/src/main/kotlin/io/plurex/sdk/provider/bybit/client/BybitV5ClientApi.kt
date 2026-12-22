@@ -13,9 +13,13 @@ interface BybitV5ClientApi {
 
   suspend fun setLeverage(credentials: Credential.ApiKey, set: BybitLeverageSet)
 
+  /** [category]'s listing, whose symbols [symbolsToInstruments] answers with from then on. */
   suspend fun getInstruments(category: BybitProductType): List<BybitInstrument>
 
-  /** Instruments by symbol from [category]'s instruments-info, cached. */
+  /**
+   * Instruments by symbol, from the last time [category]'s listing was read. It is read here only
+   * when it never was: a host's markets are loaded, and refreshed, by reading it.
+   */
   suspend fun symbolsToInstruments(category: BybitProductType): Map<String, Instrument>
 
   /** Reloads [category]'s cache for symbols listed after it was built; reloads are rate limited. */

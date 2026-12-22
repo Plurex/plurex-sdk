@@ -276,7 +276,10 @@ The gateway reads each exchange's list of markets when it starts. It adds the ex
 has the list, so your first call does not wait for it. This usually takes a few seconds. The gateway waits up to 15
 seconds for the lists before it takes calls.
 
-After that, the gateway reads each list again every hour, in the background. A call never waits for this.
+After that, the gateway reads each list again every hour, in the background. Your calls do not wait for this. The one
+exception, on Bybit and VALR, is a call that finds an order or a position in a market that is not in the list, for
+example a market the exchange has just added or removed. The gateway then asks the exchange about that market, and the
+call waits for the answer.
 
 ## When a provider cannot be reached
 

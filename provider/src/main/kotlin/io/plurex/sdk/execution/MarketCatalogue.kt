@@ -206,28 +206,32 @@ internal constructor(
     }
   }
 
-  /** Loads once, and says in [failure] how it went. It throws only when it is itself ended. */
+  /**
+   * Loads once, and says in [failure] how it went. It throws only when it is itself ended. What
+   * goes wrong otherwise is a load that failed, whatever it is, running out of memory included: a
+   * refresh that threw would be the last one.
+   */
   private suspend fun loadOnce(limit: Duration = Duration.INFINITE) {
-    val loaded =
-        try {
-          withTimeout(limit) { load() }
-        } catch (e: Throwable) {
-          if (e is VirtualMachineError) throw e
-          // A cancellation of the loader's own, such as a time limit of its, is a load that failed.
-          currentCoroutineContext().ensureActive()
-          failure = e
-          return
-        }
-    val taken = Held(listed(loaded), timeSource.markNow())
+    val taken =
+        tried(limit) { Held(listed(load()), timeSource.markNow()) }
+            .getOrElse {
+              failure = it
+              return
+            }
     held = taken
     failure = null
-    try {
-      onLoaded(taken.markets)
-    } catch (_: Exception) {
-      // The markets are held whatever became of the caller's copy of them.
-      currentCoroutineContext().ensureActive()
-    }
+    // The markets are held whatever becomes of the caller's copy of them.
+    tried(limit) { onLoaded(taken.markets) }
   }
+
+  /** What [work] gives, or what it failed with. A cancellation of its own is a failure of it. */
+  private suspend fun <T> tried(limit: Duration, work: suspend () -> T): Result<T> =
+      try {
+        Result.success(withTimeout(limit) { work() })
+      } catch (e: Throwable) {
+        currentCoroutineContext().ensureActive()
+        Result.failure(e)
+      }
 
   /** Sorted and made distinct by key: the key says everything an instrument is. */
   private fun listed(markets: List<M>): List<M> =
@@ -240,7 +244,10 @@ internal constructor(
      */
     val SHORTEST_HOLD: Duration = 2.minutes
 
-    /** How long one refresh has to end, so that a loader that hangs does not end the refreshing. */
+    /**
+     * How long one refresh has to load, and then how long the caller has to take what was loaded,
+     * so that neither ends the refreshing by hanging.
+     */
     val REFRESH_LIMIT: Duration = 2.minutes
 
     private val FIRST_RETRY = 1.seconds

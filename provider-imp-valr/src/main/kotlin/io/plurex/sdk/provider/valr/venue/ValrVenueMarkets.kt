@@ -32,8 +32,6 @@ import io.plurex.sdk.provider.valr.client.ValrMarketDataApi
 import io.plurex.sdk.provider.valr.toInstrument
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.hours
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 
 /** The one group every market of VALR is in: its trade socket carries any of them together. */
 internal const val VALR_STREAM_GROUP = "trade"
@@ -72,16 +70,12 @@ private val FUNDING_TERMS = FundingTerms(interval = 1.hours, rateCap = BigDecima
  */
 internal class ValrVenueMarkets(private val client: ValrMarketDataApi) {
 
-  suspend fun load(): List<VenueMarket> = coroutineScope {
-    val listed = async { client.currencyPairs() }
-    val types = async { client.orderTypes() }
-    val summaries = async { client.marketSummary() }
-    val futures = async { client.futuresInfo() }
-    val pairs = listed.await()
-    val orderTypes = types.await().associate { it.currencyPair to it.orderTypes }
-    val summarised = summaries.await().map { it.currencyPair }.toSet()
-    val funded = futures.await().map { it.currencyPair }.toSet()
-    pairs.mapNotNull { pair ->
+  suspend fun load(): List<VenueMarket> {
+    val pairs = client.currencyPairs()
+    val orderTypes = client.orderTypes().associate { it.currencyPair to it.orderTypes }
+    val summarised = client.marketSummary().map { it.currencyPair }.toSet()
+    val funded = client.futuresInfo().map { it.currencyPair }.toSet()
+    return pairs.mapNotNull { pair ->
       pair.toInstrument()?.let { instrument ->
         pair.toVenueMarket(
             instrument,

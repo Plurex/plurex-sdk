@@ -223,7 +223,8 @@ class GatewaySources(
           try {
             Result.success(ask())
           } catch (e: Throwable) {
-            if (e is VirtualMachineError) throw e
+            // Whatever it is, running out of memory over one exchange's list included, it is this
+            // source that is not ready, and the others are served.
             currentCoroutineContext().ensureActive()
             Result.failure(e)
           }
@@ -271,10 +272,10 @@ class GatewaySources(
     const val JITTER = 0.2
 
     /**
-     * How long one try of a source has to answer: longer than a provider plugin gives its own
-     * provider, so that a plugin's own reason is the one that is said.
+     * How long one try of a source has to answer: longer than the 30 seconds a provider plugin
+     * gives a request to its own provider, so that a plugin's own reason is the one that is said.
      */
-    val TRY_LIMIT = 30.seconds
+    val TRY_LIMIT = 60.seconds
 
     /**
      * How long a gateway that starts waits for its sources' first answers: long enough for an

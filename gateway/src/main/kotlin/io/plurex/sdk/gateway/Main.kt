@@ -335,8 +335,8 @@ internal object QuietNameResolution {
  * after one second, then after longer waits, up to one minute apart. When the plugin answers, the
  * gateway adds its hosts and venues and prints them. Nothing is restarted. A host or venue that is
  * listed stays listed. If a plugin answers late with an ID that another plugin already has, the
- * gateway does not add that plugin's hosts or venues, and says so. A plugin that has not answered
- * 30 seconds after it was asked is not ready either, and is asked again.
+ * gateway does not add that plugin's hosts or venues, and says so. A plugin that has not answered a
+ * minute after it was asked is not ready either, and is asked again.
  *
  * While a plugin is not ready, a call for a host, a venue or a provider that is not listed fails
  * with `UNAVAILABLE`, and its message names that plugin. Once every plugin has answered, such a

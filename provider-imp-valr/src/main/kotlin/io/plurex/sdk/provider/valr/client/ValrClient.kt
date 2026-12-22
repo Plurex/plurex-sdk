@@ -73,8 +73,12 @@ class ValrClient(
     client.close()
   }
 
-  override suspend fun currencyPairs(): List<ValrCurrencyPair> =
-      send(HttpMethod.Get, "v1", "public", "pairs").valrBody()
+  override suspend fun currencyPairs(): List<ValrCurrencyPair> {
+    val pairs = send(HttpMethod.Get, "v1", "public", "pairs").valrBody<List<ValrCurrencyPair>>()
+    val instruments = pairs.mapNotNull { pair -> pair.toInstrument()?.let { pair.symbol to it } }
+    instrumentCache = InstrumentCache(instruments.toMap(), TimeSource.Monotonic.markNow())
+    return pairs
+  }
 
   override suspend fun marketSummary(): List<ValrMarketSummary> =
       send(HttpMethod.Get, "v1", "public", "marketsummary").valrBody()
@@ -541,12 +545,8 @@ class ValrClient(
   }
 
   private suspend fun loadSymbolsToInstruments(): Map<String, Instrument> {
-    val loaded =
-        currencyPairs()
-            .mapNotNull { pair -> pair.toInstrument()?.let { pair.symbol to it } }
-            .toMap()
-    instrumentCache = InstrumentCache(loaded, TimeSource.Monotonic.markNow())
-    return loaded
+    currencyPairs()
+    return checkNotNull(instrumentCache).symbolsToInstruments
   }
 
   private class InstrumentCache(

@@ -117,7 +117,12 @@ class BybitV5Client(
   }
 
   override suspend fun getInstruments(category: BybitProductType): List<BybitInstrument> =
-      getInstruments(category, status = null)
+      getInstruments(category, status = null).also { listed ->
+        val instruments =
+            listed.mapNotNull { info -> info.toInstrument(category)?.let { info.symbol to it } }
+        instrumentCaches[category] =
+            InstrumentCache(instruments.toMap(), TimeSource.Monotonic.markNow())
+      }
 
   override suspend fun getInstruments(
       category: BybitProductType,
@@ -639,12 +644,8 @@ class BybitV5Client(
   private suspend fun loadSymbolsToInstruments(
       category: BybitProductType
   ): Map<String, Instrument> {
-    val loaded =
-        getInstruments(category)
-            .mapNotNull { info -> info.toInstrument(category)?.let { info.symbol to it } }
-            .toMap()
-    instrumentCaches[category] = InstrumentCache(loaded, TimeSource.Monotonic.markNow())
-    return loaded
+    getInstruments(category)
+    return instrumentCaches.getValue(category).symbolsToInstruments
   }
 
   private class InstrumentCache(

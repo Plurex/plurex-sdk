@@ -303,6 +303,21 @@ class HealingTest {
       }
 
   @Test
+  fun `a source that runs out of memory is not ready, and the others are served`() {
+    val greedy =
+        object : ExecutionHostSource {
+          override suspend fun hosts(): List<ExecutionHost> =
+              throw OutOfMemoryError("Java heap space")
+        }
+    InProcessGateway(steady, others = listOf(Plugin("greedy.jar", listOf(greedy))), waits = waits)
+        .use { gateway ->
+          assertThat(gateway.listed()).containsExactly("steady")
+          assertThat(gateway.warned)
+              .containsExactly(notReady("greedy.jar", "hosts", "Java heap space"))
+        }
+  }
+
+  @Test
   fun `a gateway that starts waits for a source that takes a moment, and has its hosts`() {
     val warming = CompletableDeferred<Unit>()
     val slow = answeringWhen(warming, ScriptedHost("slow"))

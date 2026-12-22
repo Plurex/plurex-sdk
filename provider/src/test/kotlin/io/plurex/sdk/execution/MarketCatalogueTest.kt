@@ -7,6 +7,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
+import assertk.assertions.isTrue
 import java.math.BigDecimal
 import java.time.LocalDate
 import kotlin.time.Duration
@@ -354,6 +355,33 @@ class MarketCatalogueTest {
     pass(1.seconds + 2.seconds)
     assertThat(catalogue.list().items).containsExactly(btcPerp)
   }
+
+  @Test
+  fun `no error of the loader's or the caller's ends the refreshing, and nor does one that hangs`() =
+      runTest {
+        val wrongs =
+            listOf<Pair<suspend () -> Unit, suspend () -> Unit>>(
+                suspend { throw OutOfMemoryError("Too much to read") } to {},
+                suspend {} to { throw NotImplementedError("The caller's store") },
+                suspend {} to { awaitCancellation() })
+        for ((loading, telling) in wrongs) {
+          var asked = 0
+          val catalogue =
+              MarketCatalogue(
+                  timeSource = testTimeSource,
+                  onLoaded = { if (asked == 2) telling() },
+                  context = backgroundScope.coroutineContext) {
+                    if (++asked == 2) loading()
+                    listOf(btcSpot)
+                  }
+          catalogue.warmUp()
+
+          pass(12.hours)
+          assertThat(asked >= 12, name = "refreshed after going wrong, $asked loads").isTrue()
+          assertThat(catalogue.list().items).containsExactly(btcSpot)
+          catalogue.close()
+        }
+      }
 
   @Test
   fun `markets are held through failed refreshes for two intervals, then refused until one succeeds`() =

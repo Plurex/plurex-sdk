@@ -144,7 +144,7 @@ interface ExecutionVenueSource {
    * gateway adds the venues.
    *
    * Answer or throw quickly. A gateway that starts waits up to 15 seconds for the answer before it
-   * serves without these venues. It ends a call to this that takes more than 30 seconds, and asks
+   * serves without these venues. It ends a call to this that takes more than a minute, and asks
    * again later. Until this answers or throws, the gateway prints nothing about this plugin.
    */
   suspend fun venues(): List<ExecutionVenue>
