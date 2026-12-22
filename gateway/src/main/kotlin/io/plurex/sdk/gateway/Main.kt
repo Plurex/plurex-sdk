@@ -324,6 +324,11 @@ internal object QuietNameResolution {
  * hosts and venues it offers to build on. It does not start when an extension cannot make its
  * services, adds none, or adds one with the name of a service the gateway already has.
  *
+ * **Starting.** An exchange's plugin lists its host and its venue once it has read the exchange's
+ * list of markets. The gateway waits up to 15 seconds for its plugins to answer, and then takes
+ * calls. So the first call to a host that is listed does not wait for the host's markets. The lists
+ * are read again every hour, in the background.
+ *
  * **A provider that cannot be reached.** The gateway does not wait for a plugin that cannot list
  * its hosts or venues, and does not stop because of it. It starts and serves the hosts and venues
  * it has. On standard error it says which plugin is not ready and why. It asks that plugin again

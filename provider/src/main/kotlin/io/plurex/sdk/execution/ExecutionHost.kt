@@ -127,16 +127,20 @@ interface ExecutionHost {
  */
 interface ExecutionHostSource {
   /**
-   * The hosts this plugin offers. The gateway asks for them when it starts, and does not ask again
-   * once it has an answer.
+   * The hosts this provider plugin offers. The gateway asks for them when it starts, and does not
+   * ask again once it has an answer.
+   *
+   * Answer when each host is ready to be called. A host that holds its markets in memory loads them
+   * here first, with [MarketCatalogue.warmUp], so that no call has to wait for them.
    *
    * Throw an exception when the hosts cannot be listed now, for example when the provider cannot be
    * reached. The gateway then starts without them, prints the exception's message, and asks again
    * after one second, then after longer waits, up to one minute apart. When this answers, the
    * gateway adds the hosts.
    *
-   * Answer or throw quickly. Limit any call to the provider to a few seconds: until this answers or
-   * throws, the gateway prints nothing about this plugin.
+   * Answer or throw quickly. A gateway that starts waits up to 15 seconds for the answer before it
+   * serves without these hosts. It ends a call to this that takes more than 30 seconds, and asks
+   * again later. Until this answers or throws, the gateway prints nothing about this plugin.
    */
   suspend fun hosts(): List<ExecutionHost>
 }
