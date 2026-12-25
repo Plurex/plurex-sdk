@@ -35,8 +35,8 @@ service PaperAccountService {
   // Reads the fee rates the account is charged in one market on its current tier.
   rpc GetFeeRates(GetFeeRatesRequest) returns (GetFeeRatesResponse);
 
-  // Puts the account on a fee tier, whose rates are charged on every fill from then on. Refused with REJECTED when the
-  // account's host offers no such tier.
+  // Puts the account on a fee tier, whose rates apply to every order accepted from then on. An open order keeps the
+  // rates it was accepted at. Refused with REJECTED when the account's host offers no such tier.
   rpc SetFeeTier(SetFeeTierRequest) returns (SetFeeTierResponse);
   // Adds simulated funds to the account, recorded as a DEPOSIT in its transactions.
   rpc Deposit(DepositRequest) returns (DepositResponse);
