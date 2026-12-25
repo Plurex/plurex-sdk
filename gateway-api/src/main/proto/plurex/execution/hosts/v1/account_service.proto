@@ -19,8 +19,8 @@ option java_package = "io.plurex.sdk.execution.hosts.v1";
 // Every call is made with a Credential alone, which names its provider and holds the key to the account: no request
 // here has a host ID or an account ID. The call goes to the host that takes that provider's credentials; a provider has
 // at most one host. The credential goes in the call's metadata, serialized, under the key `plurex-credential-bin`, and
-// never in a message. Calls to a paper account and to a live account are the same, so you move a program from one to
-// the other by changing its credential.
+// never in a message. Calls to a paper account and to a real account are the same, so through a gateway you move a
+// program from one to the other by changing its credential.
 //
 // A command may change state; every other call never does, and is safe to repeat. No request has a field, such as an
 // idempotency key, that makes repeating a command safe.
