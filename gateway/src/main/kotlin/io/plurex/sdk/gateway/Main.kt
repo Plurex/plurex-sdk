@@ -224,8 +224,8 @@ internal fun startGateway(
                   "certificate that ${GatewaySettings.TLS_CERT_CHAIN} names: $key, $chain")
     } else if (!address.isLoopbackAddress)
         warn(
-            "The gateway serves in plaintext on ${settings.address}, which is not limited to " +
-                "this machine. Every call carries its account's secret: block this address " +
+            "The gateway serves without encryption (no TLS) on ${settings.address}, which is " +
+                "not limited to this machine. Every call carries its account's secret: block this address " +
                 "from other machines, or set ${GatewaySettings.TLS_CERT_CHAIN} and " +
                 "${GatewaySettings.TLS_PRIVATE_KEY}")
     val server =
@@ -240,7 +240,7 @@ internal fun startGateway(
     say(
         "The gateway serves ${hosts.all.size} host(s) and ${venues.all.size} venue(s) on " +
             "${settings.address}:${running.port}, " +
-            if (settings.tls) "over TLS" else "in plaintext")
+            if (settings.tls) "over TLS" else "without encryption (no TLS)")
     sources.keepAsking()
     return running
   } catch (e: Throwable) {

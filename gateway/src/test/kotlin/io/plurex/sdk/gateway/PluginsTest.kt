@@ -334,7 +334,7 @@ class PluginsTest {
           .containsExactly(
               "Venues from feed.jar: plugged",
               "The gateway serves 0 host(s) and 1 venue(s) on 127.0.0.1:${running.port}, " +
-                  "in plaintext")
+                  "without encryption (no TLS)")
 
       val channel = NettyChannelBuilder.forAddress("127.0.0.1", running.port).usePlaintext().build()
       try {
@@ -641,7 +641,7 @@ class PluginsTest {
               "Hosts from valr.jar: valr",
               "Venues from valr.jar: valr",
               "The gateway serves 2 host(s) and 2 venue(s) on 127.0.0.1:${running.port}, " +
-                  "in plaintext")
+                  "without encryption (no TLS)")
       assertThat(warned).isEmpty()
     } finally {
       running.close(1, TimeUnit.SECONDS)
