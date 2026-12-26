@@ -1,4 +1,4 @@
-"""Find the venue a host's market trades on, read both statuses, and list the paper hosts.
+"""Find the venue a host's market trades on, and read both statuses.
 
 Start a gateway that has a host's plugin and its venue's first. This example needs no API key,
 because reading hosts, venues and their markets needs none.
@@ -16,7 +16,7 @@ import grpc
 
 from plurex import GatewayClient
 from plurex.common.v1.common_pb2 import Instrument
-from plurex.execution.hosts.v1.host_service_pb2 import GetMarketRequest, ListHostsRequest
+from plurex.execution.hosts.v1.host_service_pb2 import GetMarketRequest
 from plurex.execution.venues.v1.venue_service_pb2 import (
     GetMarketRequest as GetVenueMarketRequest,
 )
@@ -43,16 +43,4 @@ takes_orders = host_market.status.WhichOneof("status") == "open"
 is_trading = venue_market.status.WhichOneof("status") == "trading"
 # endregion
 assert takes_orders and is_trading
-
-# region paper-hosts
-request = ListHostsRequest()
-while True:
-    page = gateway.hosts.ListHosts(request)
-    for host in page.items:
-        if host.WhichOneof("kind") == "paper":
-            print(host.id, "models", host.paper.model_host_id)
-    if not page.HasField("next_cursor"):
-        break
-    request.cursor = page.next_cursor
-# endregion
 channel.close()

@@ -59,6 +59,7 @@ FINAL = {
     grpc.StatusCode.NOT_FOUND,
 }
 open_orders = {}  # order ID -> Order
+to_read = set()  # the IDs of orders that closed while no stream was open
 
 
 def follow_orders():
@@ -71,9 +72,11 @@ def follow_orders():
                     held = set(open_orders)
                     open_orders.clear()
                     open_orders.update({order.id: order for order in message.reset.orders})
-                    for order_id in held - set(open_orders):
+                    to_read.update(held - set(open_orders))
+                    for order_id in list(to_read):
                         request = GetOrderRequest(by_id=GetOrderRequest.ById(order_id=order_id))
                         gone = account.GetOrder(request).order
+                        to_read.discard(order_id)  # only now: a read that fails is made again
                         print("while away", gone.id, OrderState.Name(gone.state))
                 elif kind == "update":
                     order = message.update.order

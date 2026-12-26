@@ -62,6 +62,7 @@ suspend fun main() {
           Status.Code.NOT_FOUND,
       )
   val openOrders = mutableMapOf<String, Order>() // order ID -> Order
+  val toRead = mutableSetOf<String>() // the IDs of orders that closed while no stream was open
 
   suspend fun followOrders() {
     while (true) {
@@ -72,9 +73,11 @@ suspend fun main() {
               val held = openOrders.keys.toSet()
               openOrders.clear()
               message.reset.ordersList.forEach { order -> openOrders[order.id] = order }
-              for (id in held - openOrders.keys) {
+              toRead += held - openOrders.keys
+              for (id in toRead.toList()) {
                 val request = getOrderRequest { byId = GetOrderRequestKt.byId { orderId = id } }
                 val gone = account.getOrder(request).order
+                toRead -= id // only now: a read that fails is made again
                 println("while away ${gone.id} ${gone.state}")
               }
             }

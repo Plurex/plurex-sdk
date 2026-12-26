@@ -28,7 +28,7 @@ from plurex.execution.hosts.v1.account_service_pb2 import (
     ListOpenOrdersRequest,
     SubmitOrderRequest,
 )
-from plurex.execution.hosts.v1.host_service_pb2 import GetMarketRequest
+from plurex.execution.hosts.v1.host_service_pb2 import GetMarketRequest, ListHostsRequest
 from plurex.execution.hosts.v1.orders_pb2 import (
     LimitOrderTif,
     MarketOrderTif,
@@ -90,8 +90,9 @@ print(order.id, OrderState.Name(order.state))
 # endregion
 
 # region market-by-notional
+btc_spot = Instrument(base="BTC", quote="USDT", spot=Instrument.Spot())
 buy_250_usdt = NewOrder(
-    instrument=btc_perp,
+    instrument=btc_spot,
     side=OrderSide.ORDER_SIDE_BUY,
     reduce_only=False,
     market=NewOrder.Market(
@@ -162,29 +163,50 @@ UNCLEAR = {
     grpc.StatusCode.UNKNOWN,  # UPSTREAM_FAILURE
     grpc.StatusCode.INTERNAL,  # UNEXPECTED_ERROR
 }
+host = next(
+    host for host in gateway.hosts.ListHosts(ListHostsRequest()).items if host.id == "bybit-paper"
+)
+
+
+class OutcomeUnknown(Exception):
+    """The order may have been placed. Do not submit it again before you know."""
+
+
+def lookup(order):
+    """The request this host takes to find an order by its client order ID."""
+    can = host.capabilities.get_order
+    if can.supports_by_client_order_id:
+        return GetOrderRequest(
+            by_client_order_id=GetOrderRequest.ByClientOrderId(
+                client_order_id=order.client_order_id
+            )
+        )
+    if can.supports_by_client_order_id_for_instrument:
+        return GetOrderRequest(
+            by_client_order_id_for_instrument=GetOrderRequest.ByClientOrderIdForInstrument(
+                instrument=order.instrument, client_order_id=order.client_order_id
+            )
+        )
+    raise ValueError("This host cannot find an order by its client order ID")
 
 
 def submit(new_order, looks=5):
-    """Submits an order that has a client order ID. Answers with the order, or None when a submit
-    with no clear outcome left none to be found."""
+    """Submits an order that has a client order ID, and answers with the order. Read its state: a
+    REJECTED order was not placed. A grpc.RpcError means that the order was refused."""
+    request = lookup(new_order)
     try:
         return account.SubmitOrder(SubmitOrderRequest(order=new_order), timeout=10).order
     except grpc.RpcError as failed:
         if failed.code() not in UNCLEAR:
             raise  # refused: it was not placed
-    by_client_order_id = GetOrderRequest(
-        by_client_order_id=GetOrderRequest.ByClientOrderId(
-            client_order_id=new_order.client_order_id
-        )
-    )
     for look in range(looks):
         time.sleep(2**look)
         try:
-            return account.GetOrder(by_client_order_id, timeout=10).order
+            return account.GetOrder(request, timeout=10).order
         except grpc.RpcError as failed:
-            if failed.code() not in UNCLEAR | {grpc.StatusCode.NOT_FOUND}:
-                raise
-    return None
+            # Whatever the lookup failed with, it says nothing about the order. Look again.
+            print("lookup failed:", failed.code().name)
+    raise OutcomeUnknown(new_order.client_order_id)
 
 
 # endregion
