@@ -6,6 +6,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import io.plurex.sdk.execution.ContractType
+import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.name
 import io.plurex.sdk.execution.venue.VenueMarket
 import io.plurex.sdk.execution.venue.VenueMarketStatus
@@ -96,10 +97,14 @@ class BinanceVenueMarketsTest {
   @Test
   fun `a symbol of an asset the contract cannot name is left out`() {
     val symbol =
-        decoded<BinanceExchangeInfo>("spot-exchangeInfo.json")
-            .symbols
-            .first { it.symbol == "BTCUSDT" }
-            .copy(symbol = "币安人生USDT", baseAsset = "币安人生")
-    assertThat(symbol.toVenueMarket(BinanceProduct.spot, null, now)).isNull()
+        decoded<BinanceExchangeInfo>("spot-exchangeInfo.json").symbols.first {
+          it.symbol == "BTCUSDT"
+        }
+    fun named(base: String) =
+        symbol
+            .copy(symbol = "${base}USDT", baseAsset = base)
+            .toVenueMarket(BinanceProduct.spot, null, now)
+    assertThat(named("A COIN")).isNull()
+    assertThat(named("币安人生")?.instrument).isEqualTo(Instrument.Spot("币安人生", "USDT"))
   }
 }

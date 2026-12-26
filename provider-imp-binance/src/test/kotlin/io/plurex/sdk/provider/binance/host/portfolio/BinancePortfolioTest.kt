@@ -113,6 +113,19 @@ class BinancePortfolioTest {
   }
 
   @Test
+  fun `a position in a coin named in Chinese is given`() {
+    exchangeInfo.lists(BinanceProduct.usdm, "币安人生")
+    val testObj = BinancePortfolio(binance, warmMarkets(exchangeInfo), settings)
+    binance.on("GET", BinanceProduct.usdm, "v3/positionRisk") {
+      hedged.replace("\"BTCUSDT\"", "\"币安人生USDT\"")
+    }
+    binance.on("GET", BinanceProduct.coinm, "v1/positionRisk") { "[]" }
+
+    assertThat(runBlocking { testObj.openPositions(account) }.map { it.instrument.name() })
+        .containsExactly("币安人生-USDT-PERP")
+  }
+
+  @Test
   fun `a contract the account has nothing in is no position, whatever it is`() {
     binance.on("GET", BinanceProduct.usdm, "v3/positionRisk") { "[]" }
     binance.on("GET", BinanceProduct.coinm, "v1/positionRisk") {

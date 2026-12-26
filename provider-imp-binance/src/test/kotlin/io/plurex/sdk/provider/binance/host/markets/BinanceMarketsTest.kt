@@ -205,14 +205,27 @@ class BinanceMarketsTest {
 
   @Test
   fun `a dated future is left out, and so is a symbol of an asset the contract cannot name`() {
-    binance.lists(BinanceProduct.spot, "币安人生")
+    binance.lists(BinanceProduct.spot, "A COIN")
     val testObj = warmMarkets(binance)
     runBlocking {
       assertThat(testObj.named(BinanceProduct.usdm, "BTCUSDT_261225")).isNull()
-      assertThat(testObj.named(BinanceProduct.spot, "币安人生USDT")).isNull()
+      assertThat(testObj.named(BinanceProduct.spot, "A COINUSDT")).isNull()
     }
     // Binance lists both, so it is asked about neither.
     assertThat(binance.spotAskedAbout).isEmpty()
+  }
+
+  @Test
+  fun `a coin named in another script than the Latin is listed, and found by its name`() {
+    binance.lists(BinanceProduct.spot, "币安人生")
+    binance.lists(BinanceProduct.usdm, "币安人生")
+    val testObj = warmMarkets(binance)
+    runBlocking {
+      assertThat(testObj.named(BinanceProduct.spot, "币安人生USDT")?.instrument)
+          .isEqualTo(Instrument.Spot("币安人生", "USDT"))
+      assertThat(testObj.list(MarketsQuery(search = "人生 perp"), null).items.map { it.symbol })
+          .containsExactly("币安人生USDT")
+    }
   }
 
   @Test

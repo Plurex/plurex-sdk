@@ -378,6 +378,31 @@ class BinanceOrdersTest {
   }
 
   @Test
+  fun `an order in a coin named in Chinese is made, listed, read and cancelled`() {
+    exchangeInfo.lists(BinanceProduct.spot, "币安人生")
+    val testObj = BinanceOrders(binance, warmMarkets(exchangeInfo), clock = clock)
+    val theirs = open.replace("BTCUSDT", "币安人生USDT")
+    binance.on("POST", BinanceProduct.spot, "v3/order") { theirs }
+    binance.on("GET", BinanceProduct.spot, "v3/order") { theirs }
+    binance.on("DELETE", BinanceProduct.spot, "v3/order") { theirs }
+    binance.on("GET", BinanceProduct.spot, "v3/openOrders") { "[$theirs]" }
+    binance.on("GET", BinanceProduct.usdm, "v1/openOrders") { "[]" }
+    binance.on("GET", BinanceProduct.coinm, "v1/openOrders") { "[]" }
+
+    runBlocking {
+      val made = testObj.submit(ACCOUNT, limit().copy(instrument = Instrument.Spot("币安人生", "USDT")))
+      assertThat(made.id).isEqualTo("币安人生-USDT-SPOT::330429")
+      assertThat(testObj.listOpen(ACCOUNT, OrdersScope.Global, null).items.map { it.id })
+          .containsExactly(made.id)
+      assertThat(testObj.get(ACCOUNT, OrderIdentifier.ById(made.id)).instrument)
+          .isEqualTo(Instrument.Spot("币安人生", "USDT"))
+      testObj.cancel(ACCOUNT, OrderIdentifier.ById(made.id))
+    }
+    assertThat(binance.asked.mapNotNull { it.parameters["symbol"] }.distinct())
+        .containsExactly("币安人生USDT")
+  }
+
+  @Test
   fun `cancelling every order goes by Binance's symbols, so none is left for want of a name`() {
     fun openIn(vararg symbols: String) =
         symbols.joinToString(",", "[", "]") { order(1, 100, "NEW").replace("BTCUSDT", it) }

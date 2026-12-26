@@ -128,6 +128,17 @@ public sealed class GatewayClientTest : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_coin_named_in_another_script_is_sent_and_read()
+    {
+        var request = MarkPrices.Clone();
+        request.Instruments[0].Base = "币安人生";
+        using var stream = _client.Venues.SubscribeToPrices(request, cancellationToken: Stop);
+        var prices = await stream.ResponseStream.ReadAllAsync(Stop).ToListAsync(Stop);
+
+        Assert.Equal(["币安人生"], prices.Select(price => price.Instrument.Base));
+    }
+
+    [Fact]
     public async Task Metadata_given_to_a_call_goes_with_the_credential()
     {
         var mine = new Metadata { { "x-trace", "abc" } };

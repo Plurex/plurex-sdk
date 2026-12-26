@@ -4,6 +4,7 @@ package plurex.execution.hosts.v1;
 
 import "buf/validate/validate.proto";
 import "plurex/common/v1/common.proto";
+import "plurex/common/v1/rules.proto";
 import "plurex/execution/hosts/v1/hosts.proto";
 import "plurex/execution/hosts/v1/markets.proto";
 
@@ -40,12 +41,12 @@ message ListMarketsRequest {
   string host_id = 1 [(buf.validate.field).required = true];
   // The exact base asset to match; leave it absent to match any.
   optional string base = 2 [
-    (buf.validate.field).string.pattern = "^[A-Z0-9.]{1,32}$",
+    (buf.validate.field).string.(plurex.common.v1.asset_name) = true,
     (buf.validate.field).string.min_len = 1
   ];
   // The exact quote asset to match; leave it absent to match any.
   optional string quote = 3 [
-    (buf.validate.field).string.pattern = "^[A-Z0-9.]{1,32}$",
+    (buf.validate.field).string.(plurex.common.v1.asset_name) = true,
     (buf.validate.field).string.min_len = 1
   ];
   // Matches any type in the list; leave it empty to match every type.

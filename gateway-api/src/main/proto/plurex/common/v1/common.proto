@@ -70,12 +70,12 @@ enum OptionRight {
 message Instrument {
   // The base asset's ID, which is the host's own name for the asset.
   string base = 1 [
-    (buf.validate.field).string.pattern = "^[A-Z0-9.]{1,32}$",
+    (buf.validate.field).string.(plurex.common.v1.asset_name) = true,
     (buf.validate.field).required = true
   ];
   // The quote asset's ID, which is the host's own name for the asset.
   string quote = 2 [
-    (buf.validate.field).string.pattern = "^[A-Z0-9.]{1,32}$",
+    (buf.validate.field).string.(plurex.common.v1.asset_name) = true,
     (buf.validate.field).required = true
   ];
 

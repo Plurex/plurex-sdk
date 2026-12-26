@@ -26,6 +26,7 @@ import io.plurex.sdk.execution.hosts.v1.listHostsResponse
 import io.plurex.sdk.execution.hosts.v1.listWalletsRequest
 import io.plurex.sdk.execution.hosts.v1.listWalletsResponse
 import io.plurex.sdk.execution.hosts.v1.wallet
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -151,6 +152,27 @@ class GatewayClientTest {
   }
 
   @Test
+  fun `a coin named in another script is sent and read`() = runBlocking {
+    val chinese =
+        io.plurex.sdk.common.v1.instrument {
+          base = "币安人生"
+          quote = "USDT"
+          spot = io.plurex.sdk.common.v1.InstrumentKt.spot {}
+        }
+
+    val prices =
+        client.venues
+            .subscribeToPrices(
+                io.plurex.sdk.execution.venues.v1.subscribeToPricesRequest {
+                  venueId = "binance"
+                  instruments += chinese
+                })
+            .toList()
+
+    assertThat(prices.map { it.instrument.base }).containsExactly("币安人生")
+  }
+
+  @Test
   fun `the asset catalogue is asked with no credential`() = runBlocking {
     val found =
         client.assets.findAsset(
@@ -218,7 +240,10 @@ class GatewayClientTest {
     override fun subscribeToPrices(
         request: io.plurex.sdk.execution.venues.v1.SubscribeToPricesRequest
     ): kotlinx.coroutines.flow.Flow<io.plurex.sdk.execution.venues.v1.SubscribeToPricesResponse> =
-        kotlinx.coroutines.flow.emptyFlow()
+        kotlinx.coroutines.flow.flowOf(
+            io.plurex.sdk.execution.venues.v1.subscribeToPricesResponse {
+              instrument = request.getInstruments(0)
+            })
   }
 
   private class Assets :

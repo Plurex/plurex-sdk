@@ -215,6 +215,19 @@ def test_a_stream_carries_its_credential(gateway, client):
     assert gateway.credential("SubscribeToPrices") == LIVE
 
 
+def test_a_coin_named_in_another_script_is_sent_and_read(gateway, client):
+    chinese = common_pb2.Instrument(
+        base="币安人生", quote="USDT", spot=common_pb2.Instrument.Spot()
+    )
+    request = venue_service_pb2.SubscribeToPricesRequest(
+        venue_id="binance", instruments=[chinese], kind=data_pb2.PRICE_KIND_TRADED
+    )
+
+    prices = list(client.venues.SubscribeToPrices(request))
+
+    assert [price.instrument.base for price in prices] == ["币安人生"]
+
+
 def test_metadata_given_to_a_call_goes_with_the_credential(gateway, client):
     client.account(LIVE).ListWallets(
         account_service_pb2.ListWalletsRequest(), metadata=(("x-trace", "abc"),), timeout=5
