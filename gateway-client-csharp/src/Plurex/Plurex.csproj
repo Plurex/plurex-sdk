@@ -1,0 +1,65 @@
+<!--
+  The C# client of a gateway: the package `Plurex` on NuGet, at the SDK's version.
+
+    dotnet pack src/Plurex -o dist     the package, in dist/
+
+  The messages and the stubs are generated from the contract as the project is built. None of that is
+  committed: it is under obj/.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Generated code has members with no comment, such as each message's parser. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!--
+    The version is the SDK's. The Release workflow says it, as PLUREX_SDK_VERSION. Any other build has a
+    version that no release can have.
+  -->
+  <PropertyGroup>
+    <Version>$(PLUREX_SDK_VERSION)</Version>
+    <Version Condition="'$(Version)' == ''">0.0.0-local</Version>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackageId>Plurex</PackageId>
+    <Description>The C# client of the Plurex SDK: one trading API for many exchanges and brokers.</Description>
+    <Authors>Plurex Technologies Ltd</Authors>
+    <Copyright>Copyright 2026 Plurex Technologies Ltd</Copyright>
+    <PackageTags>trading;exchange;grpc;plurex</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://plurex.io</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Plurex/plurex-sdk</RepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../README.md;../../../LICENSE;../../../NOTICE" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- What reads the rules written in the contract. It also holds the C# code of the file they are written
+         in, buf/validate/validate.proto, which the generated code refers to. Only ContractRules.cs uses it. -->
+    <PackageReference Include="Celly.Protovalidate" Version="1.2.1" />
+    <PackageReference Include="Google.Protobuf" Version="3.37.1" />
+    <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
+    <!-- google.rpc.Status, which a failed call carries its error in. -->
+    <PackageReference Include="Grpc.StatusProto" Version="2.85.0" />
+    <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="all" />
+    <!-- Downloaded for one file and not referenced: buf/validate/validate.proto, which the contract imports. -->
+    <PackageDownload Include="ProtoValidate" Version="[1.0.1]" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <Contract>$(MSBuildThisFileDirectory)../../../gateway-api/src/main/proto</Contract>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Both sides of each service: a program's own tests can serve it a gateway of their making. -->
+    <Protobuf Include="$(Contract)/**/*.proto" ProtoRoot="$(Contract)" GrpcServices="Both" Visible="false"
+              AdditionalImportDirs="$([MSBuild]::EnsureTrailingSlash($(NuGetPackageRoot)))protovalidate/1.0.1/content/proto" />
+  </ItemGroup>
+</Project>
