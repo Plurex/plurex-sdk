@@ -109,6 +109,8 @@ internal fun binanceRefusal(
     -4164 -> error(VALIDATION)
     else ->
         when {
+          // Binance failed while it handled the request, whatever its code: it may have happened.
+          status >= 500 -> error(ErrorCodes.UPSTREAM_FAILURE)
           // A parameter Binance could not read, or one it does not take: the request was wrong.
           code in -1199..-1100 -> error(ErrorCodes.INVALID_REQUEST)
           // What a futures order broke of its symbol's price and quantity rules.

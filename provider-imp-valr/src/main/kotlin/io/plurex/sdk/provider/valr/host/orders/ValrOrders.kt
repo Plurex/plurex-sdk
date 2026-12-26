@@ -249,7 +249,14 @@ class ValrOrders(
     val status =
         statusOnceShown(
             credential, ValrOrderRequest(pair = instrument.toValrSymbol(), orderId = nativeId))
-    if (status.orderStatusType == ValrStatusTypes.FAILED) return Outcome.Failed(status.failedReason)
+    if (status.orderStatusType == ValrStatusTypes.FAILED) {
+      // One that failed after it had traded in part is no refusal: told so, a program would place
+      // it again. VALR's history has the price it traded at.
+      val hasTraded =
+          status.remainingQuantity < status.originalQuantity &&
+              client.orderHistorySummary(credential, status.orderId).averagePrice.signum() > 0
+      if (!hasTraded) return Outcome.Failed(status.failedReason)
+    }
 
     val state = status.orderStatusType.toOrderState()
     val options = options(status.orderType, instrument)
@@ -285,9 +292,10 @@ class ValrOrders(
   ): Outcome {
     val instrument = order.instrument
     val summary = client.orderHistorySummary(credential, nativeId)
-    if (summary.orderStatusType == ValrStatusTypes.FAILED)
-        return Outcome.Failed(summary.failedReason)
     val traded = summary.originalQuantity - summary.remainingQuantity
+    val hasTraded = traded.signum() > 0 && summary.averagePrice.signum() > 0
+    if (summary.orderStatusType == ValrStatusTypes.FAILED && !hasTraded)
+        return Outcome.Failed(summary.failedReason)
     return Outcome.Held(
         Order(
             id = summary.orderId.toOrderId(instrument),
@@ -297,7 +305,7 @@ class ValrOrders(
             instrument = instrument,
             state = summary.orderStatusType.toOrderState(),
             sizeTraded = traded,
-            averagePrice = summary.averagePrice.takeIf { traded.signum() > 0 && it.signum() > 0 },
+            averagePrice = summary.averagePrice.takeIf { hasTraded },
             totalFees = summary.fees(),
             clientOrderId = order.clientOrderId,
             origin = OrderOrigin.User,

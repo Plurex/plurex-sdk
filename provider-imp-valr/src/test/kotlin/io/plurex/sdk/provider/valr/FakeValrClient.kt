@@ -172,6 +172,9 @@ class FakeValrClient : ValrClientApi {
   /** The reason VALR fails an order for after it has accepted it, or null to place it. */
   var failing: (request: Any) -> String? = { null }
 
+  /** How much of an order that [failing] fails has traded before it does. */
+  var tradedBeforeFailing: BigDecimal = BigDecimal.ZERO
+
   /** The price a market order fills at. */
   var fillPrice: BigDecimal = BigDecimal("60000")
 
@@ -260,7 +263,12 @@ class FakeValrClient : ValrClientApi {
             type = type,
             price = price,
             quantity = quantity,
-            remaining = if (filled && reason == null) BigDecimal.ZERO else quantity,
+            remaining =
+                when {
+                  reason != null -> quantity - tradedBeforeFailing
+                  filled -> BigDecimal.ZERO
+                  else -> quantity
+                },
             status =
                 when {
                   reason != null -> ValrStatusTypes.FAILED
@@ -271,7 +279,9 @@ class FakeValrClient : ValrClientApi {
             customerOrderId = customerOrderId,
             createdAt = now(),
             failedReason = reason,
-            averagePrice = if (filled && reason == null) fillPrice else BigDecimal.ZERO,
+            averagePrice =
+                if (if (reason == null) filled else tradedBeforeFailing.signum() > 0) fillPrice
+                else BigDecimal.ZERO,
         )
     orders += held
     return ValrOrderCreatedResponse(id = held.id)

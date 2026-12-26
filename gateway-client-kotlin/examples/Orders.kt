@@ -228,8 +228,8 @@ suspend fun main() {
     }
   }
 
-  // Submits an order that has a client order ID, and answers with the order. Read its state: a
-  // REJECTED order was not placed. A StatusException means that the order was refused.
+  // Submits an order that has a client order ID, and answers with the order. Read its state and
+  // sizeTraded: it can be REJECTED. A StatusException means that the order was refused.
   suspend fun submit(newOrder: NewOrder, looks: Int = 5): Order {
     val request = lookup(newOrder)
     try {

@@ -110,4 +110,10 @@ class BinanceErrorsTest {
     assertThat(error.nativeDescription).isEqualTo("Duplicate order sent.")
     assertThat(error.message).isEqualTo("Duplicate order sent.")
   }
+
+  @Test
+  fun `a code Binance's pages do not have is no refusal when Binance itself failed`() {
+    assertThat(code(500, -9999, "Something broke.")).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+    assertThat(code(400, -9999, "Something was refused.")).isEqualTo(ErrorCodes.REJECTED)
+  }
 }

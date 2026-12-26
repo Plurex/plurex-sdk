@@ -410,6 +410,19 @@ class ValrOrdersTest {
   }
 
   @Test
+  fun `an order that failed after it had traded in part is answered, not refused`() {
+    client.failing = { "Failed for a reason" }
+    client.tradedBeforeFailing = BigDecimal("0.0001")
+
+    for (order in listOf(limitOrder, marketOrder)) {
+      val answered = runBlocking { testObj.submit(account, order) }
+
+      assertThat(answered.state).isEqualTo(OrderState.REJECTED)
+      assertThat(answered.sizeTraded.compareTo(BigDecimal("0.0001"))).isEqualTo(0)
+    }
+  }
+
+  @Test
   fun `a stop limit order is a stop loss or a take profit by its side and its condition`() {
     fun stop(side: OrderSide, condition: TriggerCondition) =
         stopOrder.copy(
