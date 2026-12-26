@@ -253,7 +253,8 @@ private data class Key(val type: Int, val base: String, val quote: String, val r
 private val ORDER: Comparator<Key> =
     compareBy<Key> { it.type }.thenBy { it.base }.thenBy { it.quote }.thenBy { it.rest }
 
-private val WHITESPACE = Regex("\\s+")
+/** Any space, the wide one of Chinese and Japanese keyboards too. */
+private val WHITESPACE = Regex("[\\s\\p{Z}]+")
 
 private const val CURSOR_DELIMITER = "\n"
 

@@ -193,7 +193,7 @@ class ContractCheckingExecutionHostTest {
     // A string that is not written as the contract says.
     scripted.order = { order().copy(instrument = Instrument.Spot("btc", "USDT")) }
     assertThat(caught { testObj.getOrder(account, byAnyId) })
-        .isEqualTo("GetOrder" to listOf("order.instrument.base: string.pattern"))
+        .isEqualTo("GetOrder" to listOf("order.instrument.base: string.asset_name"))
 
     // Two faults in one answer are both named: an asset left blank, and a cursor that is none.
     scripted.wallets =

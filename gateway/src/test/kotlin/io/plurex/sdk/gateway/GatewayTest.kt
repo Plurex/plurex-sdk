@@ -50,6 +50,7 @@ import io.plurex.sdk.execution.hosts.v1.setMarketLeverageRequest
 import io.plurex.sdk.execution.hosts.v1.submitOrderRequest
 import io.plurex.sdk.execution.hosts.v1.subscribeToOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.subscribeToTransactionsRequest
+import io.plurex.sdk.execution.isAssetName
 import java.math.BigDecimal
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -299,6 +300,53 @@ class GatewayTest {
   fun `a request is held to its rules before its credential is looked at`() {
     assertThat(refusalOf { gateway.anonymous.submitOrder(submitOrderRequest {}) })
         .isEqualTo(Refusal(Status.Code.INVALID_ARGUMENT, ErrorCodes.VALIDATION_FAILED))
+  }
+
+  @Test
+  fun `a provider's check of an asset's name is the contract's rule`() {
+    val rules = ContractRules()
+    // Every character of the scripts a coin is likely to be named in. Over all of Unicode the two
+    // differ in letters added since the tables of the library the contract's rules run on.
+    val apart =
+        listOf(1..0xA9, 0x391..0x3C9, 0x400..0x4FF, 0x1100..0x11FF, 0x2000..0x206F)
+            .plus(listOf(0x3000..0x30FF, 0x3131..0x318E, 0x4E00..0x9FCB, 0xAC00..0xD7A3))
+            .plus(listOf(0xFF00..0xFFEF, 0x1F300..0x1F6FF))
+            .flatten()
+            .map { String(Character.toChars(it)) }
+            .plus(listOf("币安人生", "币".repeat(32), "币".repeat(33), "BTC-X", "BTC\n"))
+            .filter { name ->
+              val broken =
+                  rules.broken(
+                      listMarketsRequest {
+                        hostId = "exchange"
+                        base = name
+                      })
+              broken.isEmpty() != isAssetName(name)
+            }
+    assertThat(apart.map { it.codePoints().toArray().joinToString { c -> "%04X".format(c) } })
+        .isEmpty()
+  }
+
+  @Test
+  fun `every asset a request names is held to the rule of an asset's name`() {
+    val rules = ContractRules()
+    fun broken(name: String) =
+        listOf(
+                listMarketsRequest {
+                  hostId = "exchange"
+                  base = name
+                  quote = name
+                },
+                io.plurex.sdk.execution.venues.v1.listMarketsRequest {
+                  venueId = "exchange"
+                  base = name
+                  quote = name
+                },
+                restingBid.order.instrument.toBuilder().setBase(name).setQuote(name).build())
+            .map { request -> rules.broken(request).mapNotNull { it.path }.toSet() }
+
+    assertThat(broken("币安人生").flatten()).isEmpty()
+    assertThat(broken("btc")).isEqualTo(List(3) { setOf("base", "quote") })
   }
 
   @Test

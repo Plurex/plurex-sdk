@@ -3,6 +3,7 @@ package io.plurex.sdk.provider.binance
 import io.plurex.sdk.execution.ContractDetails
 import io.plurex.sdk.execution.ContractType
 import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.isAssetName
 import io.plurex.sdk.provider.binance.client.BinanceContractType
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.client.BinanceSymbol
@@ -16,14 +17,9 @@ import java.time.ZoneOffset
  * of it and the venue's.
  */
 
-/**
- * An asset as the contract names one: capital letters, digits and full stops. Binance lists a few
- * assets named in other scripts, which the contract cannot carry, so no instrument names them.
- */
-private val ASSET = Regex("^[A-Z0-9.]{1,32}$")
-
+/** Whether the contract can carry the names of both assets, without which no instrument is it. */
 internal val BinanceSymbol.isNameable: Boolean
-  get() = ASSET.matches(baseAsset) && ASSET.matches(quoteAsset)
+  get() = isAssetName(baseAsset) && isAssetName(quoteAsset)
 
 /**
  * The instrument a symbol of [product] is, or null for one no instrument names: a contract of a

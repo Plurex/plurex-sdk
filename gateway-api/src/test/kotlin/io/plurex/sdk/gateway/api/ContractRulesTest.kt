@@ -226,10 +226,27 @@ class ContractRulesTest {
   }
 
   @Test
-  fun `an asset that is not an asset ID is refused`() {
-    val order = limitOrder { instrument = instrument.toBuilder().setBase("btc").build() }
-
-    assertThat(broken(order)).containsExactly("instrument.base: string.pattern")
+  fun `an asset's name is in letters and digits of any script, capitals where it has them`() {
+    fun named(base: String) = limitOrder {
+      instrument = instrument.toBuilder().setBase(base).build()
+    }
+    for (name in
+        listOf("BTC", "1000PEPE", "USDC.E", "币安人生", "БИТКОИН", "カー", "币".repeat(32))) assertThat(
+            broken(named(name)), name)
+        .isEmpty()
+    for (name in
+        listOf(
+            "btc",
+            "BTc",
+            "биткоин",
+            "BTC-X",
+            "B C",
+            "币 安",
+            "币\u200B安",
+            "\u3164",
+            "🚀",
+            "币".repeat(33))) assertThat(broken(named(name)), name)
+        .containsExactly("instrument.base: string.asset_name")
   }
 
   @Test

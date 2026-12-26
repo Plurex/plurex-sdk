@@ -121,6 +121,8 @@ class MarketCatalogueTest {
         .containsExactly(ethBtcSpot, ethSpot)
     assertThat(catalogue().listed(MarketsQuery(search = "  btc   spot ")))
         .containsExactly(btcSpot, ethBtcSpot)
+    assertThat(catalogue().listed(MarketsQuery(search = "btc\u3000spot")))
+        .containsExactly(btcSpot, ethBtcSpot)
     // The name is BASE-QUOTE-TYPE, so a word can span the dash, and PERP is in PERPINV too.
     assertThat(catalogue().listed(MarketsQuery(search = "BTC-USDT")))
         .containsExactly(btcSpot, btcPerp)

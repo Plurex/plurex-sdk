@@ -99,12 +99,10 @@ its market data.
 - Bybit's `demo` has no public streams, so its venue cannot open a stream there.
 - The venues of Binance and Bybit also give market data for the dated futures.
 - The provider plugin for Binance does not show everything in your account. It leaves out orders and positions in dated
-  futures. It also leaves out orders and positions in a coin whose name is not written in Latin letters and digits. A
-  futures order that waits for a trigger, such as a stop loss you set on Binance's own site, is left out until it
-  triggers. You can see all of these on Binance's own site.
-- When you cancel every open order of a Binance account, the orders in dated futures are cancelled too, and so are the
-  orders in coins whose names are not written in Latin letters and digits. Futures orders that still wait for a trigger
-  are not cancelled.
+  futures. A futures order that waits for a trigger, such as a stop loss you set on Binance's own site, is left out
+  until it triggers. You can see all of these on Binance's own site.
+- When you cancel every open order of a Binance account, the orders in dated futures are cancelled too. Futures orders
+  that still wait for a trigger are not cancelled.
 - **Recorded conformance** says which checks of the conformance suite a plugin has passed against its exchange, in any
   environment, in runs that are on record. "Gaps" means that at least one check that applies has no recorded pass. Each
   record lists every gap and what would close it.
