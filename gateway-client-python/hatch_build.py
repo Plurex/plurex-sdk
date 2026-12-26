@@ -133,7 +133,7 @@ def rules_descriptor() -> bytes:
     """buf/validate/validate.proto and what it imports, as protoc reads a file it is not given.
 
     The contract's rules are written in that file's words. It comes from the protovalidate package,
-    so the rules are generated from the file the validator itself was built with.
+    which only the build needs.
     """
     from google.protobuf import descriptor_pb2
     from protovalidate._gen.buf.validate import validate_pb

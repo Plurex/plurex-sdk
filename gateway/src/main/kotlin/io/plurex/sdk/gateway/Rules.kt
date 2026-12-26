@@ -23,10 +23,7 @@ internal class ContractRules(
         ExecutionError.Issue(path.ifEmpty { null }, proto.message)
       }
 
-  /**
-   * Refuses a request that breaks a rule as the Kotlin client refuses it before sending:
-   * `VALIDATION_FAILED`, with an issue for each fault.
-   */
+  /** Refuses a request that breaks a rule: `VALIDATION_FAILED`, with an issue for each fault. */
   fun request(request: Message) {
     val faults = broken(request)
     if (faults.isNotEmpty())

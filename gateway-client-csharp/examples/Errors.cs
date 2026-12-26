@@ -1,13 +1,12 @@
 // Read the error of a call that fails: its gRPC status, its code and its issues.
 //
 // Start a gateway first. This example needs no API key. The request it makes breaks a rule of the
-// contract, so the client refuses it and it is never sent.
+// contract, so the gateway refuses it.
 //
 //     dotnet run Errors.cs
 //
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
 #:package Plurex@*
-#:property PublishAot=false
 
 // region setup
 using System.Diagnostics;

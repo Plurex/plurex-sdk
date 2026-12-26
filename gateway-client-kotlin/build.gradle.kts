@@ -8,10 +8,12 @@ val examples: SourceSet by
     }
 
 dependencies {
-  api(project(":gateway-api"))
+  // The generated code refers to the file the contract's rules are written in, which is in
+  // protovalidate. What evaluates the rules is not needed: the gateway does that.
+  api(project(":gateway-api")) { exclude(group = "dev.cel") }
 
   "examplesImplementation"(sourceSets.main.get().output)
-  "examplesImplementation"(project(":gateway-api"))
+  "examplesImplementation"(project(":gateway-api")) { exclude(group = "dev.cel") }
   "examplesRuntimeOnly"(libs.grpc.netty.shaded)
 
   testImplementation(libs.grpc.inprocess)

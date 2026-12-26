@@ -24,8 +24,6 @@ public sealed class FakeGateway : IAsyncLifetime
 
     internal ConcurrentDictionary<string, Metadata> Metadata { get; } = new();
 
-    internal ConcurrentQueue<NewOrder> Submitted { get; } = new();
-
     internal GrpcChannel Channel { get; private set; } = null!;
 
     public async ValueTask InitializeAsync()
@@ -108,15 +106,6 @@ public sealed class FakeGateway : IAsyncLifetime
 
     private sealed class Accounts(FakeGateway gateway) : AccountService.AccountServiceBase
     {
-        public override Task<SubmitOrderResponse> SubmitOrder(
-            SubmitOrderRequest request,
-            ServerCallContext context
-        )
-        {
-            gateway.Submitted.Enqueue(request.Order);
-            return Task.FromResult(new SubmitOrderResponse());
-        }
-
         public override Task<ListWalletsResponse> ListWallets(
             ListWalletsRequest request,
             ServerCallContext context

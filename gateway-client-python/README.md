@@ -4,10 +4,9 @@ The Python client of the Plurex SDK.
 
 Plurex is one trading API for many exchanges and brokers. You run the gateway on your own machine, and your program
 calls it over gRPC. This package holds the Python code generated from the API, and a thin layer over it that does
-three things:
+two things:
 
 - it sends your credential with each call on an account;
-- it checks each request against the rules of the API before sending it;
 - it reads the error that a failed call carries.
 
 It needs Python 3.11 or later.
@@ -108,9 +107,8 @@ except grpc.RpcError as failed:
 - `error_detail` returns `None` when the failure carries no error, for example when the gateway cannot be reached.
 - `ErrorCodes` lists the codes. A later version of the API can add a code. When your program meets a code it does not
   know, act on the gRPC status of the failure, `failed.code()`.
-- A request that breaks a rule of the API is not sent. The call still raises `grpc.RpcError`, with the gRPC status
-  `INVALID_ARGUMENT` and the code `VALIDATION_FAILED`. `error.issues` lists each field at fault and what is wrong
-  with it.
+- The gateway refuses a request that breaks a rule of the API, with the gRPC status `INVALID_ARGUMENT` and the code
+  `VALIDATION_FAILED`. `error.issues` lists each field at fault and what is wrong with it.
 
 ## Licence
 

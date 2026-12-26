@@ -118,7 +118,7 @@ done
 for file in gateway-client-csharp/examples/*.cs; do
   asked "$file" || continue
   name="$(basename "$file" .cs)"
-  if ! dotnet publish "$file" -c Debug -o "$work/csharp/$name" >"$work/build.txt" 2>&1; then
+  if ! dotnet build "$file" -c Debug -o "$work/csharp/$name" >"$work/build.txt" 2>&1; then
     cat "$work/build.txt" >&2
     exit 1
   fi

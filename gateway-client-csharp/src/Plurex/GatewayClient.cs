@@ -18,9 +18,8 @@ namespace Plurex;
 /// which you keep: neither this client nor a gateway stores one. You fund a paper account, and
 /// choose its fees, through <see cref="PaperAccount"/>. You find which asset a host's name stands
 /// for, and what another host calls that asset, through <see cref="Assets"/>.</para>
-/// <para>Before a request is sent, it is checked against the rules written in the contract: one
-/// that breaks a rule fails with <see cref="StatusCode.InvalidArgument"/> and is never sent to the
-/// gateway.</para>
+/// <para>A request is sent as you give it. The gateway checks it against the rules written in the
+/// contract: one that breaks a rule fails with <see cref="StatusCode.InvalidArgument"/>.</para>
 /// </remarks>
 public sealed class GatewayClient
 {
@@ -43,9 +42,9 @@ public sealed class GatewayClient
     public GatewayClient(CallInvoker calls)
     {
         _calls = calls;
-        Hosts = new HostService.HostServiceClient(Checked());
-        Venues = new VenueService.VenueServiceClient(Checked());
-        Assets = new AssetService.AssetServiceClient(Checked());
+        Hosts = new HostService.HostServiceClient(calls);
+        Venues = new VenueService.VenueServiceClient(calls);
+        Assets = new AssetService.AssetServiceClient(calls);
     }
 
     /// <summary>The hosts the gateway trades on, and their markets.</summary>
@@ -72,7 +71,7 @@ public sealed class GatewayClient
     /// that takes none ignores it.
     /// </summary>
     public VenueService.VenueServiceClient VenuesWith(AccountCredential credential) =>
-        new(Checked(credential));
+        new(Carrying(credential));
 
     /// <summary>
     /// The account that <paramref name="credential"/> is the key to, on the host of the provider it
@@ -80,7 +79,7 @@ public sealed class GatewayClient
     /// message.
     /// </summary>
     public AccountService.AccountServiceClient Account(AccountCredential credential) =>
-        new(Checked(credential));
+        new(Carrying(credential));
 
     /// <summary>
     /// The calls only a paper account has, for the account that <paramref name="credential"/> is
@@ -89,10 +88,8 @@ public sealed class GatewayClient
     /// </summary>
     public PaperAccountService.PaperAccountServiceClient PaperAccount(
         PaperApiKeyCredential credential
-    ) => new(Checked(credential));
+    ) => new(Carrying(credential));
 
-    private CallInvoker Checked(AccountCredential? credential = null)
-    {
-        return _calls.Intercept(new CheckedCalls(credential));
-    }
+    private CallInvoker Carrying(AccountCredential credential) =>
+        _calls.Intercept(new CredentialCalls(credential));
 }

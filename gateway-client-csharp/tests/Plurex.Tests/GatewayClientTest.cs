@@ -41,26 +41,6 @@ public sealed class GatewayClientTest : IAsyncLifetime
         Perp = new Instrument.Types.Perp(),
     };
 
-    /// <summary>A market order that leaves out reduce_only, which the contract requires.</summary>
-    private static readonly SubmitOrderRequest OrderWithoutReduceOnly = new()
-    {
-        Order = new NewOrder
-        {
-            Instrument = new Instrument
-            {
-                Base = "BTC",
-                Quote = "USDT",
-                Spot = new Instrument.Types.Spot(),
-            },
-            Side = OrderSide.Buy,
-            Market = new NewOrder.Types.Market
-            {
-                Sizing = new MarketSizing { Size = "0.01" },
-                TimeInForce = MarketOrderTif.Ioc,
-            },
-        },
-    };
-
     private static readonly SubscribeToPricesRequest MarkPrices = new()
     {
         VenueId = "bybit",
@@ -201,21 +181,6 @@ public sealed class GatewayClientTest : IAsyncLifetime
     }
 
     [Fact]
-    public void A_credential_that_breaks_the_contracts_rules_is_not_made()
-    {
-        var notPaper = Assert.Throws<ArgumentException>(() =>
-            new PaperApiKeyCredential("bybit-paper", "live-public", "live-secret")
-        );
-        Assert.Contains("paper_api_key.key", notPaper.Message);
-        Assert.DoesNotContain("live-secret", notPaper.Message);
-
-        var noProvider = Assert.Throws<ArgumentException>(() => new ApiKeyCredential("", "k", "s"));
-        Assert.Contains("provider_id", noProvider.Message);
-        Assert.Throws<ArgumentException>(() => new ApiKeyCredential("bybit", "k", ""));
-        Assert.Throws<ArgumentException>(() => new ApiKeyCredential("okx", "k", "s", ""));
-    }
-
-    [Fact]
     public void A_credential_with_a_part_missing_says_which()
     {
         string unset = null!;
@@ -281,45 +246,7 @@ public sealed class GatewayClientTest : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_request_that_breaks_the_contracts_rules_is_refused_here()
-    {
-        var account = _client.Account(Live);
-
-        using var call = account.SubmitOrderAsync(OrderWithoutReduceOnly, cancellationToken: Stop);
-        var refused = await Assert.ThrowsAsync<RpcException>(async () => await call);
-
-        AssertRefused(refused, "order.reduce_only");
-        Assert.Equal("order.reduce_only: value is required", refused.Status.Detail);
-        Assert.Equal(
-            ["value is required"],
-            refused.GetErrorDetail()!.Issues.Select(issue => issue.Message)
-        );
-        Assert.Equal(StatusCode.InvalidArgument, call.GetStatus().StatusCode);
-        Assert.Empty(await call.ResponseHeadersAsync);
-        Assert.Equal(refused.Trailers, call.GetTrailers());
-
-        AssertRefused(
-            Assert.Throws<RpcException>(() =>
-                account.SubmitOrder(OrderWithoutReduceOnly, cancellationToken: Stop)
-            ),
-            "order.reduce_only"
-        );
-        Assert.Empty(_gateway.Submitted);
-    }
-
-    [Fact]
-    public async Task A_request_that_needs_no_credential_is_held_to_the_rules_too()
-    {
-        var refused = await Assert.ThrowsAsync<RpcException>(async () =>
-            await _client.Hosts.ListMarketsAsync(new(), cancellationToken: Stop)
-        );
-
-        AssertRefused(refused, "host_id");
-        Assert.DoesNotContain("ListMarkets", _gateway.Metadata.Keys);
-    }
-
-    [Fact]
-    public async Task The_asset_catalogue_is_asked_with_no_credential_and_held_to_the_rules()
+    public async Task The_asset_catalogue_is_asked_with_no_credential()
     {
         var found = await _client.Assets.FindAssetAsync(
             new FindAssetRequest { HostId = "bybit", Name = "RAYDIUM" },
@@ -327,36 +254,5 @@ public sealed class GatewayClientTest : IAsyncLifetime
         );
         Assert.Equal("RAY", found.Asset.Id);
         Assert.Null(_gateway.Credential("FindAsset"));
-
-        var refused = await Assert.ThrowsAsync<RpcException>(async () =>
-            await _client.Assets.FindNameAsync(
-                new FindNameRequest { HostId = "bybit", AssetId = "RAY" },
-                cancellationToken: Stop
-            )
-        );
-        AssertRefused(refused, "type");
-    }
-
-    [Fact]
-    public async Task A_stream_that_names_no_market_is_refused_here()
-    {
-        var request = new SubscribeToPricesRequest { VenueId = "bybit", Kind = PriceKind.Mark };
-
-        using var stream = _client.Venues.SubscribeToPrices(request, cancellationToken: Stop);
-        var refused = await Assert.ThrowsAsync<RpcException>(() =>
-            stream.ResponseStream.MoveNext(Stop)
-        );
-
-        AssertRefused(refused, "instruments");
-        Assert.Equal(StatusCode.InvalidArgument, stream.GetStatus().StatusCode);
-        Assert.DoesNotContain("SubscribeToPrices", _gateway.Metadata.Keys);
-    }
-
-    private static void AssertRefused(RpcException refused, string path)
-    {
-        Assert.Equal(StatusCode.InvalidArgument, refused.StatusCode);
-        var error = refused.GetErrorDetail()!;
-        Assert.Equal(ErrorCodes.ValidationFailed, error.Code);
-        Assert.Equal([path], error.Issues.Select(issue => issue.Path));
     }
 }

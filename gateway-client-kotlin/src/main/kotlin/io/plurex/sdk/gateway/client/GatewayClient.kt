@@ -1,7 +1,6 @@
 package io.plurex.sdk.gateway.client
 
 import io.grpc.Channel
-import io.grpc.ClientInterceptors
 import io.grpc.Metadata
 import io.grpc.stub.MetadataUtils
 import io.plurex.sdk.assets.v1.AssetServiceGrpcKt.AssetServiceCoroutineStub
@@ -20,21 +19,18 @@ import io.plurex.sdk.paper.v1.PaperAccountServiceGrpcKt.PaperAccountServiceCorou
  * fund a paper account, and choose its fees, through [paperAccount]. You find which asset a host's
  * name stands for, and what another host calls that asset, through [assets].
  *
- * Before a request is sent, it is checked against the rules written in the contract: one that
- * breaks a rule fails with `INVALID_ARGUMENT` and is never sent to the gateway.
+ * A request is sent as you give it. The gateway checks it against the rules written in the
+ * contract: one that breaks a rule fails with `INVALID_ARGUMENT`.
  */
-class GatewayClient(channel: Channel) {
-  /** The caller's channel, with every request held to the contract's rules before it is sent. */
-  private val checked: Channel = ClientInterceptors.intercept(channel, RequestRules())
-
+class GatewayClient(private val channel: Channel) {
   /** The hosts the gateway trades on, and their markets. */
-  val hosts: HostServiceCoroutineStub = HostServiceCoroutineStub(checked)
+  val hosts: HostServiceCoroutineStub = HostServiceCoroutineStub(channel)
 
   /**
    * The venues the gateway reads, their markets, and what each venue reports about them, for the
    * venues that take no credential or do not require one.
    */
-  val venues: VenueServiceCoroutineStub = VenueServiceCoroutineStub(checked)
+  val venues: VenueServiceCoroutineStub = VenueServiceCoroutineStub(channel)
 
   /**
    * The asset catalogue: which asset a host's name stands for, and the name another host uses for
@@ -43,7 +39,7 @@ class GatewayClient(channel: Channel) {
    * catalogue's plugin, which the image `-all` holds; where it is not served, each call fails with
    * `UNIMPLEMENTED`.
    */
-  val assets: AssetServiceCoroutineStub = AssetServiceCoroutineStub(checked)
+  val assets: AssetServiceCoroutineStub = AssetServiceCoroutineStub(channel)
 
   /**
    * The same, for a venue that takes a credential, with [credential] carried on every call. A venue
@@ -51,14 +47,14 @@ class GatewayClient(channel: Channel) {
    * none ignores it.
    */
   fun venues(credential: AccountCredential): VenueServiceCoroutineStub =
-      VenueServiceCoroutineStub(checked).withInterceptors(carrying(credential))
+      VenueServiceCoroutineStub(channel).withInterceptors(carrying(credential))
 
   /**
    * The account that [credential] is the key to, on the host of the provider the credential names.
    * Every call on what this returns carries the credential in its metadata, never in a message.
    */
   fun account(credential: AccountCredential): AccountServiceCoroutineStub =
-      AccountServiceCoroutineStub(checked).withInterceptors(carrying(credential))
+      AccountServiceCoroutineStub(channel).withInterceptors(carrying(credential))
 
   /**
    * The calls only a paper account has, for the account that [credential] is the key to: adding and
@@ -66,7 +62,7 @@ class GatewayClient(channel: Channel) {
    * hosts are. The type of [credential] stops an exchange's key from being sent here.
    */
   fun paperAccount(credential: PaperApiKeyCredential): PaperAccountServiceCoroutineStub =
-      PaperAccountServiceCoroutineStub(checked).withInterceptors(carrying(credential))
+      PaperAccountServiceCoroutineStub(channel).withInterceptors(carrying(credential))
 
   private fun carrying(credential: AccountCredential): io.grpc.ClientInterceptor {
     val headers = Metadata()

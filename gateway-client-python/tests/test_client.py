@@ -23,7 +23,6 @@ from plurex.execution.hosts.v1 import (
     host_service_pb2,
     host_service_pb2_grpc,
     hosts_pb2,
-    orders_pb2,
     portfolio_pb2,
 )
 from plurex.execution.venues.v1 import data_pb2, venue_service_pb2, venue_service_pb2_grpc
@@ -39,11 +38,10 @@ PAPER = Credential(
 
 
 class Gateway:
-    """What the fake gateway was asked: each call's metadata by method, and the orders it took."""
+    """What the fake gateway was asked: each call's metadata, by method."""
 
     def __init__(self) -> None:
         self.metadata: dict[str, dict[str, str | bytes]] = {}
-        self.submitted: list[orders_pb2.NewOrder] = []
         self.target = ""
 
     def asked(self, method: str, context: grpc.ServicerContext) -> None:
@@ -88,10 +86,6 @@ class Hosts(host_service_pb2_grpc.HostServiceServicer):
 class Accounts(account_service_pb2_grpc.AccountServiceServicer):
     def __init__(self, gateway: Gateway) -> None:
         self.gateway = gateway
-
-    def SubmitOrder(self, request, context):
-        self.gateway.submitted.append(request.order)
-        return account_service_pb2.SubmitOrderResponse()
 
     def ListWallets(self, request, context):
         self.gateway.asked("ListWallets", context)
@@ -163,20 +157,6 @@ def client(gateway):
 
 
 BTC_PERP = common_pb2.Instrument(base="BTC", quote="USDT", perp=common_pb2.Instrument.Perp())
-
-# A market order that leaves out reduce_only, which the contract requires.
-ORDER_WITHOUT_REDUCE_ONLY = account_service_pb2.SubmitOrderRequest(
-    order=orders_pb2.NewOrder(
-        instrument=common_pb2.Instrument(
-            base="BTC", quote="USDT", spot=common_pb2.Instrument.Spot()
-        ),
-        side=common_pb2.ORDER_SIDE_BUY,
-        market=orders_pb2.NewOrder.Market(
-            sizing=orders_pb2.MarketSizing(size="0.01"),
-            time_in_force=orders_pb2.MARKET_ORDER_TIF_IOC,
-        ),
-    )
-)
 
 
 def test_an_account_call_carries_its_credential_in_the_metadata(gateway, client):
@@ -254,7 +234,7 @@ def test_the_other_ways_to_make_a_call_carry_the_credential_too(gateway, client)
     assert gateway.credential("ListWallets") == PAPER
 
 
-def test_a_paper_account_is_funded_with_a_paper_key_only(gateway, client):
+def test_a_paper_account_is_funded_with_its_key(gateway, client):
     funded = client.paper_account(PAPER).Deposit(
         paper_account_service_pb2.DepositRequest(
             amount=common_pb2.AssetValue(asset="USDT", value="1000")
@@ -263,20 +243,6 @@ def test_a_paper_account_is_funded_with_a_paper_key_only(gateway, client):
 
     assert funded.wallet.total == "1000"
     assert gateway.credential("Deposit") == PAPER
-    with pytest.raises(ValueError, match="paper API key"):
-        client.paper_account(LIVE)
-
-
-def test_a_credential_that_breaks_the_contracts_rules_is_not_taken(client):
-    not_paper = Credential(
-        provider_id="bybit-paper",
-        paper_api_key=Credential.PaperApiKey(key="live-public", secret="live-secret"),
-    )
-
-    with pytest.raises(ValueError, match="paper_api_key.key"):
-        client.account(not_paper)
-    with pytest.raises(ValueError, match="provider_id"):
-        client.account(Credential(api_key=Credential.ApiKey(key="k", secret="s")))
 
 
 def test_the_error_of_a_failed_call_is_read_from_its_status(gateway, client):
@@ -299,55 +265,12 @@ def test_a_failure_whose_status_carries_no_error_has_none(client):
     assert error_detail(failed.value) is None
 
 
-def test_a_request_that_breaks_the_contracts_rules_is_refused_here(gateway, client):
-    with pytest.raises(grpc.RpcError) as refused:
-        client.account(LIVE).SubmitOrder(ORDER_WITHOUT_REDUCE_ONLY)
-
-    assert refused.value.code() == grpc.StatusCode.INVALID_ARGUMENT
-    assert refused.value.details() == "order.reduce_only: value is required"
-    error = error_detail(refused.value)
-    assert error.code == ErrorCodes.VALIDATION_FAILED
-    assert [(issue.path, issue.message) for issue in error.issues] == [
-        ("order.reduce_only", "value is required")
-    ]
-    assert gateway.submitted == []
-
-
-def test_a_request_that_needs_no_credential_is_held_to_the_rules_too(gateway, client):
-    with pytest.raises(grpc.RpcError) as refused:
-        client.hosts.ListMarkets(host_service_pb2.ListMarketsRequest())
-
-    assert refused.value.code() == grpc.StatusCode.INVALID_ARGUMENT
-    assert [issue.path for issue in error_detail(refused.value).issues] == ["host_id"]
-    assert "ListMarkets" not in gateway.metadata
-
-
-def test_the_asset_catalogue_is_asked_with_no_credential_and_held_to_the_rules(gateway, client):
+def test_the_asset_catalogue_is_asked_with_no_credential(gateway, client):
     found = client.assets.FindAsset(
         asset_service_pb2.FindAssetRequest(host_id="bybit", name="RAYDIUM")
     )
     assert found.asset.id == "RAY"
     assert gateway.credential("FindAsset") is None
-
-    with pytest.raises(grpc.RpcError) as refused:
-        client.assets.FindName(asset_service_pb2.FindNameRequest(host_id="bybit", asset_id="RAY"))
-
-    assert refused.value.code() == grpc.StatusCode.INVALID_ARGUMENT
-    assert [issue.path for issue in error_detail(refused.value).issues] == ["type"]
-    assert "FindName" not in gateway.metadata
-
-
-def test_a_stream_that_names_no_market_is_refused_here(gateway, client):
-    with pytest.raises(grpc.RpcError) as refused:
-        client.venues.SubscribeToPrices(
-            venue_service_pb2.SubscribeToPricesRequest(
-                venue_id="bybit", kind=data_pb2.PRICE_KIND_MARK
-            )
-        )
-
-    assert refused.value.code() == grpc.StatusCode.INVALID_ARGUMENT
-    assert [issue.path for issue in error_detail(refused.value).issues] == ["instruments"]
-    assert "SubscribeToPrices" not in gateway.metadata
 
 
 def test_a_channel_for_asyncio_is_served_the_same_way(gateway):
@@ -371,13 +294,6 @@ def test_a_channel_for_asyncio_is_served_the_same_way(gateway):
                 await client.hosts.ListMarkets(host_service_pb2.ListMarketsRequest(host_id="x"))
             assert failed.value.code() == grpc.StatusCode.NOT_FOUND
             assert error_detail(failed.value).code == ErrorCodes.NOT_FOUND
-
-            with pytest.raises(grpc.aio.AioRpcError) as refused:
-                await client.account(LIVE).SubmitOrder(ORDER_WITHOUT_REDUCE_ONLY)
-            assert refused.value.code() == grpc.StatusCode.INVALID_ARGUMENT
-            assert refused.value.details() == "order.reduce_only: value is required"
-            assert error_detail(refused.value).code == ErrorCodes.VALIDATION_FAILED
-            assert gateway.submitted == []
 
     asyncio.run(calls())
 

@@ -1,6 +1,5 @@
 package io.plurex.sdk.gateway.client
 
-import com.google.protobuf.Any
 import io.grpc.StatusException
 import io.grpc.protobuf.StatusProto
 import io.plurex.sdk.common.v1.ErrorDetail
@@ -40,12 +39,3 @@ val StatusException.errorDetail: ErrorDetail?
           ?.detailsList
           ?.firstOrNull { it.`is`(ErrorDetail::class.java) }
           ?.unpack(ErrorDetail::class.java)
-
-/** A refusal with [detail] in its status, as one from the gateway arrives. */
-internal fun refusal(grpcCode: com.google.rpc.Code, detail: ErrorDetail): StatusException =
-    StatusProto.toStatusException(
-        com.google.rpc.Status.newBuilder()
-            .setCode(grpcCode.number)
-            .setMessage(detail.message)
-            .addDetails(Any.pack(detail))
-            .build())
