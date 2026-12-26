@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Runs every example of the Python and the Kotlin client against a gateway, as it is written.
+# Runs every example of the Python, the Kotlin and the C# client against a gateway, as it is written.
 #
 #   .github/scripts/run-examples.sh            every example
-#   .github/scripts/run-examples.sh orders     the examples whose file name holds "orders"
+#   .github/scripts/run-examples.sh orders     the examples whose path holds "orders"
+#
+# More than one word runs the examples whose path holds any of them: gateway-client-csharp is all of C#'s.
 #
 # The gateway has one provider plugin, the fake one (provider-fake): an exchange, its paper host
 # and its venue in memory, under the names the examples use. So an example needs no key and no
@@ -15,11 +17,12 @@
 # STREAM_SECONDS and has printed something.
 #
 # It needs the Python client installed for PYTHON (default: python), as `pip install -e
-# gateway-client-python` or from a built wheel does.
+# gateway-client-python` or from a built wheel does, and the .NET 10 SDK, which builds each C# example with the
+# client in gateway-client-csharp, or with the package in gateway-client-csharp/dist whose version PlurexPackage says.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-only="${1:-}"
+words=("${@:-}")
 python="${PYTHON:-python}"
 port="${EXAMPLES_PORT:-7171}"
 stream_seconds="${STREAM_SECONDS:-8}"
@@ -68,6 +71,15 @@ start_gateway() {
 failed=0
 ran=0
 
+# Whether the example in a file was asked for.
+asked() {
+  local word
+  for word in "${words[@]}"; do
+    if [[ "$1" == *"$word"* ]]; then return; fi
+  done
+  return 1
+}
+
 # run <name> <file> <command...>
 run() {
   local name="$1" file="$2"
@@ -92,13 +104,25 @@ run() {
 }
 
 for file in gateway-client-python/examples/*.py; do
-  case "$file" in *"$only"*) run "$file" "$file" "$python" "$file" ;; esac
+  if asked "$file"; then run "$file" "$file" "$python" "$file"; fi
 done
 
 for file in gateway-client-kotlin/examples/*.kt; do
-  case "$file" in *"$only"*) ;; *) continue ;; esac
+  asked "$file" || continue
   package="$(sed -n 's/^package \(.*\)$/\1/p' "$file")"
   run "$file" "$file" java -cp "$classpath" "$package.$(basename "$file" .kt)Kt"
+done
+
+# Each C# example is one file, which dotnet builds as a program. The program is run and not `dotnet run`, so that
+# what stops it is not dotnet.
+for file in gateway-client-csharp/examples/*.cs; do
+  asked "$file" || continue
+  name="$(basename "$file" .cs)"
+  if ! dotnet publish "$file" -c Debug -o "$work/csharp/$name" >"$work/build.txt" 2>&1; then
+    cat "$work/build.txt" >&2
+    exit 1
+  fi
+  run "$file" "$file" "$work/csharp/$name/$name"
 done
 
 echo "$ran examples, $failed failed"

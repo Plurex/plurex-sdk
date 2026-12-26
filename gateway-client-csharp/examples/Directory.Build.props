@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PlurexPackage)' != ''">
+    <RestoreAdditionalProjectSources>$(MSBuildThisFileDirectory)../dist</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+</Project>

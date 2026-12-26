@@ -1,0 +1,18 @@
+<!--
+  In this repository an example runs with the client as it is here, or with the built package in ../dist whose
+  version PlurexPackage says. A copy of it elsewhere runs with the package that its first line names.
+-->
+<Project>
+  <ItemGroup>
+    <PackageReference Remove="Plurex" />
+    <PackageReference
+      Include="Plurex"
+      Version="[$(PlurexPackage)]"
+      Condition="'$(PlurexPackage)' != ''"
+    />
+    <ProjectReference
+      Include="$(MSBuildThisFileDirectory)../src/Plurex/Plurex.csproj"
+      Condition="'$(PlurexPackage)' == ''"
+    />
+  </ItemGroup>
+</Project>
