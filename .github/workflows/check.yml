@@ -109,8 +109,8 @@ jobs:
       - name: Check the archive for what Maven Central asks
         run: python3 .github/scripts/central_bundle_check.py build/central/central-bundle.zip --signed
   # The Python client: built as a release builds it, tested from the wheel, and its first example run against a
-  # gateway built from this commit. Then every example of both clients, run against a gateway with the fake
-  # provider.
+  # gateway built from this commit. Then every example of the Python and the Kotlin client, run against a gateway
+  # with the fake provider.
   python-client:
     runs-on: ubuntu-latest
     steps:
@@ -174,4 +174,54 @@ jobs:
       # provider plugin is the fake one: an exchange, its paper host and its venue in memory. The documentation
       # copies its examples from these programs, so what a page shows is what ran here.
       - name: Run every example against a gateway with the fake provider
-        run: .github/scripts/run-examples.sh
+        run: .github/scripts/run-examples.sh gateway-client-python gateway-client-kotlin
+  # The C# client: built as a release builds it, tested from the package, and every example run with the package
+  # against a gateway built from this commit, with the fake provider.
+  csharp-client:
+    runs-on: ubuntu-latest
+    env:
+      PLUREX_SDK_VERSION: 0.0.0-check.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Lint C#
+        working-directory: gateway-client-csharp
+        run: |
+          dotnet tool restore
+          dotnet csharpier check .
+      - name: Build the package
+        working-directory: gateway-client-csharp
+        run: |
+          dotnet pack src/Plurex -o dist
+          ls "dist/Plurex.$PLUREX_SDK_VERSION.nupkg"
+      # The Python client says what each message breaks of the contract's rules, and the C# client must agree.
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Make the messages that both clients judge
+        run: |
+          python -m pip install ./gateway-client-python
+          python gateway-client-csharp/tests/rules_corpus.py "$RUNNER_TEMP/corpus.jsonl"
+      - name: Test the package
+        working-directory: gateway-client-csharp
+        env:
+          PLUREX_RULES_CORPUS: ${{ runner.temp }}/corpus.jsonl
+          PlurexPackage: ${{ env.PLUREX_SDK_VERSION }}
+        run: dotnet test --project tests/Plurex.Tests
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Run every example with the package
+        env:
+          PlurexPackage: ${{ env.PLUREX_SDK_VERSION }}
+        run: .github/scripts/run-examples.sh gateway-client-csharp

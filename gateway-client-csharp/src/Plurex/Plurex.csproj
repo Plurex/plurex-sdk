@@ -38,7 +38,12 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
-    <None Include="../../README.md;../../../LICENSE;../../../NOTICE" Pack="true" PackagePath="/" Visible="false" />
+    <None
+      Include="../../README.md;../../../LICENSE;../../../NOTICE"
+      Pack="true"
+      PackagePath="/"
+      Visible="false"
+    />
   </ItemGroup>
 
   <ItemGroup>
@@ -59,7 +64,12 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Both sides of each service: a program's own tests can serve it a gateway of their making. -->
-    <Protobuf Include="$(Contract)/**/*.proto" ProtoRoot="$(Contract)" GrpcServices="Both" Visible="false"
-              AdditionalImportDirs="$([MSBuild]::EnsureTrailingSlash($(NuGetPackageRoot)))protovalidate/1.0.1/content/proto" />
+    <Protobuf
+      Include="$(Contract)/**/*.proto"
+      ProtoRoot="$(Contract)"
+      GrpcServices="Both"
+      Visible="false"
+      AdditionalImportDirs="$([MSBuild]::EnsureTrailingSlash($(NuGetPackageRoot)))protovalidate/1.0.1/content/proto"
+    />
   </ItemGroup>
 </Project>

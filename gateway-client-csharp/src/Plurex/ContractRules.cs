@@ -10,15 +10,16 @@ using Plurex.Paper.V1;
 namespace Plurex;
 
 /// <summary>
-/// The rules written in the contract, and whether a message keeps them. This is the only place that knows
-/// which library reads them.
+/// The rules written in the contract, and whether a message keeps them. This is the only place that
+/// knows which library reads them.
 /// </summary>
 internal static class ContractRules
 {
     private static readonly Celly.Protovalidate.Validator Validator = new(Files());
 
     /// <summary>
-    /// The rules <paramref name="message"/> breaks, as the gateway would say them; null when it breaks none.
+    /// The rules <paramref name="message"/> breaks, as the gateway would say them; null when it
+    /// breaks none.
     /// </summary>
     internal static ErrorDetail? Broken(IMessage message)
     {
@@ -36,7 +37,9 @@ internal static class ContractRules
         }
         detail.Message = string.Join(
             "; ",
-            detail.Issues.Select(issue => issue.HasPath ? $"{issue.Path}: {issue.Message}" : issue.Message)
+            detail.Issues.Select(issue =>
+                issue.HasPath ? $"{issue.Path}: {issue.Message}" : issue.Message
+            )
         );
         return detail;
     }
@@ -49,7 +52,8 @@ internal static class ContractRules
         return violation.RuleId switch
         {
             // A oneof is named by its last element, which has no field number.
-            "required" when violation.Field?.Elements.LastOrDefault() is { HasFieldNumber: false } =>
+            "required"
+                when violation.Field?.Elements.LastOrDefault() is { HasFieldNumber: false } =>
                 "exactly one field is required in oneof",
             "required" => "value is required",
             "enum.defined_only" => "value must be one of the defined enum values",

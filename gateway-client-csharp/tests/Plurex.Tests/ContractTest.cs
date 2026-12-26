@@ -25,19 +25,24 @@ public sealed class ContractTest
             .ToDictionary(code => code.Name, code => (string)code.GetRawConstantValue()!);
 
         Assert.Equal(listed.Order(), ours.Values.Order());
-        Assert.All(ours, code => Assert.Equal(code.Key.ToUpperInvariant(), code.Value.Replace("_", "")));
+        Assert.All(ours, code =>
+            Assert.Equal(code.Key.ToUpperInvariant(), code.Value.Replace("_", ""))
+        );
     }
 
     /// <summary>
-    /// The client's library reads the rules of the contract itself, so its answers are held to those of the
-    /// Python client, whose library is made by the people who define the rules. <c>rules_corpus.py</c> makes
-    /// the messages and the answers.
+    /// The client's library reads the rules of the contract itself, so its answers are held to
+    /// those of the Python client, whose library is made by the people who define the rules.
+    /// <c>rules_corpus.py</c> makes the messages and the answers.
     /// </summary>
     [Fact]
     public void The_rules_are_read_as_the_Python_client_reads_them()
     {
         var corpus = Environment.GetEnvironmentVariable("PLUREX_RULES_CORPUS");
-        Assert.SkipWhen(corpus is null, "PLUREX_RULES_CORPUS names no file: rules_corpus.py makes one");
+        Assert.SkipWhen(
+            corpus is null,
+            "PLUREX_RULES_CORPUS names no file: rules_corpus.py makes one"
+        );
 
         var client = typeof(GatewayClient).Assembly;
         var kinds = client
@@ -55,9 +60,15 @@ public sealed class ContractTest
         foreach (var line in File.ReadLines(corpus!))
         {
             var entry = JsonDocument.Parse(line).RootElement;
-            var message = kinds[entry[0].GetString()!].Parser.ParseFrom(entry[1].GetBytesFromBase64());
-            var expected = entry[2].EnumerateArray().Select(issue => $"{issue[0]}: {issue[1]}").Order();
-            var issues = (broken(message)?.Issues ?? []).Select(issue => $"{issue.Path}: {issue.Message}").Order();
+            var message = kinds[entry[0].GetString()!]
+                .Parser.ParseFrom(entry[1].GetBytesFromBase64());
+            var expected = entry[2]
+                .EnumerateArray()
+                .Select(issue => $"{issue[0]}: {issue[1]}")
+                .Order();
+            var issues = (broken(message)?.Issues ?? [])
+                .Select(issue => $"{issue.Path}: {issue.Message}")
+                .Order();
             read++;
             if (!expected.SequenceEqual(issues))
                 wrong.Add(
@@ -65,7 +76,10 @@ public sealed class ContractTest
                 );
         }
         Assert.True(read > 1000, $"The corpus has only {read} messages");
-        Assert.True(wrong.Count == 0, $"{wrong.Count} of {read}:\n{string.Join('\n', wrong.Take(20))}");
+        Assert.True(
+            wrong.Count == 0,
+            $"{wrong.Count} of {read}:\n{string.Join('\n', wrong.Take(20))}"
+        );
     }
 
     private static string Repository([CallerFilePath] string here = "") =>

@@ -33,7 +33,9 @@ public sealed class FakeGateway : IAsyncLifetime
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(kestrel =>
-            kestrel.Listen(System.Net.IPAddress.Loopback, 0, at => at.Protocols = HttpProtocols.Http2)
+            kestrel.Listen(System.Net.IPAddress.Loopback, 0, at =>
+                at.Protocols = HttpProtocols.Http2
+            )
         );
         builder.Services.AddGrpc();
         builder.Services.AddSingleton(this);
@@ -44,7 +46,9 @@ public sealed class FakeGateway : IAsyncLifetime
         _app.MapGrpcService<Assets>();
         _app.MapGrpcService<PaperAccounts>();
         await _app.StartAsync();
-        var addresses = _app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!;
+        var addresses = _app
+            .Services.GetRequiredService<IServer>()
+            .Features.Get<IServerAddressesFeature>()!;
         Channel = GrpcChannel.ForAddress(addresses.Addresses.Single());
     }
 
@@ -60,7 +64,8 @@ public sealed class FakeGateway : IAsyncLifetime
             ? Common.V1.Credential.Parser.ParseFrom(sent)
             : null;
 
-    private void Asked(string method, ServerCallContext context) => Metadata[method] = context.RequestHeaders;
+    private void Asked(string method, ServerCallContext context) =>
+        Metadata[method] = context.RequestHeaders;
 
     /// <summary>A failure as a gateway makes one: the error in the details of the status.</summary>
     private static RpcException Refusal(StatusCode code, ErrorDetail detail) =>
@@ -73,7 +78,10 @@ public sealed class FakeGateway : IAsyncLifetime
 
     private sealed class Hosts(FakeGateway gateway) : HostService.HostServiceBase
     {
-        public override Task<ListHostsResponse> ListHosts(ListHostsRequest request, ServerCallContext context)
+        public override Task<ListHostsResponse> ListHosts(
+            ListHostsRequest request,
+            ServerCallContext context
+        )
         {
             gateway.Asked("ListHosts", context);
             return Task.FromResult(new ListHostsResponse { Items = { new Host { Id = "bybit" } } });
@@ -127,7 +135,10 @@ public sealed class FakeGateway : IAsyncLifetime
 
     private sealed class Venues(FakeGateway gateway) : VenueService.VenueServiceBase
     {
-        public override Task<ListVenuesResponse> ListVenues(ListVenuesRequest request, ServerCallContext context)
+        public override Task<ListVenuesResponse> ListVenues(
+            ListVenuesRequest request,
+            ServerCallContext context
+        )
         {
             gateway.Asked("ListVenues", context);
             return Task.FromResult(new ListVenuesResponse());
@@ -140,13 +151,18 @@ public sealed class FakeGateway : IAsyncLifetime
         )
         {
             gateway.Asked("SubscribeToPrices", context);
-            await prices.WriteAsync(new SubscribeToPricesResponse { Instrument = request.Instruments[0] });
+            await prices.WriteAsync(
+                new SubscribeToPricesResponse { Instrument = request.Instruments[0] }
+            );
         }
     }
 
     private sealed class Assets(FakeGateway gateway) : AssetService.AssetServiceBase
     {
-        public override Task<FindAssetResponse> FindAsset(FindAssetRequest request, ServerCallContext context)
+        public override Task<FindAssetResponse> FindAsset(
+            FindAssetRequest request,
+            ServerCallContext context
+        )
         {
             gateway.Asked("FindAsset", context);
             var asset = new Asset { Id = "RAY", Category = AssetCategory.Crypto };
@@ -154,9 +170,13 @@ public sealed class FakeGateway : IAsyncLifetime
         }
     }
 
-    private sealed class PaperAccounts(FakeGateway gateway) : PaperAccountService.PaperAccountServiceBase
+    private sealed class PaperAccounts(FakeGateway gateway)
+        : PaperAccountService.PaperAccountServiceBase
     {
-        public override Task<DepositResponse> Deposit(DepositRequest request, ServerCallContext context)
+        public override Task<DepositResponse> Deposit(
+            DepositRequest request,
+            ServerCallContext context
+        )
         {
             gateway.Asked("Deposit", context);
             var wallet = new Wallet

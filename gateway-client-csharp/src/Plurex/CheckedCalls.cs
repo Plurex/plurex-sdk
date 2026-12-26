@@ -5,9 +5,9 @@ using Grpc.Core.Interceptors;
 namespace Plurex;
 
 /// <summary>
-/// Holds every request to the rules written in the contract before it is sent, and sends a credential with
-/// each call. A request that breaks a rule fails as the gateway would fail it: the gateway sees nothing of
-/// it, the credential included.
+/// Holds every request to the rules written in the contract before it is sent, and sends a
+/// credential with each call. A request that breaks a rule fails as the gateway would fail it: the
+/// gateway sees nothing of it, the credential included.
 /// </summary>
 internal sealed class CheckedCalls(AccountCredential? credential) : Interceptor
 {
@@ -41,7 +41,10 @@ internal sealed class CheckedCalls(AccountCredential? credential) : Interceptor
         );
     }
 
-    public override AsyncServerStreamingCall<TResponse> AsyncServerStreamingCall<TRequest, TResponse>(
+    public override AsyncServerStreamingCall<TResponse> AsyncServerStreamingCall<
+        TRequest,
+        TResponse
+    >(
         TRequest request,
         ClientInterceptorContext<TRequest, TResponse> context,
         AsyncServerStreamingCallContinuation<TRequest, TResponse> continuation
@@ -82,14 +85,16 @@ internal sealed class CheckedCalls(AccountCredential? credential) : Interceptor
     private static Task<T> Failed<T>(RpcException refusal)
     {
         var failed = Task.FromException<T>(refusal);
-        // Looked at here, so that a caller who drops the call is not told of an exception nobody saw.
+        // Looked at here, so that a caller who drops the call is not told of an exception nobody
+        // saw.
         _ = failed.Exception;
         return failed;
     }
 
     private sealed class RefusedStream<T>(RpcException refusal) : IAsyncStreamReader<T>
     {
-        public T Current => throw new InvalidOperationException("The stream was refused, and has no message");
+        public T Current =>
+            throw new InvalidOperationException("The stream was refused, and has no message");
 
         public Task<bool> MoveNext(CancellationToken cancellationToken) => Failed<bool>(refusal);
     }

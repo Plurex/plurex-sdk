@@ -13,7 +13,11 @@ namespace Plurex.Tests;
 public sealed class GatewayClientTest : IAsyncLifetime
 {
     private static readonly ApiKeyCredential Live = new("bybit", "live-public", "live-secret");
-    private static readonly PaperApiKeyCredential Paper = new("bybit-paper", "plxp_abc", "paper-secret");
+    private static readonly PaperApiKeyCredential Paper = new(
+        "bybit-paper",
+        "plxp_abc",
+        "paper-secret"
+    );
 
     private static readonly Credential LiveAsSent = new()
     {
@@ -23,7 +27,11 @@ public sealed class GatewayClientTest : IAsyncLifetime
     private static readonly Credential PaperAsSent = new()
     {
         ProviderId = "bybit-paper",
-        PaperApiKey = new Credential.Types.PaperApiKey { Key = "plxp_abc", Secret = "paper-secret" },
+        PaperApiKey = new Credential.Types.PaperApiKey
+        {
+            Key = "plxp_abc",
+            Secret = "paper-secret",
+        },
     };
 
     private static readonly Instrument BtcPerp = new()
@@ -130,7 +138,9 @@ public sealed class GatewayClientTest : IAsyncLifetime
     [Fact]
     public async Task A_stream_carries_its_credential()
     {
-        using var stream = _client.VenuesWith(Live).SubscribeToPrices(MarkPrices, cancellationToken: Stop);
+        using var stream = _client
+            .VenuesWith(Live)
+            .SubscribeToPrices(MarkPrices, cancellationToken: Stop);
         var prices = await stream.ResponseStream.ReadAllAsync(Stop).ToListAsync(Stop);
 
         Assert.Equal([BtcPerp], prices.Select(price => price.Instrument));
@@ -147,7 +157,8 @@ public sealed class GatewayClientTest : IAsyncLifetime
 
         Assert.Equal("abc", _gateway.Metadata["ListWallets"].GetValue("x-trace"));
         Assert.Equal(LiveAsSent, _gateway.Credential("ListWallets"));
-        // The caller can use the same metadata for another account, so the credential is not left in it.
+        // The caller can use the same metadata for another account, so the credential is not left
+        // in it.
         Assert.Equal(["x-trace"], mine.Select(entry => entry.Key));
     }
 
@@ -169,7 +180,9 @@ public sealed class GatewayClientTest : IAsyncLifetime
             return sent;
         });
 
-        await new GatewayClient(calls).Account(Live).ListWalletsAsync(new(), cancellationToken: Stop);
+        await new GatewayClient(calls)
+            .Account(Live)
+            .ListWalletsAsync(new(), cancellationToken: Stop);
 
         Assert.Equal("abc", _gateway.Metadata["ListWallets"].GetValue("x-trace"));
         Assert.Equal(LiveAsSent, _gateway.Credential("ListWallets"));
@@ -213,9 +226,15 @@ public sealed class GatewayClientTest : IAsyncLifetime
     public void Two_credentials_are_equal_when_every_part_is()
     {
         Assert.Equal(Live, new ApiKeyCredential("bybit", "live-public", "live-secret"));
-        Assert.Equal(Live.GetHashCode(), new ApiKeyCredential("bybit", "live-public", "live-secret").GetHashCode());
+        Assert.Equal(
+            Live.GetHashCode(),
+            new ApiKeyCredential("bybit", "live-public", "live-secret").GetHashCode()
+        );
         Assert.NotEqual(Live, new ApiKeyCredential("bybit", "live-public", "another"));
-        Assert.NotEqual(Live, new ApiKeyCredential("bybit", "live-public", "live-secret", "sesame"));
+        Assert.NotEqual(
+            Live,
+            new ApiKeyCredential("bybit", "live-public", "live-secret", "sesame")
+        );
         Assert.False(Live.Equals(Paper));
     }
 
@@ -236,7 +255,11 @@ public sealed class GatewayClientTest : IAsyncLifetime
     [Fact]
     public async Task A_failure_whose_status_carries_no_error_has_none()
     {
-        var request = new Execution.Hosts.V1.GetMarketRequest { HostId = "bybit", Instrument = BtcPerp };
+        var request = new Execution.Hosts.V1.GetMarketRequest
+        {
+            HostId = "bybit",
+            Instrument = BtcPerp,
+        };
         var failed = await Assert.ThrowsAsync<RpcException>(async () =>
             await _client.Hosts.GetMarketAsync(request, cancellationToken: Stop)
         );
@@ -255,7 +278,10 @@ public sealed class GatewayClientTest : IAsyncLifetime
 
         AssertRefused(refused, "order.reduce_only");
         Assert.Equal("order.reduce_only: value is required", refused.Status.Detail);
-        Assert.Equal(["value is required"], refused.GetErrorDetail()!.Issues.Select(issue => issue.Message));
+        Assert.Equal(
+            ["value is required"],
+            refused.GetErrorDetail()!.Issues.Select(issue => issue.Message)
+        );
         Assert.Equal(StatusCode.InvalidArgument, call.GetStatus().StatusCode);
         Assert.Empty(await call.ResponseHeadersAsync);
         Assert.Equal(refused.Trailers, call.GetTrailers());
@@ -305,7 +331,9 @@ public sealed class GatewayClientTest : IAsyncLifetime
         var request = new SubscribeToPricesRequest { VenueId = "bybit", Kind = PriceKind.Mark };
 
         using var stream = _client.Venues.SubscribeToPrices(request, cancellationToken: Stop);
-        var refused = await Assert.ThrowsAsync<RpcException>(() => stream.ResponseStream.MoveNext(Stop));
+        var refused = await Assert.ThrowsAsync<RpcException>(() =>
+            stream.ResponseStream.MoveNext(Stop)
+        );
 
         AssertRefused(refused, "instruments");
         Assert.Equal(StatusCode.InvalidArgument, stream.GetStatus().StatusCode);

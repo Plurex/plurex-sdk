@@ -6,8 +6,9 @@ using RpcStatus = Google.Rpc.Status;
 namespace Plurex;
 
 /// <summary>
-/// The codes an <see cref="ErrorDetail"/> carries, as listed in the contract's <c>errors.proto</c>. A code
-/// not listed here was added after this client was built: handle it by the gRPC status it came with.
+/// The codes an <see cref="ErrorDetail"/> carries, as listed in the contract's <c>errors.proto</c>.
+/// A code not listed here was added after this client was built: handle it by the gRPC status it
+/// came with.
 /// </summary>
 public static class ErrorCodes
 {
