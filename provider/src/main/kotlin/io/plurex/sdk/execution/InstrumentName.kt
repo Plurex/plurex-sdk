@@ -13,7 +13,8 @@ private val UNSEEN = Regex("""[\u115F\u1160\u3164\uFFA0]""")
 /**
  * Whether the contract can carry [name] as an asset's: 1 to 32 letters and digits of any script, in
  * capitals where the script has them, and full stops. It is the contract's rule `asset_name`, for a
- * provider to leave out a market that no instrument can name.
+ * provider to leave out a market that no instrument can name. The two can differ on a letter that a
+ * newer version of Unicode added or changed, because each goes by its own tables.
  */
 fun isAssetName(name: String): Boolean = ASSET_NAME.matches(name) && !UNSEEN.containsMatchIn(name)
 

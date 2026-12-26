@@ -328,6 +328,28 @@ class GatewayTest {
   }
 
   @Test
+  fun `every asset a request names is held to the rule of an asset's name`() {
+    val rules = ContractRules()
+    fun broken(name: String) =
+        listOf(
+                listMarketsRequest {
+                  hostId = "exchange"
+                  base = name
+                  quote = name
+                },
+                io.plurex.sdk.execution.venues.v1.listMarketsRequest {
+                  venueId = "exchange"
+                  base = name
+                  quote = name
+                },
+                restingBid.order.instrument.toBuilder().setBase(name).setQuote(name).build())
+            .map { request -> rules.broken(request).mapNotNull { it.path }.toSet() }
+
+    assertThat(broken("币安人生").flatten()).isEmpty()
+    assertThat(broken("btc")).isEqualTo(List(3) { setOf("base", "quote") })
+  }
+
+  @Test
   fun `a request for markets that breaks a rule is refused with each fault`() {
     val refused =
         failureOf {

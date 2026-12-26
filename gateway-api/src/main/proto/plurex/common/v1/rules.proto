@@ -26,12 +26,12 @@ extend buf.validate.StringRules {
   }];
   // The string is an asset's name: 1 to 32 letters and digits of any script, and full stops, as in "BTC", "USDC.E" and
   // "币安人生". A letter that has a capital is written as one. There are no spaces, no hyphens, which separate the parts
-  // of a market's name, and no letters that show as nothing.
+  // of a market's name, no letters that show as nothing, and no combining marks, which Hindi and Thai are written with.
   optional bool asset_name = 91003 [(buf.validate.predefined).cel = {
     id: "string.asset_name"
     message: "value must be 1 to 32 letters, digits and full stops, with its letters in capitals"
     expression:
       "!rule || (this.matches('^[\\\\p{Lu}\\\\p{Lo}\\\\p{Lm}\\\\p{Nd}.]{1,32}$')"
-      " && !this.matches('[\\\\x{115F}\\\\x{1160}\\\\x{3164}\\\\x{FFA0}]'))"
+      " && !this.matches('[\\u115F\\u1160\\u3164\\uFFA0]'))"
   }];
 }

@@ -179,7 +179,8 @@ against them with protovalidate's library for their language.
 | `enum.defined_only`, and never zero | every enum | a value this version of the contract names |
 | `string.decimal`, the contract's own | every price, size, amount, leverage and ratio | an exact decimal number |
 | `string.positive`, the contract's own | the leverage of a `SetMarketLeverageRequest` | a decimal above zero |
-| `string.pattern` | an asset ID, an expiry date, an option's strike | in the format the field's comment gives |
+| `string.asset_name`, the contract's own | an instrument's base and quote | 1 to 32 letters, digits and full stops, with letters in capitals where their script has them |
+| `string.pattern` | an identifier of the asset catalogue, an expiry date, an option's strike | in the format the field's comment gives |
 | `string.min_len = 1` | an `optional` or repeated string | absent, or not empty |
 | `repeated.min_items = 1` | a list of IDs in a request, a list of what a market supports, a host's venues | not empty |
 | `repeated.unique` | a host's venues | none named twice |
@@ -200,8 +201,8 @@ What the rules do not say, and why:
 The rules bind whoever sends a message. The gateway checks each request it receives. It does not check the answers a
 host gives: those are held to the rules by the host's tests and by the conformance run, where every answer and every
 stream message is converted to the contract and validated. While serving, the gateway does not refuse a host's answer
-for breaking a rule. The Kotlin client checks its own requests but not the answers it gets, so an enum value or a
-variant added after it was built reaches it as one it does not know, and is not refused.
+for breaking a rule. The clients check neither the requests they send nor the answers they get, so an enum value or a
+variant added after a client was built reaches it as one it does not know, and is not refused.
 
 A test in this module evaluates every rule in the contract, so a rule that cannot be compiled fails the build.
 `buf lint` checks the rules too.
