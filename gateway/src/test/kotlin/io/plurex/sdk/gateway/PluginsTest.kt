@@ -17,7 +17,11 @@ import io.grpc.ManagedChannel
 import io.grpc.MethodDescriptor
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder
+import io.grpc.reflection.v1.ServerReflectionGrpc
+import io.grpc.reflection.v1.ServerReflectionRequest
+import io.grpc.reflection.v1.ServerReflectionResponse
 import io.grpc.stub.ClientCalls
+import io.grpc.stub.StreamObserver
 import io.plurex.sdk.assets.v1.findAssetRequest
 import io.plurex.sdk.assets.v1.findNameRequest
 import io.plurex.sdk.assets.v1.getAssetRequest
@@ -40,6 +44,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.KeyStore
 import java.util.Base64
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.jar.JarOutputStream
@@ -329,7 +334,7 @@ class PluginsTest {
           .containsExactly(
               "Venues from feed.jar: plugged",
               "The gateway serves 0 host(s) and 1 venue(s) on 127.0.0.1:${running.port}, " +
-                  "in plaintext")
+                  "without encryption (no TLS)")
 
       val channel = NettyChannelBuilder.forAddress("127.0.0.1", running.port).usePlaintext().build()
       try {
@@ -419,6 +424,30 @@ class PluginsTest {
     assertThat(failure.message!!).contains("second.jar")
   }
 
+  /** What the gateway's reflection service answers to one question. */
+  private fun reflected(
+      channel: ManagedChannel,
+      ask: ServerReflectionRequest.Builder.() -> Unit,
+  ): ServerReflectionResponse {
+    val answer = CompletableFuture<ServerReflectionResponse>()
+    val questions =
+        ServerReflectionGrpc.newStub(channel)
+            .serverReflectionInfo(
+                object : StreamObserver<ServerReflectionResponse> {
+                  override fun onNext(value: ServerReflectionResponse) {
+                    answer.complete(value)
+                  }
+
+                  override fun onError(error: Throwable) {
+                    answer.completeExceptionally(error)
+                  }
+
+                  override fun onCompleted() = Unit
+                })
+    questions.onNext(ServerReflectionRequest.newBuilder().apply(ask).build())
+    return answer.get(10, TimeUnit.SECONDS).also { questions.onCompleted() }
+  }
+
   // The asset catalogue's plugin.
 
   /** The jar of the asset catalogue's plugin, as a user mounts it. */
@@ -455,6 +484,15 @@ class PluginsTest {
     try {
       assertThat(said).contains("Services from assets.jar: plurex.assets.v1.AssetService")
       assertThat(isServing(settings, running.port)).isTrue()
+      // A tool that has none of the contract's files is given them, a plugin's own among them.
+      val described = reflected(channel) { fileContainingSymbol = "plurex.assets.v1.AssetService" }
+      assertThat(described.fileDescriptorResponse.fileDescriptorProtoCount > 0).isTrue()
+      assertThat(
+              reflected(channel) { listServices = "" }
+                  .listServicesResponse
+                  .serviceList
+                  .map { it.name })
+          .contains("plurex.execution.hosts.v1.AccountService")
       val assets = GatewayClient(channel).assets
       runBlocking {
         // One asset under two hosts' names, and under two names on one host.
@@ -603,7 +641,7 @@ class PluginsTest {
               "Hosts from valr.jar: valr",
               "Venues from valr.jar: valr",
               "The gateway serves 2 host(s) and 2 venue(s) on 127.0.0.1:${running.port}, " +
-                  "in plaintext")
+                  "without encryption (no TLS)")
       assertThat(warned).isEmpty()
     } finally {
       running.close(1, TimeUnit.SECONDS)
@@ -728,6 +766,32 @@ class PluginsTest {
     } finally {
       running.close(1, TimeUnit.SECONDS)
     }
+  }
+
+  @Test
+  fun `a TLS file that cannot be used, and an address that cannot be found, say so`() {
+    mount("valr")
+    val (chain, key) = selfSigned("gateway.test")
+    val nowhere = directory.resolve("../nowhere.pem").normalize()
+    val settings = GatewaySettings(port = 0, plugins = directory)
+
+    fun why(settings: GatewaySettings) = failureOf { startGateway(settings, {}, {}) }.message!!
+
+    assertThat(why(settings.copy(tlsCertChain = nowhere, tlsPrivateKey = key)))
+        .isEqualTo("PLUREX_GATEWAY_TLS_CERT_CHAIN names a file that cannot be read: $nowhere")
+    assertThat(why(settings.copy(tlsCertChain = chain, tlsPrivateKey = nowhere)))
+        .isEqualTo("PLUREX_GATEWAY_TLS_PRIVATE_KEY names a file that cannot be read: $nowhere")
+    assertThat(why(settings.copy(tlsCertChain = key, tlsPrivateKey = chain)))
+        .contains("must be a certificate chain and its private key, each as a PEM file")
+    val (_, another) = selfSigned("gateway.test")
+    assertThat(why(settings.copy(tlsCertChain = chain, tlsPrivateKey = another)))
+        .isEqualTo(
+            "The key that PLUREX_GATEWAY_TLS_PRIVATE_KEY names is not the key of the certificate " +
+                "that PLUREX_GATEWAY_TLS_CERT_CHAIN names: $another, $chain")
+    val lost = settings.copy(address = "gateway.invalid")
+    assertThat(why(lost))
+        .isEqualTo("PLUREX_GATEWAY_ADDRESS names an address that cannot be found: gateway.invalid")
+    assertThat(isServing(lost)).isFalse()
   }
 
   /** A certificate for [name] and its key, as PEM files, made with the JDK's keytool. */

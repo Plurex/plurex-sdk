@@ -456,7 +456,7 @@ class ValrVenueStreamsTest {
     assertThat(none?.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
     assertThat(twice?.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
     assertThat(twice?.issues?.map { it.path }).isEqualTo(listOf("instruments[1]"))
-    assertThat(unknown?.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
+    assertThat(unknown?.code).isEqualTo(ErrorCodes.NOT_FOUND)
     assertThat(unknown?.issues?.map { it.path }).isEqualTo(listOf("instruments[1]"))
     // VALR lists the pair, and sends nothing of one that is not active.
     assertThat(inactive?.code).isEqualTo(ErrorCodes.NOT_SUPPORTED)

@@ -281,7 +281,7 @@ class HealingTest {
           .containsExactly(
               "Hosts from steady.jar: steady",
               "The gateway serves 1 host(s) and 0 venue(s) on 127.0.0.1:${running.port}, " +
-                  "in plaintext")
+                  "without encryption (no TLS)")
       assertThat(warned)
           .containsExactly(
               notReady("away.jar", "hosts", "The exchange is away"),
@@ -372,7 +372,7 @@ class HealingTest {
       assertThat(said)
           .containsExactly(
               "The gateway serves 0 host(s) and 0 venue(s) on 127.0.0.1:${running.port}, " +
-                  "in plaintext")
+                  "without encryption (no TLS)")
     } finally {
       running.close(1, TimeUnit.SECONDS)
     }

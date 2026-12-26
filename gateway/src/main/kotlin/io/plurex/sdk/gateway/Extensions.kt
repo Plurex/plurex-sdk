@@ -1,6 +1,7 @@
 package io.plurex.sdk.gateway
 
 import io.grpc.ServerServiceDefinition
+import io.grpc.reflection.v1.ServerReflectionGrpc
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.gateway.extension.GatewayCore
@@ -28,7 +29,10 @@ internal fun addedServices(
     core: GatewayCore,
     say: (String) -> Unit,
 ): List<ServerServiceDefinition> {
-  val from = Gateway.SERVICES.associateWithTo(mutableMapOf()) { "the gateway" }
+  val from =
+      (Gateway.SERVICES + ServerReflectionGrpc.SERVICE_NAME).associateWithTo(mutableMapOf()) {
+        "the gateway"
+      }
   val added = mutableListOf<ServerServiceDefinition>()
   for (plugin in plugins) {
     if (plugin.extensions.isEmpty()) continue

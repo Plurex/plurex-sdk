@@ -13,7 +13,12 @@ import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.execution.venue.StreamGroup
 import io.plurex.sdk.execution.venue.Venue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -24,12 +29,31 @@ private const val SPOT = "BTC-USDT-SPOT"
 private const val PERP = "BTC-USDT-PERP"
 
 class VenueConformanceTest {
+  /**
+   * The time, moved to the middle of an hour: a candle about to end is let off by the suite, which
+   * allows for a clock that is a minute out.
+   */
+  private val clock =
+      object : Clock {
+        private val moved =
+            30.minutes - (Clock.System.now().epochSeconds % 1.hours.inWholeSeconds).seconds
+
+        override fun now(): Instant = Clock.System.now() + moved
+      }
+
+  /**
+   * How long is waited for what comes, which is as long as a loaded machine may take. Only
+   * [quietPatience] is waited out in full, by a test of a market in which nothing comes.
+   */
   private val config =
       VenueConformanceConfig(
-          patience = 300.milliseconds,
-          streamPatience = 300.milliseconds,
-          quietPatience = 300.milliseconds,
+          patience = 10.seconds,
+          streamPatience = 10.seconds,
+          quietPatience = 10.seconds,
+          clock = clock,
       )
+
+  private val quietPatience = 300.milliseconds
 
   /**
    * Runs the suite against [venue], with the key it takes where it takes one. Its markets move as
@@ -49,7 +73,11 @@ class VenueConformanceTest {
     }
     try {
       val credential = venue.venue.credential?.let { FakeExecutionVenue.ACCOUNT }
-      VenueConformance.assess(venue, credential, config, select)
+      VenueConformance.assess(
+          venue,
+          credential,
+          if (quiet) config.copy(quietPatience = quietPatience) else config,
+          select)
     } finally {
       market.cancelAndJoin()
     }
@@ -71,7 +99,8 @@ class VenueConformanceTest {
       quiet: Boolean = false,
   ): List<String> {
     val credential = FakeExecutionVenue.REQUIRED.takeIf { required }
-    val venue = FakeExecutionVenue(faults = fault.toSet(), credential = credential)
+    val venue =
+        FakeExecutionVenue(clock = clock::now, faults = fault.toSet(), credential = credential)
     val report = assess(venue, quiet)
     assertThat(venue.streams(), name = "streams still followed").isEqualTo(0)
     assertThat(report.conforms).isFalse()
@@ -86,7 +115,7 @@ class VenueConformanceTest {
 
   @Test
   fun `a venue that does what it declares conforms, with no stream left open`() {
-    val venue = FakeExecutionVenue()
+    val venue = FakeExecutionVenue(clock = clock::now)
 
     val report = assess(venue)
 
@@ -111,7 +140,7 @@ class VenueConformanceTest {
 
   @Test
   fun `every stream of a busy market is seen to update, and a kept book agrees with the book read`() {
-    val report = assess(FakeExecutionVenue())
+    val report = assess(FakeExecutionVenue(clock = clock::now))
 
     val streams = namesOf(report.records).filter { it.endsWith("resets, then updates") }
     assertThat(streams.size).isEqualTo(16)
@@ -128,7 +157,7 @@ class VenueConformanceTest {
 
   @Test
   fun `a quiet venue conforms, and each stream says that no update was seen`() {
-    val report = assess(FakeExecutionVenue(), quiet = true)
+    val report = assess(FakeExecutionVenue(clock = clock::now), quiet = true)
 
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
     val streams = namesOf(report.records).filter { it.endsWith("resets, then updates") }
@@ -143,7 +172,7 @@ class VenueConformanceTest {
   fun `candles made from trades are held against the trades read beside them`() {
     val candles = "The MINUTE_1 traded candle stream of $SPOT resets, then updates"
 
-    val report = assess(FakeExecutionVenue(), quiet = true) { it.name == candles }
+    val report = assess(FakeExecutionVenue(clock = clock::now), quiet = true) { it.name == candles }
 
     assertThat(messageOf(report, candles))
         .contains("candles agree with the trades they are made from")
@@ -153,7 +182,7 @@ class VenueConformanceTest {
 
   @Test
   fun `a request that is refused reaches the exchange with nothing`() {
-    val venue = FakeExecutionVenue(credential = FakeExecutionVenue.REQUIRED)
+    val venue = FakeExecutionVenue(clock = clock::now, credential = FakeExecutionVenue.REQUIRED)
 
     val report =
         assess(venue, quiet = true) {
@@ -169,14 +198,16 @@ class VenueConformanceTest {
 
   @Test
   fun `a venue that requires a credential conforms with it, and is not run without`() {
-    val venue = FakeExecutionVenue(credential = FakeExecutionVenue.REQUIRED)
+    val venue = FakeExecutionVenue(clock = clock::now, credential = FakeExecutionVenue.REQUIRED)
 
     val report = assess(venue)
 
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
     assertThat(namesOf(report.skipped)).containsExactly(credentialChecks[2])
 
-    val without = runBlocking { VenueConformance.assess(venue, credential = null, config) }
+    val without = runBlocking {
+      VenueConformance.assess(venue, credential = null, config.copy(quietPatience = quietPatience))
+    }
 
     assertThat(without.conforms).isFalse()
     assertThat(without.records).isEmpty()
@@ -186,10 +217,12 @@ class VenueConformanceTest {
 
   @Test
   fun `a venue that takes a credential and does not require it conforms with one and with none`() {
-    val venue = FakeExecutionVenue(credential = FakeExecutionVenue.OPTIONAL)
+    val venue = FakeExecutionVenue(clock = clock::now, credential = FakeExecutionVenue.OPTIONAL)
 
     val with = assess(venue)
-    val without = runBlocking { VenueConformance.assess(venue, credential = null, config) }
+    val without = runBlocking {
+      VenueConformance.assess(venue, credential = null, config.copy(quietPatience = quietPatience))
+    }
 
     for (report in listOf(with, without)) {
       assertThat(namesOf(report.failed), name = report.format()).isEmpty()
@@ -201,6 +234,7 @@ class VenueConformanceTest {
   fun `a venue with a best bid and ask and no book conforms`() {
     val feed =
         FakeExecutionVenue(
+            clock = clock::now,
             markets = FakeExecutionVenue.MARKETS.filter { it.data.orderBookL2 == null },
             streamGroups = listOf(StreamGroup(FakeExecutionVenue.SPOT_GROUP)))
 
@@ -218,7 +252,7 @@ class VenueConformanceTest {
     val unlisted = Instrument.Spot("DOGE", "USDT")
     val asked = config.copy(instruments = listOf(FakeExecutionVenue.ETH_PERP, unlisted))
 
-    val report = assess(FakeExecutionVenue(), config = asked)
+    val report = assess(FakeExecutionVenue(clock = clock::now), config = asked)
 
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
     assertThat(report.markets.map { it.instrument })
@@ -229,7 +263,8 @@ class VenueConformanceTest {
 
   @Test
   fun `a check that is not selected is not run`() {
-    val report = assess(FakeExecutionVenue()) { it.scope == VenueCheckScope.FUNDING }
+    val report =
+        assess(FakeExecutionVenue(clock = clock::now)) { it.scope == VenueCheckScope.FUNDING }
 
     assertThat(namesOf(report.records))
         .containsExactly("The funding periods of $PERP list as declared")
@@ -238,7 +273,7 @@ class VenueConformanceTest {
   @Test
   fun `a venue that cannot say what it is has a report and no check`() {
     val venue =
-        object : ExecutionVenue by FakeExecutionVenue() {
+        object : ExecutionVenue by FakeExecutionVenue(clock = clock::now) {
           override val venue: Venue
             get() = throw IllegalStateException("not configured")
         }

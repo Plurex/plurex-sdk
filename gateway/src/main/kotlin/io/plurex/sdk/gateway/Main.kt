@@ -10,8 +10,11 @@ import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder
 import io.grpc.netty.shaded.io.netty.handler.ssl.util.InsecureTrustManagerFactory
 import io.plurex.sdk.execution.ProviderTargeted
+import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.UnknownHostException
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import java.util.logging.Filter
@@ -190,17 +193,39 @@ internal fun startGateway(
 
     val added = addedServices(plugins, Core(hosts, venues), say)
 
-    val address = InetAddress.getByName(settings.address)
+    val address =
+        try {
+          InetAddress.getByName(settings.address)
+        } catch (e: UnknownHostException) {
+          throw GatewayStartException(
+              "${GatewaySettings.ADDRESS} names an address that cannot be found: ${settings.address}",
+              e)
+        }
     val gateway = Gateway(hosts, venues, log = warn, added = added)
     val builder =
         gateway.serveOn(NettyServerBuilder.forAddress(InetSocketAddress(address, settings.port)))
-    if (settings.tlsCertChain != null && settings.tlsPrivateKey != null)
-        builder.useTransportSecurity(
-            settings.tlsCertChain.toFile(), settings.tlsPrivateKey.toFile())
-    else if (!address.isLoopbackAddress)
+    if (settings.tlsCertChain != null && settings.tlsPrivateKey != null) {
+      val chain = readable(GatewaySettings.TLS_CERT_CHAIN, settings.tlsCertChain)
+      val key = readable(GatewaySettings.TLS_PRIVATE_KEY, settings.tlsPrivateKey)
+      val belongs =
+          try {
+            builder.useTransportSecurity(chain, key)
+            keyBelongsTo(chain, key)
+          } catch (e: IllegalArgumentException) {
+            throw GatewayStartException(
+                "${GatewaySettings.TLS_CERT_CHAIN} and ${GatewaySettings.TLS_PRIVATE_KEY} must be " +
+                    "a certificate chain and its private key, each as a PEM file: " +
+                    listOfNotNull(e.message, e.cause?.message).joinToString(": "),
+                e)
+          }
+      if (!belongs)
+          throw GatewayStartException(
+              "The key that ${GatewaySettings.TLS_PRIVATE_KEY} names is not the key of the " +
+                  "certificate that ${GatewaySettings.TLS_CERT_CHAIN} names: $key, $chain")
+    } else if (!address.isLoopbackAddress)
         warn(
-            "The gateway serves in plaintext on ${settings.address}, which is not limited to " +
-                "this machine. Every call carries its account's secret: block this address " +
+            "The gateway serves without encryption (no TLS) on ${settings.address}, which is " +
+                "not limited to this machine. Every call carries its account's secret: block this address " +
                 "from other machines, or set ${GatewaySettings.TLS_CERT_CHAIN} and " +
                 "${GatewaySettings.TLS_PRIVATE_KEY}")
     val server =
@@ -215,7 +240,7 @@ internal fun startGateway(
     say(
         "The gateway serves ${hosts.all.size} host(s) and ${venues.all.size} venue(s) on " +
             "${settings.address}:${running.port}, " +
-            if (settings.tls) "over TLS" else "in plaintext")
+            if (settings.tls) "over TLS" else "without encryption (no TLS)")
     sources.keepAsking()
     return running
   } catch (e: Throwable) {
@@ -225,13 +250,25 @@ internal fun startGateway(
   }
 }
 
+/** The file [path] that the setting [name] gives, which has to be there and be readable. */
+private fun readable(name: String, path: Path): File {
+  if (!Files.isRegularFile(path) || !Files.isReadable(path))
+      throw GatewayStartException("$name names a file that cannot be read: $path")
+  return path.toFile()
+}
+
 /**
  * Asks the gateway these settings describe whether it is serving, through the standard gRPC health
  * service, from the machine it runs on. It sends no credential, so over TLS it takes whatever
  * certificate the gateway shows.
  */
 fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
-  val bound = InetAddress.getByName(settings.address)
+  val bound =
+      try {
+        InetAddress.getByName(settings.address)
+      } catch (e: UnknownHostException) {
+        return false
+      }
   val address = if (bound.isAnyLocalAddress) InetAddress.getLoopbackAddress() else bound
   val builder = NettyChannelBuilder.forAddress(InetSocketAddress(address, port))
   if (settings.tls)
@@ -353,6 +390,9 @@ internal object QuietNameResolution {
  * settings whether it is serving, and exits with status 0 if it is and 1 if not. This is what a
  * container's health check runs.
  *
+ * **Reflection.** The gateway serves the standard gRPC reflection service, so a tool such as
+ * grpcurl can list its services and call them without the contract's files.
+ *
  * **Output.** At start it prints to standard output each provider plugin's environment (and its
  * components, where its exchange is split into them), the hosts and venues each plugin found, and
  * the address it serves on. Problems are reported on standard error. No credential is ever printed.
@@ -374,6 +414,7 @@ fun main(args: Array<String>) {
     exitProcess(2)
   }
   QuietNameResolution.set()
+  quietLogging()
   val running =
       try {
         startGateway(settings)
@@ -385,3 +426,14 @@ fun main(args: Array<String>) {
   // The server's threads are daemons: the gateway runs until it is told to stop.
   Thread.currentThread().join()
 }
+
+/**
+ * Stops SLF4J from warning that it has no logger to write to. The libraries a provider plugin holds
+ * log through SLF4J, and the gateway has no log of theirs to keep: what a user has to know of a
+ * failure, the gateway says itself. A setting of the user's own is left as it is.
+ */
+internal fun quietLogging() {
+  if (System.getProperty(SLF4J_VERBOSITY) == null) System.setProperty(SLF4J_VERBOSITY, "ERROR")
+}
+
+private const val SLF4J_VERBOSITY = "slf4j.internal.verbosity"

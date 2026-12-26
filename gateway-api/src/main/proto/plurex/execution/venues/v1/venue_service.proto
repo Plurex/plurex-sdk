@@ -28,12 +28,15 @@ option java_package = "io.plurex.sdk.execution.venues.v1";
 // A listing is paged: follow next_cursor until it is absent. An empty page with a cursor is not the end. Each page is
 // read live when you ask for it, so the pages together are not one snapshot.
 //
+// The markets are the exception: they are not read live. A gateway reads an exchange's again every hour, so a market,
+// or a rule or a status of one, can be out of date.
+//
 // A stream:
 //
 //   - Names its markets when you open it: at least one, each named once, all in one of the venue's stream groups
 //     (markets that can share a stream), and no more than that group's limit, if it has one. Markets cannot be added or
 //     removed later; for other markets, open another stream. A request that breaks these rules is refused whole, with
-//     each fault named, before anything is sent.
+//     each fault named, before anything is sent: with NOT_FOUND if the only faults are markets the venue does not have.
 //   - Sends resets and updates, each for one market, which the message names. A reset comes first for each market and
 //     holds that market's whole state. Each change after that comes as an update. A reset can come again at any time,
 //     and replaces what you held for that market. So your program applies resets and updates, and needs no separate
@@ -43,8 +46,9 @@ option java_package = "io.plurex.sdk.execution.venues.v1";
 //     connection to the venue and ends the stream if the venue stops answering.
 //   - Ends with a gRPC status that carries an ErrorDetail, and does not reconnect: open another stream, which starts
 //     with a reset. It ends with SLOW_CONSUMER when your program has fallen too far behind, so nothing is ever dropped
-//     silently, and with VENUE_CLOSED_STREAM when the venue closed the connection on purpose. If the venue refuses one
-//     market of a stream, the stream ends, and the error names that market.
+//     silently. What was waiting for your program comes first, so the last messages before that end can be old. It ends
+//     with VENUE_CLOSED_STREAM when the venue closed the connection on purpose. If the venue refuses one market of a
+//     stream, the stream ends, and the error names that market.
 service VenueService {
   // Lists the venues and what each supports.
   rpc ListVenues(ListVenuesRequest) returns (ListVenuesResponse);
@@ -121,7 +125,8 @@ message ListMarketsRequest {
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
   ];
-  // A fuzzy match on the canonical symbol, ignoring case.
+  // Matches a market when each word of this, split at spaces, is somewhere in the instrument's canonical name, such as
+  // BTC-USDT-PERP. Case is ignored.
   optional string search = 5 [(buf.validate.field).string.min_len = 1];
   // next_cursor of the previous page, valid only if the rest of the request is unchanged; absent for the first page.
   optional string cursor = 6 [(buf.validate.field).string.min_len = 1];

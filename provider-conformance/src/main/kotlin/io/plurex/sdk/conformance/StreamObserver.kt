@@ -3,13 +3,15 @@ package io.plurex.sdk.conformance
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Follows one stream while the checks run, and keeps every update it sends. If the stream cannot be
@@ -19,6 +21,9 @@ import kotlinx.coroutines.launch
 class StreamObserver<T>(private val open: () -> Flow<T>) {
   private val received = CopyOnWriteArrayList<T>()
   private var job: Job? = null
+
+  /** Counts what the stream has done, so that a wait wakes as soon as it does something. */
+  private val events = MutableStateFlow(0L)
 
   @Volatile
   var failure: Throwable? = null
@@ -40,13 +45,17 @@ class StreamObserver<T>(private val open: () -> Flow<T>) {
     job =
         scope.launch {
           try {
-            open().collect { received += it }
+            open().collect {
+              received += it
+              events.update { count -> count + 1 }
+            }
             ended = true
           } catch (e: CancellationException) {
             throw e
           } catch (e: Exception) {
             failure = e
           }
+          events.update { count -> count + 1 }
         }
   }
 
@@ -59,8 +68,7 @@ class StreamObserver<T>(private val open: () -> Flow<T>) {
    * Returns whether [done] is true.
    */
   suspend fun await(within: Duration, done: (List<T>) -> Boolean): Boolean {
-    val started = TimeSource.Monotonic.markNow()
-    while (!done(messages) && !stopped && started.elapsedNow() < within) delay(pollInterval(within))
+    withTimeoutOrNull(within) { events.first { stopped || done(messages) } }
     return done(messages)
   }
 }

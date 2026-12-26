@@ -13,6 +13,9 @@ option java_package = "io.plurex.sdk.execution.hosts.v1";
 // The hosts a gateway can trade on, and the markets of each. You send no credential with any call here.
 //
 // A listing is paged: follow next_cursor until it is absent. An empty page with a cursor is not the end.
+//
+// A host's markets are not read live. A gateway reads an exchange's again every hour, so a market, or a rule or a
+// status of one, can be out of date.
 service HostService {
   // Lists the hosts and what each supports.
   rpc ListHosts(ListHostsRequest) returns (ListHostsResponse);
@@ -50,7 +53,8 @@ message ListMarketsRequest {
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
   ];
-  // A fuzzy match on the canonical symbol, ignoring case.
+  // Matches a market when each word of this, split at spaces, is somewhere in the instrument's canonical name, such as
+  // BTC-USDT-PERP. Case is ignored.
   optional string search = 5 [(buf.validate.field).string.min_len = 1];
   // next_cursor of the previous page, valid only if the rest of the request is unchanged; absent for the first page.
   optional string cursor = 6 [(buf.validate.field).string.min_len = 1];

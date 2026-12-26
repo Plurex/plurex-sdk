@@ -5,6 +5,7 @@ import io.grpc.ServerInterceptors
 import io.grpc.ServerServiceDefinition
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.protobuf.services.HealthStatusManager
+import io.grpc.protobuf.services.ProtoReflectionServiceV1
 import io.plurex.sdk.execution.hosts.v1.AccountServiceGrpc
 import io.plurex.sdk.execution.hosts.v1.HostServiceGrpc
 import io.plurex.sdk.execution.venues.v1.VenueServiceGrpc
@@ -15,8 +16,9 @@ import kotlin.coroutines.EmptyCoroutineContext
 /**
  * A gateway: the contract `plurex.execution.hosts.v1`, served over [hosts], with `plurex.paper.v1`
  * for those of them that are paper hosts; the contract `plurex.execution.venues.v1`, served over
- * [venues]; and the standard gRPC health service beside them. It keeps nothing between calls.
- * [added] are the services its plugins' extensions add, which it serves as they are given.
+ * [venues]; and the standard gRPC health and reflection services beside them. It keeps nothing
+ * between calls. [added] are the services its plugins' extensions add, which it serves as they are
+ * given.
  *
  * [context] is what each call runs in. [log] is given what is known of a failure nobody expected,
  * which a client is told nothing of. [hostsPageSize] is how many hosts a page of `ListHosts` has,
@@ -56,6 +58,7 @@ class Gateway(
           .addService(ServerInterceptors.intercept(paperAccountServer, SentCredential))
           .addService(ServerInterceptors.intercept(venueServer, SentCredential))
           .addService(health.healthService)
+          .addService(ProtoReflectionServiceV1.newInstance())
           .also { added.forEach(it::addService) }
 
   /** Reports the gateway and each of its services as serving, to whoever checks its health. */

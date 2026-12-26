@@ -91,9 +91,7 @@ private fun unset(what: String): Nothing = throw IllegalArgumentException("$what
 /** The contract's enum as the model's, without the [prefix] its constants carry. */
 internal inline fun <reified M : Enum<M>> ProtocolMessageEnum.enumToModel(prefix: String): M {
   val name = (this as Enum<*>).name
-  require(name.startsWith(prefix) && !name.endsWith("_UNSPECIFIED")) {
-    "$prefix$name is not a value"
-  }
+  require(name.startsWith(prefix) && !name.endsWith("_UNSPECIFIED")) { "$name is not a value" }
   return enumValueOf(name.removePrefix(prefix))
 }
 

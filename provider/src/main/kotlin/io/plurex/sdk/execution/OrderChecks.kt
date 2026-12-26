@@ -21,7 +21,8 @@ fun Market.requireAccepts(order: NewOrder) {
       throw ExecutionHostException(
           ExecutionError(
               code = ErrorCodes.VALIDATION_FAILED,
-              message = "The order breaks the rules of $instrument: ${issues.first().message}",
+              message =
+                  "The order breaks the rules of ${instrument.name()}: ${issues.first().message}",
               issues = issues,
           ))
 }
@@ -41,7 +42,8 @@ fun Market.issuesWith(order: NewOrder): List<ExecutionError.Issue> {
       faults.limitOptions(order, at, type.timeInForce, type.postOnly, spec.options)
     }
     is NewOrder.TriggerLimit -> {
-      val spec = orderTypes.triggerLimit ?: notSupported("trigger limit orders in $instrument")
+      val spec =
+          orderTypes.triggerLimit ?: notSupported("trigger limit orders in ${instrument.name()}")
       val at = "order.trigger_limit"
       faults.positionEffect(order, spec.options.supportsPositionEffect)
       faults.limit(this, order, at, type.size, type.price, spec.price, spec.size, spec.value)
@@ -49,14 +51,15 @@ fun Market.issuesWith(order: NewOrder): List<ExecutionError.Issue> {
       faults.trigger(order, at, type.trigger, spec.trigger)
     }
     is NewOrder.Market -> {
-      val spec = orderTypes.market ?: notSupported("market orders in $instrument")
+      val spec = orderTypes.market ?: notSupported("market orders in ${instrument.name()}")
       val at = "order.market"
       faults.positionEffect(order, spec.options.supportsPositionEffect)
       faults.sizing(order, at, type.sizing, spec.sizingSupport, spec.size, spec.notional)
       faults.marketOptions(order, at, type.timeInForce, spec.options)
     }
     is NewOrder.TriggerMarket -> {
-      val spec = orderTypes.triggerMarket ?: notSupported("trigger market orders in $instrument")
+      val spec =
+          orderTypes.triggerMarket ?: notSupported("trigger market orders in ${instrument.name()}")
       val at = "order.trigger_market"
       faults.positionEffect(order, spec.options.supportsPositionEffect)
       faults.sizing(order, at, type.sizing, spec.sizingSupport, spec.size, spec.notional)

@@ -171,7 +171,7 @@ internal constructor(
   fun get(instrument: Instrument): M =
       usable().byInstrument[instrument]
           ?: throw ExecutionHostException(
-              ExecutionError(ErrorCodes.NOT_FOUND, "The $owner has no market $instrument"))
+              ExecutionError(ErrorCodes.NOT_FOUND, "The $owner has no market ${instrument.name()}"))
 
   private fun usable(): Held {
     val now = held ?: throw unavailable("has not been loaded yet")

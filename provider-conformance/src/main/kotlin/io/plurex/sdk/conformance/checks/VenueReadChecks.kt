@@ -13,11 +13,10 @@ import io.plurex.sdk.execution.venue.FundingPeriod
 import io.plurex.sdk.execution.venue.PriceKind
 import io.plurex.sdk.execution.venue.VenueCall
 import io.plurex.sdk.execution.venue.VenueMarket
-import kotlin.time.Clock
 import kotlin.time.Instant
 
 private fun VenueCheckContext.following(market: VenueMarket) =
-    Following(market, config, since = Clock.System.now())
+    Following(market, config, since = config.clock.now())
 
 /**
  * A market's order book reads whole: each side in order of price, not crossed, no deeper than the
@@ -32,7 +31,7 @@ class OrderBookL2ReadCheck(private val market: VenueMarket) :
     val book = context.venue.getOrderBookL2(market.instrument, context.credential)
     val fault =
         bookFault(market, book, market.data.orderBookL2?.getDepth)
-            ?: of.timeFault(book.observedAt, book.receivedAt, Clock.System.now())
+            ?: of.timeFault(book.observedAt, book.receivedAt, context.config.clock.now())
     fault?.let { fail("The book of ${market.instrument.name()}: $it") }
     ensure(!market.trading || (book.bids.isNotEmpty() && book.asks.isNotEmpty())) {
       "${market.instrument.name()} is trading, and its book has ${book.bids.size} bids and " +
@@ -56,7 +55,8 @@ class OrderBookL1ReadCheck(private val market: VenueMarket) :
     val of = context.following(market)
     val top = venue.getOrderBookL1(market.instrument, context.credential)
     val fault =
-        topFault(market, top) ?: of.timeFault(top.observedAt, top.receivedAt, Clock.System.now())
+        topFault(market, top)
+            ?: of.timeFault(top.observedAt, top.receivedAt, context.config.clock.now())
     fault?.let { fail("The best bid and ask of ${market.instrument.name()}: $it") }
     val emulated = market.data.orderBookL1?.getSource == DataSource.EMULATED
     val beside =
@@ -84,7 +84,7 @@ class RecentTradesReadCheck(private val market: VenueMarket) :
   override suspend fun perform(context: VenueCheckContext): String {
     val of = context.following(market)
     val trades = context.venue.getRecentTrades(market.instrument, context.credential)
-    val now = Clock.System.now()
+    val now = context.config.clock.now()
     val fault =
         tradesFault(market, trades, now, context.config.clockSkew)
             ?: trades.firstNotNullOfOrNull { of.timeFault(it.observedAt, it.receivedAt, now) }
@@ -105,7 +105,7 @@ class PriceReadCheck(private val market: VenueMarket, private val kind: PriceKin
   override suspend fun perform(context: VenueCheckContext): String {
     val of = context.following(market)
     val price = context.venue.getPrice(market.instrument, kind, context.credential)
-    priceFault(of, kind, price, Clock.System.now())?.let {
+    priceFault(of, kind, price, context.config.clock.now())?.let {
       fail("The $kind price of ${market.instrument.name()}: $it")
     }
     return price.price?.toPlainString() ?: "no price now"
@@ -123,7 +123,7 @@ class MarketStatisticsReadCheck(private val market: VenueMarket) :
   override suspend fun perform(context: VenueCheckContext): String {
     val of = context.following(market)
     val statistics = context.venue.getMarketStatistics(market.instrument, context.credential)
-    statisticsFault(of, statistics, Clock.System.now())?.let {
+    statisticsFault(of, statistics, context.config.clock.now())?.let {
       fail("The statistics of ${market.instrument.name()}: $it")
     }
     val declared = market.data.statistics?.supportedFields.orEmpty()
@@ -144,7 +144,7 @@ class IndicativeFundingReadCheck(private val market: VenueMarket) :
   override suspend fun perform(context: VenueCheckContext): String {
     val of = context.following(market)
     val funding = context.venue.getIndicativeFunding(market.instrument, context.credential)
-    fundingFault(of, funding, Clock.System.now())?.let {
+    fundingFault(of, funding, context.config.clock.now())?.let {
       fail("The indicative funding of ${market.instrument.name()}: $it")
     }
     return "${funding.rate?.toPlainString() ?: "no rate now"}, next at ${funding.nextFundingTime}"
@@ -159,7 +159,7 @@ class OpenInterestReadCheck(private val market: VenueMarket) :
   override suspend fun perform(context: VenueCheckContext): String {
     val of = context.following(market)
     val interest = context.venue.getOpenInterest(market.instrument, context.credential)
-    openInterestFault(of, interest, Clock.System.now())?.let {
+    openInterestFault(of, interest, context.config.clock.now())?.let {
       fail("The open interest of ${market.instrument.name()}: $it")
     }
     return "${interest.amount?.toPlainString() ?: "no amount now"} ${interest.unit}"
@@ -195,7 +195,7 @@ class CandlesListingCheck(private val market: VenueMarket, private val kind: Pri
               everyPage(what, context.config.mostPages, enough = { ++pages >= 2 }) { cursor ->
                 context.venue.listCandles(query, kind, interval, cursor, context.credential)
               }
-          val now = Clock.System.now()
+          val now = context.config.clock.now()
           val fault =
               candlesFault(market, candles, kind, interval, ordering)
                   ?: candles
@@ -244,7 +244,7 @@ class CandlesBeforeListingCheck(private val market: VenueMarket, private val kin
       fault?.let { fail("$what before $time: $it") }
       return candles
     }
-    val first = before(Clock.System.now())
+    val first = before(context.config.clock.now())
     ensure(first.isNotEmpty() || !market.trading) {
       "$what: none is listed before now, and the market is trading"
     }
@@ -276,7 +276,7 @@ class FundingPeriodsListingCheck(private val market: VenueMarket) :
         everyPage(what, context.config.mostPages, enough = { ++pages >= 2 }) { cursor ->
           context.venue.listFundingPeriods(market.instrument, cursor, context.credential)
         }
-    fault(periods, ordering, Clock.System.now() + context.config.clockSkew)?.let {
+    fault(periods, ordering, context.config.clock.now() + context.config.clockSkew)?.let {
       fail("$what: $it")
     }
     return "${periods.size} periods over $pages pages" +
@@ -354,7 +354,7 @@ class UnsupportedVenueReadsCheck :
     lacking(VenueCall.LIST_FUNDING_PERIODS) {
       venue.listFundingPeriods(it.instrument, credential = credential)
     }
-    val time = Clock.System.now()
+    val time = context.config.clock.now()
     for (kind in PriceKind.entries) {
       for (before in listOf(false, true)) {
         fun query(market: VenueMarket) =

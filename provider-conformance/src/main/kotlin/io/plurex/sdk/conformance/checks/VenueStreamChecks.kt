@@ -82,10 +82,11 @@ internal constructor(private val kind: VenueStreamKind<*>, private val markets: 
 }
 
 /**
- * A request that one stream cannot carry is refused whole with VALIDATION_FAILED, naming what is
- * wrong, before anything is opened: one that names no market, the same market twice, a market the
- * venue does not list, markets of two stream groups, or one market more than its stream group's
- * maximum. The last two are tried only where the venue has enough markets to try them.
+ * A request that one stream cannot carry is refused whole, naming what is wrong, before anything is
+ * opened. One that names no market, the same market twice, markets of two stream groups, or one
+ * market more than its stream group's maximum is refused with VALIDATION_FAILED; the last two are
+ * tried only where the venue has enough markets to try them. One that names a market the venue does
+ * not list is refused with NOT_FOUND.
  */
 class VenueStreamRequestCheck
 internal constructor(private val kind: VenueStreamKind<*>, private val market: VenueMarket) :
@@ -100,15 +101,24 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
     val venue = context.described
     val instrument = market.instrument
     val asked = mutableListOf<String>()
-    suspend fun refuse(what: String, named: Boolean, instruments: List<Instrument>) {
-      refusedAsInvalid("The ${kind.name} stream of $what", named) {
+    suspend fun refuse(
+        what: String,
+        named: Boolean,
+        instruments: List<Instrument>,
+        code: String = ErrorCodes.VALIDATION_FAILED,
+    ) {
+      refusedWithIssues(code, "The ${kind.name} stream of $what", named) {
         context.outcomeOf { kind.open(context.venue, instruments, context.credential) }
       }
       asked += what
     }
     refuse("no market", named = false, emptyList())
     refuse("one market twice", named = true, listOf(instrument, instrument))
-    refuse("a market the venue does not list", named = true, listOf(venue.unknownInstrument()))
+    refuse(
+        "a market the venue does not list",
+        named = true,
+        listOf(venue.unknownInstrument()),
+        ErrorCodes.NOT_FOUND)
     context.catalogue
         .firstOrNull { it.streamGroup != market.streamGroup && kind.offeredBy(venue, it) }
         ?.let {

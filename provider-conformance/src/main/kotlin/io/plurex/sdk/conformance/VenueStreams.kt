@@ -24,7 +24,6 @@ import io.plurex.sdk.execution.venue.VenueMarket
 import io.plurex.sdk.execution.venue.VenueStreamMessage
 import java.math.BigDecimal
 import java.util.TreeMap
-import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -393,7 +392,7 @@ private fun candleStream(kind: PriceKind, interval: CandleInterval) =
               null
           else {
             val trades = context.venue.getRecentTrades(market.instrument, context.credential)
-            val readAt = trades.lastOrNull()?.receivedAt ?: Clock.System.now()
+            val readAt = trades.lastOrNull()?.receivedAt ?: context.config.clock.now()
             val candles = (current() as CandlesFollower).candles.toList()
             val (compared, fault) = candlesAgainstTrades(candles, trades, readAt)
             fault?.let { fail("The candles made from trades and the trades read beside them: $it") }
@@ -455,7 +454,7 @@ internal class StreamRun<T>(
     private val markets: List<VenueMarket>,
     private val context: VenueCheckContext,
 ) {
-  private val opened = Clock.System.now()
+  private val opened = context.config.clock.now()
   private val observer = StreamObserver {
     kind.open(context.venue, markets.map { it.instrument }, context.credential)
   }
@@ -482,7 +481,7 @@ internal class StreamRun<T>(
   /** Applies what has come since it was last asked, and fails on a message that breaks a rule. */
   fun advance() {
     val messages = observer.messages
-    val now = Clock.System.now()
+    val now = context.config.clock.now()
     while (applied < messages.size) {
       val message = messages[applied++]
       val instrument = message.instrument

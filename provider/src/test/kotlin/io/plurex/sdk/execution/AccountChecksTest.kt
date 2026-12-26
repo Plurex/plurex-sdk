@@ -160,6 +160,14 @@ class AccountChecksTest {
   }
 
   @Test
+  fun `a message names the market as its caller does`() {
+    val error = errorOf { every.requireSetMarketLeverage(market(), bd("11")) }
+
+    assertThat(error?.message)
+        .isEqualTo("BTC-USDT-PERP does not accept leverage 11: it accepts 1 to 10, in steps of 0.5")
+  }
+
+  @Test
   fun `a position mode the market does not offer is a failed validation that names the field`() {
     val error = errorOf { every.requireSetMarketPositionMode(market(), PositionMode.HEDGING) }
 
