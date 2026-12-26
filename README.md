@@ -60,7 +60,7 @@ This gateway has no host with that ID.
   Plurex Cloud for the paper hosts when it starts. Once Plurex Cloud answers, the list of hosts also has them, such as
   `bybit-paper`. Until it answers, the call that fails reports `UNAVAILABLE` in place of `NOT_FOUND`.
 
-The current version is 0.7.2. Its image and jars are in registries that are private until the SDK is made public, and
+The current version is 0.8.0. Its image and jars are in registries that are private until the SDK is made public, and
 the Python package is not on PyPI yet. Neither is the C# package on NuGet. Until then, set `PLUREX_GATEWAY_IMAGE` to where you pull the image from, or build
 from source as below. [Releasing](#releasing) says what a release publishes.
 
@@ -269,11 +269,11 @@ its checksum. Then run the image that holds no plugin, with the directory mounte
 
 ```
 mkdir plugins && cd plugins
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.7.2/plurex-provider-imp-bybit-0.7.2-plugin.jar
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.7.2/plurex-provider-imp-bybit-0.7.2-plugin.jar.sha256
-sha256sum -c plurex-provider-imp-bybit-0.7.2-plugin.jar.sha256
+curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.8.0/plurex-provider-imp-bybit-0.8.0-plugin.jar
+curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.8.0/plurex-provider-imp-bybit-0.8.0-plugin.jar.sha256
+sha256sum -c plurex-provider-imp-bybit-0.8.0-plugin.jar.sha256
 cd ..
-docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" gateway:0.7.2
+docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" gateway:0.8.0
 ```
 
 The gateway ignores the `.sha256` files in the directory. To add a plugin to the `-all` image, mount its jar as a
@@ -300,7 +300,7 @@ A gateway does not need every provider to be reachable, either when it starts or
   plugin and gives the reason. The gateway prints it once, and again only if the reason changes:
 
   ```
-  The provider plugin plurex-provider-imp-paper-0.7.2-plugin.jar cannot list its hosts yet and will be asked again: UNAVAILABLE: Plurex Cloud cannot be reached at app.plurex.io:443
+  The provider plugin plurex-provider-imp-paper-0.8.0-plugin.jar cannot list its hosts yet and will be asked again: UNAVAILABLE: Plurex Cloud cannot be reached at app.plurex.io:443
   ```
 
 - It asks that plugin again after one second, then after longer waits, never more than one minute apart. When the plugin
