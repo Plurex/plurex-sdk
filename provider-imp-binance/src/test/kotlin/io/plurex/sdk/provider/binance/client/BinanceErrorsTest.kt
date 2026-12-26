@@ -114,6 +114,7 @@ class BinanceErrorsTest {
   @Test
   fun `a code Binance's pages do not have is no refusal when Binance itself failed`() {
     assertThat(code(500, -9999, "Something broke.")).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+    assertThat(code(408, -9999, "Something was slow.")).isEqualTo(ErrorCodes.UPSTREAM_TIMEOUT)
     assertThat(code(400, -9999, "Something was refused.")).isEqualTo(ErrorCodes.REJECTED)
   }
 }

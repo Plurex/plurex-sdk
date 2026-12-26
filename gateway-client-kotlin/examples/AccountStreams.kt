@@ -64,6 +64,20 @@ suspend fun main() {
   val openOrders = mutableMapOf<String, Order>() // order ID -> Order
   val toRead = mutableSetOf<String>() // the IDs of orders that closed while no stream was open
 
+  suspend fun readClosed(id: String) {
+    val request = getOrderRequest { byId = GetOrderRequestKt.byId { orderId = id } }
+    try {
+      val gone = account.getOrder(request).order
+      toRead -= id
+      println("while away ${gone.id} ${gone.state}")
+    } catch (failed: StatusException) {
+      // The other orders are still followed. This one is read again at the next reset, unless the
+      // host does not have it.
+      println("could not read $id ${failed.status.code}")
+      if (failed.status.code == Status.Code.NOT_FOUND) toRead -= id
+    }
+  }
+
   suspend fun followOrders() {
     while (true) {
       try {
@@ -74,12 +88,7 @@ suspend fun main() {
               openOrders.clear()
               message.reset.ordersList.forEach { order -> openOrders[order.id] = order }
               toRead += held - openOrders.keys
-              for (id in toRead.toList()) {
-                val request = getOrderRequest { byId = GetOrderRequestKt.byId { orderId = id } }
-                val gone = account.getOrder(request).order
-                toRead -= id // only now: a read that fails is made again
-                println("while away ${gone.id} ${gone.state}")
-              }
+              for (id in toRead.toList()) readClosed(id)
             }
             SubscribeToOrdersResponse.MessageCase.UPDATE -> {
               val order = message.update.order

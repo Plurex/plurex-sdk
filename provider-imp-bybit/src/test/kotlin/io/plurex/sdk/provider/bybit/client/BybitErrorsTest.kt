@@ -16,8 +16,8 @@ class BybitErrorsTest {
   }
 
   @Test
-  fun `a request Bybit failed on is not refused, because it may have happened`() {
-    for (retCode in listOf(429, 10016, 170001, 170032, 170234, 3400214)) assertThat(
+  fun `a request Bybit failed on, or has not finished, is not refused, because it may have happened`() {
+    for (retCode in listOf(429, 10016, 170001, 170032, 170035, 170212, 170234, 3400214)) assertThat(
             code(retCode), "$retCode")
         .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
   }

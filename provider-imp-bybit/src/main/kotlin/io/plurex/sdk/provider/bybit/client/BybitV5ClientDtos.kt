@@ -617,6 +617,8 @@ internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostExcep
     10016, // Server error
     170001, // Internal error
     170032, // Network error
+    170035, // Submitted to the system for processing
+    170212, // Cancel order request processing
     170234, // System Error
     3400214 -> // Server error, please try again later
     error(ErrorCodes.UPSTREAM_FAILURE, retMsg)
@@ -709,27 +711,35 @@ internal fun HttpResponse.statusCode(): String =
 
 internal suspend inline fun <reified T> HttpResponse.bybitV5ResponseBody(): BybitV5Response<T> {
   val text = bodyAsText()
-  return try {
-    json.decodeFromString(text)
-  } catch (e: SerializationException) {
-    if (text.isBlank()) {
-      throw bybitError(statusCode(), "Empty response body (status $status)", cause = e)
-    }
-    val empty =
-        try {
-          json.decodeFromString<BybitV5ResponseEmpty>(text)
-        } catch (notBybit: SerializationException) {
-          throw bybitError(
-              statusCode(), "The response is not in Bybit's format (status $status)", cause = e)
+  val answer: BybitV5Response<T> =
+      try {
+        json.decodeFromString(text)
+      } catch (e: SerializationException) {
+        if (text.isBlank()) {
+          throw bybitError(statusCode(), "Empty response body (status $status)", cause = e)
         }
-    if (empty.retCode == 0) {
-      throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "deserialization failed", cause = e)
-    }
-    BybitV5Response(
-        retCode = empty.retCode,
-        retMsg = empty.retMsg,
-        result = null,
-        retExtInfo = empty.retExtInfo,
-        time = empty.time)
-  }
+        val empty =
+            try {
+              json.decodeFromString<BybitV5ResponseEmpty>(text)
+            } catch (notBybit: SerializationException) {
+              throw bybitError(
+                  statusCode(), "The response is not in Bybit's format (status $status)", cause = e)
+            }
+        if (empty.retCode == 0) {
+          throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "deserialization failed", cause = e)
+        }
+        BybitV5Response(
+            retCode = empty.retCode,
+            retMsg = empty.retMsg,
+            result = null,
+            retExtInfo = empty.retExtInfo,
+            time = empty.time)
+      }
+  val error = bybitRetCodeError(answer.retCode, answer.retMsg)?.error
+  // Bybit failed while it handled the request, so a code that is not known is no refusal: it may
+  // have
+  // happened.
+  if (status.value >= 500 && error?.code == ErrorCodes.REJECTED)
+      throw bybitError(ErrorCodes.UPSTREAM_FAILURE, error.message, answer.retCode, answer.retMsg)
+  return answer
 }

@@ -191,8 +191,9 @@ def lookup(order):
 
 
 def submit(new_order, looks=5):
-    """Submits an order that has a client order ID, and answers with the order. Read its state
-    and size_traded: it can be REJECTED. A grpc.RpcError means that the order was refused."""
+    """Submits an order that has a client order ID, and answers with the order. A state of
+    REJECTED with a size_traded of zero means that it was not placed. A grpc.RpcError means that
+    it was refused."""
     request = lookup(new_order)
     try:
         return account.SubmitOrder(SubmitOrderRequest(order=new_order), timeout=10).order

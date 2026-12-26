@@ -109,7 +109,10 @@ internal fun binanceRefusal(
     -4164 -> error(VALIDATION)
     else ->
         when {
-          // Binance failed while it handled the request, whatever its code: it may have happened.
+          // Binance failed or timed out while it handled the request, whatever its code: it may
+          // have
+          // happened.
+          status == 408 -> error(ErrorCodes.UPSTREAM_TIMEOUT)
           status >= 500 -> error(ErrorCodes.UPSTREAM_FAILURE)
           // A parameter Binance could not read, or one it does not take: the request was wrong.
           code in -1199..-1100 -> error(ErrorCodes.INVALID_REQUEST)
