@@ -263,7 +263,7 @@ message MarketData {
 // market of a host that trades it; that market names this venue and has the same instrument.
 message Market {
   plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
-  // The instrument's canonical symbol, for people to read and for searching with ListMarkets.
+  // The venue's own name for the market, for people to read. The search of ListMarkets does not look at it.
   string symbol = 2 [(buf.validate.field).required = true];
   plurex.common.v1.ContractDetails contract_details = 3 [(buf.validate.field).required = true];
   MarketStatus status = 4 [(buf.validate.field).required = true];

@@ -261,6 +261,8 @@ class GatewayClientTest {
         assertThat(error.issuesList.map { it.path to it.message })
             .isEqualTo(listOf("order.reduce_only" to "value is required"))
         assertThat(submitted).isEmpty()
+        // Not even the call was opened, so the credential was not sent.
+        assertThat(credentials.keys).isEmpty()
       }
 
   @Test

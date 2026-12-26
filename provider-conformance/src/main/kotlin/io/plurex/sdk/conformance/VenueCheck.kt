@@ -44,6 +44,8 @@ data class VenueConformanceConfig(
      * was seen.
      */
     val quietPatience: Duration = 30.seconds,
+    /** The clock the venue's times are held against. */
+    val clock: Clock = Clock.System,
     /**
      * The most markets a check opens one stream on. Where a stream group's declared maximum is no
      * more than this, a check opens a stream on that many markets.

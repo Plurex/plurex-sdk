@@ -85,7 +85,8 @@ fun connect(): GatewayClient =
     GatewayClient(ManagedChannelBuilder.forAddress("localhost", 7070).usePlaintext().build())
 
 /** The key made at Bybit, kept by the program's owner. */
-val live = ApiKeyCredential("bybit", System.getenv("BYBIT_KEY"), System.getenv("BYBIT_SECRET"))
+val live =
+    ApiKeyCredential("bybit", System.getenv("BYBIT_API_KEY"), System.getenv("BYBIT_API_SECRET"))
 
 /** The key Plurex issued for a paper account that simulates Bybit. */
 val paper =

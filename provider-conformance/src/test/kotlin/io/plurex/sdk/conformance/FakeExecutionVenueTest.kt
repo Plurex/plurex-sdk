@@ -9,6 +9,7 @@ import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.OrderSide
 import io.plurex.sdk.execution.venue.CandleInterval
 import io.plurex.sdk.execution.venue.OrderBookLevel
@@ -191,6 +192,17 @@ class FakeExecutionVenueTest {
     assertThat(codeOf { venue.subscribeToTrades(listOf(spot, perp), account).take(1).toList() })
         .isEqualTo(ErrorCodes.VALIDATION_FAILED)
     assertThat(codeOf { venue.subscribeToOrderBookL1s(every.take(3), account).take(1).toList() })
+        .isEqualTo(ErrorCodes.VALIDATION_FAILED)
+    val unlisted = Instrument.Spot("DOGE", "USDT")
+    assertThat(codeOf { venue.subscribeToTrades(listOf(unlisted), account).take(1).toList() })
+        .isEqualTo(ErrorCodes.NOT_FOUND)
+    assertThat(codeOf { venue.subscribeToTrades(listOf(spot, unlisted), account).take(1).toList() })
+        .isEqualTo(ErrorCodes.NOT_FOUND)
+    // With a fault of another kind beside it, it is the request that is wrong.
+    assertThat(
+            codeOf {
+              venue.subscribeToTrades(listOf(spot, spot, unlisted), account).take(1).toList()
+            })
         .isEqualTo(ErrorCodes.VALIDATION_FAILED)
     assertThat(venue.reached).isEmpty()
     assertThat(codeOf { venue.getOrderBookL1(sol, account) }).isNull()

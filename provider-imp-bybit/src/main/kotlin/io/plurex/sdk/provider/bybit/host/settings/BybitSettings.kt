@@ -5,6 +5,7 @@ import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.MarketLeverageSetting
 import io.plurex.sdk.execution.PositionMode
+import io.plurex.sdk.execution.name
 import io.plurex.sdk.provider.bybit.client.BybitLeverageSet
 import io.plurex.sdk.provider.bybit.client.BybitV5ClientApi
 import io.plurex.sdk.provider.bybit.client.BybitV5MarginMode
@@ -70,7 +71,7 @@ class BybitSettings(private val client: BybitV5ClientApi) {
             ?: return offers.singleOrNull()
                 ?: throw bybitError(
                     ErrorCodes.UPSTREAM_FAILURE,
-                    "Bybit listed no position for $instrument, so its position mode is not known")
+                    "Bybit listed no position for ${instrument.name()}, so its position mode is not known")
     return if (positionIdx == 0) PositionMode.NETTING else PositionMode.HEDGING
   }
 

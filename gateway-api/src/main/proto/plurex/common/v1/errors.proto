@@ -26,7 +26,7 @@ option java_package = "io.plurex.sdk.common.v1";
 //                                                   revoked.
 //   ACCESS_DENIED              PERMISSION_DENIED    The host says the credential lacks the access needed.
 //   ACCOUNT_SUSPENDED          PERMISSION_DENIED    The host has suspended the account.
-//   NOT_FOUND                  NOT_FOUND            Unknown host or market, or a credential of a provider
+//   NOT_FOUND                  NOT_FOUND            Unknown host, venue or market, or a credential of a provider
 //                                                   that has no host here.
 //   ORDER_NOT_FOUND            NOT_FOUND            The order identifier does not exist on the account.
 //   DUPLICATE_CLIENT_ORDER_ID  ALREADY_EXISTS       The host holds another order with this client order ID.
@@ -38,7 +38,8 @@ option java_package = "io.plurex.sdk.common.v1";
 //   RATE_LIMITED               RESOURCE_EXHAUSTED   The host rate limited the request, or will open no more
 //                                                   streams.
 //   SLOW_CONSUMER              RESOURCE_EXHAUSTED   A venue's stream ended because your program read it too
-//                                                   slowly. Nothing was dropped before it ended.
+//                                                   slowly. Nothing was dropped before it ended, and the
+//                                                   last messages can be old.
 //   UNAVAILABLE                UNAVAILABLE          The gateway or the host cannot be reached, or the host
 //                                                   is not listed yet because its provider has not answered
 //                                                   the gateway. Make the call again later.

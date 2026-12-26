@@ -36,7 +36,7 @@ fun OrderIdentifier.words(): String =
       is OrderIdentifier.ById -> "order $orderId"
       is OrderIdentifier.ByClientOrderId -> "order with client order ID $clientOrderId"
       is OrderIdentifier.ByClientOrderIdForInstrument ->
-          "order with client order ID $clientOrderId in $instrument"
+          "order with client order ID $clientOrderId in ${instrument.name()}"
     }
 
 /** Each order named, with the identifier it was named by, exactly as it was given. */

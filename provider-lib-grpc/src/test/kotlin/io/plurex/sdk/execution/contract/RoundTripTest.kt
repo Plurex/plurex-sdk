@@ -208,4 +208,13 @@ class RoundTripTest {
     /** As many as the largest union has cases. */
     const val PICKS = 6
   }
+
+  @Test
+  fun `an enum with no value is refused by its own name`() {
+    val failure =
+        runCatching { io.plurex.sdk.common.v1.ContractType.CONTRACT_TYPE_UNSPECIFIED.toModel() }
+            .exceptionOrNull()
+
+    assertThat(failure?.message).isEqualTo("CONTRACT_TYPE_UNSPECIFIED is not a value")
+  }
 }

@@ -68,7 +68,7 @@ from plurex.common.v1.credentials_pb2 import Credential
 
 credential = Credential(
     provider_id="bybit",
-    api_key=Credential.ApiKey(key=os.environ["BYBIT_KEY"], secret=os.environ["BYBIT_SECRET"]),
+    api_key=Credential.ApiKey(key=os.environ["BYBIT_API_KEY"], secret=os.environ["BYBIT_API_SECRET"]),
 )
 
 account = gateway.account(credential)

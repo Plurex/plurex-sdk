@@ -127,7 +127,8 @@ fun Venue.requireRead(
  * instrument the venue has no market for.
  *
  * Throws with [ErrorCodes.NOT_SUPPORTED] when the venue does not have the stream, or when every
- * fault is a market that does not have it; otherwise with [ErrorCodes.VALIDATION_FAILED]. Either
+ * fault is a market that does not have it; with [ErrorCodes.NOT_FOUND] when every fault is a market
+ * the venue does not list, as a read of one is; otherwise with [ErrorCodes.VALIDATION_FAILED]. Each
  * error names each fault by the path of its instrument in the request.
  */
 suspend fun Venue.requireStream(
@@ -141,6 +142,7 @@ suspend fun Venue.requireStream(
   if (instruments.isEmpty())
       invalid(listOf(ExecutionError.Issue("instruments", "A stream must name at least one market")))
   val invalid = mutableListOf<ExecutionError.Issue>()
+  val unknown = mutableListOf<ExecutionError.Issue>()
   val unsupported = mutableListOf<ExecutionError.Issue>()
   val markets = mutableListOf<VenueMarket>()
   val seen = mutableSetOf<Instrument>()
@@ -153,7 +155,7 @@ suspend fun Venue.requireStream(
     val market = marketOf(instrument)
     when {
       market == null ->
-          invalid += ExecutionError.Issue(path, "The venue $id has no market ${instrument.name()}")
+          unknown += ExecutionError.Issue(path, "The venue $id has no market ${instrument.name()}")
       !market.supports(call, kind, interval) ->
           unsupported +=
               ExecutionError.Issue(
@@ -175,14 +177,15 @@ suspend fun Venue.requireStream(
               "instruments",
               "A stream on $id takes at most $most ${groups.single()} markets, but " +
                   "${instruments.size} were named")
-  if (invalid.isNotEmpty()) invalid(invalid + unsupported)
-  if (unsupported.isNotEmpty())
-      throw ExecutionHostException(
-          ExecutionError(
-              ErrorCodes.NOT_SUPPORTED,
-              unsupported.joinToString("; ") { it.message },
-              issues = unsupported))
-  return markets
+  val faults = invalid + unknown + unsupported
+  if (faults.isEmpty()) return markets
+  refused(
+      when (faults) {
+        unknown -> ErrorCodes.NOT_FOUND
+        unsupported -> ErrorCodes.NOT_SUPPORTED
+        else -> ErrorCodes.VALIDATION_FAILED
+      },
+      faults)
 }
 
 private fun invalidCredential(message: String): Nothing =
@@ -192,8 +195,8 @@ private fun notSupported(message: String): Nothing =
     throw ExecutionHostException(ExecutionError(ErrorCodes.NOT_SUPPORTED, message))
 
 private fun invalid(issues: List<ExecutionError.Issue>): Nothing =
+    refused(ErrorCodes.VALIDATION_FAILED, issues)
+
+private fun refused(code: String, issues: List<ExecutionError.Issue>): Nothing =
     throw ExecutionHostException(
-        ExecutionError(
-            ErrorCodes.VALIDATION_FAILED,
-            issues.joinToString("; ") { it.message },
-            issues = issues))
+        ExecutionError(code, issues.joinToString("; ") { it.message }, issues = issues))

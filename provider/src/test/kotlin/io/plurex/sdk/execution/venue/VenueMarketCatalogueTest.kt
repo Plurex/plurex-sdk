@@ -89,7 +89,7 @@ class VenueMarketCatalogueTest {
 
     val error = (ended.exceptionOrNull() as? ExecutionHostException)?.error
     assertThat(error?.code).isEqualTo(ErrorCodes.NOT_FOUND)
-    assertThat(error?.message).isEqualTo("The venue has no market Spot(base=SOL, quote=USDT)")
+    assertThat(error?.message).isEqualTo("The venue has no market SOL-USDT-SPOT")
   }
 
   @Test

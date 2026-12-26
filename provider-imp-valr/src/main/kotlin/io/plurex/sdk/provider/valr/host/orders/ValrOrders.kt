@@ -726,7 +726,7 @@ class ValrOrders(
               cancelResult(clientId) {
                 val order =
                     Named(
-                        "order with client order ID $clientId in $instrument",
+                        "order with client order ID $clientId in ${instrument.name()}",
                         instrument,
                         clientOrderId = clientId)
                 if (clientId in open) sendCancel(credential, order)

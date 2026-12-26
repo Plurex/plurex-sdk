@@ -2,7 +2,6 @@ package io.plurex.sdk.conformance
 
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.CursorResultOrdering
-import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
@@ -146,9 +145,14 @@ internal suspend fun refused(code: String, what: String, call: suspend () -> Any
 }
 
 /** Holds [call] to being refused with VALIDATION_FAILED and to naming what is wrong. */
-internal suspend fun refusedAsInvalid(what: String, named: Boolean, call: suspend () -> Any?) {
-  val error = refused(ErrorCodes.VALIDATION_FAILED, what, call)
-  ensure(error.issues.isNotEmpty()) { "$what: refused as VALIDATION_FAILED with no issue named" }
+internal suspend fun refusedWithIssues(
+    code: String,
+    what: String,
+    named: Boolean,
+    call: suspend () -> Any?,
+) {
+  val error = refused(code, what, call)
+  ensure(error.issues.isNotEmpty()) { "$what: refused as $code with no issue named" }
   ensure(!named || error.issues.any { !it.path.isNullOrBlank() }) {
     "$what: the fault is in one market of the request and no issue names its path: ${error.issues}"
   }
