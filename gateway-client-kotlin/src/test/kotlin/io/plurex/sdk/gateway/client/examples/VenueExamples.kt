@@ -289,6 +289,7 @@ suspend fun followMarkPrices(
     } catch (ended: StatusException) {
       when (ended.errorDetail?.code) {
         // Asking again will not change the outcome.
+        ErrorCodes.NOT_FOUND,
         ErrorCodes.NOT_SUPPORTED,
         ErrorCodes.VALIDATION_FAILED,
         ErrorCodes.INVALID_CREDENTIAL -> throw ended

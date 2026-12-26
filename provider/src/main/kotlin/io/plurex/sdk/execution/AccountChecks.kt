@@ -31,7 +31,7 @@ fun HostCapabilities.requireSubscribeToTransactions() {
 fun HostCapabilities.requireGetMarketLeverage(market: Market) {
   if (!supportsGetMarketLeverage) notSupported("reading a market's leverage")
   if (market.settingSpecs.leverage?.supportsGet != true)
-      notSupported("reading the leverage of ${market.instrument}")
+      notSupported("reading the leverage of ${market.instrument.name()}")
 }
 
 /**
@@ -42,11 +42,11 @@ fun HostCapabilities.requireGetMarketLeverage(market: Market) {
 fun HostCapabilities.requireSetMarketLeverage(market: Market, leverage: BigDecimal) {
   if (!supportsSetMarketLeverage) notSupported("setting a market's leverage")
   val spec = market.settingSpecs.leverage?.takeIf { it.setEffectScope != null }
-  if (spec == null) notSupported("setting the leverage of ${market.instrument}")
+  if (spec == null) notSupported("setting the leverage of ${market.instrument.name()}")
   if (!spec.accepts(leverage))
       invalid(
           "leverage",
-          "${market.instrument} does not accept leverage ${leverage.toPlainString()}: it accepts " +
+          "${market.instrument.name()} does not accept leverage ${leverage.toPlainString()}: it accepts " +
               "${spec.min.toPlainString()} to ${spec.max.toPlainString()}, in steps of " +
               spec.step.toPlainString())
 }
@@ -58,7 +58,7 @@ fun HostCapabilities.requireSetMarketLeverage(market: Market, leverage: BigDecim
 fun HostCapabilities.requireGetMarketPositionMode(market: Market) {
   if (!supportsGetMarketPositionMode) notSupported("reading a market's position mode")
   if (market.settingSpecs.positionMode?.supportsGet != true)
-      notSupported("reading the position mode of ${market.instrument}")
+      notSupported("reading the position mode of ${market.instrument.name()}")
 }
 
 /**
@@ -69,10 +69,11 @@ fun HostCapabilities.requireGetMarketPositionMode(market: Market) {
 fun HostCapabilities.requireSetMarketPositionMode(market: Market, mode: PositionMode) {
   if (!supportsSetMarketPositionMode) notSupported("setting a market's position mode")
   val spec = market.settingSpecs.positionMode?.takeIf { it.setEffectScope != null }
-  if (spec == null) notSupported("setting the position mode of ${market.instrument}")
+  if (spec == null) notSupported("setting the position mode of ${market.instrument.name()}")
   if (mode !in spec.supportedModes)
       invalid(
-          "mode", "$mode is not offered in ${market.instrument}; offered: ${spec.supportedModes}")
+          "mode",
+          "$mode is not offered in ${market.instrument.name()}; offered: ${spec.supportedModes}")
 }
 
 /**

@@ -204,19 +204,25 @@ internal fun startGateway(
     val gateway = Gateway(hosts, venues, log = warn, added = added)
     val builder =
         gateway.serveOn(NettyServerBuilder.forAddress(InetSocketAddress(address, settings.port)))
-    if (settings.tlsCertChain != null && settings.tlsPrivateKey != null)
-        try {
-          builder.useTransportSecurity(
-              readable(GatewaySettings.TLS_CERT_CHAIN, settings.tlsCertChain),
-              readable(GatewaySettings.TLS_PRIVATE_KEY, settings.tlsPrivateKey))
-        } catch (e: IllegalArgumentException) {
+    if (settings.tlsCertChain != null && settings.tlsPrivateKey != null) {
+      val chain = readable(GatewaySettings.TLS_CERT_CHAIN, settings.tlsCertChain)
+      val key = readable(GatewaySettings.TLS_PRIVATE_KEY, settings.tlsPrivateKey)
+      val belongs =
+          try {
+            builder.useTransportSecurity(chain, key)
+            keyBelongsTo(chain, key)
+          } catch (e: IllegalArgumentException) {
+            throw GatewayStartException(
+                "${GatewaySettings.TLS_CERT_CHAIN} and ${GatewaySettings.TLS_PRIVATE_KEY} must be " +
+                    "a certificate chain and its private key, each as a PEM file: " +
+                    listOfNotNull(e.message, e.cause?.message).joinToString(": "),
+                e)
+          }
+      if (!belongs)
           throw GatewayStartException(
-              "${GatewaySettings.TLS_CERT_CHAIN} and ${GatewaySettings.TLS_PRIVATE_KEY} must be " +
-                  "a certificate chain and its private key, each as a PEM file: " +
-                  "${(e.cause ?: e).message}",
-              e)
-        }
-    else if (!address.isLoopbackAddress)
+              "The key that ${GatewaySettings.TLS_PRIVATE_KEY} names is not the key of the " +
+                  "certificate that ${GatewaySettings.TLS_CERT_CHAIN} names: $key, $chain")
+    } else if (!address.isLoopbackAddress)
         warn(
             "The gateway serves in plaintext on ${settings.address}, which is not limited to " +
                 "this machine. Every call carries its account's secret: block this address " +

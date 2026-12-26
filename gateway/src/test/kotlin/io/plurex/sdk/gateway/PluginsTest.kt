@@ -783,6 +783,11 @@ class PluginsTest {
         .isEqualTo("PLUREX_GATEWAY_TLS_PRIVATE_KEY names a file that cannot be read: $nowhere")
     assertThat(why(settings.copy(tlsCertChain = key, tlsPrivateKey = chain)))
         .contains("must be a certificate chain and its private key, each as a PEM file")
+    val (_, another) = selfSigned("gateway.test")
+    assertThat(why(settings.copy(tlsCertChain = chain, tlsPrivateKey = another)))
+        .isEqualTo(
+            "The key that PLUREX_GATEWAY_TLS_PRIVATE_KEY names is not the key of the certificate " +
+                "that PLUREX_GATEWAY_TLS_CERT_CHAIN names: $another, $chain")
     val lost = settings.copy(address = "gateway.invalid")
     assertThat(why(lost))
         .isEqualTo("PLUREX_GATEWAY_ADDRESS names an address that cannot be found: gateway.invalid")
