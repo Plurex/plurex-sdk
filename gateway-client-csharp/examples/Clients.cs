@@ -66,7 +66,7 @@ catch (RpcException failed)
 // endregion
 Debug.Assert(found == ErrorCodes.NotFound);
 
-Order? order = null;
+Order? submitted = null;
 
 // region submit-order
 var paper = new PaperApiKeyCredential(
@@ -96,10 +96,13 @@ var newOrder = new NewOrder
 };
 try
 {
-    order = (
+    var order = (
         await paperAccount.SubmitOrderAsync(new SubmitOrderRequest { Order = newOrder })
     ).Order;
     Console.WriteLine($"{order.Id} {order.State}");
+    // endregion
+    submitted = order;
+    // region submit-order
 }
 catch (RpcException refused)
 {
@@ -121,7 +124,10 @@ catch (RpcException refused)
 
 // endregion
 
-if (order is not null)
+if (submitted is not null)
     await paperAccount.CancelOrderAsync(
-        new CancelOrderRequest { ById = new CancelOrderRequest.Types.ById { OrderId = order.Id } }
+        new CancelOrderRequest
+        {
+            ById = new CancelOrderRequest.Types.ById { OrderId = submitted.Id },
+        }
     );

@@ -20,7 +20,10 @@ using Plurex.Execution.Hosts.V1;
 
 // endregion
 
+// region connect
 GrpcChannel channel;
+
+// endregion
 
 // Set where the examples are checked, to call a gateway instead.
 if (Environment.GetEnvironmentVariable("PLUREX_GATEWAY") is { } address)
