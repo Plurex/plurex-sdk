@@ -10,12 +10,21 @@ things:
 - it checks each request against the rules of the API before sending it;
 - it reads the error that a failed call carries.
 
-It needs .NET 10 or later.
+It needs .NET 10 or later. It does not run in a program that is published as native code (`PublishAot`), because the
+libraries that check a request do not.
 
 ## Install
 
 ```
 dotnet add package Plurex
+```
+
+In a program that is a single file, run with `dotnet run`, put these two lines at its head instead. .NET treats such a
+file as one to publish as native code unless it says otherwise.
+
+```csharp
+#:package Plurex@*
+#:property PublishAot=false
 ```
 
 ## A first call
@@ -56,8 +65,9 @@ The requests and responses are in `Plurex.Execution.Hosts.V1`, `Plurex.Execution
 
 - An optional field that holds text or a number has a property that says whether it is set, such as
   `order.HasAveragePrice`. An optional field that holds a message is `null` when it is not set.
-- Prices, sizes and amounts are text. Read and write them with `CultureInfo.InvariantCulture`, because on some
-  machines `decimal.Parse` expects a comma.
+- Prices, sizes and amounts are text. Read them with
+  `decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture)`: on some machines `decimal.Parse` expects a
+  comma, and a small amount can be written as `1e-8`. Write them with `CultureInfo.InvariantCulture`.
 
 ## The credential
 

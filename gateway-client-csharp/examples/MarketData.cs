@@ -7,6 +7,7 @@
 //
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
 #:package Plurex@*
+#:property PublishAot=false
 
 // region setup
 using System.Diagnostics;
@@ -22,7 +23,8 @@ using var channel = GrpcChannel.ForAddress($"http://{address}");
 var gateway = new GatewayClient(channel);
 
 // A decimal is text, written with a point whatever the language of the machine.
-static decimal Parse(string text) => decimal.Parse(text, CultureInfo.InvariantCulture);
+static decimal Parse(string text) =>
+    decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
 
 // endregion
 

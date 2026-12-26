@@ -33,6 +33,14 @@ public abstract class AccountCredential : IEquatable<AccountCredential>
     /// <summary>The key, without its secret.</summary>
     public string Key { get; }
 
+    // An environment variable that is not set gives null, so the part that is missing is named.
+    private protected static void ThrowIfMissing(string providerId, string key, string secret)
+    {
+        ArgumentNullException.ThrowIfNull(providerId);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(secret);
+    }
+
     internal byte[] ToByteArray() => _message.ToByteArray();
 
     /// <summary>The credential's type, provider and key. The secret is left out.</summary>
@@ -69,6 +77,7 @@ public sealed class ApiKeyCredential : AccountCredential
         string? passphrase
     )
     {
+        ThrowIfMissing(providerId, key, secret);
         var apiKey = new Credential.Types.ApiKey { Key = key, Secret = secret };
         if (passphrase is not null)
             apiKey.Passphrase = passphrase;
@@ -89,12 +98,15 @@ public sealed class PaperApiKeyCredential : AccountCredential
     /// <exception cref="ArgumentException">A part is missing or empty, or the key is not a paper
     /// API key.</exception>
     public PaperApiKeyCredential(string providerId, string key, string secret)
-        : base(
-            new Credential
-            {
-                ProviderId = providerId,
-                PaperApiKey = new Credential.Types.PaperApiKey { Key = key, Secret = secret },
-            },
-            key
-        ) { }
+        : base(Message(providerId, key, secret), key) { }
+
+    private static Credential Message(string providerId, string key, string secret)
+    {
+        ThrowIfMissing(providerId, key, secret);
+        return new Credential
+        {
+            ProviderId = providerId,
+            PaperApiKey = new Credential.Types.PaperApiKey { Key = key, Secret = secret },
+        };
+    }
 }

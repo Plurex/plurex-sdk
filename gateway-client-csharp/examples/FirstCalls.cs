@@ -7,6 +7,7 @@
 //
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
 #:package Plurex@*
+#:property PublishAot=false
 
 using Grpc.Core;
 using Grpc.Net.Client;

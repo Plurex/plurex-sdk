@@ -2,7 +2,7 @@
 
     python rules_corpus.py corpus.jsonl
 
-The test RulesTest reads the file, from the path in PLUREX_RULES_CORPUS, and holds the C# client to the same
+The test ContractTest reads the file, from the path in PLUREX_RULES_CORPUS, and holds the C# client to the same
 answers: the two read the rules with different libraries. It needs the Python client installed.
 
 Each line is a JSON list: the message's full name, the message in base64, and an issue for each rule it breaks,

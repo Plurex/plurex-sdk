@@ -10,6 +10,7 @@
 //
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
 #:package Plurex@*
+#:property PublishAot=false
 
 // region setup
 using System.Diagnostics;
@@ -32,7 +33,8 @@ var btcPerp = new Instrument
 };
 
 // A decimal is text, written with a point whatever the language of the machine.
-static decimal Parse(string text) => decimal.Parse(text, CultureInfo.InvariantCulture);
+static decimal Parse(string text) =>
+    decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
 
 // endregion
 
@@ -66,6 +68,7 @@ await foreach (var message in trades.ResponseStream.ReadAllAsync())
 }
 
 // endregion
+trades.Dispose();
 Debug.Assert(recent.Count > 1 && recent.DistinctBy(trade => trade.Id).Count() == recent.Count);
 Console.WriteLine($"trades {recent.Count}");
 
@@ -107,6 +110,7 @@ await foreach (var message in minutes.ResponseStream.ReadAllAsync())
 }
 
 // endregion
+minutes.Dispose();
 var starts = candles.Select(candle => candle.StartAt).ToList();
 Debug.Assert(starts.Count > 0 && starts.SequenceEqual(starts.Distinct().Order()));
 Console.WriteLine($"candles {candles.Count}");
@@ -141,6 +145,9 @@ static void Apply(SortedDictionary<decimal, decimal> side, RepeatedField<OrderBo
     }
 }
 
+// The first of a side's prices, where the side has any.
+static string Best(IEnumerable<decimal> prices) => prices.Any() ? $"{prices.First()}" : "none";
+
 // Statuses that opening the stream again does not change.
 StatusCode[] final =
 [
@@ -173,7 +180,7 @@ while (true)
             Apply(bids, change.Bids);
             Apply(asks, change.Asks);
             Console.WriteLine(
-                $"{message.MessageCase} bid {bids.LastOrDefault().Key} ask {asks.FirstOrDefault().Key}"
+                $"{message.MessageCase} bid {Best(bids.Keys.Reverse())} ask {Best(asks.Keys)}"
             );
         }
     }

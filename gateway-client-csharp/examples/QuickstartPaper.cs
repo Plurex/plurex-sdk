@@ -8,6 +8,7 @@
 // It calls Plurex Cloud at app.plurex.io:443, and needs no gateway. To call a gateway that has the
 // paper plugin instead, set PLUREX_GATEWAY to its address.
 #:package Plurex@*
+#:property PublishAot=false
 
 // region setup
 using System.Diagnostics;
@@ -70,7 +71,7 @@ var credential = new PaperApiKeyCredential(
 var account = client.Account(credential);
 
 // A decimal is text, written with a point whatever the language of the machine.
-var tick = decimal.Parse(limit.Price.Increment, CultureInfo.InvariantCulture);
+var tick = decimal.Parse(limit.Price.Increment, NumberStyles.Float, CultureInfo.InvariantCulture);
 var price = decimal.Floor(50000 / tick) * tick;
 
 var newOrder = new NewOrder
@@ -104,7 +105,9 @@ await account.CancelOrderAsync(
 // endregion
 
 Debug.Assert(read.Id == order.Id);
-Debug.Assert(decimal.Parse(read.Limit.Price, CultureInfo.InvariantCulture) == price);
+Debug.Assert(
+    decimal.Parse(read.Limit.Price, NumberStyles.Float, CultureInfo.InvariantCulture) == price
+);
 var closed = (await account.GetOrderAsync(byId)).Order;
 Debug.Assert(closed.State == OrderState.Cancelled);
 channel.Dispose();

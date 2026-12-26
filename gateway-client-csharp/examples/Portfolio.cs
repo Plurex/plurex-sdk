@@ -10,6 +10,7 @@
 //
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
 #:package Plurex@*
+#:property PublishAot=false
 
 // region setup
 using System.Diagnostics;
@@ -41,7 +42,8 @@ var btcPerp = new Instrument
 };
 
 // A decimal is text, written with a point whatever the language of the machine.
-static decimal Parse(string text) => decimal.Parse(text, CultureInfo.InvariantCulture);
+static decimal Parse(string text) =>
+    decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
 
 // endregion
 
@@ -66,17 +68,19 @@ async Task<Order> MarketOrder(OrderSide side, bool reduceOnly)
 var bought = await MarketOrder(OrderSide.Buy, reduceOnly: false);
 
 // region paging
-// Every item of a paged listing. The call reads one page, puts the next page's cursor in its
-// request, and answers with the items and whether there is a next page.
-static async IAsyncEnumerable<T> Pages<T>(Func<Task<(RepeatedField<T> Items, bool More)>> call)
+// Every item of a paged listing. The call reads one page, from a cursor or from the start, and
+// answers with its items and the next cursor, which is null after the last page.
+static async IAsyncEnumerable<T> Pages<T>(
+    Func<string?, Task<(RepeatedField<T> Items, string? Next)>> call
+)
 {
-    bool more;
+    string? from = null;
     do
     {
-        (var items, more) = await call();
+        (var items, from) = await call(from);
         foreach (var item in items)
             yield return item;
-    } while (more);
+    } while (from is not null);
 }
 
 // endregion
@@ -84,12 +88,13 @@ static async IAsyncEnumerable<T> Pages<T>(Func<Task<(RepeatedField<T> Items, boo
 var assets = new List<string>();
 
 // region wallets
-var walletsRequest = new ListWalletsRequest();
-var wallets = Pages(async () =>
+var wallets = Pages(async from =>
 {
-    var page = await account.ListWalletsAsync(walletsRequest);
-    walletsRequest.Cursor = page.NextCursor;
-    return (page.Items, page.HasNextCursor);
+    var request = new ListWalletsRequest();
+    if (from is not null)
+        request.Cursor = from;
+    var page = await account.ListWalletsAsync(request);
+    return (page.Items, page.HasNextCursor ? page.NextCursor : null);
 });
 await foreach (var wallet in wallets)
 {
@@ -105,12 +110,13 @@ Debug.Assert(assets.Contains("USDT"));
 var longSizes = new List<string?>();
 
 // region positions
-var positionsRequest = new ListOpenPositionsRequest();
-var positions = Pages(async () =>
+var positions = Pages(async from =>
 {
-    var page = await account.ListOpenPositionsAsync(positionsRequest);
-    positionsRequest.Cursor = page.NextCursor;
-    return (page.Items, page.HasNextCursor);
+    var request = new ListOpenPositionsRequest();
+    if (from is not null)
+        request.Cursor = from;
+    var page = await account.ListOpenPositionsAsync(request);
+    return (page.Items, page.HasNextCursor ? page.NextCursor : null);
 });
 await foreach (var position in positions)
 {
@@ -128,12 +134,13 @@ await foreach (var position in positions)
 Debug.Assert(longSizes.Single() == "2");
 
 // region margin
-var marginsRequest = new ListMarginStatesRequest();
-var margins = Pages(async () =>
+var margins = Pages(async from =>
 {
-    var page = await account.ListMarginStatesAsync(marginsRequest);
-    marginsRequest.Cursor = page.NextCursor;
-    return (page.Items, page.HasNextCursor);
+    var request = new ListMarginStatesRequest();
+    if (from is not null)
+        request.Cursor = from;
+    var page = await account.ListMarginStatesAsync(request);
+    return (page.Items, page.HasNextCursor ? page.NextCursor : null);
 });
 await foreach (var group in margins)
 {
@@ -190,19 +197,20 @@ Debug.Assert(setting.Enabled.Leverage == "5" && mode == PositionMode.Netting);
 
 // region closed-orders
 var since = Timestamp.FromDateTimeOffset(DateTimeOffset.UtcNow.AddMinutes(-65));
-var closedOrdersRequest = new ListClosedOrdersRequest
+var closedOrders = Pages(async from =>
 {
-    ByInstrumentAfter = new ListClosedOrdersRequest.Types.ByInstrumentAfter
+    var request = new ListClosedOrdersRequest
     {
-        Instrument = btcPerp,
-        After = since,
-    },
-};
-var closedOrders = Pages(async () =>
-{
-    var page = await account.ListClosedOrdersAsync(closedOrdersRequest);
-    closedOrdersRequest.Cursor = page.NextCursor;
-    return (page.Items, page.HasNextCursor);
+        ByInstrumentAfter = new ListClosedOrdersRequest.Types.ByInstrumentAfter
+        {
+            Instrument = btcPerp,
+            After = since,
+        },
+    };
+    if (from is not null)
+        request.Cursor = from;
+    var page = await account.ListClosedOrdersAsync(request);
+    return (page.Items, page.HasNextCursor ? page.NextCursor : null);
 });
 var closed = await closedOrders.ToDictionaryAsync(order => order.Id);
 
@@ -210,15 +218,16 @@ var closed = await closedOrders.ToDictionaryAsync(order => order.Id);
 Debug.Assert(closed.Keys.ToHashSet().SetEquals([bought.Id, sold.Id]));
 
 // region fills
-var fillsRequest = new ListFillsRequest
+var fills = Pages(async from =>
 {
-    ByOrderId = new ListFillsRequest.Types.ByOrderId { OrderId = "1234" },
-};
-var fills = Pages(async () =>
-{
-    var page = await account.ListFillsAsync(fillsRequest);
-    fillsRequest.Cursor = page.NextCursor;
-    return (page.Items, page.HasNextCursor);
+    var request = new ListFillsRequest
+    {
+        ByOrderId = new ListFillsRequest.Types.ByOrderId { OrderId = "1234" },
+    };
+    if (from is not null)
+        request.Cursor = from;
+    var page = await account.ListFillsAsync(request);
+    return (page.Items, page.HasNextCursor ? page.NextCursor : null);
 });
 await foreach (var fill in fills)
 {
@@ -239,23 +248,25 @@ Debug.Assert(ofTheBuy.Items.Single().Size == "2");
 var everyFill = new ListFillsRequest { Global = new ListFillsRequest.Types.Global() };
 
 // endregion
-var filled = Pages(async () =>
+var filled = Pages(async from =>
 {
+    if (from is not null)
+        everyFill.Cursor = from;
     var page = await account.ListFillsAsync(everyFill);
-    everyFill.Cursor = page.NextCursor;
-    return (page.Items, page.HasNextCursor);
+    return (page.Items, page.HasNextCursor ? page.NextCursor : null);
 });
 var filledOrders = await filled.Select(fill => fill.OrderId).ToHashSetAsync();
 Debug.Assert(filledOrders.IsSupersetOf(closed.Keys));
 
 // region transactions
 var fees = new Dictionary<string, decimal>(); // by asset
-var transactionsRequest = new ListTransactionsRequest();
-var transactions = Pages(async () =>
+var transactions = Pages(async from =>
 {
-    var page = await account.ListTransactionsAsync(transactionsRequest);
-    transactionsRequest.Cursor = page.NextCursor;
-    return (page.Items, page.HasNextCursor);
+    var request = new ListTransactionsRequest();
+    if (from is not null)
+        request.Cursor = from;
+    var page = await account.ListTransactionsAsync(request);
+    return (page.Items, page.HasNextCursor ? page.NextCursor : null);
 });
 await foreach (var posting in transactions)
 {

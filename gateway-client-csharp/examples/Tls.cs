@@ -7,15 +7,17 @@
 //
 // To call a gateway that serves without encryption instead, set PLUREX_GATEWAY to its address.
 #:package Plurex@*
+#:property PublishAot=false
 
 // region setup
-// endregion
 using System.Diagnostics;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using Grpc.Net.Client;
 using Plurex;
 using Plurex.Execution.Hosts.V1;
+
+// endregion
 
 GrpcChannel channel;
 

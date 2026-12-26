@@ -216,6 +216,18 @@ public sealed class GatewayClientTest : IAsyncLifetime
     }
 
     [Fact]
+    public void A_credential_with_a_part_missing_says_which()
+    {
+        string unset = null!;
+        Assert.Throws<ArgumentNullException>("key", () =>
+            new ApiKeyCredential("bybit", unset, "s")
+        );
+        Assert.Throws<ArgumentNullException>("secret", () =>
+            new PaperApiKeyCredential("bybit-paper", "plxp_abc", unset)
+        );
+    }
+
+    [Fact]
     public void A_credential_is_printed_without_its_secret()
     {
         Assert.Equal("ApiKeyCredential(bybit, live-public, ***)", $"{Live}");
