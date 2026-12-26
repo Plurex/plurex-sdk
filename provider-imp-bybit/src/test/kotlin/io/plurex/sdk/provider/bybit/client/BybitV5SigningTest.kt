@@ -198,6 +198,28 @@ class BybitV5SigningTest {
   }
 
   @Test
+  fun `a code that is not known is no refusal when Bybit itself failed`() {
+    runBlocking {
+      for ((status, code) in
+          listOf(
+              HttpStatusCode.OK to ErrorCodes.REJECTED,
+              HttpStatusCode.InternalServerError to ErrorCodes.UPSTREAM_FAILURE)) {
+        val engine = MockEngine {
+          respond("""{"retCode":999999,"retMsg":"something","result":{}}""", status)
+        }
+        HttpClient(engine).use { http ->
+          val error = errorOf {
+            BybitV5Client(httpClient = http)
+                .placeOrder(Credential.ApiKey(BYBIT_ID, "test-key", "test-secret"), newOrder())
+          }
+          assertThat(error.code).isEqualTo(code)
+          assertThat(error.nativeCode).isEqualTo("999999")
+        }
+      }
+    }
+  }
+
+  @Test
   fun `a write that times out is a timeout and is not sent again`() {
     runBlocking {
       var attempts = 0

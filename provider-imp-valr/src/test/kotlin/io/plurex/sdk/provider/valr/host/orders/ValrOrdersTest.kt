@@ -38,6 +38,7 @@ import io.plurex.sdk.provider.valr.FakeValrClient
 import io.plurex.sdk.provider.valr.FakeValrOrder
 import io.plurex.sdk.provider.valr.VALR_ID
 import io.plurex.sdk.provider.valr.client.*
+import io.plurex.sdk.provider.valr.client.valrStatusError
 import io.plurex.sdk.provider.valr.valrAccountTradeFixture
 import io.plurex.sdk.provider.valr.valrRefusal
 import io.plurex.sdk.provider.valr.warmMarkets
@@ -407,6 +408,31 @@ class ValrOrdersTest {
 
     assertThat(error?.code).isEqualTo(ErrorCodes.REJECTED)
     assertThat(error?.nativeDescription).isEqualTo("Failed for a reason")
+  }
+
+  @Test
+  fun `an order that failed after it had traded in part is answered, not refused`() {
+    client.failing = { "Failed for a reason" }
+    client.tradedBeforeFailing = BigDecimal("0.0001")
+
+    for (order in listOf(limitOrder, marketOrder)) {
+      val answered = runBlocking { testObj.submit(account, order) }
+
+      assertThat(answered.state).isEqualTo(OrderState.REJECTED)
+      assertThat(answered.sizeTraded.compareTo(BigDecimal("0.0001"))).isEqualTo(0)
+    }
+  }
+
+  @Test
+  fun `an order that failed after it had traded in part is answered though its history cannot be read`() {
+    client.failing = { "Failed for a reason" }
+    client.tradedBeforeFailing = BigDecimal("0.0001")
+    client.before = { call, _ -> if (call == "orderHistorySummary") throw valrStatusError(500, "") }
+
+    val answered = runBlocking { testObj.submit(account, limitOrder) }
+
+    assertThat(answered.state).isEqualTo(OrderState.REJECTED)
+    assertThat(answered.sizeTraded.compareTo(BigDecimal("0.0001"))).isEqualTo(0)
   }
 
   @Test

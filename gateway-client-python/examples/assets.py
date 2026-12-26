@@ -15,11 +15,7 @@ import os
 import grpc
 
 from plurex import GatewayClient
-from plurex.assets.v1.asset_service_pb2 import (
-    FindAssetRequest,
-    FindNameRequest,
-    ListAssetsRequest,
-)
+from plurex.assets.v1.asset_service_pb2 import FindAssetRequest, FindNameRequest
 from plurex.common.v1.common_pb2 import INSTRUMENT_TYPE_PERP
 
 channel = grpc.insecure_channel(os.environ.get("PLUREX_GATEWAY", "localhost:7070"))
@@ -51,17 +47,4 @@ if not unit.HasField("asset"):
     print("1000PEPE has no asset")
 # endregion
 assert not unit.HasField("asset")
-
-# region list-assets
-count = 0
-request = ListAssetsRequest()
-while True:
-    page = gateway.assets.ListAssets(request)
-    count += len(page.items)
-    if not page.HasField("next_cursor"):
-        break
-    request.cursor = page.next_cursor
-print(count, "assets")
-# endregion
-assert count > 500
 channel.close()

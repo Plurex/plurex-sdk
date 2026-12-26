@@ -10,7 +10,6 @@ package io.plurex.sdk.examples.assets
 import io.grpc.ManagedChannelBuilder
 import io.plurex.sdk.assets.v1.findAssetRequest
 import io.plurex.sdk.assets.v1.findNameRequest
-import io.plurex.sdk.assets.v1.listAssetsRequest
 import io.plurex.sdk.common.v1.InstrumentType
 import io.plurex.sdk.gateway.client.GatewayClient
 
@@ -58,17 +57,5 @@ suspend fun main() {
   if (!unit.hasAsset()) println("1000PEPE has no asset")
   // endregion
   check(!unit.hasAsset())
-
-  // region list-assets
-  var count = 0
-  var cursor: String? = null
-  do {
-    val page = gateway.assets.listAssets(listAssetsRequest { cursor?.let { this.cursor = it } })
-    count += page.itemsCount
-    cursor = if (page.hasNextCursor()) page.nextCursor else null
-  } while (cursor != null)
-  println("$count assets")
-  // endregion
-  check(count > 500)
   channel.shutdownNow()
 }

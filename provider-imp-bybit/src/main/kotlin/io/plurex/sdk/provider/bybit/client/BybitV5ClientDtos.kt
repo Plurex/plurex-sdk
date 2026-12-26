@@ -605,8 +605,23 @@ internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostExcep
     10006,
     10018,
     10429 -> error(ErrorCodes.RATE_LIMITED, retMsg)
-    10000 -> error(ErrorCodes.UPSTREAM_TIMEOUT, retMsg)
-    10016 -> error(ErrorCodes.UPSTREAM_FAILURE, retMsg)
+    // Bybit did not finish, so an order or a cancel may have happened. These are never a refusal: a
+    // program told that it was refused would send it again.
+    10000, // Server Timeout
+    170007, // Timeout waiting for response from backend server
+    170146, // Order creation timeout
+    170147, // Order cancellation timeout
+    170310 -> // Order modification timeout
+    error(ErrorCodes.UPSTREAM_TIMEOUT, retMsg)
+    429, // The trading service is experiencing a high server load
+    10016, // Server error
+    170001, // Internal error
+    170032, // Network error
+    170035, // Submitted to the system for processing
+    170212, // Cancel order request processing
+    170234, // System Error
+    3400214 -> // Server error, please try again later
+    error(ErrorCodes.UPSTREAM_FAILURE, retMsg)
     110072,
     170141 -> error(ErrorCodes.DUPLICATE_CLIENT_ORDER_ID, retMsg)
     110008,
@@ -696,27 +711,35 @@ internal fun HttpResponse.statusCode(): String =
 
 internal suspend inline fun <reified T> HttpResponse.bybitV5ResponseBody(): BybitV5Response<T> {
   val text = bodyAsText()
-  return try {
-    json.decodeFromString(text)
-  } catch (e: SerializationException) {
-    if (text.isBlank()) {
-      throw bybitError(statusCode(), "Empty response body (status $status)", cause = e)
-    }
-    val empty =
-        try {
-          json.decodeFromString<BybitV5ResponseEmpty>(text)
-        } catch (notBybit: SerializationException) {
-          throw bybitError(
-              statusCode(), "The response is not in Bybit's format (status $status)", cause = e)
+  val answer: BybitV5Response<T> =
+      try {
+        json.decodeFromString(text)
+      } catch (e: SerializationException) {
+        if (text.isBlank()) {
+          throw bybitError(statusCode(), "Empty response body (status $status)", cause = e)
         }
-    if (empty.retCode == 0) {
-      throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "deserialization failed", cause = e)
-    }
-    BybitV5Response(
-        retCode = empty.retCode,
-        retMsg = empty.retMsg,
-        result = null,
-        retExtInfo = empty.retExtInfo,
-        time = empty.time)
-  }
+        val empty =
+            try {
+              json.decodeFromString<BybitV5ResponseEmpty>(text)
+            } catch (notBybit: SerializationException) {
+              throw bybitError(
+                  statusCode(), "The response is not in Bybit's format (status $status)", cause = e)
+            }
+        if (empty.retCode == 0) {
+          throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "deserialization failed", cause = e)
+        }
+        BybitV5Response(
+            retCode = empty.retCode,
+            retMsg = empty.retMsg,
+            result = null,
+            retExtInfo = empty.retExtInfo,
+            time = empty.time)
+      }
+  val error = bybitRetCodeError(answer.retCode, answer.retMsg)?.error
+  // Bybit failed while it handled the request, so a code that is not known is no refusal: it may
+  // have
+  // happened.
+  if (status.value >= 500 && error?.code == ErrorCodes.REJECTED)
+      throw bybitError(ErrorCodes.UPSTREAM_FAILURE, error.message, answer.retCode, answer.retMsg)
+  return answer
 }

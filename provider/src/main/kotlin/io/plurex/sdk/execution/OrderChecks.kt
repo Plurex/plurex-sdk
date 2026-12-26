@@ -126,11 +126,13 @@ private class Faults {
     when (sizing) {
       is MarketSizing.Size ->
           if (MarketOrderSizingType.SIZE !in offered)
-              add("$at.sizing.size", "An order to ${order.side} cannot be sized by size")
+              add("$at.sizing.size", "A market order to ${order.side} cannot be given as a size")
           else sizeRules?.let { size("$at.sizing.size", sizing.size, it) }
       is MarketSizing.Notional ->
           if (MarketOrderSizingType.NOTIONAL !in offered)
-              add("$at.sizing.notional", "An order to ${order.side} cannot be sized by notional")
+              add(
+                  "$at.sizing.notional",
+                  "A market order to ${order.side} cannot be given as a notional")
           else
               notionalRules?.let { rules ->
                 val path = "$at.sizing.notional"

@@ -18,6 +18,7 @@ import io.plurex.sdk.execution.hosts.v1.CancelAllOrdersRequestKt
 import io.plurex.sdk.execution.hosts.v1.CancelOrderRequestKt
 import io.plurex.sdk.execution.hosts.v1.CancelOrdersRequestKt
 import io.plurex.sdk.execution.hosts.v1.CancelResult
+import io.plurex.sdk.execution.hosts.v1.GetOrderRequest
 import io.plurex.sdk.execution.hosts.v1.GetOrderRequestKt
 import io.plurex.sdk.execution.hosts.v1.LimitOrderTif
 import io.plurex.sdk.execution.hosts.v1.ListOpenOrdersRequestKt
@@ -33,6 +34,7 @@ import io.plurex.sdk.execution.hosts.v1.cancelOrderRequest
 import io.plurex.sdk.execution.hosts.v1.cancelOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.getMarketRequest
 import io.plurex.sdk.execution.hosts.v1.getOrderRequest
+import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.execution.hosts.v1.listOpenOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.marketSizing
 import io.plurex.sdk.execution.hosts.v1.newOrder
@@ -109,8 +111,13 @@ suspend fun main() {
   // endregion
 
   // region market-by-notional
+  val btcSpot = instrument {
+    base = "BTC"
+    quote = "USDT"
+    spot = InstrumentKt.spot {}
+  }
   val buy250Usdt = newOrder {
-    instrument = btcPerp
+    instrument = btcSpot
     side = OrderSide.ORDER_SIDE_BUY
     reduceOnly = false
     this.market =
@@ -195,10 +202,37 @@ suspend fun main() {
           Status.Code.UNKNOWN, // UPSTREAM_FAILURE
           Status.Code.INTERNAL, // UNEXPECTED_ERROR
       )
+  val host = gateway.hosts.listHosts(listHostsRequest {}).itemsList.first { it.id == "bybit-paper" }
 
-  // Submits an order that has a client order ID. Answers with the order, or null when a submit
-  // with no clear outcome left none to be found.
-  suspend fun submit(newOrder: NewOrder, looks: Int = 5): Order? {
+  // The order may have been placed. Do not submit it again before you know.
+  class OutcomeUnknown(clientOrderId: String) : Exception(clientOrderId)
+
+  // The request this host takes to find an order by its client order ID.
+  fun lookup(order: NewOrder): GetOrderRequest {
+    val can = host.capabilities.getOrder
+    return when {
+      can.supportsByClientOrderId ->
+          getOrderRequest {
+            byClientOrderId =
+                GetOrderRequestKt.byClientOrderId { clientOrderId = order.clientOrderId }
+          }
+      can.supportsByClientOrderIdForInstrument ->
+          getOrderRequest {
+            byClientOrderIdForInstrument =
+                GetOrderRequestKt.byClientOrderIdForInstrument {
+                  instrument = order.instrument
+                  clientOrderId = order.clientOrderId
+                }
+          }
+      else -> error("This host cannot find an order by its client order ID")
+    }
+  }
+
+  // Submits an order that has a client order ID, and answers with the order. A state of
+  // REJECTED with a sizeTraded of zero means that it was not placed. A StatusException means that
+  // it was refused.
+  suspend fun submit(newOrder: NewOrder, looks: Int = 5): Order {
+    val request = lookup(newOrder)
     try {
       return account
           .withDeadlineAfter(10, TimeUnit.SECONDS)
@@ -207,18 +241,16 @@ suspend fun main() {
     } catch (failed: StatusException) {
       if (failed.status.code !in unclear) throw failed // refused: it was not placed
     }
-    val byClientOrderId = getOrderRequest {
-      byClientOrderId = GetOrderRequestKt.byClientOrderId { clientOrderId = newOrder.clientOrderId }
-    }
     repeat(looks) { look ->
       delay(1000L shl look)
       try {
-        return account.withDeadlineAfter(10, TimeUnit.SECONDS).getOrder(byClientOrderId).order
+        return account.withDeadlineAfter(10, TimeUnit.SECONDS).getOrder(request).order
       } catch (failed: StatusException) {
-        if (failed.status.code !in unclear + Status.Code.NOT_FOUND) throw failed
+        // Whatever the lookup failed with, it says nothing about the order. Look again.
+        println("lookup failed: ${failed.status.code}")
       }
     }
-    return null
+    throw OutcomeUnknown(newOrder.clientOrderId)
   }
   // endregion
 
@@ -240,8 +272,8 @@ suspend fun main() {
                   this.postOnly = postOnly
                 }
           })
-  println("placed ${placed?.id}")
+  println("placed ${placed.id}")
   account.cancelOrder(
-      cancelOrderRequest { byId = CancelOrderRequestKt.byId { orderId = placed!!.id } })
+      cancelOrderRequest { byId = CancelOrderRequestKt.byId { orderId = placed.id } })
   channel.shutdownNow()
 }
