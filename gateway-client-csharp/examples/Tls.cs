@@ -7,7 +7,6 @@
 //
 // To call a gateway that serves without encryption instead, set PLUREX_GATEWAY to its address.
 #:package Plurex@*
-#:property PublishAot=false
 
 // region setup
 using System.Diagnostics;

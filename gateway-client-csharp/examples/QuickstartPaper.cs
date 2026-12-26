@@ -8,7 +8,6 @@
 // It calls Plurex Cloud at app.plurex.io:443, and needs no gateway. To call a gateway that has the
 // paper plugin instead, set PLUREX_GATEWAY to its address.
 #:package Plurex@*
-#:property PublishAot=false
 
 // region setup
 using System.Diagnostics;

@@ -199,19 +199,9 @@ jobs:
         run: |
           dotnet pack src/Plurex -o dist
           ls "dist/Plurex.$PLUREX_SDK_VERSION.nupkg"
-      # The Python client says what each message breaks of the contract's rules, and the C# client must agree.
-      - name: Set up Python 3.11
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.11'
-      - name: Make the messages that both clients judge
-        run: |
-          python -m pip install ./gateway-client-python
-          python gateway-client-csharp/tests/rules_corpus.py "$RUNNER_TEMP/corpus.jsonl"
       - name: Test the package
         working-directory: gateway-client-csharp
         env:
-          PLUREX_RULES_CORPUS: ${{ runner.temp }}/corpus.jsonl
           PlurexPackage: ${{ env.PLUREX_SDK_VERSION }}
         run: dotnet test --project tests/Plurex.Tests
       - name: Set up JDK 17

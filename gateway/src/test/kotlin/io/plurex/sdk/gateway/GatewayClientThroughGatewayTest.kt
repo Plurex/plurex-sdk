@@ -2,6 +2,7 @@ package io.plurex.sdk.gateway
 
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
@@ -215,21 +216,18 @@ class GatewayClientThroughGatewayTest {
   }
 
   @Test
-  fun `the gateway refuses a broken request as the client does before sending it`() {
+  fun `a request that breaks a rule is refused by the gateway, with each fault`() {
     val broken = submitOrderRequest { order = newOrder { instrument = btcSpot } }
 
-    val byClient =
+    val refused =
         runCatching { runBlocking { account.submitOrder(broken) } }.exceptionOrNull()
             as StatusException
-    val byGateway =
-        runCatching { runBlocking { gateway.account(fake.account).submitOrder(broken) } }
-            .exceptionOrNull() as StatusException
 
-    assertThat(byGateway.status.code).isEqualTo(Status.Code.INVALID_ARGUMENT)
-    assertThat(byGateway.status.code).isEqualTo(byClient.status.code)
-    assertThat(byGateway.errorDetail!!.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
-    assertThat(byGateway.errorDetail).isEqualTo(byClient.errorDetail)
-    assertThat(byGateway.status.description).isEqualTo(byClient.status.description)
+    assertThat(refused.status.code).isEqualTo(Status.Code.INVALID_ARGUMENT)
+    val error = refused.errorDetail!!
+    assertThat(error.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
+    assertThat(error.issuesList.map { it.path })
+        .containsExactlyInAnyOrder("order.type", "order.side", "order.reduce_only")
     assertThat(gateway.onHostThread { fake.submitted.toList() }).isEmpty()
   }
 

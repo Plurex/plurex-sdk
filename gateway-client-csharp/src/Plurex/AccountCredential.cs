@@ -19,10 +19,6 @@ public abstract class AccountCredential : IEquatable<AccountCredential>
 
     private protected AccountCredential(Credential message, string key)
     {
-        if (ContractRules.Broken(message) is { } broken)
-            throw new ArgumentException(
-                $"The credential breaks the contract's rules: {broken.Message}"
-            );
         _message = message;
         Key = key;
     }
@@ -66,7 +62,7 @@ public sealed class ApiKeyCredential : AccountCredential
     /// <param name="secret">Its secret.</param>
     /// <param name="passphrase">For an exchange that gives a key a passphrase as well as a
     /// secret.</param>
-    /// <exception cref="ArgumentException">A part is missing or empty.</exception>
+    /// <exception cref="ArgumentNullException">A part is missing.</exception>
     public ApiKeyCredential(string providerId, string key, string secret, string? passphrase = null)
         : base(Message(providerId, key, secret, passphrase), key) { }
 
@@ -95,8 +91,7 @@ public sealed class PaperApiKeyCredential : AccountCredential
     /// <param name="providerId">The paper host's provider, such as <c>bybit-paper</c>.</param>
     /// <param name="key">The key, which starts with <c>plxp_</c>.</param>
     /// <param name="secret">Its secret.</param>
-    /// <exception cref="ArgumentException">A part is missing or empty, or the key is not a paper
-    /// API key.</exception>
+    /// <exception cref="ArgumentNullException">A part is missing.</exception>
     public PaperApiKeyCredential(string providerId, string key, string secret)
         : base(Message(providerId, key, secret), key) { }
 

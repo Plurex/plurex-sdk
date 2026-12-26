@@ -1,7 +1,7 @@
 """Read the error of a call that fails: its gRPC status, its code and its issues.
 
 Start a gateway first. This example needs no API key. The request it makes breaks a rule of the
-contract, so the client refuses it and it is never sent.
+contract, so the gateway refuses it.
 
     pip install plurex
     python errors.py

@@ -121,9 +121,8 @@ directly, at `app.plurex.io:443`, with no gateway.
 ## The clients
 
 Your program is written against the API and nothing else. Each client here is a thin layer over the code generated
-from the contract. It sends your credential with each call on an account. It checks each request against the rules
-written in the contract, such as which fields must be set, before the request is sent. When a call fails, it reads
-the error that the call carries.
+from the contract. It sends your credential with each call on an account. When a call fails, it reads the
+error that the call carries. The gateway checks each request.
 
 | Language | Package | Where |
 |---|---|---|
@@ -350,14 +349,6 @@ dotnet tool restore                         # the formatter
 dotnet csharpier format .
 dotnet pack src/Plurex -o dist              # the package, in dist/
 dotnet run examples/FirstCalls.cs           # one example, with the client in this directory
-```
-
-One of its tests compares how the C# client and the Python client read the rules of the contract. It is skipped unless
-you give it a file that the Python client made, with the Python client installed as above:
-
-```
-python tests/rules_corpus.py /tmp/corpus.jsonl
-PLUREX_RULES_CORPUS=/tmp/corpus.jsonl dotnet test --project tests/Plurex.Tests
 ```
 
 The code of both clients is generated from the API when the package is built, and is not committed.

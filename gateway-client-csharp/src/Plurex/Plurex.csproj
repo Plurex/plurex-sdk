@@ -47,9 +47,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- What reads the rules written in the contract. It also holds the C# code of the file they are written
-         in, buf/validate/validate.proto, which the generated code refers to. Only ContractRules.cs uses it. -->
-    <PackageReference Include="Celly.Protovalidate" Version="1.2.1" />
     <PackageReference Include="Google.Protobuf" Version="3.37.1" />
     <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
     <!-- google.rpc.Status, which a failed call carries its error in. -->
@@ -61,15 +58,33 @@
 
   <PropertyGroup>
     <Contract>$(MSBuildThisFileDirectory)../../../gateway-api/src/main/proto</Contract>
+    <Rules>$([MSBuild]::EnsureTrailingSlash($(NuGetPackageRoot)))protovalidate/1.0.1/content/proto</Rules>
   </PropertyGroup>
   <ItemGroup>
     <!-- Both sides of each service: a program's own tests can serve it a gateway of their making. -->
     <Protobuf
       Include="$(Contract)/**/*.proto"
+      Exclude="$(Contract)/plurex/common/v1/rules.proto"
       ProtoRoot="$(Contract)"
       GrpcServices="Both"
       Visible="false"
-      AdditionalImportDirs="$([MSBuild]::EnsureTrailingSlash($(NuGetPackageRoot)))protovalidate/1.0.1/content/proto"
+      AdditionalImportDirs="$(Rules)"
+    />
+    <!-- What the contract's rules are written in. The generated code refers to it, and a program has no use for it. -->
+    <Protobuf
+      Include="$(Contract)/plurex/common/v1/rules.proto"
+      ProtoRoot="$(Contract)"
+      GrpcServices="None"
+      Access="Internal"
+      Visible="false"
+      AdditionalImportDirs="$(Rules)"
+    />
+    <Protobuf
+      Include="$(Rules)/buf/validate/validate.proto"
+      ProtoRoot="$(Rules)"
+      GrpcServices="None"
+      Access="Internal"
+      Visible="false"
     />
   </ItemGroup>
 </Project>

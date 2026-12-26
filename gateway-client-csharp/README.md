@@ -3,15 +3,13 @@
 The C# client of the Plurex SDK.
 
 Plurex is one trading API for many exchanges and brokers. You run the gateway on your own machine, and your program
-calls it over gRPC. This package holds the C# code generated from the API, and a thin layer over it that does three
+calls it over gRPC. This package holds the C# code generated from the API, and a thin layer over it that does two
 things:
 
 - it sends your credential with each call on an account;
-- it checks each request against the rules of the API before sending it;
 - it reads the error that a failed call carries.
 
-It needs .NET 10 or later. It does not run in a program that is published as native code (`PublishAot`), because the
-libraries that check a request do not.
+It needs .NET 10 or later.
 
 ## Install
 
@@ -19,12 +17,10 @@ libraries that check a request do not.
 dotnet add package Plurex
 ```
 
-In a program that is a single file, run with `dotnet run`, put these two lines at its head instead. .NET treats such a
-file as one to publish as native code unless it says otherwise.
+In a program that is a single file, run with `dotnet run`, put this line at its head instead:
 
 ```csharp
 #:package Plurex@*
-#:property PublishAot=false
 ```
 
 ## A first call
@@ -113,8 +109,8 @@ catch (RpcException failed) when (failed.GetErrorDetail()?.Code == ErrorCodes.No
 - `GetErrorDetail` returns `null` when the failure carries no error, for example when the gateway cannot be reached.
 - `ErrorCodes` lists the codes. A later version of the API can add a code. When your program meets a code it does not
   know, act on the gRPC status of the failure, `failed.StatusCode`.
-- A request that breaks a rule of the API is not sent. The call still throws `RpcException`, with the gRPC status
-  `InvalidArgument` and the code `VALIDATION_FAILED`. `Issues` lists each field at fault and what is wrong with it.
+- The gateway refuses a request that breaks a rule of the API, with the gRPC status `InvalidArgument` and the code
+  `VALIDATION_FAILED`. `Issues` lists each field at fault and what is wrong with it.
 
 ## Licence
 

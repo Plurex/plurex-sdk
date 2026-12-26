@@ -1,7 +1,5 @@
-using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Plurex.Common.V1;
-using RpcStatus = Google.Rpc.Status;
 
 namespace Plurex;
 
@@ -89,15 +87,4 @@ public static class Errors
                 return found;
         return null;
     }
-
-    /// <summary>
-    /// A refusal with <paramref name="detail"/> in its status, as one from the gateway arrives.
-    /// </summary>
-    internal static RpcException Refusal(StatusCode code, ErrorDetail detail) =>
-        new RpcStatus
-        {
-            Code = (int)code,
-            Message = detail.Message,
-            Details = { Any.Pack(detail) },
-        }.ToRpcException();
 }

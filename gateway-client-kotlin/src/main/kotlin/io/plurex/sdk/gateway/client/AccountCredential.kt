@@ -17,12 +17,6 @@ sealed class AccountCredential(
     val key: String,
     protected val secret: String
 ) {
-  init {
-    require(providerId.isNotBlank()) { "A credential must name its provider" }
-    require(key.isNotBlank()) { "An API key must have a key" }
-    require(secret.isNotBlank()) { "An API key must have a secret" }
-  }
-
   /** The credential as the contract carries it, secret and all. */
   internal abstract fun toProto(): Credential
 
@@ -46,12 +40,6 @@ class ApiKeyCredential(
     secret: String,
     private val passphrase: String? = null,
 ) : AccountCredential(providerId, key, secret) {
-  init {
-    require(passphrase == null || passphrase.isNotBlank()) {
-      "A passphrase, if given, must not be blank"
-    }
-  }
-
   override fun toProto(): Credential {
     val from = this
     return credential {
@@ -73,10 +61,6 @@ class ApiKeyCredential(
  */
 class PaperApiKeyCredential(providerId: String, key: String, secret: String) :
     AccountCredential(providerId, key, secret) {
-  init {
-    require(key.startsWith(PREFIX)) { "A paper API key must start with $PREFIX" }
-  }
-
   override fun toProto(): Credential {
     val from = this
     return credential {
@@ -87,9 +71,5 @@ class PaperApiKeyCredential(providerId: String, key: String, secret: String) :
             secret = from.secret
           }
     }
-  }
-
-  companion object {
-    const val PREFIX = "plxp_"
   }
 }
