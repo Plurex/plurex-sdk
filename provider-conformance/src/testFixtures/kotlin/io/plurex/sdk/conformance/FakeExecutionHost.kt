@@ -130,6 +130,11 @@ class FakeExecutionHost(
     private val slow: Boolean = false,
     /** Nobody else trades, so no trigger is reached. */
     private val quiet: Boolean = false,
+    /**
+     * An order that shrinks a position is under the least value unless it says that it only
+     * reduces, as when the price has moved since the position was opened.
+     */
+    private val closesOnlyByReducing: Boolean = false,
     private val reportsTriggerCondition: Boolean = true,
     private val leverageOff: Boolean = false,
     /**
@@ -677,6 +682,12 @@ class FakeExecutionHost(
                 "No market ${order.instrument}")
     val instrument = market.instrument
     requireRules(market, order)
+    val against = (if (order.side == OrderSide.SELL) longs else shorts)[instrument]
+    if (closesOnlyByReducing &&
+        (against?.signum() ?: 0) > 0 &&
+        order.positionEffect == null &&
+        !order.reduceOnly)
+        refuse(ErrorCodes.VALIDATION_FAILED, "The order is under the least value")
     val clientId = order.clientOrderId
     if (clientId != null &&
         !has(Fault.TAKES_A_CLIENT_ORDER_ID_TWICE, instrument) &&

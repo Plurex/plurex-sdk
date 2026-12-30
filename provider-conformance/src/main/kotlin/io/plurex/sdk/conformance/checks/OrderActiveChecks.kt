@@ -230,7 +230,8 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
         tradingOrder(
             back,
             size,
-            positionEffect = PositionEffect.CLOSE.takeIf { effect == PositionEffect.OPEN })
+            positionEffect = PositionEffect.CLOSE.takeIf { effect == PositionEffect.OPEN },
+            reduceOnly = effect == null && reduces(back))
     val accepted = submit(reverse)
     val closed = awaitClosed(accepted.id)
     working -= accepted.id
@@ -238,6 +239,18 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
     check(!instrument.isDerivative() || closed.sizeTraded.compareTo(size) == 0) {
       "The order that trades back $size of order ${order.id} traded ${closed.sizeTraded}"
     }
+  }
+
+  /**
+   * Whether an order to [back] that trades back what was traded can say that it only reduces: the
+   * position was flat or on the other side before, and the market takes it. An exchange can hold
+   * any other order to its least value, which the price can have moved a small position under.
+   */
+  private fun reduces(back: OrderSide): Boolean {
+    val net = before?.net ?: return false
+    if (net.signum() == (if (back == OrderSide.SELL) -1 else 1)) return false
+    return market.orderTypes.market?.options?.supportsReduceOnly
+        ?: market.orderTypes.limit.options.supportsReduceOnly
   }
 
   override suspend fun rollback(context: CheckContext) {

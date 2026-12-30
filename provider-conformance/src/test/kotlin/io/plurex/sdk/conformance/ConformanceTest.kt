@@ -547,6 +547,18 @@ class ConformanceTest {
   }
 
   @Test
+  fun `a position that has fallen under the least value is closed with an order that only reduces`() {
+    val host = FakeExecutionHost(closesOnlyByReducing = true)
+
+    val report = assess(host)
+
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(report.conforms).isTrue()
+    assertThat(host.submitted.count { it.reduceOnly && it.type is NewOrder.Market } > 0).isTrue()
+    assertNothingLeft(host)
+  }
+
+  @Test
   fun `a trigger the price never comes to is skipped, not passed, and leaves nothing working`() {
     val host = FakeExecutionHost(quiet = true)
 
