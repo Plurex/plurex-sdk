@@ -1,0 +1,12 @@
+# The TypeScript generated from the contract, in src/gen. None of it is committed.
+version: v2
+inputs:
+  - directory: ..
+plugins:
+  - local: protoc-gen-es
+    out: src/gen
+    # The contract's rules are written in buf/validate/validate.proto, which the generated code refers to.
+    include_imports: true
+    opt:
+      - target=ts
+      - import_extension=js
