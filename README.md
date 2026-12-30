@@ -101,8 +101,15 @@ its market data.
 - When you cancel every open order of a Binance account, the orders in dated futures are cancelled too.
 - A trigger order in a Binance futures market keeps its order ID when it triggers. Use that ID to read the order, to
   cancel it and to list its fills. Binance gives the triggered order a second ID, which you can also use. You see the
-  second ID in the fills of a market. You also see it in the open orders if the gateway has restarted since the order
-  triggered, and in the closed orders if the order waited for days before it triggered.
+  second ID in these cases:
+  - **The fills of a market:** always.
+  - **The closed orders of a market:** when the order was placed before the time the listing starts from, or when it was
+    placed and triggered in different seven-day periods. The periods are counted back from the end of the listing.
+  - **The open orders, and an order stream:** when the order waited for more than seven days and the gateway was not
+    told what it became. The gateway is told when an order stream is open as the order triggers, or when you read the
+    order by its first ID. It also happens when Binance does not yet say what the order became.
+- Each listing gives an order once. An order stream reports the fills of an order under one ID only. If the stream has
+  already used the second ID, it reports the first ID as cancelled with nothing traded.
 - **Recorded conformance** says which checks of the conformance suite a plugin has passed against its exchange, in any
   environment, in runs that are on record. "Gaps" means that at least one check that applies has no recorded pass. Each
   record lists every gap and what would close it.

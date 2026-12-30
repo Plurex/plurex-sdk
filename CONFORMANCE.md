@@ -225,8 +225,6 @@ of mind.
   plan reads it, so there is a record of what passed where and when. Nothing checks that a kept result came from the
   code as it now stands, and the tables in the `CONFORMANCE.md` files are pasted by hand.
 - **Runs against a real exchange are manual.** Nothing schedules a slice, and CI runs none.
-- **Not every plugin is run against an in-memory exchange.** CI runs the suite against in-memory exchanges for the hosts
-  and venues of Bybit and VALR. Binance has none, for its host or its venue.
 - **There is a small escape hatch outward.** Errors, rejections and the `Other` cases carry the host's own error code
   and text. They are meant for a person, but nothing stops a program from basing decisions on them.
 - **The suite is not versioned as a contract.** Each pull request is checked for breaking the gRPC API, but nothing

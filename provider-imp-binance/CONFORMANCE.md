@@ -257,6 +257,10 @@ The slices, in the order to run them:
   - whether the algo service or the matching engine is first to report a fired order
   - whether the order that a trigger makes has the client order ID of the algo order
   - the error for reading or cancelling an algo order that is unknown or closed
+  - what `actualQty` means when an algo order is read: Binance's example has it on an order that never triggered, so the
+    host does not use it
+  - whether an algo order that has the client order ID of another is refused, and with which error
+  - whether margin is checked when an algo order is placed, or only when it triggers
 - The host on PROD is not open: it is an optional confirmation, in step 8.
 
 ## Every host run
