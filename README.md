@@ -402,6 +402,9 @@ It starts a gateway whose only provider plugin is [`provider-fake`](provider-fak
 and no network. The gateway also has the asset catalogue's plugin. It gives each example a new gateway, and it fails
 if any example fails. The check on every pull request runs it.
 
+The documentation shows parts of these examples, each part in every language. `.github/scripts/check-example-parts.py`
+checks that the clients have the same examples and mark the same parts.
+
 ## Releasing
 
 To make a release, run the Release workflow by hand on `main`, and choose patch, minor or major. The workflow builds

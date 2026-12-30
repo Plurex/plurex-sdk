@@ -8,7 +8,6 @@
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
 package main
 
-// region setup
 import (
 	"cmp"
 	"context"
@@ -23,8 +22,6 @@ import (
 	hostsv1 "github.com/plurex/plurex-sdk/gateway-client-go/execution/hosts/v1"
 	venuesv1 "github.com/plurex/plurex-sdk/gateway-client-go/execution/venues/v1"
 )
-
-// endregion
 
 func main() {
 	ctx := context.Background()

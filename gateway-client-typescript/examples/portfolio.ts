@@ -87,7 +87,9 @@ for await (const wallet of pages((cursor) => account.listWallets({ cursor }))) {
   console.log(wallet.asset, wallet.total, wallet.available);
   // endregion
   assets.push(wallet.asset);
+  // region wallets
 }
+// endregion
 assert(assets.includes("USDT"));
 
 const held: (string | undefined)[] = [];
@@ -98,7 +100,9 @@ for await (const position of pages((cursor) => account.listOpenPositions({ curso
   if (shortSide) console.log(instrument?.base, instrument?.quote, "short", shortSide.size);
   // endregion
   held.push(longSide?.size);
+  // region positions
 }
+// endregion
 assert.deepEqual(held, ["2"]);
 
 // region margin

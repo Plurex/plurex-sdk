@@ -110,7 +110,9 @@ func trades(ctx context.Context, gateway *plurex.GatewayClient, instruments []*c
 		if message.GetUpdate() != nil {
 			break
 		}
+		// region trades
 	}
+	// endregion
 	check(len(recent) > 1, "the venue sent trades")
 	fmt.Println("trades", len(recent))
 }
@@ -151,7 +153,9 @@ func candles(ctx context.Context, gateway *plurex.GatewayClient, instruments []*
 		if message.GetUpdate() != nil {
 			break
 		}
+		// region candles
 	}
+	// endregion
 	check(len(held) > 0, "the venue sent candles")
 	fmt.Println("candles", len(held))
 }

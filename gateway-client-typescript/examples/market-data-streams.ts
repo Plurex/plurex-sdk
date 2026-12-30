@@ -57,7 +57,9 @@ for await (const { message } of gateway.venues.subscribeToTrades(at)) {
   }
   // endregion
   if (message.case === "update") break;
+  // region trades
 }
+// endregion
 const ids = recent.map((trade) => trade.id);
 assert(ids.length > 1 && new Set(ids).size === ids.length);
 console.log("trades", recent.length);
@@ -83,7 +85,9 @@ for await (const { message } of candleStream) {
   }
   // endregion
   if (message.case === "update") break;
+  // region candles
 }
+// endregion
 const starts = candles.map((candle) => startOf(candle) ?? 0);
 assert(starts.length > 0);
 assert.deepEqual(

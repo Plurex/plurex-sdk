@@ -44,7 +44,9 @@ try {
   }
   // endregion
   read = detail;
+  // region read-error
 }
+// endregion
 
 assert.equal(read?.code, "VALIDATION_FAILED");
 assert.deepEqual(

@@ -59,7 +59,9 @@ try {
   console.log(error.message);
   // endregion
   found = error.code;
+  // region read-error
 }
+// endregion
 assert.equal(found, ErrorCodes.NOT_FOUND);
 
 let placed: string | undefined;

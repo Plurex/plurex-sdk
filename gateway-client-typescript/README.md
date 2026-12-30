@@ -119,7 +119,8 @@ try {
 - `ErrorCodes` lists the codes. A later version of the API can add a code. When your program meets a code that it does
   not know, it should act on the gRPC status of the failure, `ConnectError.from(failed).code`.
 - The gateway refuses a request that breaks a rule of the API. It uses the gRPC status `Code.InvalidArgument` and the
-  code `VALIDATION_FAILED`. `issues` lists each field at fault and what is wrong with it.
+  code `VALIDATION_FAILED`. The error's `issues` list each field that is wrong, and what is
+  wrong with it.
 
 ## Licence
 

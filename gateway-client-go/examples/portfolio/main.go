@@ -72,7 +72,9 @@ func main() {
 		fmt.Println(wallet.GetAsset(), wallet.GetTotal(), wallet.GetAvailable())
 		// endregion
 		assets[wallet.GetAsset()] = true
+		// region wallets
 	}
+	// endregion
 	check(assets["USDT"], "the account has USDT")
 
 	var held []string
@@ -93,7 +95,9 @@ func main() {
 		}
 		// endregion
 		held = append(held, position.GetLongSide().GetSize())
+		// region positions
 	}
+	// endregion
 	check(slices.Equal(held, []string{"2"}), "the account has one position")
 
 	// region margin

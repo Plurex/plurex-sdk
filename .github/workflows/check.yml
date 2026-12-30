@@ -51,6 +51,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
       - name: Lint Kotlin
         run: ./gradlew ktfmtCheck
+      - name: Check that the clients' examples mark the same parts
+        run: python3 .github/scripts/check-example-parts.py
   test:
     runs-on: ubuntu-latest
     steps:
