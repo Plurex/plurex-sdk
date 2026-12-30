@@ -91,8 +91,8 @@ The slices, in the order to run them:
    - Command: `./gradlew :provider-imp-valr:conformance -Pslice=prod-host`
    - Last result: Passed: 53 passed, 0 failed, 24 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
 
-3. **`prod-host-trade`**: the host, with trading on, in `USDT-ZAR-SPOT` and `BTC-USDT-PERP`. A trigger fires when somebody
-   trades at it, and USDT/ZAR is the spot market that trades the most often. A trigger is given ten minutes to fire.
+3. **`prod-host-trade`**: the host, with trading on, in `USDT-ZAR-SPOT` and `BTC-USDT-PERP`. A trigger fires when
+   somebody trades at it, and USDT/ZAR is the spot market that trades the most often. A trigger is given ten minutes to fire.
    - Environment: PROD.
    - Needs `PLUREX_CONFORMANCE_VALR_KEY` and `_SECRET` in `conformance.prod.env`. [Get the PROD key](#get-the-prod-key)
      View access and Trade.
