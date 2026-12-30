@@ -250,8 +250,8 @@ The asset catalogue:
 
 The gateway is published as two images:
 
-- `ghcr.io/plurex/gateway:<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading, and the asset
-  catalogue's plugin, so it needs nothing else to start.
+- `ghcr.io/plurex/gateway:<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading, and the
+  asset catalogue's plugin, so it needs nothing else to start.
 - `ghcr.io/plurex/gateway:<version>` holds no plugin. You mount the plugin jars you want at `/plugins`.
 
 [`compose.yaml`](compose.yaml) starts a gateway from the `-all` image:
@@ -410,13 +410,13 @@ everything at the next version and publishes it. It then pushes the tag and crea
 
 Every release publishes these:
 
-- Every module except the gateway, as a jar in group `io.plurex.sdk`, to a private Maven repository. Each jar comes
-  with its sources, and with its test fixtures if it has any. It also comes with a javadoc jar, which holds only a note
-  that says where the documentation is. A provider plugin, and the asset catalogue's plugin, also has a plugin jar,
-  `-plugin.jar`.
-- The gateway, as the container image `gateway`, to a private registry. The image has two tags. `<version>` holds no
-  plugin. `<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading, and the asset
-  catalogue's plugin.
+- Every module except the gateway, as a jar in group `io.plurex.sdk`, to a Maven repository that only Plurex can read.
+  Each jar comes with its sources, and with its test fixtures if it has any. It also comes with a javadoc jar, which
+  holds only a note that says where the documentation is. A provider plugin, and the asset catalogue's plugin, also has
+  a plugin jar, `-plugin.jar`.
+- The gateway, as the container image `gateway`, to a registry that only Plurex can read. The image has two tags.
+  `<version>` holds no plugin. `<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading,
+  and the asset catalogue's plugin.
 - The plugin jar of each provider plugin and of the asset catalogue's plugin, each with its SHA-256 checksum,
   attached to the GitHub release.
 - The C# client, as the package `Plurex.<version>.nupkg` with its SHA-256 checksum, attached to the GitHub release.
@@ -441,8 +441,7 @@ environment `release`. A release publishes to a place only when its variable is 
 | `PUBLISH_CRATE` | the Rust client, as the crate `plurex` | crates.io |
 
 `https://maven.plurex.io` is a GitHub Pages site. The workflow Maven site makes all of it again from the archives that
-the GitHub releases hold. A release starts it, and it can be run by hand if it failed. It does nothing while this
-repository is private, because a Pages site is public.
+the GitHub releases hold. A release starts it, and it can be run by hand if it failed.
 
 The summary of a run says which switches were on and lists what the run published. The two files of the Python package,
 the sdist and the wheel, are also kept with the run as the artifact `python-package`, the C# package as
@@ -450,8 +449,8 @@ the sdist and the wheel, are also kept with the run as the artifact `python-pack
 
 To try a release without using up its version, tick `prerelease` when you start the workflow. The version is then the
 next version followed by `-rc.` and a number that counts up from 1, such as `0.6.0-rc.1`. The Python package writes the
-same version as `0.6.0rc1`. A pre-release is published to the same places as a release, private and public, by the same
-switches. Its GitHub release is marked as a pre-release and is not shown as the latest. On npm it has the tag `next`, so
+same version as `0.6.0rc1`. A pre-release is published to the same places as a release, by the same switches. Its GitHub
+release is marked as a pre-release and is not shown as the latest. On npm it has the tag `next`, so
 `npm install @plurex/sdk` does not install it.
 
 A version can be published only once. Maven Central, PyPI, NuGet, npm and crates.io keep a version for good, so a
