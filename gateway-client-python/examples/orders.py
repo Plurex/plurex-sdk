@@ -162,6 +162,7 @@ UNCLEAR = {
     grpc.StatusCode.DEADLINE_EXCEEDED,  # UPSTREAM_TIMEOUT, or your own deadline
     grpc.StatusCode.UNKNOWN,  # UPSTREAM_FAILURE
     grpc.StatusCode.INTERNAL,  # UNEXPECTED_ERROR
+    grpc.StatusCode.CANCELLED,  # the call was cut off before its answer
 }
 host = next(
     host for host in gateway.hosts.ListHosts(ListHostsRequest()).items if host.id == "bybit-paper"

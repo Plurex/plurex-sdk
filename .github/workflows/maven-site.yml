@@ -1,0 +1,54 @@
+# Puts the SDK's jars at https://maven.plurex.io, a Maven repository that asks for no sign-in, on GitHub Pages.
+#
+# The whole repository is made again each time, from the archive `plurex-sdk-maven-<version>.zip` that each GitHub
+# release holds. So nothing is kept anywhere but in the releases, and a run by hand puts right a run that failed.
+#
+# Pages are public whatever the repository is, so nothing runs until this repository is public.
+name: Maven site
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+# Each run makes the whole site, so one waits for the other and the last to finish has every release.
+concurrency:
+  group: maven-site
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: https://maven.plurex.io
+    permissions:
+      contents: read # read the releases
+      pages: write # deploy the site
+      id-token: write # say to Pages which workflow deploys
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take each release's archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft | not) | select(any(.assets[]; .name | startswith("plurex-sdk-maven-"))) | .tag_name' > tags
+          while read -r tag; do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir archives \
+              --pattern "plurex-sdk-maven-$tag.zip" --pattern "plurex-sdk-maven-$tag.zip.sha256"
+          done < tags
+          cd archives
+          sha256sum -c ./*.sha256
+      - name: Make the Maven repository
+        run: python3 .github/scripts/maven_site.py archives site
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

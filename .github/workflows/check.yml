@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: bufbuild/buf-action@v1
+      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
           version: 1.50.0
           setup_only: true
@@ -51,6 +51,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
       - name: Lint Kotlin
         run: ./gradlew ktfmtCheck
+      - name: Check that the clients' examples mark the same parts
+        run: python3 .github/scripts/check-example-parts.py
   test:
     runs-on: ubuntu-latest
     steps:
@@ -80,9 +82,10 @@ jobs:
         if: always()
         with:
           files: '*/build/test-results/**/*.xml'
-  # What a release sends to Maven Central, made as a release makes it and published nowhere: one archive of
+  # The jars of a release, made as a release makes them and published nowhere: one archive of
   # every module, each with its sources jar, its javadoc jar, its checksums, its signatures and the POM
   # Central asks for. It is signed with a key that is made here and thrown away, so nothing here is a secret.
+  # Then the Maven repository of maven.plurex.io, made from that archive.
   maven-central:
     runs-on: ubuntu-latest
     steps:
@@ -105,9 +108,14 @@ jobs:
           PLUREX_SDK_SIGNING_KEY=$(gpg --batch --pinentry-mode loopback --passphrase throwaway \
             --armor --export-secret-keys)
           export PLUREX_SDK_SIGNING_KEY PLUREX_SDK_SIGNING_PASSWORD=throwaway
-          ./gradlew centralBundle
+          PLUREX_SDK_VERSION=0.0.1 ./gradlew centralBundle
       - name: Check the archive for what Maven Central asks
         run: python3 .github/scripts/central_bundle_check.py build/central/central-bundle.zip --signed
+      - name: Make the Maven repository from the archive
+        run: |
+          mkdir archives
+          cp build/central/central-bundle.zip archives/plurex-sdk-maven-0.0.1.zip
+          python3 .github/scripts/maven_site.py archives site
   # The Python client: built as a release builds it, tested from the wheel, and its first example run against a
   # gateway built from this commit. Then every example of the Python and the Kotlin client, run against a gateway
   # with the fake provider.
@@ -215,3 +223,147 @@ jobs:
         env:
           PlurexPackage: ${{ env.PLUREX_SDK_VERSION }}
         run: .github/scripts/run-examples.sh gateway-client-csharp
+  # The TypeScript client: built as a release builds it, tested from what the package holds, installed in a program of
+  # its own, and every example run against a gateway built from this commit, with the fake provider.
+  typescript-client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: gateway-client-typescript/.nvmrc
+      - name: Build the package
+        working-directory: gateway-client-typescript
+        run: |
+          npm ci
+          npm pkg set version=0.0.1-check
+          npm pack
+      # What the package holds takes the place of what the build made, so the tests and the examples run on that.
+      - name: Test the package
+        working-directory: gateway-client-typescript
+        run: |
+          rm -r dist
+          tar -xzf plurex-sdk-0.0.1-check.tgz --strip-components=1 package/dist
+          npm run check
+          npm test
+      # A program has the package's own dependencies and nothing else, on the oldest Node.js the package supports.
+      - name: Set up the oldest Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.18.0
+      - name: Install the package in a program
+        run: |
+          mkdir "$RUNNER_TEMP/program" && cd "$RUNNER_TEMP/program"
+          npm init -y >/dev/null
+          npm install "$GITHUB_WORKSPACE/gateway-client-typescript/plurex-sdk-0.0.1-check.tgz"
+          test -f node_modules/@plurex/sdk/LICENSE && test -f node_modules/@plurex/sdk/NOTICE
+          for part in "" /assets/v1 /common/v1 /execution/hosts/v1 /execution/venues/v1 /paper/v1; do
+            node --input-type=module -e "await import('@plurex/sdk$part')"
+          done
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Run every example with the package
+        run: .github/scripts/run-examples.sh gateway-client-typescript
+  # The Go client: its generated code is what the contract gives, its tests pass, and every example runs against a
+  # gateway built from this commit, with the fake provider.
+  go-client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The oldest Go the module supports.
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: gateway-client-go/go.mod
+          cache-dependency-path: gateway-client-go/**/go.sum
+      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
+        with:
+          version: 1.50.0
+          setup_only: true
+      # Go reads a module from the repository, so the generated code is committed, and can fall behind the contract.
+      - name: Check that the generated code is the contract's
+        working-directory: gateway-client-go
+        run: |
+          go generate .
+          if [ -n "$(git status --porcelain .)" ]; then
+            git status --short .
+            echo "::error::Run 'go generate .' in gateway-client-go and commit what it changes"
+            exit 1
+          fi
+      - name: Lint and test
+        working-directory: gateway-client-go
+        run: |
+          for module in . examples; do
+            test -z "$(gofmt -l "$module" | tee /dev/stderr)"
+            go -C "$module" mod tidy -diff
+            go -C "$module" vet ./...
+          done
+          go test -race ./...
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Run every example
+        run: .github/scripts/run-examples.sh gateway-client-go
+  # The Rust client: built as a release builds it, tested, compiled on the oldest Rust it supports, and every example
+  # run against a gateway built from this commit, with the fake provider.
+  rust-client:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: 1.101.0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
+        with:
+          version: 1.50.0
+          setup_only: true
+      - name: Set up Rust
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+          rustup toolchain install 1.88.0 --profile minimal
+      - name: Generate the code from the contract
+        working-directory: gateway-client-rust
+        run: cargo run --manifest-path generate/Cargo.toml
+      - name: Lint Rust
+        working-directory: gateway-client-rust
+        run: |
+          cargo fmt --check
+          cargo fmt --check --manifest-path generate/Cargo.toml
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --no-default-features --lib -- -D warnings
+          RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+      - name: Test
+        working-directory: gateway-client-rust
+        run: cargo test
+      # It builds the client from what the package holds.
+      - name: Build the package
+        working-directory: gateway-client-rust
+        run: cargo package --allow-dirty
+      - name: Compile on the oldest Rust
+        working-directory: gateway-client-rust
+        run: cargo +1.88.0 check --all-targets
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Run every example
+        run: .github/scripts/run-examples.sh gateway-client-rust

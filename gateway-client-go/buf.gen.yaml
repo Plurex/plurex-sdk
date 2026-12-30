@@ -1,0 +1,32 @@
+# The Go generated from the contract. It is committed, because Go reads a module from the repository as it stands there.
+# Its layout depends on the version of Go that makes it, so `go generate` names one: the oldest that the module supports.
+version: v2
+inputs:
+  - directory: ..
+managed:
+  enabled: true
+  disable:
+    - module: buf.build/bufbuild/protovalidate
+  override:
+    - file_option: go_package
+      path: plurex/assets/v1
+      value: github.com/plurex/plurex-sdk/gateway-client-go/assets/v1;assetsv1
+    - file_option: go_package
+      path: plurex/common/v1
+      value: github.com/plurex/plurex-sdk/gateway-client-go/common/v1;commonv1
+    - file_option: go_package
+      path: plurex/execution/hosts/v1
+      value: github.com/plurex/plurex-sdk/gateway-client-go/execution/hosts/v1;hostsv1
+    - file_option: go_package
+      path: plurex/execution/venues/v1
+      value: github.com/plurex/plurex-sdk/gateway-client-go/execution/venues/v1;venuesv1
+    - file_option: go_package
+      path: plurex/paper/v1
+      value: github.com/plurex/plurex-sdk/gateway-client-go/paper/v1;paperv1
+plugins:
+  - local: [go, run, google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12]
+    out: .
+    opt: module=github.com/plurex/plurex-sdk/gateway-client-go
+  - local: [go, run, google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2]
+    out: .
+    opt: module=github.com/plurex/plurex-sdk/gateway-client-go

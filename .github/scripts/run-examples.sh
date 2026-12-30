@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs every example of the Python, the Kotlin and the C# client against a gateway, as it is written.
+# Runs every example of the Python, the Kotlin, the C#, the TypeScript, the Go and the Rust client against a gateway,
+# as it is written.
 #
 #   .github/scripts/run-examples.sh            every example
 #   .github/scripts/run-examples.sh orders     the examples whose path holds "orders"
@@ -19,6 +20,9 @@
 # It needs the Python client installed for PYTHON (default: python), as `pip install -e
 # gateway-client-python` or from a built wheel does, and the .NET 10 SDK, which builds each C# example with the
 # client in gateway-client-csharp, or with the package in gateway-client-csharp/dist whose version PlurexPackage says.
+# It also needs the Node.js that gateway-client-typescript/.nvmrc names, and that client installed and built, as
+# `npm ci && npm run build` does there, Go at the version that gateway-client-go/go.mod names, or later,
+# and Rust, with that client's code generated, as `cargo run --manifest-path generate/Cargo.toml` does there.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -123,6 +127,32 @@ for file in gateway-client-csharp/examples/*.cs; do
     exit 1
   fi
   run "$file" "$file" "$work/csharp/$name/$name"
+done
+
+# Node.js runs a TypeScript example as it is. The examples stand in the client's package, so the package they import
+# by its name is the one built there.
+for file in gateway-client-typescript/examples/*.ts; do
+  if asked "$file"; then run "$file" "$file" node "$file"; fi
+done
+
+# The Go examples are a module of their own, which reads the client from the directory above it.
+for file in gateway-client-go/examples/*/main.go; do
+  asked "$file" || continue
+  name="$(basename "$(dirname "$file")")"
+  go -C gateway-client-go/examples build -o "$work/go/$name" "./$name"
+  run "$file" "$file" "$work/go/$name"
+done
+
+# The Rust examples are built together, and only when one is asked for.
+rust_target="${CARGO_TARGET_DIR:-$PWD/gateway-client-rust/target}"
+rust_built=""
+for file in gateway-client-rust/examples/*.rs; do
+  asked "$file" || continue
+  if [ -z "$rust_built" ]; then
+    cargo build --quiet --manifest-path gateway-client-rust/Cargo.toml --target-dir "$rust_target" --examples
+    rust_built=yes
+  fi
+  run "$file" "$file" "$rust_target/debug/examples/$(basename "$file" .rs)"
 done
 
 echo "$ran examples, $failed failed"
