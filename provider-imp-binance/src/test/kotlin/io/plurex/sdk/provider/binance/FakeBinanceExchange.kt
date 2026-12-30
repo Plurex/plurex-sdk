@@ -25,7 +25,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * change. It takes the key and the secret of [account] and refuses any other.
  *
  * The books of [market] are deep and do not come to an order, so an order trades whole as it is
- * placed, at the best price, or rests until it is cancelled.
+ * placed, at the best price, or rests until it is cancelled. A futures order that waits for a
+ * trigger is held by the algo service until [tick] moves a price to it.
  */
 internal class FakeBinanceExchange(
     val market: FakeBinanceMarketData,
@@ -45,10 +46,29 @@ internal class FakeBinanceExchange(
   val coinm = FakeBinanceFutures(this, BinanceProduct.coinm)
   val futures = listOf(usdm, coinm)
 
+  /**
+   * Whether the algo service says what a fired order became before the matching engine says
+   * anything of the new order, or after. Binance's documents do not say which is first.
+   */
+  var algoServiceFirst = false
+
+  /**
+   * Whether an algo order whose trigger was reached is still listed as open while what it became
+   * is. Binance's documents do not say.
+   */
+  var listsFiredAsOpen = false
+
   private val feeds = CopyOnWriteArrayList<Pair<BinanceProduct, Channel<String>>>()
 
   /** How many of the account's streams are open now. */
   fun streams(): Int = feeds.size
+
+  /** Every market moves once, and each algo order whose trigger that reaches is fired. */
+  @Synchronized
+  fun tick() {
+    market.tick()
+    futures.forEach { it.fireReached() }
+  }
 
   /** Tells every stream open on [product]'s account of [event]. */
   fun push(product: BinanceProduct, event: JsonObject) {

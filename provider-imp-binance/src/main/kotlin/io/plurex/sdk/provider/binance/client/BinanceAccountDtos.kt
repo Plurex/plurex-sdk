@@ -53,6 +53,63 @@ data class BinanceOrder(
     val updateTime: Long? = null,
 )
 
+/**
+ * An order of a futures API's algo service, which waits there for its trigger. When the trigger is
+ * reached the service places an order in the matching engine, and [actualOrderId] is that order's
+ * number. The listings do not say what it traded; a read of one order does.
+ */
+@Serializable
+data class BinanceAlgoOrder(
+    val algoId: Long,
+    val clientAlgoId: String? = null,
+    val orderType: String,
+    val symbol: String,
+    val side: String,
+    val positionSide: String? = null,
+    val timeInForce: String? = null,
+    @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
+    val quantity: BigDecimal? = null,
+    val algoStatus: String,
+    @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
+    val triggerPrice: BigDecimal? = null,
+    @Serializable(with = FlexibleNullableBigDecimalSerializer::class) val price: BigDecimal? = null,
+    val workingType: String? = null,
+    val reduceOnly: Boolean? = null,
+    val closePosition: Boolean? = null,
+    val createTime: Long? = null,
+    val updateTime: Long? = null,
+    @Serializable(with = FlexibleStringSerializer::class) val actualOrderId: String? = null,
+    @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
+    val actualPrice: BigDecimal? = null,
+    @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
+    val actualQty: BigDecimal? = null,
+) {
+  /** The number of the order it became, or null while its trigger has not been reached. */
+  val becameOrderId: Long?
+    get() = actualOrderId?.toLongOrNull()?.takeIf { it > 0 }
+}
+
+object BinanceAlgoStatus {
+  const val NEW = "NEW"
+
+  /** The trigger is reached, and the order is on its way to the matching engine. */
+  const val TRIGGERING = "TRIGGERING"
+
+  /** The order it became is in the matching engine. */
+  const val TRIGGERED = "TRIGGERED"
+
+  /** The order it became was filled or cancelled in the matching engine. */
+  const val FINISHED = "FINISHED"
+  const val CANCELED = "CANCELED"
+  const val REJECTED = "REJECTED"
+  const val EXPIRED = "EXPIRED"
+}
+
+object BinanceWorkingType {
+  const val MARK_PRICE = "MARK_PRICE"
+  const val CONTRACT_PRICE = "CONTRACT_PRICE"
+}
+
 object BinanceOrderStatus {
   const val NEW = "NEW"
   const val PENDING_NEW = "PENDING_NEW"
@@ -74,7 +131,7 @@ object BinanceOrderType {
   const val TAKE_PROFIT = "TAKE_PROFIT"
   const val TAKE_PROFIT_LIMIT = "TAKE_PROFIT_LIMIT"
 
-  /** The conditional types of a futures API, which it now takes only through its algo service. */
+  /** The conditional types of a futures API, which it takes only through its algo service. */
   const val STOP = "STOP"
   const val STOP_MARKET = "STOP_MARKET"
   const val TAKE_PROFIT_MARKET = "TAKE_PROFIT_MARKET"
@@ -265,6 +322,42 @@ data class BinanceOrderTradeUpdate(
     @SerialName("T") val tradeTime: Long? = null,
     @SerialName("R") val reduceOnly: Boolean? = null,
     @SerialName("ps") val positionSide: String? = null,
+)
+
+/** A futures API's report of a change to an algo order, inside its `ALGO_UPDATE` event. */
+@Serializable
+data class BinanceAlgoUpdate(
+    @SerialName("aid") val algoId: Long,
+    @SerialName("caid") val clientAlgoId: String? = null,
+    @SerialName("o") val orderType: String,
+    @SerialName("s") val symbol: String,
+    @SerialName("S") val side: String,
+    @SerialName("ps") val positionSide: String? = null,
+    @SerialName("f") val timeInForce: String? = null,
+    @SerialName("q")
+    @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
+    val quantity: BigDecimal? = null,
+    @SerialName("X") val algoStatus: String,
+    @SerialName("tp")
+    @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
+    val triggerPrice: BigDecimal? = null,
+    @SerialName("p")
+    @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
+    val price: BigDecimal? = null,
+    @SerialName("wt") val workingType: String? = null,
+    @SerialName("R") val reduceOnly: Boolean? = null,
+    @SerialName("cp") val closePosition: Boolean? = null,
+    @SerialName("ai")
+    @Serializable(with = FlexibleStringSerializer::class)
+    val actualOrderId: String? = null,
+    @SerialName("ap")
+    @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
+    val averagePrice: BigDecimal? = null,
+    @SerialName("aq")
+    @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
+    val executedQty: BigDecimal? = null,
+    /** Why the matching engine did not take the order it was to become. */
+    @SerialName("rm") val failure: String? = null,
 )
 
 /** A value Binance sends as a string on one API and as a number on another; blank is null. */

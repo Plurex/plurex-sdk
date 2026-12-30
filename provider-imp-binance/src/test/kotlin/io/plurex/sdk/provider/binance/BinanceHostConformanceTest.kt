@@ -83,6 +83,9 @@ class BinanceHostConformanceTest {
       // Nothing is left working or held, every setting is as it was, and no stream is left open.
       assertThat((listOf(binance.spot) + binance.futures).flatMap { it.orders }.filter { it.open })
           .isEmpty()
+      assertThat(binance.futures.flatMap { it.algoOrders }.filter { it.waits }).isEmpty()
+      assertThat(binance.futures.map { it.algoOrders.isNotEmpty() })
+          .containsExactlyInAnyOrder(true, true)
       assertThat(binance.futures.map { it.flat() }).containsExactlyInAnyOrder(true, true)
       assertThat(binance.hedged).isEqualTo(false)
       assertThat(binance.futures.flatMap { it.leverages.values }.toSet()).isEqualTo(setOf(20))
@@ -133,9 +136,7 @@ class BinanceHostConformanceTest {
           listOf(perp, inverse).flatMap {
             listOf(
                 "A position mode $it does not offer is refused" to
-                    "$it offers every position mode, so there is none to refuse",
-                "A trigger limit order rests and is cancelled in $it" to
-                    "$it does not declare trigger limit orders")
+                    "$it offers every position mode, so there is none to refuse")
           } +
           listOf(spot, perp, inverse).map {
             "A size below the minimum size is refused in $it" to
@@ -157,7 +158,7 @@ class BinanceHostConformanceTest {
                       "A hedged $it holds a long and a short at once" to TRADING_OFF,
                       "The fills of the orders that traded in $it are listed" to TRADING_OFF)
                 })
-    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(29 to 65)
+    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(27 to 67)
     assertThat(held()).isEqualTo(heldBefore)
   }
 
@@ -169,7 +170,7 @@ class BinanceHostConformanceTest {
         .isEqualTo(
             alwaysSkipped +
                 ("A hedged $spot holds a long and a short at once" to "$spot has no positions"))
-    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(18 to 76)
+    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(16 to 78)
     // Orders traded on each API and were traded back, so what the account holds is what it held
     // less the fees and the spread it paid: none of it is ever more.
     for ((before, after) in heldBefore.zip(held())) {

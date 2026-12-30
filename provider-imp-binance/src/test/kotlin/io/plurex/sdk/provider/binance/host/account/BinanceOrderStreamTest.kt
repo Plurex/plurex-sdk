@@ -98,7 +98,7 @@ class BinanceOrderStreamTest {
         frames
             .drop(2)
             .flatMap { runBlocking { testObj.received(it, sender) } }
-            .map { (it as NativeFeedSignal.Message).native }
+            .map { (it as NativeFeedSignal.Message).native as BinanceOrderPush }
 
     // Six reports among the eleven events: placed, cancelled, and two market orders each taken
     // and then filled.
@@ -224,4 +224,57 @@ class BinanceOrderStreamTest {
             })
         .isEmpty()
   }
+
+  @Test
+  fun `an order told under its own ID before Binance says what it was goes on being told there too`() {
+    val merger = BinanceOrderMerger(markets)
+    val open = mutableMapOf<String, Order>()
+    fun told(frame: String) = runBlocking {
+      val signal = BinanceFuturesUserStream(BinanceProduct.usdm).received(frame, sender).single()
+      merger
+          .merge((signal as NativeFeedSignal.Message).native) { open[it] }
+          .map { it.order }
+          .onEach { open[it.id] = it }
+          .map { "${it.id.substringAfter("::")} ${it.state} ${it.sizeTraded.toPlainString()}" }
+    }
+
+    // The matching engine speaks of the order before the algo service has said anything.
+    assertThat(told(futuresUpdate)).containsExactly("8886774 LIVE 0.001")
+    assertThat(told(algoUpdate("TRIGGERED", """"ai":"8886774","ap":"56000","aq":"0"""")))
+        .containsExactly("algo-2148719 LIVE 0")
+    val filled =
+        futuresUpdate
+            .replace("PARTIALLY_FILLED", "FILLED")
+            .replace(""""z":"0.001"""", """"z":"0.004"""")
+    assertThat(told(filled)).containsExactly("algo-2148719 FILLED 0.004", "8886774 FILLED 0.004")
+  }
+
+  @Test
+  fun `what an algo order has traded does not go back when its service is behind`() {
+    val merger = BinanceOrderMerger(markets)
+    var held: Order? = null
+    fun told(frame: String): Order = runBlocking {
+      val signal = BinanceFuturesUserStream(BinanceProduct.usdm).received(frame, sender).single()
+      merger
+          .merge((signal as NativeFeedSignal.Message).native) { id -> held?.takeIf { it.id == id } }
+          .single()
+          .order
+          .also { held = it }
+    }
+
+    told(algoUpdate("TRIGGERED", """"ai":"8886774""""))
+    assertThat(told(futuresUpdate).sizeTraded).isNumber("0.001")
+    val behind = told(algoUpdate("TRIGGERED", """"ai":"8886774","aq":"0""""))
+    assertThat(behind.id).isEqualTo("BTC-USDT-PERP::algo-2148719")
+    assertThat(behind.sizeTraded).isNumber("0.001")
+    assertThat(behind.averagePrice).isNumber("56000")
+  }
+
+  /** `ALGO_UPDATE` with the fields Binance's page gives it, of a stop sold at market. */
+  private fun algoUpdate(status: String, more: String) =
+      """{"e":"ALGO_UPDATE","T":1750515742297,"E":1750515742303,"o":{"caid":"plx-1",
+        "aid":2148719,"at":"CONDITIONAL","o":"STOP_MARKET","s":"BTCUSDT","S":"SELL","ps":"BOTH",
+        "f":"GTC","q":"0.004","X":"$status","tp":"56500","p":"0","V":"EXPIRE_MAKER",
+        "wt":"CONTRACT_PRICE","pm":"NONE","cp":false,"pP":false,"R":false,"tt":0,"gtd":0,
+        "rm":"",$more}}"""
 }

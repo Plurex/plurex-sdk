@@ -1,5 +1,6 @@
 package io.plurex.sdk.provider.binance
 
+import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.provider.binance.client.BinanceContractType
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.client.BinanceSymbol
@@ -15,6 +16,11 @@ import kotlinx.serialization.json.JsonObject
  * The USDⓈ-M or the COIN-M account of a Binance in memory: a wallet for each asset it is margined
  * in, across its positions, a leverage for each symbol, its positions, and its orders, trades and
  * income. Nothing is funded or liquidated.
+ *
+ * Its algo service holds the orders that wait for a trigger, numbered apart. As an order's trigger
+ * is reached it is `TRIGGERING`; the matching engine takes a new order for it, and it is
+ * `TRIGGERED`, or refuses one, and it is `REJECTED`; and it is `FINISHED` once that order has
+ * closed.
  */
 internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: BinanceProduct) :
     FakeBinanceAccount(exchange, product) {
@@ -40,11 +46,18 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
   private val positions = mutableMapOf<Pair<String, String>, Position>()
   private val income = mutableListOf<Income>()
 
+  val algoOrders = mutableListOf<FakeBinanceAlgoOrder>()
+  private var algoIds = 2_000_000L
+
   /** Whether the account has no position. */
   fun flat(): Boolean = positions.values.all { it.size.signum() == 0 }
 
   /** Puts [amount] of [asset] in the wallet, as a transfer from the spot account does. */
   fun transfer(asset: String, amount: BigDecimal) = post("TRANSFER", asset, amount, null)
+
+  /** Fires each algo order whose trigger the prices have reached. */
+  fun fireReached() =
+      algoOrders.filter { it.waits && it.reachedAt(workingPrice(it)) }.forEach { fire(it) }
 
   override fun answer(request: Asked): JsonElement {
     val account = if (inverse) "v1" else "v3"
@@ -67,6 +80,32 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
       "DELETE v1/allOpenOrders" -> {
         request.need("symbol")
         request.openOrders().forEach { cancel(it) }
+        json("code" to 200, "msg" to "The operation of cancel all open order is done.")
+      }
+      "POST v1/algoOrder" -> placeAlgo(request)
+      "GET v1/algoOrder" -> {
+        val algo =
+            request.algoOrder()?.takeIf { kept(it) } ?: refuse(-2013, "Order does not exist.")
+        JsonObject(
+            read(algo) +
+                json(
+                    "actualType" to algo.became?.type.orEmpty(),
+                    "actualQty" to algo.became?.executed?.toPlainString().orEmpty()))
+      }
+      "DELETE v1/algoOrder" -> {
+        val algo = request.algoOrder()?.takeIf { it.waits } ?: refuse(-2011, "Unknown order sent.")
+        cancelAlgo(algo)
+        json(
+            "algoId" to algo.id,
+            "clientAlgoId" to algo.clientId,
+            "code" to "200",
+            "msg" to "success")
+      }
+      "GET v1/openAlgoOrders" -> request.openAlgoOrders().map { read(it) }.listed()
+      "GET v1/allAlgoOrders" -> allAlgoOrders(request)
+      "DELETE v1/algoOpenOrders" -> {
+        request.need("symbol")
+        request.openAlgoOrders().filter { it.waits }.forEach { cancelAlgo(it) }
         json("code" to 200, "msg" to "The operation of cancel all open order is done.")
       }
       else -> usdmAlone(request)
@@ -277,32 +316,53 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
                 "instead.")
     val limited = type == "LIMIT"
     val timeInForce = if (limited) request.need("timeInForce") else "GTC"
-    val price = if (limited) request.needDecimal("price") else BigDecimal.ZERO
+    val clientId = request.newClientId { refuse(-4116, "ClientOrderId is duplicated.") }
+    val order = request.order(symbol, side, type, timeInForce, nextOrderId(), clientId)
+    requireFilters(symbol, order)
+    enter(symbol, order)
+    return answered(order)
+  }
+
+  /** The order a request states, for either service. */
+  private fun Asked.order(
+      symbol: BinanceSymbol,
+      side: String,
+      type: String,
+      timeInForce: String,
+      id: Long,
+      clientId: String,
+  ): FakeBinanceOrder {
+    val limited = type == "LIMIT"
+    val price = if (limited) needDecimal("price") else BigDecimal.ZERO
     if (!limited) {
-      request.refuseSent("price")
-      request.refuseSent("timeInForce")
+      refuseSent("price")
+      refuseSent("timeInForce")
     }
-    val quantity = request.needDecimal("quantity")
-    val positionSide = request.parameters["positionSide"] ?: "BOTH"
+    val quantity = needDecimal("quantity")
+    val positionSide = parameters["positionSide"] ?: "BOTH"
     if (exchange.hedged != (positionSide != "BOTH"))
         refuse(-4061, "Order's position side does not match user's setting.")
-    if (exchange.hedged) request.refuseSent("reduceOnly")
-    val clientId = request.newClientId { refuse(-4116, "ClientOrderId is duplicated.") }
-    val order =
-        FakeBinanceOrder(
-            id = nextOrderId(),
-            clientId = clientId,
-            symbol = symbol.symbol,
-            side = side,
-            type = type,
-            timeInForce = timeInForce,
-            quantity = quantity,
-            price = price,
-            time = now(),
-            positionSide = positionSide,
-            reduceOnly = request.parameters["reduceOnly"] == "true",
-        )
-    requireFilters(symbol, order)
+    if (exchange.hedged) refuseSent("reduceOnly")
+    return FakeBinanceOrder(
+        id = id,
+        clientId = clientId,
+        symbol = symbol.symbol,
+        side = side,
+        type = type,
+        timeInForce = timeInForce,
+        quantity = quantity,
+        price = price,
+        time = now(),
+        positionSide = positionSide,
+        reduceOnly = parameters["reduceOnly"] == "true",
+    )
+  }
+
+  /** The matching engine takes [order], calling [taken] before it says so, or refuses it. */
+  private fun enter(symbol: BinanceSymbol, order: FakeBinanceOrder, taken: () -> Unit = {}) {
+    val limited = order.type == "LIMIT"
+    val timeInForce = order.timeInForce
+    val price = order.price
     val (bid, ask) = best(symbol.symbol)
     val touch = if (order.buys) ask else bid
     val takes = !limited || if (order.buys) price >= ask else price <= bid
@@ -323,13 +383,168 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
               "The order will not be recorded in the order history")
     }
     orders += order
+    taken()
     report(order, "NEW")
     if (fails || (timeInForce == "IOC" && !takes)) {
       order.status = "EXPIRED"
       report(order, "EXPIRED")
     } else if (takes) fill(symbol, order, touch)
-    return answered(order)
   }
+
+  private fun placeAlgo(request: Asked): JsonObject {
+    if (request.need("algoType") != "CONDITIONAL")
+        refuse(-1130, "Data sent for parameter 'algoType' is not valid.")
+    val symbol = request.tradingSymbol()
+    if (symbol.contractType !in BinanceContractType.PERPETUALS) refuse(-1121, "Invalid symbol.")
+    val type = request.need("type")
+    if (type !in CONDITIONAL_TYPES) refuse(-1116, "Invalid orderType.")
+    val limited = type == "STOP" || type == "TAKE_PROFIT"
+    val clientId = request.clientId("clientAlgoId")
+    if (algoOrders.any { it.waits && it.clientId == clientId })
+        refuse(-4116, "ClientOrderId is duplicated.")
+    val asks =
+        request.order(
+            symbol,
+            request.need("side"),
+            if (limited) "LIMIT" else "MARKET",
+            if (limited) request.parameters["timeInForce"] ?: "GTC" else "GTC",
+            id = 0,
+            clientId = "")
+    requireFilters(symbol, asks)
+    val trigger = request.needDecimal("triggerPrice")
+    if (!trigger.isMultipleOf(filter(symbol, "PRICE_FILTER", "tickSize")!!))
+        refuse(-4014, "Price not increased by tick size.")
+    val algo =
+        FakeBinanceAlgoOrder(
+            id = ++algoIds,
+            clientId = clientId,
+            asks = asks,
+            type = type,
+            triggerPrice = trigger,
+            workingType = request.parameters["workingType"] ?: "CONTRACT_PRICE")
+    if (algo.reachedAt(workingPrice(algo))) refuse(-2021, "Order would immediately trigger.")
+    algoOrders += algo
+    reportAlgo(algo)
+    return JsonObject(read(algo) - listOf("actualOrderId", "actualPrice"))
+  }
+
+  private fun workingPrice(algo: FakeBinanceAlgoOrder): BigDecimal =
+      if (algo.workingType == "MARK_PRICE") exchange.market.mark(product, algo.asks.symbol)
+      else exchange.market.last(product, algo.asks.symbol)
+
+  /**
+   * The new order's client ID is Binance's own here: its documents do not say that it is the algo
+   * order's.
+   */
+  private fun fire(algo: FakeBinanceAlgoOrder) {
+    fun become(status: String) {
+      algo.status = status
+      algo.updated = now()
+      reportAlgo(algo)
+    }
+    algo.triggered = now()
+    become("TRIGGERING")
+    val id = nextOrderId()
+    val order =
+        FakeBinanceOrder(
+            id = id,
+            clientId = "fired-$id",
+            symbol = algo.asks.symbol,
+            side = algo.asks.side,
+            type = algo.asks.type,
+            timeInForce = algo.asks.timeInForce,
+            quantity = algo.asks.quantity,
+            price = algo.asks.price,
+            time = now(),
+            positionSide = algo.asks.positionSide,
+            reduceOnly = algo.asks.reduceOnly,
+        )
+    try {
+      enter(listed.getValue(order.symbol), order) {
+        algo.became = order
+        if (exchange.algoServiceFirst) become("TRIGGERED")
+      }
+    } catch (e: ExecutionHostException) {
+      algo.failure = e.error.nativeDescription.orEmpty()
+      become("REJECTED")
+      return
+    }
+    if (!exchange.algoServiceFirst) become("TRIGGERED")
+    if (!order.open) become("FINISHED")
+  }
+
+  private fun cancelAlgo(algo: FakeBinanceAlgoOrder) {
+    algo.status = "CANCELED"
+    algo.updated = now()
+    reportAlgo(algo)
+  }
+
+  /** The algo order a request names by either ID, whatever its symbol: none is asked for. */
+  private fun Asked.algoOrder(): FakeBinanceAlgoOrder? {
+    val id = parameters["algoId"]
+    val clientId = parameters["clientAlgoId"]
+    if (id == null && clientId == null)
+        refuse(-1102, "Param 'algoId' or 'clientAlgoId' must be sent, but both were empty/null!")
+    return algoOrders.lastOrNull {
+      if (id != null) it.id == id.whole("algoId") else it.clientId == clientId
+    }
+  }
+
+  private fun Asked.openAlgoOrders(): List<FakeBinanceAlgoOrder> {
+    val symbol = if ("symbol" in parameters) symbol().symbol else null
+    return algoOrders.filter {
+      (it.waits || (exchange.listsFiredAsOpen && it.became?.open == true)) &&
+          (symbol == null || it.asks.symbol == symbol)
+    }
+  }
+
+  private fun allAlgoOrders(request: Asked): JsonElement {
+    val symbol = request.symbol().symbol
+    val limit = request.limit(standard = 500, most = 1000)
+    val (from, to) = request.week()
+    if (to - from >= WEEK) refuse(-4165, "Invalid time interval")
+    return algoOrders
+        .filter { it.asks.symbol == symbol && it.asks.time in from..to && kept(it) }
+        .take(limit)
+        .map { read(it) }
+        .listed()
+  }
+
+  /** Binance finds an algo order for ninety days, and three where it closed with no trade. */
+  private fun kept(algo: FakeBinanceAlgoOrder): Boolean {
+    val age = now() - algo.asks.time
+    val untraded = algo.status in listOf("CANCELED", "EXPIRED") && algo.became == null
+    return age <= 90.days.inWholeMilliseconds && !(untraded && age > 3.days.inWholeMilliseconds)
+  }
+
+  private fun read(algo: FakeBinanceAlgoOrder): JsonObject =
+      json(
+          "algoId" to algo.id,
+          "clientAlgoId" to algo.clientId,
+          "algoType" to "CONDITIONAL",
+          "orderType" to algo.type,
+          "symbol" to algo.asks.symbol,
+          "side" to algo.asks.side,
+          "positionSide" to algo.asks.positionSide,
+          "timeInForce" to algo.asks.timeInForce,
+          "quantity" to algo.asks.quantity.toPlainString(),
+          "algoStatus" to algo.status,
+          "actualOrderId" to algo.became?.id?.toString().orEmpty(),
+          "actualPrice" to (algo.became?.averagePrice ?: BigDecimal.ZERO).written(),
+          "triggerPrice" to algo.triggerPrice.toPlainString(),
+          "price" to algo.asks.price.toPlainString(),
+          "icebergQuantity" to null,
+          "selfTradePreventionMode" to "EXPIRE_MAKER",
+          "workingType" to algo.workingType,
+          "priceMatch" to "NONE",
+          "closePosition" to false,
+          "priceProtect" to false,
+          "reduceOnly" to algo.asks.reduceOnly,
+          "createTime" to algo.asks.time,
+          "updateTime" to algo.updated,
+          "triggerTime" to algo.triggered,
+          "goodTillDate" to 0,
+      )
 
   private fun requireFilters(symbol: BinanceSymbol, order: FakeBinanceOrder) {
     val lot = if (order.type == "MARKET") "MARKET_LOT_SIZE" else "LOT_SIZE"
@@ -447,6 +662,13 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     order.status = "CANCELED"
     order.updated = now()
     report(order, "CANCELED")
+    algoOrders
+        .find { it.became === order }
+        ?.let {
+          it.status = "FINISHED"
+          it.updated = now()
+          reportAlgo(it)
+        }
     return answered(order)
   }
 
@@ -643,7 +865,50 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
                     ) + fee)))
   }
 
+  private fun reportAlgo(algo: FakeBinanceAlgoOrder) {
+    val became =
+        algo.became?.let {
+          json(
+              "ap" to it.averagePrice.toPlainString(),
+              "aq" to it.executed.toPlainString(),
+              "act" to it.type)
+        } ?: json()
+    exchange.push(
+        product,
+        json(
+            "e" to "ALGO_UPDATE",
+            "E" to now(),
+            "T" to algo.updated,
+            "o" to
+                JsonObject(
+                    json(
+                        "caid" to algo.clientId,
+                        "aid" to algo.id,
+                        "at" to "CONDITIONAL",
+                        "o" to algo.type,
+                        "s" to algo.asks.symbol,
+                        "S" to algo.asks.side,
+                        "ps" to algo.asks.positionSide,
+                        "f" to algo.asks.timeInForce,
+                        "q" to algo.asks.quantity.toPlainString(),
+                        "X" to algo.status,
+                        "ai" to algo.became?.id?.toString().orEmpty(),
+                        "tp" to algo.triggerPrice.toPlainString(),
+                        "p" to algo.asks.price.toPlainString(),
+                        "V" to "EXPIRE_MAKER",
+                        "wt" to algo.workingType,
+                        "pm" to "NONE",
+                        "cp" to false,
+                        "pP" to false,
+                        "R" to algo.asks.reduceOnly,
+                        "tt" to algo.triggered,
+                        "gtd" to 0,
+                        "rm" to algo.failure,
+                    ) + became)))
+  }
+
   private companion object {
+    val CONDITIONAL_TYPES = setOf("STOP", "STOP_MARKET", "TAKE_PROFIT", "TAKE_PROFIT_MARKET")
     val FEE = BigDecimal("0.0005")
     val MAINTENANCE = BigDecimal("0.004")
     val WEEK = 7.days.inWholeMilliseconds

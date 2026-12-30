@@ -267,10 +267,10 @@ private val POSITION_MODE =
  *   `LIMIT_MAKER` order type and a futures API's `GTX` time in force, where the symbol lists it.
  * - A market order is sized in the base asset, and on spot in the quote asset too where the symbol
  *   says so. Binance fills what it can at once and cancels the rest.
- * - Spot has orders that wait on a trigger, at the last traded price: a stop loss and a take
- *   profit, which between them trigger either way for either side. A futures API takes conditional
- *   orders only through its algo service, whose orders are others than the orders they become, so
- *   the host declares none there.
+ * - An order can wait on a trigger: a stop and a take profit, which between them trigger either way
+ *   for either side. Spot measures the trigger against the last traded price. On a futures API the
+ *   order says whether that or the mark price is the one, and Binance's algo service holds the
+ *   order until then. A trigger limit order there can be post only, as a limit order can.
  * - A futures order can be reduce only, and can open or close one side of a hedged position.
  */
 internal fun BinanceSymbol.toMarket(product: BinanceProduct): Market? {
@@ -320,7 +320,10 @@ internal fun BinanceSymbol.toMarket(product: BinanceProduct): Market? {
       TriggerOrderSupport(
           price = price,
           referencePrice =
-              TriggerReferencePricePolicy.HostSelected(TriggerReferencePrice.LAST_TRADE),
+              if (spot) TriggerReferencePricePolicy.HostSelected(TriggerReferencePrice.LAST_TRADE)
+              else
+                  TriggerReferencePricePolicy.UserSelectable(
+                      listOf(TriggerReferencePrice.LAST_TRADE, TriggerReferencePrice.MARK)),
           sellConditions = EITHER_WAY,
           buyConditions = EITHER_WAY,
       )
@@ -355,14 +358,17 @@ internal fun BinanceSymbol.toMarket(product: BinanceProduct): Market? {
                           price = price,
                           size = size,
                           value = value,
-                          options = limitOptions.copy(supportsPostOnly = false),
+                          options =
+                              if (spot) limitOptions.copy(supportsPostOnly = false)
+                              else limitOptions,
                           trigger = trigger,
                       )
                       .takeIf {
-                        spot &&
+                        if (spot)
                             takes(
                                 BinanceOrderType.STOP_LOSS_LIMIT,
                                 BinanceOrderType.TAKE_PROFIT_LIMIT)
+                        else takes(BinanceOrderType.STOP, BinanceOrderType.TAKE_PROFIT)
                       },
               triggerMarket =
                   TriggerMarketOrderSpec(
@@ -373,7 +379,9 @@ internal fun BinanceSymbol.toMarket(product: BinanceProduct): Market? {
                           trigger = trigger,
                       )
                       .takeIf {
-                        spot && takes(BinanceOrderType.STOP_LOSS, BinanceOrderType.TAKE_PROFIT)
+                        if (spot) takes(BinanceOrderType.STOP_LOSS, BinanceOrderType.TAKE_PROFIT)
+                        else
+                            takes(BinanceOrderType.STOP_MARKET, BinanceOrderType.TAKE_PROFIT_MARKET)
                       },
           ),
       settingSpecs =

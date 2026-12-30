@@ -44,6 +44,30 @@ internal class FakeBinanceOrder(
     get() = status == "NEW"
 }
 
+/** One order of a futures account's algo service, which waits there for its trigger. */
+internal class FakeBinanceAlgoOrder(
+    val id: Long,
+    val clientId: String,
+    /** What the matching engine is asked for once the trigger is reached. */
+    val asks: FakeBinanceOrder,
+    val type: String,
+    val triggerPrice: BigDecimal,
+    val workingType: String,
+) {
+  var status = "NEW"
+  var became: FakeBinanceOrder? = null
+  var updated = asks.time
+  var triggered = 0L
+  var failure = ""
+
+  val waits
+    get() = status == "NEW"
+
+  /** A stop triggers as the price moves against the order, and a take profit as it moves for it. */
+  fun reachedAt(price: BigDecimal): Boolean =
+      if (asks.buys == type.startsWith("STOP")) price >= triggerPrice else price <= triggerPrice
+}
+
 /** One trade of an account of the fake. */
 internal class FakeBinanceTrade(
     val id: Long,
@@ -136,15 +160,20 @@ internal abstract class FakeBinanceAccount(
     return limit
   }
 
-  /** The client ID of a new order, which no open order of the symbol may have. */
+  /** The client ID of a new order, which no open order may have. */
   protected fun Asked.newClientId(taken: () -> Nothing): String {
-    val id = parameters["newClientOrderId"] ?: "fake-${orderIds + 1}"
+    val id = clientId("newClientOrderId")
+    if (orders.any { it.open && it.clientId == id }) taken()
+    return id
+  }
+
+  protected fun Asked.clientId(name: String): String {
+    val id = parameters[name] ?: "fake-${orderIds + 1}"
     if (!CLIENT_ID.matches(id))
         refuse(
             -1100,
-            "Illegal characters found in parameter 'newClientOrderId'; legal range is " +
+            "Illegal characters found in parameter '$name'; legal range is " +
                 "'^[\\.A-Z\\:/a-z0-9_-]{1,36}\$'.")
-    if (orders.any { it.open && it.clientId == id }) taken()
     return id
   }
 
