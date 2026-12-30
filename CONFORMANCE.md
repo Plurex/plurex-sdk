@@ -204,7 +204,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 
 - The table is the output of `./gradlew conformanceStatus`, which prints each plugin's plan and takes each plugin's
   status from it. It runs nothing against an exchange. Paste the output here when a slice's result changes.
-- As of 2026-12-03.
+- As of 2026-12-30.
 
 ## Where we fall short today
 

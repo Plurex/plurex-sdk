@@ -348,24 +348,58 @@ class TransactionsReportedByStreamCheck :
             .distinct()
             .mapNotNull { context.readOrder(it) }
             .filter { order -> order.totalFees.any { it.value.signum() != 0 } }
+    val feeType =
+        TransactionType.TRADING_FEE.takeIf { it in capabilities.supportedTransactionTypes }
     // A host can name the order on some postings and not on others, as those of one kind of market.
-    // An order no posting names is held to there being, since it was made, one that names none.
-    fun unposted(): List<String> {
-      val postings = posted()
+    // Of the orders no posting names, each needs one of its own that names none, made since it was:
+    // a fee, where the host has that type.
+    fun unposted(postings: List<Transaction>): List<String> {
+      val unnamed =
+          postings.filter { it.orderId == null && (feeType == null || it.type == feeType) }
       return charged
-          .filter { order ->
-            postings.none {
-              it.orderId == order.id || (it.orderId == null && it.effectiveAt >= order.createdAt)
-            }
+          .filter { order -> postings.none { it.orderId == order.id } }
+          .sortedByDescending { it.createdAt }
+          .filterIndexed { newer, order ->
+            unnamed.count { it.effectiveAt >= order.createdAt } <= newer
           }
           .map { it.id }
     }
-    stream.await(context.config.streamPatience) { unposted().isEmpty() }
-    val sent = stream.messages
-    stream.stoppedBecause()?.let { fail("After ${sent.size} messages, $it") }
-    ensure(unposted().isEmpty()) {
-      "Orders ${unposted()} traded and were charged a fee, but the stream sent no posting for them"
+    stream.await(context.config.streamPatience) { unposted(posted()).isEmpty() }
+    stream.stoppedBecause()?.let { fail("After ${stream.messages.size} messages, $it") }
+    ensure(unposted(posted()).isEmpty()) {
+      "Orders ${unposted(posted())} traded and were charged a fee, but the stream sent no " +
+          "posting for them"
     }
+    val since = charged.minOfOrNull { it.createdAt }
+    if (capabilities.listTransactions.supported && since != null) {
+      val newestFirst =
+          capabilities.listTransactions.defaultOrdering ==
+              CursorResultOrdering.REVERSE_CHRONOLOGICAL
+      // A listing can trail a trade: it is read again until it has a posting for every order.
+      val listed =
+          context.await({ unposted(it).isEmpty() }) {
+            context
+                .follow(
+                    "The transaction listing",
+                    { found: List<Transaction> ->
+                      newestFirst && found.any { it.effectiveAt < since }
+                    }) {
+                      host.listTransactions(context.credential, it)
+                    }
+                .filter { it.effectiveAt >= since }
+          }
+      ensure(unposted(listed).isEmpty()) {
+        "Orders ${unposted(listed)} traded and were charged a fee, but the transaction listing " +
+            "has no posting for them"
+      }
+      fun unsent() = posted().map { it.id }.toSet().let { ids -> listed.filter { it.id !in ids } }
+      stream.await(context.config.streamPatience) { unsent().isEmpty() }
+      ensure(unsent().isEmpty()) {
+        "The stream did not send postings that the listing has: " +
+            unsent().map { "${it.id} ${it.nativeType ?: it.type}" }
+      }
+    }
+
     val postings = posted()
     val undeclared = postings.filter { it.type !in capabilities.supportedTransactionTypes }
     ensure(undeclared.isEmpty()) {
@@ -397,28 +431,6 @@ class TransactionsReportedByStreamCheck :
           "A posting differs between the stream and the listing: $posting on the " +
               "stream and $inListing in the listing"
         }
-      }
-    }
-    val since = charged.minOfOrNull { it.createdAt }
-    if (capabilities.listTransactions.supported && since != null) {
-      val newestFirst =
-          capabilities.listTransactions.defaultOrdering ==
-              CursorResultOrdering.REVERSE_CHRONOLOGICAL
-      val listed =
-          context
-              .follow(
-                  "The transaction listing",
-                  { found: List<Transaction> ->
-                    newestFirst && found.any { it.effectiveAt < since }
-                  }) {
-                    host.listTransactions(context.credential, it)
-                  }
-              .filter { it.effectiveAt >= since }
-      fun unsent() = posted().map { it.id }.toSet().let { ids -> listed.filter { it.id !in ids } }
-      stream.await(context.config.streamPatience) { unsent().isEmpty() }
-      ensure(unsent().isEmpty()) {
-        "The stream did not send postings that the listing has: " +
-            unsent().map { "${it.id} ${it.nativeType ?: it.type}" }
       }
     }
     return "${postings.size} postings"

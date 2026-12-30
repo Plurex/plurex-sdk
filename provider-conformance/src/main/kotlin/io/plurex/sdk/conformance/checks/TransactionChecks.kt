@@ -5,6 +5,7 @@ import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * The listing of transactions is followed to its end: every posting has an ID of its own and a type
@@ -100,7 +101,9 @@ class TransactionsListingCheck :
 /**
  * Histories reach further back than a host lists by default. The check looks for the newest closed
  * order that is older than eight days and was charged a fee, and follows the listing of every fill
- * and the listing of transactions back to it.
+ * and the listing of transactions back to it. A posting that names no order is taken for the
+ * order's where it was made within a minute of a fill of it, or of its last change where no fill is
+ * listed.
  */
 class HistoryReachCheck :
     Check("The histories reach back to an order older than a week", CheckScope.TRANSACTIONS) {
@@ -128,6 +131,7 @@ class HistoryReachCheck :
                 "The account has no closed order older than $OLDER_THAN that was charged a fee")
 
     val reached = mutableListOf<String>()
+    var tradedAt = listOf(order.updatedAt ?: order.createdAt)
     if (fills) {
       val listed =
           context.follow(
@@ -139,18 +143,22 @@ class HistoryReachCheck :
         "The fills of the account end before the fills of order ${order.id}, created " +
             "${order.createdAt}"
       }
+      tradedAt = listed.filter { it.orderId == order.id }.map { it.executedAt }
       reached += "fills"
     }
     if (transactions) {
+      fun Transaction.ofTheOrder() =
+          orderId == order.id ||
+              (orderId == null && tradedAt.any { (effectiveAt - it).absoluteValue <= 1.minutes })
       val listed =
           context.follow(
               "The transaction listing",
-              { found: List<Transaction> -> found.any { it.orderId == order.id } }) {
+              { found: List<Transaction> -> found.any { it.ofTheOrder() } }) {
                 host.listTransactions(context.credential, it)
               }
       // A host that names no order on any posting cannot be followed back to one.
       if (listed.any { it.orderId != null }) {
-        ensure(listed.any { it.orderId == order.id }) {
+        ensure(listed.any { it.ofTheOrder() }) {
           "The transactions end before the transactions of order ${order.id}, created " +
               "${order.createdAt}"
         }

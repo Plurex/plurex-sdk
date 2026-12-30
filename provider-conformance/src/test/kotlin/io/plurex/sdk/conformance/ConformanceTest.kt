@@ -303,6 +303,8 @@ class ConformanceTest {
           Fault.STREAMS_A_POSTING_NOT_LISTED to
               "The transaction stream reported the postings of the run",
           Fault.STREAM_MISSES_A_FEE to "The transaction stream reported the postings of the run",
+          Fault.STREAM_MISSES_A_TRADE_LEG to
+              "The transaction stream reported the postings of the run",
           Fault.LISTS_A_TRANSACTION_TWICE to "The transactions can be listed to their end",
           Fault.LISTS_AN_UNDECLARED_TRANSACTION_TYPE to
               "The transactions can be listed to their end",
@@ -318,38 +320,54 @@ class ConformanceTest {
               "A credential the host does not accept is refused",
       )
 
-  /** A host that names the order on a posting in spot alone. */
-  private fun namingOrdersInSpotAlone(fake: FakeExecutionHost): ExecutionHost {
-    fun Transaction.unnamed() = if (instrument is Instrument.Spot) this else copy(orderId = null)
-    return object : ExecutionHost by fake {
-      override suspend fun listTransactions(credential: Credential, cursor: String?) =
-          fake.listTransactions(credential, cursor).let { page ->
-            page.copy(items = page.items.map { it.unnamed() })
-          }
+  /** [fake], with the order left off the postings that [unnamed] picks, in listing and stream. */
+  private fun namingNoOrderOn(
+      fake: FakeExecutionHost,
+      unnamed: (Transaction) -> Boolean,
+  ): ConformanceReport {
+    fun Transaction.seen() = if (unnamed(this)) copy(orderId = null) else this
+    val host =
+        object : ExecutionHost by fake {
+          override suspend fun listTransactions(credential: Credential, cursor: String?) =
+              fake.listTransactions(credential, cursor).let { page ->
+                page.copy(items = page.items.map { it.seen() })
+              }
 
-      override fun subscribeToTransactions(credential: Credential) =
-          fake.subscribeToTransactions(credential).map {
-            if (it is TransactionStreamMessage.Posted)
-                it.copy(transaction = it.transaction.unnamed())
-            else it
-          }
+          override fun subscribeToTransactions(credential: Credential) =
+              fake.subscribeToTransactions(credential).map {
+                if (it is TransactionStreamMessage.Posted)
+                    it.copy(transaction = it.transaction.seen())
+                else it
+              }
+        }
+    return runBlocking { Conformance.assess(host, fake.account, book, config) }
+  }
+
+  @Test
+  fun `a host that names the order on spot postings alone conforms, and must send every one`() {
+    val inDerivatives = { it: Transaction -> it.instrument !is Instrument.Spot }
+
+    val whole = namingNoOrderOn(FakeExecutionHost(), inDerivatives)
+    assertThat(namesOf(whole.failed), name = whole.format()).isEmpty()
+
+    for (fault in listOf(Fault.STREAM_MISSES_A_FEE, Fault.STREAM_MISSES_A_TRADE_LEG)) {
+      val missing = namingNoOrderOn(FakeExecutionHost(setOf(fault)), inDerivatives)
+      assertThat(namesOf(missing.failed), name = "$fault\n${missing.format()}")
+          .containsExactly("The transaction stream reported the postings of the run")
     }
   }
 
   @Test
-  fun `a host that names the order on some postings alone conforms, and must send every one`() {
-    val whole = FakeExecutionHost()
-    val report = runBlocking {
-      Conformance.assess(namingOrdersInSpotAlone(whole), whole.account, book, config)
-    }
-    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+  fun `the listing is followed back to an old order that its postings do not name`() {
+    val ofTheOldOrder = { it: Transaction -> it.orderId == "old-1" }
 
-    val missing = FakeExecutionHost(setOf(Fault.STREAM_MISSES_A_FEE))
-    val failed = runBlocking {
-      Conformance.assess(namingOrdersInSpotAlone(missing), missing.account, book, config)
-    }
-    assertThat(namesOf(failed.failed), name = failed.format())
-        .containsExactly("The transaction stream reported the postings of the run")
+    val whole = namingNoOrderOn(FakeExecutionHost(), ofTheOldOrder)
+    assertThat(namesOf(whole.failed), name = whole.format()).isEmpty()
+
+    val short =
+        namingNoOrderOn(FakeExecutionHost(setOf(Fault.TRANSACTIONS_STOP_AT_A_DAY)), ofTheOldOrder)
+    assertThat(namesOf(short.failed), name = short.format())
+        .containsExactly("The histories reach back to an order older than a week")
   }
 
   private val neverListingUntraded =
