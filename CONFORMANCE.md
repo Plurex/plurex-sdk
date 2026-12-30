@@ -87,7 +87,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 
 - A **component** is a separate part of an exchange, with its own API surface, key or account.
 - An exchange with no components is **UNIFORM**: one API, one key and one account. Bybit and VALR are uniform.
-- Binance is split into components: `spot`, `usdm`, `coinm`, and `algo`, which is not built.
+- Binance is split into components: `spot`, `usdm` and `coinm`.
 - The plugin for a split exchange reads its components from `PLUREX_PROVIDER_<PROVIDER>_COMPONENTS`.
 
 ### Slices
