@@ -24,6 +24,7 @@ import io.plurex.sdk.execution.SizeConstraints
 import io.plurex.sdk.execution.TriggerCondition
 import io.plurex.sdk.execution.TriggerReferencePrice
 import io.plurex.sdk.execution.TriggerReferencePricePolicy
+import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import io.plurex.sdk.provider.bybit.BYBIT_ID
 import io.plurex.sdk.provider.bybit.FakeBybitV5Client
 import io.plurex.sdk.provider.bybit.client.*
@@ -145,6 +146,8 @@ internal class BybitMarketsTest {
     val markets = load()
 
     val spot = markets.single { it.instrument is Instrument.Spot }
+    assertThat(markets.map { it.untradedClosedOrdersListed }.distinct())
+        .containsExactly(UntradedClosedOrdersListed.Temporarily)
     assertThat(spot.instrument).isEqualTo(Instrument.Spot("BTC", "USDC"))
     assertThat(spot.symbol).isEqualTo("BTCUSDC")
     assertThat(spot.contractDetails)

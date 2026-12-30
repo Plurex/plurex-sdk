@@ -5,6 +5,7 @@ import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -512,6 +513,12 @@ class FakeExecutionHost(
     return page(listedOpen().filter { inScope(it, scope) }, cursor)
   }
 
+  /**
+   * For [Fault.LISTS_UNTRADED_ORDERS_IT_SAYS_IT_NEVER_DOES], which lists an order late: when asked
+   * again.
+   */
+  private val askedForUntraded = ConcurrentHashMap.newKeySet<Pair<String, ClosedOrdersQuery>>()
+
   override suspend fun listClosedOrders(
       credential: Credential,
       query: ClosedOrdersQuery,
@@ -528,7 +535,9 @@ class FakeExecutionHost(
               it.sizeTraded.signum() > 0 ||
                   the(it.instrument).untradedClosedOrdersListed !=
                       UntradedClosedOrdersListed.Never ||
-                  has(Fault.LISTS_UNTRADED_ORDERS_IT_SAYS_IT_NEVER_DOES, it.instrument)
+                  has(Fault.LISTS_UNTRADED_ORDERS_IT_SAYS_IT_NEVER_DOES, it.instrument) &&
+                      query.scope == OrdersScope.Global &&
+                      !askedForUntraded.add(it.id to query)
             }
             .filter {
               when (val bound = query.bound) {
@@ -1172,7 +1181,7 @@ class FakeExecutionHost(
             settingSpecs = MarketSettingSpecs(),
             venueId = VENUE_ID,
             status = MarketStatus.Open,
-            untradedClosedOrdersListed = UntradedClosedOrdersListed.Always,
+            untradedClosedOrdersListed = UntradedClosedOrdersListed.Temporarily,
         )
 
     /**
@@ -1235,7 +1244,7 @@ class FakeExecutionHost(
                             setEffectScope = MarketSettingEffectScope.MARKET)),
             venueId = VENUE_ID,
             status = MarketStatus.Open,
-            untradedClosedOrdersListed = UntradedClosedOrdersListed.Always,
+            untradedClosedOrdersListed = UntradedClosedOrdersListed.Temporarily,
         )
 
     /**
@@ -1272,7 +1281,7 @@ class FakeExecutionHost(
                             setEffectScope = MarketSettingEffectScope.MARKET)),
             venueId = VENUE_ID,
             status = MarketStatus.Open,
-            untradedClosedOrdersListed = UntradedClosedOrdersListed.Always,
+            untradedClosedOrdersListed = UntradedClosedOrdersListed.Temporarily,
         )
 
     val MARKETS = listOf(SPOT_MARKET, PERP_MARKET, INVERSE_MARKET)

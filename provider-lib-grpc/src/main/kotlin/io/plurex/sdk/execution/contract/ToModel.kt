@@ -424,7 +424,6 @@ fun UntradedClosedOrdersListedP.toModel(): UntradedClosedOrdersListed =
     when (listedCase) {
       UntradedClosedOrdersListedP.ListedCase.NEVER -> UntradedClosedOrdersListed.Never
       UntradedClosedOrdersListedP.ListedCase.TEMPORARILY -> UntradedClosedOrdersListed.Temporarily
-      UntradedClosedOrdersListedP.ListedCase.ALWAYS -> UntradedClosedOrdersListed.Always
       UntradedClosedOrdersListedP.ListedCase.LISTED_NOT_SET,
       null -> unset("UntradedClosedOrdersListed.listed")
     }

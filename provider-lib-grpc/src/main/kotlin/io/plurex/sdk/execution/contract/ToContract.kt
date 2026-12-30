@@ -467,8 +467,6 @@ fun UntradedClosedOrdersListed.toContract(): UntradedClosedOrdersListedP {
         b.setNever(UntradedClosedOrdersListedP.Never.getDefaultInstance())
     UntradedClosedOrdersListed.Temporarily ->
         b.setTemporarily(UntradedClosedOrdersListedP.Temporarily.getDefaultInstance())
-    UntradedClosedOrdersListed.Always ->
-        b.setAlways(UntradedClosedOrdersListedP.Always.getDefaultInstance())
   }
   return b.build()
 }

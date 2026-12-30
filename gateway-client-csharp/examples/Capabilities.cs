@@ -82,7 +82,7 @@ var hasMarketOrders = types.Market is not null;
 var canSetLeverage =
     host.Capabilities.SupportsSetMarketLeverage
     && market.SettingSpecs.Leverage is { HasSetEffectScope: true };
-var alwaysListsUntraded = market.UntradedClosedOrdersListed.Always is not null;
+var listsUntraded = market.UntradedClosedOrdersListed.Temporarily is not null;
 
 var venueMarket = (
     await gateway.Venues.GetMarketAsync(
@@ -102,5 +102,5 @@ Branch(host);
 
 // What the gateway's first host, its BTC perpetual and that market's venue declare.
 Debug.Assert(FindByClientOrderId(host, btcPerp, "grid-buy-0041")!.ByClientOrderId is not null);
-Debug.Assert(postOnly && hasMarketOrders && canSetLeverage && alwaysListsUntraded);
+Debug.Assert(postOnly && hasMarketOrders && canSetLeverage && listsUntraded);
 Debug.Assert(streamsTopOfBook && !madeByTheGateway && hasMarkPrice);

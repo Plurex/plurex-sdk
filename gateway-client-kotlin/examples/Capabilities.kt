@@ -91,7 +91,7 @@ suspend fun main() {
       host.capabilities.supportsSetMarketLeverage &&
           market.settingSpecs.hasLeverage() &&
           market.settingSpecs.leverage.hasSetEffectScope()
-  val alwaysListsUntraded = market.untradedClosedOrdersListed.hasAlways()
+  val listsUntraded = market.untradedClosedOrdersListed.hasTemporarily()
 
   val venueMarket =
       gateway.venues
@@ -112,7 +112,7 @@ suspend fun main() {
   // What the gateway's first host, its BTC perpetual and that market's venue declare.
   val found = findByClientOrderId(host, btcPerp, "grid-buy-0041")
   check(found != null && found.hasByClientOrderId())
-  check(postOnly && hasMarketOrders && canSetLeverage && alwaysListsUntraded)
+  check(postOnly && hasMarketOrders && canSetLeverage && listsUntraded)
   check(streamsTopOfBook && !madeByTheGateway && hasMarkPrice)
   channel.shutdownNow()
 }

@@ -1502,15 +1502,15 @@ func (*MarketStatus_Other_) isMarketStatus_Status() {}
 // Whether the closed orders of a market list an order that closed with nothing traded: one that was cancelled, that
 // expired, or that the venue rejected. An order that traded, in part or in full, is not what this is about.
 //
-// Unless it is always, an order missing from the closed orders may still have been placed. Read the order by its ID, or
-// follow the order stream, to learn what became of it.
+// Either way, an order missing from the closed orders may still have been placed. Follow the order stream, or
+// read the order by its ID soon after it closes, to learn what became of it. A host can stop finding such an order by its
+// ID as well, so ORDER_NOT_FOUND does not prove that it was never placed.
 type UntradedClosedOrdersListed struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Listed:
 	//
 	//	*UntradedClosedOrdersListed_Never_
 	//	*UntradedClosedOrdersListed_Temporarily_
-	//	*UntradedClosedOrdersListed_Always_
 	Listed        isUntradedClosedOrdersListed_Listed `protobuf_oneof:"listed"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1571,15 +1571,6 @@ func (x *UntradedClosedOrdersListed) GetTemporarily() *UntradedClosedOrdersListe
 	return nil
 }
 
-func (x *UntradedClosedOrdersListed) GetAlways() *UntradedClosedOrdersListed_Always {
-	if x != nil {
-		if x, ok := x.Listed.(*UntradedClosedOrdersListed_Always_); ok {
-			return x.Always
-		}
-	}
-	return nil
-}
-
 type isUntradedClosedOrdersListed_Listed interface {
 	isUntradedClosedOrdersListed_Listed()
 }
@@ -1592,15 +1583,9 @@ type UntradedClosedOrdersListed_Temporarily_ struct {
 	Temporarily *UntradedClosedOrdersListed_Temporarily `protobuf:"bytes,2,opt,name=temporarily,proto3,oneof"`
 }
 
-type UntradedClosedOrdersListed_Always_ struct {
-	Always *UntradedClosedOrdersListed_Always `protobuf:"bytes,3,opt,name=always,proto3,oneof"`
-}
-
 func (*UntradedClosedOrdersListed_Never_) isUntradedClosedOrdersListed_Listed() {}
 
 func (*UntradedClosedOrdersListed_Temporarily_) isUntradedClosedOrdersListed_Listed() {}
-
-func (*UntradedClosedOrdersListed_Always_) isUntradedClosedOrdersListed_Listed() {}
 
 // A market a host lists, with its contract details, order rules and account settings. A market is listed whether or not
 // the host takes orders on it now; its status says which.
@@ -2128,9 +2113,8 @@ func (*UntradedClosedOrdersListed_Never) Descriptor() ([]byte, []int) {
 	return file_plurex_execution_hosts_v1_markets_proto_rawDescGZIP(), []int{19, 0}
 }
 
-// Such an order is listed at first, and drops off later. When it does is the exchange's to choose: it can depend on
-// when the order was placed, so one that rested for long can be gone soon after it closes. A host whose exchange does
-// not say how long it lists them says this.
+// Such an order is listed when it closes, and may drop off later. When it does is the exchange's to choose: it can
+// depend on when the order was placed, so one that rested for long can be gone soon after it closes.
 type UntradedClosedOrdersListed_Temporarily struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -2165,43 +2149,6 @@ func (x *UntradedClosedOrdersListed_Temporarily) ProtoReflect() protoreflect.Mes
 // Deprecated: Use UntradedClosedOrdersListed_Temporarily.ProtoReflect.Descriptor instead.
 func (*UntradedClosedOrdersListed_Temporarily) Descriptor() ([]byte, []int) {
 	return file_plurex_execution_hosts_v1_markets_proto_rawDescGZIP(), []int{19, 1}
-}
-
-// Such an order is listed for as long as one that traded.
-type UntradedClosedOrdersListed_Always struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UntradedClosedOrdersListed_Always) Reset() {
-	*x = UntradedClosedOrdersListed_Always{}
-	mi := &file_plurex_execution_hosts_v1_markets_proto_msgTypes[32]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UntradedClosedOrdersListed_Always) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UntradedClosedOrdersListed_Always) ProtoMessage() {}
-
-func (x *UntradedClosedOrdersListed_Always) ProtoReflect() protoreflect.Message {
-	mi := &file_plurex_execution_hosts_v1_markets_proto_msgTypes[32]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UntradedClosedOrdersListed_Always.ProtoReflect.Descriptor instead.
-func (*UntradedClosedOrdersListed_Always) Descriptor() ([]byte, []int) {
-	return file_plurex_execution_hosts_v1_markets_proto_rawDescGZIP(), []int{19, 2}
 }
 
 var File_plurex_execution_hosts_v1_markets_proto protoreflect.FileDescriptor
@@ -2331,14 +2278,12 @@ const file_plurex_execution_hosts_v1_markets_proto_rawDesc = "" +
 	"\x06Closed\x1a>\n" +
 	"\x05Other\x125\n" +
 	"\x12native_description\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x11nativeDescriptionB\x0f\n" +
-	"\x06status\x12\x05\xbaH\x02\b\x01\"\xe3\x02\n" +
+	"\x06status\x12\x05\xbaH\x02\b\x01\"\x81\x02\n" +
 	"\x1aUntradedClosedOrdersListed\x12S\n" +
 	"\x05never\x18\x01 \x01(\v2;.plurex.execution.hosts.v1.UntradedClosedOrdersListed.NeverH\x00R\x05never\x12e\n" +
-	"\vtemporarily\x18\x02 \x01(\v2A.plurex.execution.hosts.v1.UntradedClosedOrdersListed.TemporarilyH\x00R\vtemporarily\x12V\n" +
-	"\x06always\x18\x03 \x01(\v2<.plurex.execution.hosts.v1.UntradedClosedOrdersListed.AlwaysH\x00R\x06always\x1a\a\n" +
+	"\vtemporarily\x18\x02 \x01(\v2A.plurex.execution.hosts.v1.UntradedClosedOrdersListed.TemporarilyH\x00R\vtemporarily\x1a\a\n" +
 	"\x05Never\x1a\r\n" +
-	"\vTemporarily\x1a\b\n" +
-	"\x06AlwaysB\x0f\n" +
+	"\vTemporarilyB\x0f\n" +
 	"\x06listed\x12\x05\xbaH\x02\b\x01\"\xdf\x04\n" +
 	"\x06Market\x12D\n" +
 	"\n" +
@@ -2380,7 +2325,7 @@ func file_plurex_execution_hosts_v1_markets_proto_rawDescGZIP() []byte {
 }
 
 var file_plurex_execution_hosts_v1_markets_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_plurex_execution_hosts_v1_markets_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_plurex_execution_hosts_v1_markets_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_plurex_execution_hosts_v1_markets_proto_goTypes = []any{
 	(MarketOrderSizingType)(0),                         // 0: plurex.execution.hosts.v1.MarketOrderSizingType
 	(PositionMode)(0),                                  // 1: plurex.execution.hosts.v1.PositionMode
@@ -2417,25 +2362,24 @@ var file_plurex_execution_hosts_v1_markets_proto_goTypes = []any{
 	(*MarketStatus_Other)(nil),                         // 32: plurex.execution.hosts.v1.MarketStatus.Other
 	(*UntradedClosedOrdersListed_Never)(nil),           // 33: plurex.execution.hosts.v1.UntradedClosedOrdersListed.Never
 	(*UntradedClosedOrdersListed_Temporarily)(nil),     // 34: plurex.execution.hosts.v1.UntradedClosedOrdersListed.Temporarily
-	(*UntradedClosedOrdersListed_Always)(nil),          // 35: plurex.execution.hosts.v1.UntradedClosedOrdersListed.Always
-	(LimitOrderTif)(0),                                 // 36: plurex.execution.hosts.v1.LimitOrderTif
-	(MarketOrderTif)(0),                                // 37: plurex.execution.hosts.v1.MarketOrderTif
-	(TriggerCondition)(0),                              // 38: plurex.execution.hosts.v1.TriggerCondition
-	(*v1.Instrument)(nil),                              // 39: plurex.common.v1.Instrument
-	(*v1.ContractDetails)(nil),                         // 40: plurex.common.v1.ContractDetails
-	(TriggerReferencePrice)(0),                         // 41: plurex.execution.hosts.v1.TriggerReferencePrice
+	(LimitOrderTif)(0),                                 // 35: plurex.execution.hosts.v1.LimitOrderTif
+	(MarketOrderTif)(0),                                // 36: plurex.execution.hosts.v1.MarketOrderTif
+	(TriggerCondition)(0),                              // 37: plurex.execution.hosts.v1.TriggerCondition
+	(*v1.Instrument)(nil),                              // 38: plurex.common.v1.Instrument
+	(*v1.ContractDetails)(nil),                         // 39: plurex.common.v1.ContractDetails
+	(TriggerReferencePrice)(0),                         // 40: plurex.execution.hosts.v1.TriggerReferencePrice
 }
 var file_plurex_execution_hosts_v1_markets_proto_depIdxs = []int32{
-	36, // 0: plurex.execution.hosts.v1.LimitOrderOptionSupport.supported_time_in_force:type_name -> plurex.execution.hosts.v1.LimitOrderTif
-	37, // 1: plurex.execution.hosts.v1.MarketOrderOptionSupport.supported_time_in_force:type_name -> plurex.execution.hosts.v1.MarketOrderTif
+	35, // 0: plurex.execution.hosts.v1.LimitOrderOptionSupport.supported_time_in_force:type_name -> plurex.execution.hosts.v1.LimitOrderTif
+	36, // 1: plurex.execution.hosts.v1.MarketOrderOptionSupport.supported_time_in_force:type_name -> plurex.execution.hosts.v1.MarketOrderTif
 	0,  // 2: plurex.execution.hosts.v1.MarketOrderSizingSupport.buy:type_name -> plurex.execution.hosts.v1.MarketOrderSizingType
 	0,  // 3: plurex.execution.hosts.v1.MarketOrderSizingSupport.sell:type_name -> plurex.execution.hosts.v1.MarketOrderSizingType
 	24, // 4: plurex.execution.hosts.v1.TriggerReferencePricePolicy.user_selectable:type_name -> plurex.execution.hosts.v1.TriggerReferencePricePolicy.UserSelectable
 	25, // 5: plurex.execution.hosts.v1.TriggerReferencePricePolicy.host_selected:type_name -> plurex.execution.hosts.v1.TriggerReferencePricePolicy.HostSelected
 	3,  // 6: plurex.execution.hosts.v1.TriggerOrderSupport.price:type_name -> plurex.execution.hosts.v1.PriceConstraints
 	10, // 7: plurex.execution.hosts.v1.TriggerOrderSupport.reference_price:type_name -> plurex.execution.hosts.v1.TriggerReferencePricePolicy
-	38, // 8: plurex.execution.hosts.v1.TriggerOrderSupport.sell_conditions:type_name -> plurex.execution.hosts.v1.TriggerCondition
-	38, // 9: plurex.execution.hosts.v1.TriggerOrderSupport.buy_conditions:type_name -> plurex.execution.hosts.v1.TriggerCondition
+	37, // 8: plurex.execution.hosts.v1.TriggerOrderSupport.sell_conditions:type_name -> plurex.execution.hosts.v1.TriggerCondition
+	37, // 9: plurex.execution.hosts.v1.TriggerOrderSupport.buy_conditions:type_name -> plurex.execution.hosts.v1.TriggerCondition
 	3,  // 10: plurex.execution.hosts.v1.LimitOrderSpec.price:type_name -> plurex.execution.hosts.v1.PriceConstraints
 	4,  // 11: plurex.execution.hosts.v1.LimitOrderSpec.size:type_name -> plurex.execution.hosts.v1.SizeConstraints
 	6,  // 12: plurex.execution.hosts.v1.LimitOrderSpec.value:type_name -> plurex.execution.hosts.v1.ValueConstraints
@@ -2472,20 +2416,19 @@ var file_plurex_execution_hosts_v1_markets_proto_depIdxs = []int32{
 	32, // 43: plurex.execution.hosts.v1.MarketStatus.other:type_name -> plurex.execution.hosts.v1.MarketStatus.Other
 	33, // 44: plurex.execution.hosts.v1.UntradedClosedOrdersListed.never:type_name -> plurex.execution.hosts.v1.UntradedClosedOrdersListed.Never
 	34, // 45: plurex.execution.hosts.v1.UntradedClosedOrdersListed.temporarily:type_name -> plurex.execution.hosts.v1.UntradedClosedOrdersListed.Temporarily
-	35, // 46: plurex.execution.hosts.v1.UntradedClosedOrdersListed.always:type_name -> plurex.execution.hosts.v1.UntradedClosedOrdersListed.Always
-	39, // 47: plurex.execution.hosts.v1.Market.instrument:type_name -> plurex.common.v1.Instrument
-	40, // 48: plurex.execution.hosts.v1.Market.contract_details:type_name -> plurex.common.v1.ContractDetails
-	16, // 49: plurex.execution.hosts.v1.Market.order_types:type_name -> plurex.execution.hosts.v1.OrderTypes
-	19, // 50: plurex.execution.hosts.v1.Market.setting_specs:type_name -> plurex.execution.hosts.v1.MarketSettingSpecs
-	21, // 51: plurex.execution.hosts.v1.Market.status:type_name -> plurex.execution.hosts.v1.MarketStatus
-	22, // 52: plurex.execution.hosts.v1.Market.untraded_closed_orders_listed:type_name -> plurex.execution.hosts.v1.UntradedClosedOrdersListed
-	41, // 53: plurex.execution.hosts.v1.TriggerReferencePricePolicy.UserSelectable.prices:type_name -> plurex.execution.hosts.v1.TriggerReferencePrice
-	41, // 54: plurex.execution.hosts.v1.TriggerReferencePricePolicy.HostSelected.price:type_name -> plurex.execution.hosts.v1.TriggerReferencePrice
-	55, // [55:55] is the sub-list for method output_type
-	55, // [55:55] is the sub-list for method input_type
-	55, // [55:55] is the sub-list for extension type_name
-	55, // [55:55] is the sub-list for extension extendee
-	0,  // [0:55] is the sub-list for field type_name
+	38, // 46: plurex.execution.hosts.v1.Market.instrument:type_name -> plurex.common.v1.Instrument
+	39, // 47: plurex.execution.hosts.v1.Market.contract_details:type_name -> plurex.common.v1.ContractDetails
+	16, // 48: plurex.execution.hosts.v1.Market.order_types:type_name -> plurex.execution.hosts.v1.OrderTypes
+	19, // 49: plurex.execution.hosts.v1.Market.setting_specs:type_name -> plurex.execution.hosts.v1.MarketSettingSpecs
+	21, // 50: plurex.execution.hosts.v1.Market.status:type_name -> plurex.execution.hosts.v1.MarketStatus
+	22, // 51: plurex.execution.hosts.v1.Market.untraded_closed_orders_listed:type_name -> plurex.execution.hosts.v1.UntradedClosedOrdersListed
+	40, // 52: plurex.execution.hosts.v1.TriggerReferencePricePolicy.UserSelectable.prices:type_name -> plurex.execution.hosts.v1.TriggerReferencePrice
+	40, // 53: plurex.execution.hosts.v1.TriggerReferencePricePolicy.HostSelected.price:type_name -> plurex.execution.hosts.v1.TriggerReferencePrice
+	54, // [54:54] is the sub-list for method output_type
+	54, // [54:54] is the sub-list for method input_type
+	54, // [54:54] is the sub-list for extension type_name
+	54, // [54:54] is the sub-list for extension extendee
+	0,  // [0:54] is the sub-list for field type_name
 }
 
 func init() { file_plurex_execution_hosts_v1_markets_proto_init() }
@@ -2521,7 +2464,6 @@ func file_plurex_execution_hosts_v1_markets_proto_init() {
 	file_plurex_execution_hosts_v1_markets_proto_msgTypes[19].OneofWrappers = []any{
 		(*UntradedClosedOrdersListed_Never_)(nil),
 		(*UntradedClosedOrdersListed_Temporarily_)(nil),
-		(*UntradedClosedOrdersListed_Always_)(nil),
 	}
 	file_plurex_execution_hosts_v1_markets_proto_msgTypes[22].OneofWrappers = []any{}
 	file_plurex_execution_hosts_v1_markets_proto_msgTypes[25].OneofWrappers = []any{}
@@ -2531,7 +2473,7 @@ func file_plurex_execution_hosts_v1_markets_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_plurex_execution_hosts_v1_markets_proto_rawDesc), len(file_plurex_execution_hosts_v1_markets_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   33,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

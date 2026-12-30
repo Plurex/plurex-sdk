@@ -25,6 +25,7 @@ import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.TriggerCondition
 import io.plurex.sdk.execution.TriggerReferencePrice
 import io.plurex.sdk.execution.TriggerReferencePricePolicy
+import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import io.plurex.sdk.execution.name
 import io.plurex.sdk.provider.binance.BINANCE_ID
 import io.plurex.sdk.provider.binance.FakeBinanceExchangeInfo
@@ -62,6 +63,8 @@ class BinanceMarketsTest {
             "ETH-USD-PERPINV",
         )
     assertThat(markets.map { it.venueId }.distinct()).containsExactly(BINANCE_ID)
+    assertThat(markets.map { it.untradedClosedOrdersListed }.distinct())
+        .containsExactly(UntradedClosedOrdersListed.Temporarily)
   }
 
   @Test
