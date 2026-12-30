@@ -81,7 +81,9 @@ class MarketStateCheck(private val market: Market) :
 
 /**
  * The account's state in [market], held to its shape: of the market's kind, for the market asked
- * for, with a leverage the market accepts and that the read of the setting agrees with.
+ * for, with a leverage no lower than the market accepts and that the read of the setting agrees
+ * with. A leverage above the market's maximum is no fault: an exchange can lower the maximum and
+ * leave an account's setting as it was.
  */
 internal suspend fun CheckContext.checkedMarketState(market: Market): MarketState {
   val instrument = market.instrument
@@ -130,9 +132,8 @@ internal suspend fun CheckContext.checkedMarketState(market: Market): MarketStat
       }
   val spec = market.settingSpecs.leverage
   if (leverage is MarketLeverageSetting.Enabled && spec != null) {
-    ensure(leverage.leverage >= spec.min && leverage.leverage <= spec.max) {
-      "The leverage of $instrument, ${leverage.leverage}, is outside the range " +
-          "${spec.min} to ${spec.max}"
+    ensure(leverage.leverage >= spec.min) {
+      "The leverage of $instrument, ${leverage.leverage}, is under the least, ${spec.min}"
     }
   }
   if (leverage != null && host.host.readsLeverage(market)) {
@@ -256,6 +257,13 @@ internal fun wrong(position: MarketPosition): String? {
   val long = position.longSide
   val short = position.shortSide
   if (long?.id != null && long.id == short?.id) return "Both sides have the same ID: $position"
+  // A long and a short that share their collateral are liquidated together, at one price.
+  val longLiquidation = long?.liquidationPrice
+  val shortLiquidation = short?.liquidationPrice
+  if (longLiquidation != null &&
+      shortLiquidation != null &&
+      longLiquidation.compareTo(shortLiquidation) == 0)
+      return null
   val longAgainstMark = long?.liquidationAgainstMark()
   val shortAgainstMark = short?.liquidationAgainstMark()
   if ((longAgainstMark != null && longAgainstMark >= 0) ||

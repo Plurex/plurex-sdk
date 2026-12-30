@@ -160,6 +160,9 @@ data class MarketSettingSpecs(
 
 /** An account's leverage in a market. */
 sealed interface MarketLeverageSetting {
+  /**
+   * Can be above the market's maximum, where the host lowered it and left the setting as it was.
+   */
   data class Enabled(val leverage: BigDecimal) : MarketLeverageSetting
 
   /**

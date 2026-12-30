@@ -9,6 +9,7 @@ import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNotEmpty
+import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import io.plurex.sdk.conformance.checks.HostDescriptionCheck
@@ -16,6 +17,8 @@ import io.plurex.sdk.conformance.checks.MarginStatesCheck
 import io.plurex.sdk.conformance.checks.MarketStateCheck
 import io.plurex.sdk.conformance.checks.OpenPositionsCheck
 import io.plurex.sdk.conformance.checks.WalletsCheck
+import io.plurex.sdk.conformance.checks.sameAverage
+import io.plurex.sdk.conformance.checks.wrong
 import io.plurex.sdk.execution.*
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ExecutionHost
@@ -629,6 +632,68 @@ class ConformanceTest {
     assertThat(side(usdt = "62", btc = "1")).isEqualTo(OrderSide.SELL)
     // With nothing to sell it buys, so that the host says what is missing.
     assertThat(side(usdt = "62", btc = "0")).isEqualTo(OrderSide.BUY)
+  }
+
+  @Test
+  fun `a leverage left above a market's lowered maximum is no fault`() {
+    val lowered =
+        FakeExecutionHost.INVERSE_MARKET.let { market ->
+          val leverage = checkNotNull(market.settingSpecs.leverage)
+          market.copy(
+              settingSpecs =
+                  market.settingSpecs.copy(leverage = leverage.copy(max = BigDecimal("5"))))
+        }
+    val report =
+        assess(
+            FakeExecutionHost(
+                markets =
+                    listOf(FakeExecutionHost.SPOT_MARKET, FakeExecutionHost.PERP_MARKET, lowered)),
+            config = config.copy(markets = listOf(FakeExecutionHost.PERP_MARKET)))
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+  }
+
+  @Test
+  fun `a long and a short are liquidated at one price, or each on its losing side`() {
+    fun held(long: String?, short: String?): MarketPosition {
+      fun side(price: String?) =
+          price?.let {
+            Position(
+                size = BigDecimal.ONE,
+                markPrice = BigDecimal("100"),
+                liquidationPrice = BigDecimal(it))
+          }
+      return MarketPosition(
+          FakeExecutionHost.PERP_MARKET.instrument,
+          longSide = side(long),
+          shortSide = side(short),
+          mode = PositionMode.HEDGING)
+    }
+    for ((long, short) in
+        listOf("50" to "150", "400" to "400.0", "2" to "2", "50" to null)) assertThat(
+            wrong(held(long, short)), name = "$long and $short")
+        .isNull()
+    for ((long, short) in
+        listOf("150" to "50", "400" to "401", "150" to null, null to "50")) assertThat(
+            wrong(held(long, short)), name = "$long and $short")
+        .isNotNull()
+  }
+
+  @Test
+  fun `an average from a rounded amount is the same average in an inverse contract alone`() {
+    fun same(market: Market, contractSize: String, asset: String, other: String) =
+        sameAverage(
+            BigDecimal("48364.4"),
+            BigDecimal(other),
+            BigDecimal.ONE,
+            market.contractDetails.copy(
+                contractSize = BigDecimal(contractSize), contractSizeAsset = asset),
+            market.instrument)
+    val inverse = FakeExecutionHost.INVERSE_MARKET
+    val linear = FakeExecutionHost.PERP_MARKET
+    assertThat(same(inverse, "100", inverse.instrument.quote, "48364.55")).isTrue()
+    assertThat(same(inverse, "100", inverse.instrument.quote, "48365")).isFalse()
+    assertThat(same(linear, "1", linear.instrument.base, "48364.55")).isFalse()
+    assertThat(same(linear, "1", linear.instrument.base, "48364.40")).isTrue()
   }
 
   @Test

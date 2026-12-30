@@ -613,6 +613,19 @@ class BinanceFuturesTriggerTest {
   }
 
   @Test
+  fun `an order that Binance does not show yet is cancelled, by either ID`() = onEach {
+    for (byClientId in listOf(false, true)) {
+      val order = host.submitOrder(ACCOUNT, stop())
+      binance.algoReadsThatMiss = 3
+      host.cancelOrder(
+          ACCOUNT,
+          if (byClientId) OrderIdentifier.ByClientOrderIdForInstrument(instrument, "plx-stop")
+          else OrderIdentifier.ById(order.id))
+      assertThat(futures.algoOrders.last().status).isEqualTo("CANCELED")
+    }
+  }
+
+  @Test
   fun `an ID that names another market than the order's is the ID of no order`() = onEach {
     val order = host.submitOrder(ACCOUNT, stop())
     val other = if (product == BinanceProduct.usdm) "XAU-USDT-PERP" else "ETH-USD-PERPINV"

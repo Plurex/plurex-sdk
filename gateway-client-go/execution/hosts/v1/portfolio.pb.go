@@ -36,7 +36,8 @@ type Position struct {
 	// does not report it.
 	UnrealizedPnl *v1.AssetValue `protobuf:"bytes,4,opt,name=unrealized_pnl,json=unrealizedPnl,proto3,oneof" json:"unrealized_pnl,omitempty"`
 	// The estimated mark price at which the position would be liquidated; absent when the host does not report it or no
-	// price would liquidate it.
+	// price would liquidate it. A long and a short that share their collateral are liquidated together: a host then gives
+	// both sides one price, which can be above or below the mark price.
 	LiquidationPrice *string `protobuf:"bytes,5,opt,name=liquidation_price,json=liquidationPrice,proto3,oneof" json:"liquidation_price,omitempty"`
 	// The host's ID for this side's position, the same ID a transaction gives in position_id; absent when the host does
 	// not report it.

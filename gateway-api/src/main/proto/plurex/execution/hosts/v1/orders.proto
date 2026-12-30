@@ -150,7 +150,8 @@ message Order {
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
-  // The average execution price; absent when the host does not report it.
+  // The average execution price; absent when the host does not report it. In a contract sized in the quote asset, a host
+  // can work it out from a rounded amount of the base asset, so it can differ slightly from the prices of the fills.
   optional string average_price = 7 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // Absent when the host does not report it.
   optional plurex.common.v1.AssetValue realized_pnl = 8;

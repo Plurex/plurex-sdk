@@ -97,6 +97,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
       }
       "POST v1/algoOrder" -> placeAlgo(request)
       "GET v1/algoOrder" -> {
+        if (exchange.algoReadsThatMiss > 0) {
+          exchange.algoReadsThatMiss--
+          refuse(-2013, "Order does not exist.")
+        }
         val algo =
             request.algoOrder()?.takeIf { kept(it) } ?: refuse(-2013, "Order does not exist.")
         JsonObject(

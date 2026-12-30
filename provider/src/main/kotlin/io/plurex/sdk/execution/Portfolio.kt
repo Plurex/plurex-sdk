@@ -10,6 +10,7 @@ data class Position(
     val entryPrice: BigDecimal? = null,
     val markPrice: BigDecimal? = null,
     val unrealizedPnl: AssetValue? = null,
+    /** One price for both sides where a long and a short are liquidated together. */
     val liquidationPrice: BigDecimal? = null,
     /** The host's ID for this side's position, as named in a transaction. */
     val id: String? = null,

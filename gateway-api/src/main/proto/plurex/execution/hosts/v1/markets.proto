@@ -279,7 +279,8 @@ message MarketLeverageSetting {
     Unknown unknown = 3;
   }
 
-  // Leverage is on, at this multiple.
+  // Leverage is on, at this multiple. It can be above the market's maximum, where the host has lowered the maximum and
+  // left the account's setting as it was.
   message Enabled {
     string leverage = 1 [
       (buf.validate.field).required = true,

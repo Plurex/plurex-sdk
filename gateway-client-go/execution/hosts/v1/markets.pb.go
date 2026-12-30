@@ -1789,7 +1789,8 @@ func (x *TriggerReferencePricePolicy_HostSelected) GetPrice() TriggerReferencePr
 	return TriggerReferencePrice_TRIGGER_REFERENCE_PRICE_UNSPECIFIED
 }
 
-// Leverage is on, at this multiple.
+// Leverage is on, at this multiple. It can be above the market's maximum, where the host has lowered the maximum and
+// left the account's setting as it was.
 type MarketLeverageSetting_Enabled struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Leverage      string                 `protobuf:"bytes,1,opt,name=leverage,proto3" json:"leverage,omitempty"`
