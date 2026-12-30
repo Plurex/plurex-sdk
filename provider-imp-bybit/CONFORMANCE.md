@@ -93,9 +93,14 @@ Components: **UNIFORM**. Spot and the perpetuals share one API (V5), one key and
 
 ## PROD: Bybit
 
-- **What it is:** real funds. The last resort.
+- **What it is:** real funds. The last resort: Bybit does not offer demo trading and the testnet in every country, and
+  where neither opens, only production covers the host.
 - **REST:** `api.bybit.com`
 - **Streams:** `stream.bybit.com`
+- **Closed orders:** Bybit's order history leaves out an order that closed with nothing traded, unless it is asked for by
+  its status. It then lists it for 24 hours, and refuses a start time more than 7 days ago
+  ([Get Order History](https://bybit-exchange.github.io/docs/v5/order/order-list)). The plugin asks for both and merges
+  them. An order is found by its ID or its client order ID as before.
 
 ### Get the PROD key
 
@@ -112,7 +117,7 @@ Components: **UNIFORM**. Spot and the perpetuals share one API (V5), one key and
 ## Conformance
 
 Run conformance off production wherever you can: DEMO before TEST, either of them before PROD, and PROD only as the last
-resort or as an optional confirmation.
+resort.
 
 - This section is the plugin's plan. With no slice named, `./gradlew :provider-imp-bybit:conformance` prints
   the status above, the two tables below and the lists of how to get each key, and runs nothing.
@@ -126,8 +131,8 @@ Coverage, with a check on a market counted once for each kind of instrument:
 |---|---|---|---|---|---|---|---|
 | venue, not tied to one market | `test-venue`, `prod-venue` | 34 | 28 | 0 | 0 | 0 | 6 |
 | venue, in each kind of market | `test-venue`, `prod-venue` | 140 | 107 | 0 | 0 | 0 | 33 |
-| host, not tied to one market | `demo-host`, `demo-host-trade`, `test-host`, `test-host-trade` | 25 | 0 | 0 | 25 | 0 | 0 |
-| host, in each kind of market | `demo-host`, `demo-host-trade`, `test-host`, `test-host-trade` | 69 | 0 | 0 | 69 | 0 | 0 |
+| host, not tied to one market | `demo-host`, `demo-host-trade`, `test-host`, `test-host-trade`, `prod-host`, `prod-host-trade` | 25 | 0 | 0 | 25 | 0 | 0 |
+| host, in each kind of market | `demo-host`, `demo-host-trade`, `test-host`, `test-host-trade`, `prod-host`, `prod-host-trade` | 69 | 0 | 0 | 69 | 0 | 0 |
 
 The slices, in the order to run them:
 
@@ -196,7 +201,7 @@ The slices, in the order to run them:
 
 ### Where each part can be covered
 
-- **The host:** DEMO, which has production's rules, or TEST. Either covers it; DEMO is preferred.
+- **The host:** DEMO, which has production's rules, TEST, or PROD. Any of them covers it; DEMO is preferred.
 - **The venue:** PROD, or TEST with its own books. Not DEMO, which has no public streams.
 
 ### What is open

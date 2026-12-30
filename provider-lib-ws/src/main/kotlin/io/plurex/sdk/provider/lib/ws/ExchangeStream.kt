@@ -219,7 +219,8 @@ private suspend fun unwritable(
       ?: unavailable("The exchange's $called could not be written to", cause)
 }
 
-internal val PING_INTERVAL = 20.seconds
+/** Often enough that the answer to a ping can be 20 seconds late before a stream is given up. */
+internal val PING_INTERVAL = 10.seconds
 private val CLOSE_WAIT = 1.seconds
 
 private fun unavailable(message: String, cause: Throwable? = null) =

@@ -60,6 +60,10 @@ private fun host(
             "order-minimum-size",
             "the market's minimum order size is its size increment: no smaller size exists",
             skipClass = SkipClass.NOTHING_TO_CHECK)
+        .accepting(
+            "unoffered-position-mode",
+            "the market offers every position mode, so there is none to refuse",
+            skipClass = SkipClass.NOTHING_TO_CHECK)
         .let {
           if (trade) it
           else

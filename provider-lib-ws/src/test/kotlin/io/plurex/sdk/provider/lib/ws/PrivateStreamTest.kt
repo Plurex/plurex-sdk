@@ -15,6 +15,7 @@ import io.ktor.websocket.Frame
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.STREAM_SILENCE_LIMIT
 import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -153,6 +154,11 @@ class PrivateStreamTest {
     assertThat(socket.endedWith).isEqualTo(ErrorCodes.UNAVAILABLE)
     assertThat(socket.sent).containsExactly("login", "ping")
     assertThat(socket.delivered).containsExactly("a")
+  }
+
+  @Test
+  fun `the answer to a ping has 20 seconds before the stream is given up`() {
+    assertThat(STREAM_SILENCE_LIMIT - PING_INTERVAL).isEqualTo(20.seconds)
   }
 
   @Test
