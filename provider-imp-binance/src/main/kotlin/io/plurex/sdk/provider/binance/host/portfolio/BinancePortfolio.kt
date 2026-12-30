@@ -243,32 +243,34 @@ private fun BigDecimal?.stated(what: String): BigDecimal =
 
 /**
  * The position Binance lists for a symbol: one row for both sides when the account is not hedged,
- * its amount under zero when it is short, and a row a side when it is. The mode is what the rows
- * say, and none when Binance lists no row.
+ * its amount under zero when it is short, and a row a side when it is. COIN-M lists the row for
+ * both sides, which is empty, beside those of a hedged account, so a row for a side is what says
+ * that it is hedged. The mode is none when Binance lists no row.
  */
 internal fun List<BinancePositionRisk>.toMarketPosition(market: NamedSymbol): MarketPosition {
   var long: Position? = null
   var short: Position? = null
-  var mode: PositionMode? = null
   val asset = market.settlementAsset
   forEach { row ->
     val position = row.toPosition(asset)
     when (row.positionSide) {
-      BinancePositionSide.LONG -> {
-        mode = PositionMode.HEDGING
-        long = position
-      }
-      BinancePositionSide.SHORT -> {
-        mode = PositionMode.HEDGING
-        short = position
-      }
+      BinancePositionSide.LONG -> long = position
+      BinancePositionSide.SHORT -> short = position
       else -> {
-        mode = PositionMode.NETTING
         if (row.positionAmt.signum() > 0) long = position
         if (row.positionAmt.signum() < 0) short = position
       }
     }
   }
+  val mode =
+      when {
+        isEmpty() -> null
+        any {
+          it.positionSide == BinancePositionSide.LONG ||
+              it.positionSide == BinancePositionSide.SHORT
+        } -> PositionMode.HEDGING
+        else -> PositionMode.NETTING
+      }
   return MarketPosition(market.instrument, longSide = long, shortSide = short, mode = mode)
 }
 

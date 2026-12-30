@@ -148,11 +148,32 @@ class BinanceMarketsTest {
   }
 
   @Test
-  fun `a futures market declares no trigger orders, and has leverage and a position mode`() {
+  fun `a futures market's trigger orders say which price they wait on, either way for either side`() {
+    for (name in listOf("BTC-USDT-PERP", "BTC-USD-PERPINV")) {
+      val types = market(name).orderTypes
+      val triggerLimit = types.triggerLimit!!
+      val triggerMarket = types.triggerMarket!!
+      val either = listOf(TriggerCondition.REF_PRICE_GTE, TriggerCondition.REF_PRICE_LTE)
+
+      for (trigger in listOf(triggerLimit.trigger, triggerMarket.trigger)) {
+        assertThat(trigger.referencePrice)
+            .isEqualTo(
+                TriggerReferencePricePolicy.UserSelectable(
+                    listOf(TriggerReferencePrice.LAST_TRADE, TriggerReferencePrice.MARK)))
+        assertThat(trigger.buyConditions).isEqualTo(either)
+        assertThat(trigger.sellConditions).isEqualTo(either)
+        assertThat(trigger.price).isEqualTo(types.limit.price)
+      }
+      assertThat(triggerLimit.options).isEqualTo(types.limit.options)
+      assertThat(triggerMarket.sizingSupport.buy).containsExactly(MarketOrderSizingType.SIZE)
+      assertThat(triggerMarket.options.supportsReduceOnly).isTrue()
+    }
+  }
+
+  @Test
+  fun `a futures market has leverage and a position mode`() {
     for (name in listOf("BTC-USDT-PERP", "BTC-USD-PERPINV")) {
       val market = market(name)
-      assertThat(market.orderTypes.triggerLimit).isNull()
-      assertThat(market.orderTypes.triggerMarket).isNull()
       val leverage = market.settingSpecs.leverage!!
       assertThat(leverage.min).isNumber("1")
       assertThat(leverage.max).isNumber("125")

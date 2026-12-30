@@ -4,8 +4,12 @@ import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import io.plurex.sdk.execution.AssetValue
+import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.LimitOrderTif
 import io.plurex.sdk.execution.Market
@@ -23,6 +27,7 @@ import io.plurex.sdk.execution.name
 import io.plurex.sdk.provider.binance.FakeBinanceExchangeInfo
 import io.plurex.sdk.provider.binance.client.BINANCE_JSON
 import io.plurex.sdk.provider.binance.client.BinanceAccountTrade
+import io.plurex.sdk.provider.binance.client.BinanceAlgoOrder
 import io.plurex.sdk.provider.binance.client.BinanceOrder
 import io.plurex.sdk.provider.binance.client.BinanceOrderStatus
 import io.plurex.sdk.provider.binance.client.BinanceOrderType
@@ -35,6 +40,9 @@ import io.plurex.sdk.provider.binance.isNumber
 import java.math.BigDecimal
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 
 /**
@@ -293,12 +301,98 @@ class BinanceOrderTransformsTest {
   }
 
   @Test
+  fun `an algo order whose trigger was not reached has traded nothing, whatever Binance's example says`() {
+    // The example whole: it was cancelled as it waited, and has an actual size.
+    val cancelled = algo("").toOrder(perp.instrument)
+    assertThat(cancelled.state).isEqualTo(OrderState.CANCELLED)
+    assertThat(cancelled.sizeTraded).isNumber("0")
+    assertThat(cancelled.averagePrice).isNull()
+
+    val waits = algo(""""algoStatus":"NEW"""").toOrder(perp.instrument)
+    assertThat(waits.state).isEqualTo(OrderState.LIVE)
+    assertThat(waits.sizeTraded).isNumber("0")
+  }
+
+  @Test
+  fun `an algo order that finished claims no trade that Binance does not show`() {
+    val finished = """"algoStatus":"FINISHED","actualOrderId":"77""""
+
+    val untraded = algo(finished).toOrder(perp.instrument)
+    assertThat(untraded.state).isEqualTo(OrderState.CANCELLED)
+    assertThat(untraded.sizeTraded).isNumber("0")
+
+    // It has a price it traded at, and nothing says how much did.
+    val traded = runCatching {
+      algo("""$finished,"actualPrice":"74990"""").toOrder(perp.instrument)
+    }
+    assertThat((traded.exceptionOrNull() as ExecutionHostException).error.code)
+        .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+  }
+
+  @Test
+  fun `every status of an algo order is a state, and one Binance does not document is not guessed`() {
+    fun state(status: String, became: String = "", traded: String? = null) =
+        algo(""""algoStatus":"$status","actualOrderId":"$became"""")
+            .toOrder(perp.instrument, traded = traded?.toBigDecimal())
+            .state
+
+    assertThat(state("NEW")).isEqualTo(OrderState.LIVE)
+    assertThat(state("TRIGGERING")).isEqualTo(OrderState.LIVE)
+    assertThat(state("TRIGGERED", "77")).isEqualTo(OrderState.LIVE)
+    assertThat(state("FINISHED", "77", "0.01")).isEqualTo(OrderState.FILLED)
+    assertThat(state("FINISHED", "77", "0.004")).isEqualTo(OrderState.CANCELLED)
+    assertThat(state("CANCELED")).isEqualTo(OrderState.CANCELLED)
+    assertThat(state("EXPIRED")).isEqualTo(OrderState.CANCELLED)
+    assertThat(state("REJECTED")).isEqualTo(OrderState.REJECTED)
+    assertThat(runCatching { state("PAUSED") }.exceptionOrNull())
+        .isNotNull()
+        .isInstanceOf(ExecutionHostException::class)
+  }
+
+  @Test
+  fun `an algo order that closes a whole position has no size, and a trailing stop is a market order`() {
+    val closes =
+        algo(""""algoStatus":"NEW","orderType":"STOP_MARKET","quantity":"0","closePosition":true""")
+            .toOrder(perp.instrument)
+    assertThat((closes.type as Order.TriggerMarket).sizing).isNull()
+    assertThat(closes.reduceOnly).isEqualTo(true)
+
+    val trails =
+        algo(""""algoStatus":"NEW","orderType":"TRAILING_STOP_MARKET","triggerPrice":""""")
+            .toOrder(perp.instrument)
+    assertThat(trails.type).isInstanceOf(Order.Market::class)
+    assertThat(trails.state).isEqualTo(OrderState.LIVE)
+  }
+
+  @Test
   fun `an order's ID is read back only as one this host gave`() {
     assertThat(parseOrderId("BTC-USDT-SPOT::330429")?.nativeId).isEqualTo("330429")
     assertThat(parseOrderId("BTC-USDT-SPOT::abc")).isNull()
+    assertThat(parseOrderId("BTC-USDT-PERP::330429")?.algoId()).isNull()
+    assertThat(parseOrderId("BTC-USDT-PERP::algo-2146760")?.algoId()).isEqualTo(2146760L)
+    assertThat(parseOrderId("BTC-USDT-PERP::algo-")).isNull()
+    // Spot has no algo service.
+    assertThat(parseOrderId("BTC-USDT-SPOT::algo-2146760")).isNull()
     assertThat(parseOrderId("330429")).isNull()
     assertThat(parseOrderId("BTC-USDT-FUT_20261225::1")).isNull()
     assertThat(Instrument.Perp("BTC", "USDT").product()).isEqualTo(BinanceProduct.usdm)
     assertThat(Instrument.PerpInv("BTC", "USD").productOrNull()).isEqualTo(BinanceProduct.coinm)
+  }
+
+  /** `GET /fapi/v1/algoOrder` as Binance's own example has it, but for what [but] changes. */
+  private fun algo(but: String): BinanceAlgoOrder {
+    val order =
+        BINANCE_JSON.parseToJsonElement(
+            """{"algoId":2146760,"clientAlgoId":"6B2I9XVcJpCjqPAJ4YoFX7","algoType":"CONDITIONAL",
+              "orderType":"TAKE_PROFIT","symbol":"BNBUSDT","side":"SELL","positionSide":"BOTH",
+              "timeInForce":"GTC","quantity":"0.01","algoStatus":"CANCELED","actualOrderId":"",
+              "actualPrice":"0.00000","actualType":"LIMIT","actualQty":"0.01",
+              "triggerPrice":"750.000","price":"750.000","icebergQuantity":"null",
+              "tpOrderType":"","selfTradePreventionMode":"EXPIRE_MAKER",
+              "workingType":"CONTRACT_PRICE","priceMatch":"NONE","closePosition":false,
+              "priceProtect":false,"reduceOnly":false,"createTime":1750485492076,
+              "updateTime":1750514545091,"triggerTime":0,"goodTillDate":0}""")
+    val changes = BINANCE_JSON.parseToJsonElement("{$but}")
+    return BINANCE_JSON.decodeFromJsonElement(JsonObject(order.jsonObject + changes.jsonObject))
   }
 }

@@ -87,7 +87,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 
 - A **component** is a separate part of an exchange, with its own API surface, key or account.
 - An exchange with no components is **UNIFORM**: one API, one key and one account. Bybit and VALR are uniform.
-- Binance is split into components: `spot`, `usdm`, `coinm`, and `algo`, which is not built.
+- Binance is split into components: `spot`, `usdm` and `coinm`.
 - The plugin for a split exchange reads its components from `PLUREX_PROVIDER_<PROVIDER>_COMPONENTS`.
 
 ### Slices
@@ -225,8 +225,6 @@ of mind.
   plan reads it, so there is a record of what passed where and when. Nothing checks that a kept result came from the
   code as it now stands, and the tables in the `CONFORMANCE.md` files are pasted by hand.
 - **Runs against a real exchange are manual.** Nothing schedules a slice, and CI runs none.
-- **Not every plugin is run against an in-memory exchange.** CI runs the suite against in-memory exchanges for the hosts
-  and venues of Bybit and VALR. Binance has none, for its host or its venue.
 - **There is a small escape hatch outward.** Errors, rejections and the `Other` cases carry the host's own error code
   and text. They are meant for a person, but nothing stops a program from basing decisions on them.
 - **The suite is not versioned as a contract.** Each pull request is checked for breaking the gRPC API, but nothing

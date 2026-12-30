@@ -4,6 +4,8 @@ import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.NativeFeedSignal
 import io.plurex.sdk.provider.binance.client.BINANCE_JSON
+import io.plurex.sdk.provider.binance.client.BinanceAlgoOrder
+import io.plurex.sdk.provider.binance.client.BinanceAlgoUpdate
 import io.plurex.sdk.provider.binance.client.BinanceExecutionReport
 import io.plurex.sdk.provider.binance.client.BinanceOrder
 import io.plurex.sdk.provider.binance.client.BinanceOrderTradeUpdate
@@ -11,12 +13,14 @@ import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.client.binanceError
 import io.plurex.sdk.provider.binance.client.binanceRefusal
 import io.plurex.sdk.provider.binance.client.spotWsSignature
+import io.plurex.sdk.provider.binance.host.orders.toAlgoOrder
 import io.plurex.sdk.provider.binance.host.orders.toBinanceOrder
 import io.plurex.sdk.provider.binance.venue.asObject
 import io.plurex.sdk.provider.binance.venue.long
 import io.plurex.sdk.provider.binance.venue.string
 import io.plurex.sdk.provider.lib.ws.PrivateStreamProtocol
 import io.plurex.sdk.provider.lib.ws.TextSender
+import java.math.BigDecimal
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -24,20 +28,35 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
+/** One change to an order as a user data stream pushed it, on the API it is of. */
+sealed interface BinancePush {
+  val product: BinanceProduct
+}
+
 /**
- * One change to an order as a user data stream pushed it: the order after the change, on the API it
- * is of. A futures push does not say when its order was made, and says when the change was.
+ * A change to an order of the matching engine: the order after it. A futures push does not say when
+ * its order was made, and says when the change was.
  */
 data class BinanceOrderPush(
-    val product: BinanceProduct,
+    override val product: BinanceProduct,
     val order: BinanceOrder,
     /** Binance's word for what happened to the order, as `NEW`, `TRADE` or `CANCELED`. */
     val execution: String,
     /** Why Binance rejected the order, when it did and said why. */
     val rejectReason: String? = null,
-)
+) : BinancePush
 
-internal typealias BinanceUserSignal = NativeFeedSignal<BinanceOrderPush>
+/** A change to an order of a futures API's algo service: the order after it. */
+data class BinanceAlgoPush(
+    override val product: BinanceProduct,
+    val order: BinanceAlgoOrder,
+    /** What the order it became has traded, when Binance says. */
+    val traded: BigDecimal? = null,
+    /** Why the matching engine did not take the order it was to become, when Binance said why. */
+    val rejectReason: String? = null,
+) : BinancePush
+
+internal typealias BinanceUserSignal = NativeFeedSignal<BinancePush>
 
 /** What Binance gives as the reason of an order it did not reject. */
 private const val NO_REJECTION = "NONE"
@@ -113,8 +132,9 @@ internal class BinanceSpotUserStream(
 /**
  * A futures account's user data, on the socket its listen key opens: there is nothing to subscribe
  * to, so the feed is live once Binance answers the first frame sent, which asks what the socket
- * follows. Every report of an order after that is delivered. Binance ends a listen key that was not
- * kept alive, and says so before it closes the socket.
+ * follows. Every report of an order after that is delivered, of the matching engine's orders and of
+ * the algo service's. Binance ends a listen key that was not kept alive, and says so before it
+ * closes the socket.
  */
 internal class BinanceFuturesUserStream(private val product: BinanceProduct) :
     PrivateStreamProtocol<BinanceUserSignal> {
@@ -141,6 +161,16 @@ internal class BinanceFuturesUserStream(private val product: BinanceProduct) :
                     order = update.toBinanceOrder(),
                     execution = update.executionType,
                     rejectReason = null)))
+      }
+      "ALGO_UPDATE" -> {
+        val update = (frame["o"].asObject() ?: throw unreadable(null)).decoded<BinanceAlgoUpdate>()
+        listOf(
+            NativeFeedSignal.Message(
+                BinanceAlgoPush(
+                    product = product,
+                    order = update.toAlgoOrder(at = frame.long("T") ?: frame.long("E")),
+                    traded = update.executedQty,
+                    rejectReason = update.failure.stated())))
       }
       "listenKeyExpired" ->
           throw binanceError(

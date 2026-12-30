@@ -2,7 +2,6 @@ package io.plurex.sdk.provider.binance.live
 
 import io.plurex.sdk.conformance.Conformance
 import io.plurex.sdk.conformance.ConformancePlan
-import io.plurex.sdk.conformance.NotBuilt
 import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.conformance.Slice
 import io.plurex.sdk.conformance.SliceTarget
@@ -150,13 +149,6 @@ internal val BINANCE_PLAN =
                     "it repeats on real funds what the test network covers for spot and what " +
                         "Demo Trading covers for the futures"),
         ),
-        notBuilt =
-            listOf(
-                NotBuilt(
-                    "host, algo",
-                    "trigger orders on futures go through Binance's algo order service, which " +
-                        "the host does not support, so it declares no trigger order in a futures " +
-                        "market")),
         component = {
           when (it) {
             InstrumentType.SPOT -> "spot"

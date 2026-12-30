@@ -31,11 +31,20 @@ internal data class Asked(
 /**
  * Binance's account API in memory: each request is answered by what the test scripted for its
  * method and path, and is kept in [asked]. A script answers with JSON as Binance would, or throws
- * with [refuse] as the client does on a refusal.
+ * with [refuse] as the client does on a refusal. The futures accounts have no algo orders unless a
+ * test scripts some.
  */
 internal class FakeBinanceClient : BinanceClientApi {
   val asked = mutableListOf<Asked>()
   private val scripts = mutableMapOf<String, (Asked) -> String>()
+
+  init {
+    for (product in listOf(BinanceProduct.usdm, BinanceProduct.coinm)) {
+      on("GET", product, "v1/openAlgoOrders") { "[]" }
+      on("GET", product, "v1/allAlgoOrders") { "[]" }
+      on("DELETE", product, "v1/algoOpenOrders") { """{"code":200,"msg":"success"}""" }
+    }
+  }
 
   /** What a futures socket and spot's WebSocket API push, for a test to feed. */
   val pushes = Channel<String>(Channel.UNLIMITED)

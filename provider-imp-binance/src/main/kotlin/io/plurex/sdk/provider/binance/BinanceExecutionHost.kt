@@ -101,8 +101,6 @@ import kotlinx.coroutines.flow.Flow
  * What Binance cannot do the capabilities say, and each is refused as not supported:
  * - It finds an order by a client's ID, lists closed orders and lists fills only within a symbol,
  *   so those are of one market and never of the account.
- * - A futures API takes an order that waits on a trigger only through its algo service, where the
- *   order has an ID and a life apart from the order it becomes, so futures markets have none.
  * - Its account streams push changes to balances that no listing can be matched to, so there is no
  *   transaction stream.
  *

@@ -16,13 +16,16 @@ import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.provider.binance.ACCOUNT
 import io.plurex.sdk.provider.binance.FakeBinanceClient
 import io.plurex.sdk.provider.binance.FakeBinanceExchangeInfo
+import io.plurex.sdk.provider.binance.client.BinanceAlgoOrder
 import io.plurex.sdk.provider.binance.client.BinanceProduct
+import io.plurex.sdk.provider.binance.host.orders.BinanceFiredOrders
 import io.plurex.sdk.provider.binance.host.orders.BinanceOrders
 import io.plurex.sdk.provider.binance.isNumber
 import io.plurex.sdk.provider.binance.recorded
 import io.plurex.sdk.provider.binance.refuse
 import io.plurex.sdk.provider.binance.warmMarkets
 import io.plurex.sdk.provider.lib.ws.TextSender
+import java.math.BigDecimal
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import kotlinx.coroutines.async
@@ -98,7 +101,7 @@ class BinanceOrderStreamTest {
         frames
             .drop(2)
             .flatMap { runBlocking { testObj.received(it, sender) } }
-            .map { (it as NativeFeedSignal.Message).native }
+            .map { (it as NativeFeedSignal.Message).native as BinanceOrderPush }
 
     // Six reports among the eleven events: placed, cancelled, and two market orders each taken
     // and then filled.
@@ -224,4 +227,99 @@ class BinanceOrderStreamTest {
             })
         .isEmpty()
   }
+
+  @Test
+  fun `an order told under its own ID before Binance says what it was is told under that ID alone`() {
+    val merger = BinanceOrderMerger(markets)
+    val open = mutableMapOf<String, Order>()
+    fun told(frame: String) = runBlocking {
+      val signal = BinanceFuturesUserStream(BinanceProduct.usdm).received(frame, sender).single()
+      merger
+          .merge((signal as NativeFeedSignal.Message).native) { open[it] }
+          .map { it.order }
+          .onEach { if (it.state == OrderState.LIVE) open[it.id] = it else open -= it.id }
+          .map { "${it.id.substringAfter("::")} ${it.state} ${it.sizeTraded.toPlainString()}" }
+    }
+    val filled =
+        futuresUpdate
+            .replace("PARTIALLY_FILLED", "FILLED")
+            .replace(""""z":"0.001"""", """"z":"0.004"""")
+    val finished = algoUpdate("FINISHED", """"ai":"8886774","ap":"56000","aq":"0.004"""")
+
+    assertThat(told(algoUpdate("NEW", """"ai":"""""))).containsExactly("algo-2148719 LIVE 0")
+    // The matching engine speaks of the order before the algo service says anything of it.
+    assertThat(told(futuresUpdate)).containsExactly("8886774 LIVE 0.001")
+    assertThat(told(algoUpdate("TRIGGERED", """"ai":"8886774","ap":"56000","aq":"0.001"""")))
+        .containsExactly("algo-2148719 CANCELLED 0")
+    assertThat(told(filled)).containsExactly("8886774 FILLED 0.004")
+    assertThat(told(finished)).isEmpty()
+  }
+
+  @Test
+  fun `a first report of an order is held against the algo orders that could have become it`() {
+    val asked = mutableListOf<Long>()
+    val fired = BinanceFiredOrders()
+    val merger =
+        BinanceOrderMerger(
+            markets,
+            fired,
+            algoOrder = { _, algoId, _ ->
+              asked += algoId
+              algoRow(algoId, became = 8886774)
+            })
+    merger.waitsFor(BinanceProduct.usdm, algoRow(1))
+    merger.waitsFor(BinanceProduct.usdm, algoRow(2).copy(side = "BUY"))
+    merger.waitsFor(BinanceProduct.usdm, algoRow(3).copy(symbol = "ETHUSDT"))
+    merger.waitsFor(BinanceProduct.usdm, algoRow(4).copy(quantity = BigDecimal("0.001")))
+    val push = runBlocking {
+      BinanceFuturesUserStream(BinanceProduct.usdm).received(futuresUpdate, sender).single()
+    }
+
+    val told = runBlocking {
+      merger.merge((push as NativeFeedSignal.Message).native) { null }.map { it.order.id }
+    }
+
+    assertThat(told).containsExactly("BTC-USDT-PERP::algo-1")
+    assertThat(asked).containsExactly(1L)
+  }
+
+  @Test
+  fun `what an algo order has traded does not go back when its service is behind`() {
+    val merger = BinanceOrderMerger(markets)
+    var held: Order? = null
+    fun told(frame: String): Order = runBlocking {
+      val signal = BinanceFuturesUserStream(BinanceProduct.usdm).received(frame, sender).single()
+      merger
+          .merge((signal as NativeFeedSignal.Message).native) { id -> held?.takeIf { it.id == id } }
+          .single()
+          .order
+          .also { held = it }
+    }
+
+    told(algoUpdate("TRIGGERED", """"ai":"8886774""""))
+    assertThat(told(futuresUpdate).sizeTraded).isNumber("0.001")
+    val behind = told(algoUpdate("TRIGGERED", """"ai":"8886774","aq":"0""""))
+    assertThat(behind.id).isEqualTo("BTC-USDT-PERP::algo-2148719")
+    assertThat(behind.sizeTraded).isNumber("0.001")
+    assertThat(behind.averagePrice).isNumber("56000")
+  }
+
+  private fun algoRow(id: Long, became: Long? = null) =
+      BinanceAlgoOrder(
+          algoId = id,
+          orderType = "STOP_MARKET",
+          symbol = "BTCUSDT",
+          side = "SELL",
+          quantity = BigDecimal("0.004"),
+          algoStatus = if (became == null) "NEW" else "TRIGGERED",
+          createTime = 1_568_879_000_000,
+          actualOrderId = became?.toString())
+
+  /** `ALGO_UPDATE` with the fields Binance's page gives it, of a stop sold at market. */
+  private fun algoUpdate(status: String, more: String) =
+      """{"e":"ALGO_UPDATE","T":1750515742297,"E":1750515742303,"o":{"caid":"plx-1",
+        "aid":2148719,"at":"CONDITIONAL","o":"STOP_MARKET","s":"BTCUSDT","S":"SELL","ps":"BOTH",
+        "f":"GTC","q":"0.004","X":"$status","tp":"56500","p":"0","V":"EXPIRE_MAKER",
+        "wt":"CONTRACT_PRICE","pm":"NONE","cp":false,"pP":false,"R":false,"tt":0,"gtd":0,
+        "rm":"",$more}}"""
 }

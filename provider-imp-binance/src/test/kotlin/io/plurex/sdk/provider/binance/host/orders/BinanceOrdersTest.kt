@@ -348,7 +348,11 @@ class BinanceOrdersTest {
 
     assertThat(page.items.map { it.id }).containsExactly("BTC-USDT-PERP::2", "BTC-USDT-SPOT::1")
     assertThat(page.nextCursor).isNull()
-    assertThat(binance.asked.all { it.parameters.isEmpty() }).isEqualTo(true)
+    assertThat(
+            binance.asked
+                .filter { it.path != "v1/allAlgoOrders" }
+                .any { "symbol" in it.parameters })
+        .isFalse()
   }
 
   @Test
@@ -374,7 +378,7 @@ class BinanceOrdersTest {
     }
 
     assertThat(binance.asked.filter { it.method == "DELETE" }.map { it.parameters["symbol"] })
-        .containsExactly("NEWUSDT", "NEWUSDT", "NEWUSDT")
+        .containsExactly("NEWUSDT", "NEWUSDT", "NEWUSDT", "NEWUSDT")
   }
 
   @Test
@@ -416,7 +420,11 @@ class BinanceOrdersTest {
 
     runBlocking { testObj.cancelAll(ACCOUNT, OrdersScope.Global) }
 
-    assertThat(binance.asked.filter { it.method == "DELETE" }.map { it.parameters["symbol"] })
+    assertThat(
+            binance.asked
+                .filter { it.method == "DELETE" }
+                .map { it.parameters["symbol"] }
+                .distinct())
         .containsExactly("BTCUSDT", "GONEUSDT", "币安人生USDT", "BTCUSDT_261225")
     assertThat(exchangeInfo.spotAskedAbout).isEmpty()
   }
@@ -437,6 +445,9 @@ class BinanceOrdersTest {
     // Where none can be listed, nothing was cancelled, and why is what Binance said.
     binance.on("GET", BinanceProduct.spot, "v3/openOrders") {
       refuse(-2015, "Invalid API-key, IP, or permissions for action.", 401)
+    }
+    for (product in listOf(BinanceProduct.usdm, BinanceProduct.coinm)) {
+      binance.on("GET", product, "v1/openAlgoOrders") { refuse(-1001, "Internal error.") }
     }
     assertThat(errorOf { testObj.cancelAll(ACCOUNT, OrdersScope.Global) }?.code)
         .isEqualTo(ErrorCodes.CREDENTIAL_REJECTED)
@@ -603,7 +614,7 @@ class BinanceOrdersTest {
   }
 
   @Test
-  fun `every order of a market is cancelled in one request, and none to cancel is no failure`() {
+  fun `every order of a market is cancelled at once, and none to cancel is no failure`() {
     binance.on("DELETE", BinanceProduct.spot, "v3/openOrders") {
       refuse(-2011, "Unknown order sent.")
     }
@@ -617,7 +628,12 @@ class BinanceOrdersTest {
     }
 
     assertThat(binance.asked.map { "${it.path} ${it.parameters}" })
-        .containsExactly("v3/openOrders {symbol=BTCUSDT}", "v1/allOpenOrders {symbol=BTCUSDT}")
+        .containsExactly(
+            "v3/openOrders {symbol=BTCUSDT}",
+            "v1/algoOpenOrders {symbol=BTCUSDT}",
+            "v1/allOpenOrders {symbol=BTCUSDT}",
+            // Any that is on its way from the one to the other.
+            "v1/openAlgoOrders {algoType=CONDITIONAL, symbol=BTCUSDT}")
   }
 
   @Test
@@ -648,5 +664,25 @@ class BinanceOrdersTest {
     runBlocking { spotOnly.listOpen(ACCOUNT, OrdersScope.Global, null) }
 
     assertThat(binance.asked.map { it.product }).containsExactly(BinanceProduct.spot)
+  }
+
+  @Test
+  fun `a futures market's orders are cancelled in one service when the other fails, which is told`() {
+    binance.on("DELETE", BinanceProduct.usdm, "v1/algoOpenOrders") {
+      refuse(-1001, "Internal error.")
+    }
+    binance.on("DELETE", BinanceProduct.usdm, "v1/allOpenOrders") { """{"code":200}""" }
+
+    val partly = errorOf { testObj.cancelAll(ACCOUNT, OrdersScope.ByInstrument(perp)) }
+
+    assertThat(partly?.code).isEqualTo(ErrorCodes.CANCEL_ALL_FAILED)
+    assertThat(binance.asked("DELETE", "v1/allOpenOrders").size).isEqualTo(1)
+
+    // Where neither would, why is what Binance said.
+    binance.on("DELETE", BinanceProduct.usdm, "v1/allOpenOrders") {
+      refuse(-1001, "Internal error.")
+    }
+    assertThat(errorOf { testObj.cancelAll(ACCOUNT, OrdersScope.ByInstrument(perp)) }?.code)
+        .isEqualTo(ErrorCodes.UNAVAILABLE)
   }
 }

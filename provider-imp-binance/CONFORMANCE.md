@@ -6,8 +6,6 @@ The provider plugin for Binance. Its provider, host and venue all have the ID `b
 
 **Gaps**
 
-- **host, algo:** not built: trigger orders on futures go through Binance's algo order service, which the host does not
-  support, so it declares no trigger order in a futures market
 - **not run: `demo-futures-host`, `demo-futures-host-trade`, `demo-spot-host`:** 52 checks wait on these slices. They
   need a Demo Trading key, as PLUREX_CONFORMANCE_BINANCE_KEY and _SECRET in conformance.demo.env, with funds in the
   wallets it trades from
@@ -15,8 +13,8 @@ The provider plugin for Binance. Its provider, host and venue all have the ID `b
   - host, coinm: PORTFOLIO 1, SETTINGS 4, ORDERS 18
   - host: PORTFOLIO 1, ORDERS 1, STREAMS 2, TRANSACTIONS 2
 
-- The list above is printed by the plan. Every gap except the first would be closed by a Demo Trading key. No key is
-  kept in this repository: to run these slices, use a key of your own.
+- The list above is printed by the plan. Every gap would be closed by a Demo Trading key. No key is kept in this
+  repository: to run these slices, use a key of your own.
 - The host on PROD is not a gap. It is an optional confirmation: the host on spot is covered on TEST, and the host on
   the futures is to be covered on DEMO, so nothing has to run on real funds.
 - The venue has no gap. Every check that applies has passed: on DEMO for the futures, and on PROD for all three
@@ -41,9 +39,10 @@ Components: **split**. Each has its own API surface, and a key may work on one c
 | spot | its own hostnames, account and wallet; the test network's key works on spot only | `spot` |
 | usdm | USDⓈ-M futures: its own hostnames (`fapi`), account and wallet | `usdm` |
 | coinm | COIN-M futures: its own hostnames (`dapi`), account and wallet | `coinm` |
-| algo | the futures APIs' algo order service: its own endpoints, order IDs and events, for trigger orders | not built |
 
 - The host trades spot and the perpetuals of usdm and coinm.
+- usdm and coinm each have an algo order service, with its own endpoints, order IDs and events, which holds the orders
+  that wait for a trigger. It is on the same hostnames, account and key, so it is not a component.
 - The venue reads those and the dated futures.
 - `PLUREX_PROVIDER_BINANCE_ENV` picks the environment: `prod` (the default), `test` or `demo`.
 - `PLUREX_PROVIDER_BINANCE_COMPONENTS` names the components, separated by commas. If it is not set, every component the
@@ -250,9 +249,18 @@ The slices, in the order to run them:
 ### What is open
 
 - The host on usdm and coinm, on Demo Trading: [issue 19](https://github.com/Plurex/plurex-sdk/issues/19).
-- Trigger orders on futures, through the algo order service: [issue 20](https://github.com/Plurex/plurex-sdk/issues/20).
-- An in-memory exchange, so that CI can run the suite on this plugin:
-  [issue 28](https://github.com/Plurex/plurex-sdk/issues/28).
+- Trigger orders on futures, through the algo order service. They are built from Binance's documents and tested against
+  Binance in memory. They have not run on Demo Trading. The `demo-futures-host` slices place a trigger limit order and
+  cancel it. No check places a trigger market order or fires a trigger.
+- What Binance's documents do not say of the algo order service, and a run would show:
+  - whether the open algo orders still list an order whose trigger is reached
+  - whether the algo service or the matching engine is first to report a fired order
+  - whether the order that a trigger makes has the client order ID of the algo order
+  - the error for reading or cancelling an algo order that is unknown or closed
+  - what `actualQty` means when an algo order is read: Binance's example has it on an order that never triggered, so the
+    host does not use it
+  - whether an algo order that has the client order ID of another is refused, and with which error
+  - whether margin is checked when an algo order is placed, or only when it triggers
 - The host on PROD is not open: it is an optional confirmation, in step 8.
 
 ## Every host run
