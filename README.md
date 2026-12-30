@@ -88,7 +88,7 @@ its market data.
 |---|---|---|---|
 | `binance` | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` (spot only) | Gaps. The venue has passed every check that applies. The host has passed on spot. The host's runs on the futures are not recorded. [Record](provider-imp-binance/CONFORMANCE.md) |
 | `bybit` | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-bybit/CONFORMANCE.md) |
-| `valr` | spot and perpetuals | `prod` | Gaps. Neither the venue nor the host has a recorded run. [Record](provider-imp-valr/CONFORMANCE.md) |
+| `valr` | spot and perpetuals | `prod` | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-valr/CONFORMANCE.md) |
 
 - **Environments.** `prod` is the exchange itself, with real funds. `demo` has pretend funds, with the prices, order
   books and rules of `prod`. `test` has pretend funds, on a separate exchange with its own order books.
@@ -98,6 +98,8 @@ its market data.
 - Bybit lists an order that closed with nothing traded for 24 hours, and only when it was placed in the last 7 days. After
   that, read the order by its ID. Each market says whether its closed orders list such an order never or
   temporarily, in `untraded_closed_orders_listed`.
+- VALR does not say which order a fee or a profit in a perpetual belongs to. Such a transaction has no `order_id` and no
+  `instrument`.
 - The venues of Binance and Bybit also give market data for the dated futures.
 - The provider plugin for Binance does not show everything in your account. It leaves out orders and positions in dated
   futures. You can see these on Binance's own site.

@@ -634,14 +634,15 @@ class ValrExecutionHostTest {
       val fills = testObj.listFills(account, FillsQuery.ByInstrument(btcPerp)).items
       assertThat(fills.map { it.orderId }).containsExactly(sold.id, opened.id)
       assertThat(fills.map { it.side }).containsExactly(OrderSide.SELL, OrderSide.BUY)
-      // The fee of each fill, and between them what closing the long two dollars lower lost.
-      val postings = testObj.listTransactions(account).items.filter { it.instrument == btcPerp }
+      // The fee of each fill, and between them what closing the long two dollars lower lost. VALR
+      // says of these no market, order or position.
+      val postings = testObj.listTransactions(account).items.filter { it.orderId == null }
       assertThat(postings.map { it.type })
           .containsExactly(
               TransactionType.TRADING_FEE, TransactionType.SETTLEMENT, TransactionType.TRADING_FEE)
       assertThat(postings[1].amount).isEqualTo(AssetValue("USDT", BigDecimal("-0.002")))
-      assertThat(postings.map { it.orderId }).containsExactly(sold.id, null, opened.id)
-      assertThat(postings.map { it.positionId }.distinct()).containsExactly(long.longSide?.id)
+      assertThat(postings.map { it.instrument }.distinct()).containsExactly(null)
+      assertThat(postings.map { it.positionId }.distinct()).containsExactly(null)
     }
   }
 

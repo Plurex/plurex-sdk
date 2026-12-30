@@ -3,6 +3,7 @@ package io.plurex.sdk.conformance.checks
 import io.plurex.sdk.conformance.*
 import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
+import io.plurex.sdk.execution.CursorResultOrdering
 import java.math.BigDecimal
 import kotlinx.coroutines.coroutineScope
 
@@ -321,7 +322,9 @@ class OrdersReportedByStreamCheck :
 /**
  * Every posting sent by the transaction stream, followed by the run from before its first check, is
  * of a type the host declares, has an ID of its own, and appears in the listing of transactions
- * just as it was sent. Every order of the run that traded and was charged a fee has a posting.
+ * just as it was sent. Every order of the run that traded and was charged a fee has a posting, and
+ * every posting the listing has from the first of those orders on was sent, whether or not the host
+ * names an order on it.
  */
 class TransactionsReportedByStreamCheck :
     Check("The transaction stream reported the postings of the run", CheckScope.STREAMS) {
@@ -343,18 +346,19 @@ class TransactionsReportedByStreamCheck :
             .filter { OrderEvent.TRADED in it.events }
             .map { it.orderId }
             .distinct()
-            .filter { id ->
-              context.readOrder(id)?.totalFees.orEmpty().any { it.value.signum() != 0 }
-            }
-    // A host that names no order on a posting is held to having posted something for the fees.
+            .mapNotNull { context.readOrder(it) }
+            .filter { order -> order.totalFees.any { it.value.signum() != 0 } }
+    // A host can name the order on some postings and not on others, as those of one kind of market.
+    // An order no posting names is held to there being, since it was made, one that names none.
     fun unposted(): List<String> {
       val postings = posted()
-      return when {
-        postings.any { it.orderId != null } ->
-            charged.filter { id -> postings.none { it.orderId == id } }
-        postings.isEmpty() -> charged
-        else -> emptyList()
-      }
+      return charged
+          .filter { order ->
+            postings.none {
+              it.orderId == order.id || (it.orderId == null && it.effectiveAt >= order.createdAt)
+            }
+          }
+          .map { it.id }
     }
     stream.await(context.config.streamPatience) { unposted().isEmpty() }
     val sent = stream.messages
@@ -393,6 +397,28 @@ class TransactionsReportedByStreamCheck :
           "A posting differs between the stream and the listing: $posting on the " +
               "stream and $inListing in the listing"
         }
+      }
+    }
+    val since = charged.minOfOrNull { it.createdAt }
+    if (capabilities.listTransactions.supported && since != null) {
+      val newestFirst =
+          capabilities.listTransactions.defaultOrdering ==
+              CursorResultOrdering.REVERSE_CHRONOLOGICAL
+      val listed =
+          context
+              .follow(
+                  "The transaction listing",
+                  { found: List<Transaction> ->
+                    newestFirst && found.any { it.effectiveAt < since }
+                  }) {
+                    host.listTransactions(context.credential, it)
+                  }
+              .filter { it.effectiveAt >= since }
+      fun unsent() = posted().map { it.id }.toSet().let { ids -> listed.filter { it.id !in ids } }
+      stream.await(context.config.streamPatience) { unsent().isEmpty() }
+      ensure(unsent().isEmpty()) {
+        "The stream did not send postings that the listing has: " +
+            unsent().map { "${it.id} ${it.nativeType ?: it.type}" }
       }
     }
     return "${postings.size} postings"

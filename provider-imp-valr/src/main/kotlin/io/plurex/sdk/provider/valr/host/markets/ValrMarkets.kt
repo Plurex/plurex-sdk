@@ -157,10 +157,12 @@ private fun ValrCurrencyPair.toMarket(instrument: Instrument, status: MarketStat
 
 /**
  * Leverage is set on a perpetual, in whole multiples from 1 up to what the pair's initial margin
- * fraction allows. Spot has none: margin on spot is asked for order by order.
+ * fraction allows. Spot has none: margin on spot is asked for order by order. Nor has a perpetual
+ * that is not active: VALR gives the leverage of an active pair alone, and answers -21 (Unsupported
+ * Currency Pair) for any other.
  */
 private fun ValrCurrencyPair.leverageSpec(isSpot: Boolean): MarketLeverageSpec? {
-  val fraction = initialMarginFraction?.takeIf { !isSpot && it > 0 } ?: return null
+  val fraction = initialMarginFraction?.takeIf { active && !isSpot && it > 0 } ?: return null
   return MarketLeverageSpec(
       min = BigDecimal.ONE,
       max =

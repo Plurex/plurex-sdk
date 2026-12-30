@@ -17,9 +17,15 @@ import io.plurex.sdk.conformance.checks.MarketStateCheck
 import io.plurex.sdk.conformance.checks.OpenPositionsCheck
 import io.plurex.sdk.conformance.checks.WalletsCheck
 import io.plurex.sdk.execution.*
+import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.ExecutionHost
+import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.execution.Transaction
+import io.plurex.sdk.execution.TransactionStreamMessage
 import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
@@ -296,6 +302,7 @@ class ConformanceTest {
           Fault.TRANSACTION_STREAM_DOES_NOT_SAY_IT_IS_OPEN to "The transaction stream opens",
           Fault.STREAMS_A_POSTING_NOT_LISTED to
               "The transaction stream reported the postings of the run",
+          Fault.STREAM_MISSES_A_FEE to "The transaction stream reported the postings of the run",
           Fault.LISTS_A_TRANSACTION_TWICE to "The transactions can be listed to their end",
           Fault.LISTS_AN_UNDECLARED_TRANSACTION_TYPE to
               "The transactions can be listed to their end",
@@ -310,6 +317,40 @@ class ConformanceTest {
           Fault.REJECTS_A_CREDENTIAL_IT_CANNOT_TAKE to
               "A credential the host does not accept is refused",
       )
+
+  /** A host that names the order on a posting in spot alone. */
+  private fun namingOrdersInSpotAlone(fake: FakeExecutionHost): ExecutionHost {
+    fun Transaction.unnamed() = if (instrument is Instrument.Spot) this else copy(orderId = null)
+    return object : ExecutionHost by fake {
+      override suspend fun listTransactions(credential: Credential, cursor: String?) =
+          fake.listTransactions(credential, cursor).let { page ->
+            page.copy(items = page.items.map { it.unnamed() })
+          }
+
+      override fun subscribeToTransactions(credential: Credential) =
+          fake.subscribeToTransactions(credential).map {
+            if (it is TransactionStreamMessage.Posted)
+                it.copy(transaction = it.transaction.unnamed())
+            else it
+          }
+    }
+  }
+
+  @Test
+  fun `a host that names the order on some postings alone conforms, and must send every one`() {
+    val whole = FakeExecutionHost()
+    val report = runBlocking {
+      Conformance.assess(namingOrdersInSpotAlone(whole), whole.account, book, config)
+    }
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+
+    val missing = FakeExecutionHost(setOf(Fault.STREAM_MISSES_A_FEE))
+    val failed = runBlocking {
+      Conformance.assess(namingOrdersInSpotAlone(missing), missing.account, book, config)
+    }
+    assertThat(namesOf(failed.failed), name = failed.format())
+        .containsExactly("The transaction stream reported the postings of the run")
+  }
 
   private val neverListingUntraded =
       FakeExecutionHost.MARKETS.map {

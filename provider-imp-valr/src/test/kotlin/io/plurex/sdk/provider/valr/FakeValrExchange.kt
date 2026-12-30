@@ -405,8 +405,8 @@ class FakeValrExchange(
 
   /**
    * A fill in a perpetual moves the one net position and no balance but the quote's: the fee is
-   * debited, and what a reduced position made or lost is credited or debited, each as a record of
-   * its own that names the position.
+   * charged, and what a reduced position made or lost is credited or debited, each as a record of
+   * its own. As VALR answered on 2026-12-30, such a record names no pair, no order and no position.
    */
   private fun futuresRecords(
       order: FakeValrOrder,
@@ -419,12 +419,7 @@ class FakeValrExchange(
     val side = order.side.positionSide()
     val before = held[pair.symbol]
     val records = mutableListOf<ValrTransactionRecord>()
-    fun info(positionId: String, orderId: String?) =
-        ValrTransactionAdditionalInfo(
-            currencyPairSymbol = pair.symbol, orderId = orderId, positionId = positionId)
-
     var opened = quantity
-    var feePosition = before?.id
     if (before != null && before.side != side) {
       val closed = quantity.min(before.quantity)
       opened = quantity - closed
@@ -445,8 +440,7 @@ class FakeValrExchange(
                 debitValue = made.abs().takeIf { !profit },
                 creditCurrency = pair.quoteCurrency.takeIf { profit },
                 creditValue = made.takeIf { profit },
-                eventAt = at,
-                additionalInfo = info(before.id, orderId = null))
+                eventAt = at)
       }
     } else if (before != null) {
       opened = BigDecimal.ZERO
@@ -461,18 +455,15 @@ class FakeValrExchange(
     if (opened.signum() > 0) {
       val position = FakeValrHeldPosition("position-${++sequence}", side, opened, price)
       held[pair.symbol] = position
-      // An order that only opens is charged on the position it opened.
-      if (feePosition == null) feePosition = position.id
     }
     post(pair.quoteCurrency, fee.negate())
     records +=
         ValrTransactionRecord(
             id = "record-${++sequence}",
             transactionType = ValrTransactionTypeInfo("FUTURES_TRADE_FEE", "Futures Trade Fee"),
-            debitCurrency = pair.quoteCurrency,
-            debitValue = fee,
-            eventAt = at,
-            additionalInfo = info(checkNotNull(feePosition), order.id))
+            feeCurrency = pair.quoteCurrency,
+            feeValue = fee,
+            eventAt = at)
     return records
   }
 

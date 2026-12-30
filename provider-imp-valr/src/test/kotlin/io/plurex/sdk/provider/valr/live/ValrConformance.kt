@@ -39,6 +39,10 @@ private fun host(name: String, trade: Boolean) =
             needs = KEY,
             whyProduction = ONLY)
         .accepting(SkipClass.NOT_DECLARED, "VALR, or the market, does not declare support for this")
+        .accepting(
+            "order-minimum-size",
+            "the market's minimum order size is its size increment: no smaller size exists",
+            skipClass = SkipClass.NOTHING_TO_CHECK)
         .let {
           if (trade) it
           else
