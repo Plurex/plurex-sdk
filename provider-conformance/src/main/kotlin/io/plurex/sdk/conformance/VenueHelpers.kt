@@ -222,7 +222,8 @@ internal fun levelFault(market: VenueMarket, level: OrderBookLevel, inUpdate: Bo
     when {
       level.price.signum() <= 0 -> "a level has a price of ${level.price}, which is not above zero"
       level.size.signum() < 0 || (!inUpdate && level.size.signum() == 0) ->
-          "the level at ${level.price} has a size of ${level.size}, which is not a valid size"
+          "the level at ${level.price} has a size of ${level.size}, which is " +
+              (if (inUpdate) "below zero" else "not above zero")
       !onGrid(level.price, market.increments.price) ->
           "the price ${level.price} is not a multiple of the price increment " +
               "${market.increments.price}"

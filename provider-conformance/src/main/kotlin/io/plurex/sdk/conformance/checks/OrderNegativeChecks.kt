@@ -304,7 +304,8 @@ class InsufficientFundsCheck(private val market: Market) :
  * While an order is open, another order with the same client order ID is refused as a duplicate.
  */
 class DuplicateClientOrderIdCheck(private val market: Market) :
-    RefusedOrderCheck("A client order ID can be used only once in ${market.instrument}") {
+    RefusedOrderCheck(
+        "A client order ID already on an open order is refused in ${market.instrument}") {
   override suspend fun perform(context: CheckContext): String {
     if (!context.host.host.capabilities.submitOrder.supportsClientOrderId)
         skip(SkipClass.NOT_DECLARED, "The host does not declare a client order ID on an order")
@@ -316,7 +317,7 @@ class DuplicateClientOrderIdCheck(private val market: Market) :
           with(context) { taken(first.submitted) }
         }
     with(context) { cancelRested(first) }
-    return "${first.clientOrderId} used once"
+    return "${first.clientOrderId} refused on a second order"
   }
 }
 

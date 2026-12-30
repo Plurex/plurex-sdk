@@ -262,12 +262,14 @@ docker compose up
 
 - Your program connects to `localhost:7070`. The port is published only to your own machine.
 - No key is set anywhere. Each call carries its own.
+- A client can use gRPC keepalive to notice a connection that has gone silent. The gateway accepts a ping every ten
+  seconds.
 - To choose an exchange's environment, set its variable, such as `PLUREX_PROVIDER_BYBIT_ENV=demo`, before you run the
   command. `compose.yaml` passes on that variable for Binance, Bybit and VALR, and no other setting.
 
 A gateway started from the `-all` image calls Plurex Cloud, because it holds the provider plugin for paper trading.
-A gateway without that plugin never calls Plurex Cloud. To run such a gateway, use the `gateway:<version>` image and
-mount the plugins you want, without the plugin for paper trading.
+A gateway without that plugin never calls Plurex Cloud. To run such a gateway, use the
+`ghcr.io/plurex/gateway:<version>` image and mount the plugins you want, without the plugin for paper trading.
 
 To choose the plugins yourself, download each jar and its checksum from the GitHub release. Check each jar against
 its checksum. Then run the image that holds no plugin, with the directory mounted at `/plugins`:

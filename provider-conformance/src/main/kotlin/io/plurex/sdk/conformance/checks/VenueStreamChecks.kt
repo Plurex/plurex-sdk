@@ -162,8 +162,8 @@ class UnsupportedVenueStreamsCheck :
             }
           }
       ensure(!venue.capabilities.has(kind.call) || error.issues.isNotEmpty()) {
-        "$what: refused as NOT_SUPPORTED, but the venue has this stream for other " +
-            "markets and the error does not name the market"
+        "$what: refused as NOT_SUPPORTED, but the error does not name the market. It " +
+            "must, because the venue declares this kind of call"
       }
     }
     return "${lacked.size} unsupported streams refused"

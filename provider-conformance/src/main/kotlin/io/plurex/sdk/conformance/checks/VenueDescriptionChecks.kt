@@ -52,8 +52,8 @@ class VenueDescriptionCheck :
     val credential =
         when {
           taken == null -> "no credential"
-          taken.required -> "a credential of ${taken.providerId}"
-          else -> "a credential of ${taken.providerId} or none"
+          taken.required -> "a credential for ${taken.providerId}"
+          else -> "a credential for ${taken.providerId} or none"
         }
     return "${venue.id} accepts $credential, lists $types and has the stream groups " +
         groups.map { it.id }

@@ -25,7 +25,7 @@ class HostDescriptionCheck : Check("The host's description is consistent", Check
     }
     val types = host.capabilities.supportedTransactionTypes
     ensure(types.toSet().size == types.size) { "The host lists a type of transaction twice" }
-    return "${host.id} accepts ${host.supportedCredentialTypes} of ${host.providerId} and " +
+    return "${host.id} accepts ${host.supportedCredentialTypes} for ${host.providerId} and " +
         "lists ${host.supportedInstrumentTypes} on ${host.venueIds}"
   }
 }

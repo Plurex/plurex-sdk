@@ -404,8 +404,8 @@ private fun candleStream(kind: PriceKind, interval: CandleInterval) =
               fail("The candles made from trades and the trades read alongside them: $it")
             }
             if (compared == 0)
-                "none of the recent trades fell within its candles, so there was nothing " +
-                    "to compare"
+                "none of the recent trades fell within a candle that has ended, so " +
+                    "there was nothing to compare"
             else "$compared candles agree with the trades they are made from"
           }
         })
@@ -517,7 +517,7 @@ internal class StreamRun<T>(
           }
       if (fault != null) {
         val which = if (message is VenueStreamMessage.Reset) "a reset" else "an update"
-        fail("$what, message $applied, $which of ${instrument.name()}: $fault")
+        fail("$what, message $applied, $which for ${instrument.name()}: $fault")
       }
     }
   }
@@ -529,8 +529,8 @@ internal class StreamRun<T>(
             "$what failed after ${observer.messages.size} messages: " +
                 ((failure as? ExecutionHostException)?.error?.inFull() ?: "${failure.message}"))
     ensure(!observer.ended) {
-      "$what ended without an error after ${observer.messages.size} messages, and a " +
-          "stream ends only with one"
+      "$what ended after ${observer.messages.size} messages without an error. A stream " +
+          "must end only with an error"
     }
   }
 

@@ -17,8 +17,8 @@ class BadCredentialCheck :
         context.config.badCredential
             ?: skip(
                 SkipClass.NOT_GIVEN,
-                "The run was given no credential that belongs to no account " +
-                    "(config.badCredential)")
+                "This check needs a credential that belongs to no account, and the run " +
+                    "was not given one (config.badCredential)")
     val host = context.host
     expectError(ErrorCodes.CREDENTIAL_REJECTED, "Listing wallets") { host.listWallets(bad) }
     val instrument = context.markets.firstOrNull()?.instrument
@@ -58,8 +58,8 @@ class BadCredentialCommandCheck(private val market: Market) :
         context.config.badCredential
             ?: skip(
                 SkipClass.NOT_GIVEN,
-                "The run was given no credential that belongs to no account " +
-                    "(config.badCredential)")
+                "This check needs a credential that belongs to no account, and the run " +
+                    "was not given one (config.badCredential)")
     if (LimitOrderTif.GTC !in market.orderTypes.limit.options.supportedTimeInForce)
         skip(
             SkipClass.NOT_DECLARED,
@@ -110,8 +110,8 @@ class BadCredentialStreamCheck :
         context.config.badCredential
             ?: skip(
                 SkipClass.NOT_GIVEN,
-                "The run was given no credential that belongs to no account " +
-                    "(config.badCredential)")
+                "This check needs a credential that belongs to no account, and the run " +
+                    "was not given one (config.badCredential)")
     val host = context.host
     val capabilities = host.host.capabilities
     val streams =

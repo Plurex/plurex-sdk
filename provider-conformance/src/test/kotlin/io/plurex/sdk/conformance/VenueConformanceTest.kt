@@ -245,7 +245,11 @@ class VenueConformanceTest {
     assertThat(report.markets.map { it.instrument }).containsExactly(FakeExecutionVenue.SOL_SPOT)
     assertThat(namesOf(report.records))
         .contains("The best bid and ask stream sends a reset for each of 2 markets of spot")
-    assertThat(namesOf(report.records).none { it.startsWith("The order book") }).isTrue()
+    val aboutOrderBooks =
+        namesOf(report.records).filter {
+          it.contains("order book") && !it.endsWith("match its order book if it has one")
+        }
+    assertThat(aboutOrderBooks).isEmpty()
   }
 
   @Test

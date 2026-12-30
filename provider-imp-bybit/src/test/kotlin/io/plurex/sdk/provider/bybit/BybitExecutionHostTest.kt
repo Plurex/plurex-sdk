@@ -554,7 +554,7 @@ class BybitExecutionHostTest {
             listOf(
                 "A position mode $it does not offer is refused" to
                     "Neither the host nor $it declares that its position mode can be set",
-                "Limit orders to open a long and a short rest in a hedged $it" to
+                "A limit order to open a long and one to open a short both rest in a hedged $it" to
                     "$it does not declare a position effect on limit orders")
           } +
           contracts.map {

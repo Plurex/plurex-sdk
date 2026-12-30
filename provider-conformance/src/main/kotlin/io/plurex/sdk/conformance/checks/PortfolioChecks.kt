@@ -102,7 +102,7 @@ internal suspend fun CheckContext.checkedMarketState(market: Market): MarketStat
         }
         is MarketState.SpotMargin -> {
           ensure(market.settingSpecs.leverage != null) {
-            "A spot market has no leverage, but the host answered with a state that " +
+            "$instrument declares no leverage, but the host answered with a state that " +
                 "has leverage: $state"
           }
           ensure(state.collateral.available <= state.collateral.total.max(BigDecimal.ZERO)) {

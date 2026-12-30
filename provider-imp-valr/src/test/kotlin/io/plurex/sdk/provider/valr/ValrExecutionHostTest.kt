@@ -665,7 +665,7 @@ class ValrExecutionHostTest {
           "A position mode $market does not offer is refused",
           "Neither the host nor $market declares that its position mode can be set")
       put(
-          "Limit orders to open a long and a short rest in a hedged $market",
+          "A limit order to open a long and one to open a short both rest in a hedged $market",
           "$market does not declare a position effect on limit orders")
     }
     for (market in perps) {

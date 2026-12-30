@@ -214,7 +214,8 @@ internal object MarketSelector {
       target == null ->
           Funding.Unfunded(
               "its minimum order cannot be funded with ${collateral.available} " +
-                  "${collateral.valueAsset} at any leverage it accepts")
+                  "${collateral.valueAsset}, at the account's leverage or at any other the " +
+                  "run can set")
       target.compareTo(leverage) == 0 -> Funding.AsItIs
       else -> Funding.AtLeverage(target)
     }

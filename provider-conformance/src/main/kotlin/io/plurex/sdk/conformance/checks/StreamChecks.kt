@@ -20,7 +20,7 @@ private fun OrderStreamMessage.describe(): String =
 private fun StreamObserver<*>.stoppedBecause(): String? =
     when {
       failure != null -> "the stream failed: ${failure?.message}"
-      ended -> "the stream ended without an error, and a stream ends only with one"
+      ended -> "the stream ended without an error, and a stream must end only with an error"
       else -> null
     }
 
@@ -360,7 +360,7 @@ class TransactionsReportedByStreamCheck :
     val sent = stream.messages
     stream.stoppedBecause()?.let { fail("After ${sent.size} messages, $it") }
     ensure(unposted().isEmpty()) {
-      "Orders ${unposted()} traded and were charged a fee, and the stream sent no posting for them"
+      "Orders ${unposted()} traded and were charged a fee, but the stream sent no posting for them"
     }
     val postings = posted()
     val undeclared = postings.filter { it.type !in capabilities.supportedTransactionTypes }

@@ -189,7 +189,8 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
               .find { it.id == order.id }
         }
     ensure(listed?.state == order.state) {
-      "$what list order ${order.id}, which is ${order.state}, with the state ${listed?.state}"
+      if (listed == null) "$what do not contain order ${order.id}, which is ${order.state}"
+      else "$what list order ${order.id}, which is ${order.state}, with the state ${listed.state}"
     }
   }
 

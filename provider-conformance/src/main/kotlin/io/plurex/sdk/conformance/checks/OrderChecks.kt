@@ -106,8 +106,8 @@ internal suspend fun CheckContext.ensureListedOpen(order: Order, listed: Boolean
           openOrders(scope)
         }
     ensure(open.any { it.id == order.id } == listed) {
-      if (listed) "Order ${order.id} is open and is not among the open orders of $scope"
-      else "Order ${order.id} is closed and is still among the open orders of $scope"
+      if (listed) "Order ${order.id} is open but is not among the open orders of $scope"
+      else "Order ${order.id} is closed but is still among the open orders of $scope"
     }
     ensure(open.none { it.closed }) { "The open orders of $scope contain a closed order" }
     if (scope is OrdersScope.ByInstrument)
@@ -190,8 +190,10 @@ class RestingLimitOrderCheck(private val market: Market) :
                 .find { it.id == rested.id }
           }
       ensure(closed?.state == OrderState.CANCELLED) {
-        "The cancelled order is listed among the closed orders of $instrument with the " +
-            "state ${closed?.state}"
+        if (closed == null) "The cancelled order is not among the closed orders of $instrument"
+        else
+            "The cancelled order is listed among the closed orders of $instrument with the " +
+                "state ${closed.state}"
       }
     }
     expectError(ErrorCodes.ORDER_ALREADY_CLOSED, "Cancelling a cancelled order") {
@@ -451,7 +453,8 @@ internal suspend fun CheckContext.enterHedging(market: Market): PositionMode? {
  */
 class HedgeModeLimitOrderCheck(private val market: Market) :
     OrderPlacingCheck(
-        "Limit orders to open a long and a short rest in a hedged ${market.instrument}") {
+        "A limit order to open a long and one to open a short both rest in a hedged " +
+            "${market.instrument}") {
   private var original: PositionMode? = null
 
   override suspend fun perform(context: CheckContext): String {
@@ -654,8 +657,8 @@ class MissingOrderCheck : Check("An order that does not exist is not found", Che
         context.config.missingOrderId
             ?: skip(
                 SkipClass.NOT_GIVEN,
-                "The run was given no ID of an order that does not exist " +
-                    "(config.missingOrderId)")
+                "This check needs the ID of an order that does not exist, and the run " +
+                    "was not given one (config.missingOrderId)")
     val byId = OrderIdentifier.ById(missing)
     expectError(ErrorCodes.ORDER_NOT_FOUND, "Reading order $missing") {
       context.host.getOrder(context.credential, byId)

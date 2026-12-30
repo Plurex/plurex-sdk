@@ -35,7 +35,7 @@ class OrderBookL2ReadCheck(private val market: VenueMarket) :
             ?: of.timeFault(book.observedAt, book.receivedAt, context.config.clock.now())
     fault?.let { fail("The order book of ${market.instrument.name()}: $it") }
     ensure(!market.trading || (book.bids.isNotEmpty() && book.asks.isNotEmpty())) {
-      "${market.instrument.name()} is trading, and its order book has " +
+      "${market.instrument.name()} is trading, but its order book has " +
           "${book.bids.size} bids and ${book.asks.size} asks"
     }
     return "${book.bids.size} bids and ${book.asks.size} asks, around " +

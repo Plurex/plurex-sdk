@@ -138,7 +138,7 @@ class PositionModeSettingCheck(private val market: Market) :
     val spec = market.settingSpecs.positionMode!!
     val initial = host.getMarketPositionMode(context.credential, instrument)
     ensure(initial in spec.supportedModes) {
-      "The position mode is reported as $initial, and $instrument offers ${spec.supportedModes}"
+      "The position mode is reported as $initial, but $instrument offers ${spec.supportedModes}"
     }
     if (!host.host.setsPositionMode(market))
         return "the position mode is $initial; $instrument declares no way to set it"

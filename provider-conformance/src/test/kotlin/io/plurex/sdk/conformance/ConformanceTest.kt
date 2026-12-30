@@ -67,10 +67,10 @@ class ConformanceTest {
           "A position mode $SPOT does not offer is refused",
           "A position mode $PERP does not offer is refused",
           "A trigger limit order rests and is cancelled in $SPOT",
-          "Limit orders to open a long and a short rest in a hedged $SPOT",
+          "A limit order to open a long and one to open a short both rest in a hedged $SPOT",
           "A hedged $SPOT holds a long and a short at once",
           "A trigger limit order rests and is cancelled in $INVERSE",
-          "Limit orders to open a long and a short rest in a hedged $INVERSE",
+          "A limit order to open a long and one to open a short both rest in a hedged $INVERSE",
           "A size below the minimum size is refused in $INVERSE",
           "A market order trades and is traded back in $INVERSE",
           "A hedged $INVERSE holds a long and a short at once",
@@ -251,7 +251,7 @@ class ConformanceTest {
           Fault.REPORTS_ANOTHER_TRIGGER_CONDITION to
               "A trigger limit order rests and is cancelled in $PERP",
           Fault.REPORTS_ANOTHER_POSITION_EFFECT to
-              "Limit orders to open a long and a short rest in a hedged $PERP",
+              "A limit order to open a long and one to open a short both rest in a hedged $PERP",
           Fault.ACCEPTS_THE_CANCEL_OF_AN_UNKNOWN_ORDER to
               "Several orders are cancelled by ID in $SPOT",
           Fault.ECHOES_ORDER_IDS_FOR_CLIENT_ORDER_IDS to
@@ -275,7 +275,8 @@ class ConformanceTest {
               "A position effect or reduce only setting that the market does not declare " +
                   "is refused in $SPOT",
           Fault.FUNDS_ANY_ORDER to "An order the account cannot fund is refused in $SPOT",
-          Fault.TAKES_A_CLIENT_ORDER_ID_TWICE to "A client order ID can be used only once in $SPOT",
+          Fault.TAKES_A_CLIENT_ORDER_ID_TWICE to
+              "A client order ID already on an open order is refused in $SPOT",
           Fault.REJECTS_AN_ORDER_IN_AN_UNKNOWN_MARKET to
               "An order in a market that does not exist is refused",
           Fault.REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_MARKET_ORDER to
@@ -390,7 +391,7 @@ class ConformanceTest {
         .isEqualTo("The host does not declare an order stream (supportsSubscribeToOrders)")
     assertThat(reasons.getValue("The transactions can be listed to their end"))
         .isEqualTo("The host does not declare a listing of transactions (listTransactions)")
-    assertThat(reasons.getValue("A client order ID can be used only once in $SPOT"))
+    assertThat(reasons.getValue("A client order ID already on an open order is refused in $SPOT"))
         .isEqualTo("The host does not declare a client order ID on an order")
     // Every read it does not declare was tried, and refused as not supported.
     val unsupported = report.records.first { it.check.name.startsWith("A read that is not") }
@@ -704,7 +705,9 @@ class ConformanceTest {
             "[FIXTURE] passed   A clean account: 0 open orders were cancelled; 0 orders left " +
                 "open were cancelled, and the positions are as they were\n")
     assertThat(conforming)
-        .contains("[ORDERS] skipped  An order that does not exist is not found: The run was given")
+        .contains(
+            "[ORDERS] skipped  An order that does not exist is not found: This check needs " +
+                "the ID")
     assertThat(conforming).contains("[PORTFOLIO] passed   The wallets are listed: 2 wallets\n")
 
     val failing = assess(FakeExecutionHost(setOf(Fault.TAKES_ANY_SIZE))).format()

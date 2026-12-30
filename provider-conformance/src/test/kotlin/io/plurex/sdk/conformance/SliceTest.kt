@@ -328,7 +328,7 @@ class SliceTest {
 
     assertThat(refused.exceptionOrNull()?.message)
         .isEqualTo(
-            "prod-host runs on production but does not say why: run conformance outside " +
+            "prod-host runs on production but does not say why: run conformance off " +
                 "production wherever you can")
   }
 

@@ -186,16 +186,16 @@ func (s side) apply(levels []*venuesv1.OrderBookLevel) error {
 	return nil
 }
 
-// best is the best price of a side, by decimal.Max for bids and decimal.Min for asks, or zero if the side is empty.
-func (s side) best(pick func(decimal.Decimal, ...decimal.Decimal) decimal.Decimal) decimal.Decimal {
+// best is the best price of a side, by decimal.Max for bids and decimal.Min for asks, or "none" if the side is empty.
+func (s side) best(pick func(decimal.Decimal, ...decimal.Decimal) decimal.Decimal) string {
 	var prices []decimal.Decimal
 	for price := range s {
 		prices = append(prices, decimal.RequireFromString(price))
 	}
 	if len(prices) == 0 {
-		return decimal.Zero
+		return "none"
 	}
-	return pick(prices[0], prices[1:]...)
+	return pick(prices[0], prices[1:]...).String()
 }
 
 // followBook keeps the book from one stream until it ends, and answers with why it ended.
