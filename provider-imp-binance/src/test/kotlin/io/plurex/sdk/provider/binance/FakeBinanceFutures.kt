@@ -509,6 +509,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
             time = now(),
             positionSide = algo.asks.positionSide,
             reduceOnly = algo.asks.reduceOnly,
+            algoId = algo.id,
         )
     try {
       enter(listed.getValue(order.symbol), order) {
@@ -924,6 +925,8 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
                         "ps" to order.positionSide,
                         "cp" to false,
                         "rp" to (trade?.realized?.written() ?: "0"),
+                        "si" to (order.algoId ?: 0),
+                        "ss" to if (order.algoId == null) 0 else -1,
                     ) + fee)))
   }
 

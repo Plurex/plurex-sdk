@@ -46,6 +46,8 @@ data class BinanceOrderPush(
     val execution: String,
     /** Why Binance rejected the order, when it did and said why. */
     val rejectReason: String? = null,
+    /** The algo order that became this order, when Binance says. */
+    val algoId: Long? = null,
 ) : BinancePush
 
 /** A change to an order of a futures API's algo service: the order after it. */
@@ -163,7 +165,7 @@ internal class BinanceFuturesUserStream(private val product: BinanceProduct) :
                     product = product,
                     order = update.toBinanceOrder(),
                     execution = update.executionType,
-                    rejectReason = null)))
+                    algoId = update.algoId?.takeIf { it > 0 })))
       }
       "ALGO_UPDATE" -> {
         val update = (frame["o"].asObject() ?: throw unreadable(null)).decoded<BinanceAlgoUpdate>()

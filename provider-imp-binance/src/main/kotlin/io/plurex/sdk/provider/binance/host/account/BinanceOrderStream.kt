@@ -140,12 +140,14 @@ class BinanceOrderStream(
  * then the report that Binance took it.
  *
  * An algo order and the order it became are one order here, told under one ID, so that what it
- * trades is told once. That is the ID it was placed with. Only the algo service names the order it
- * became ([fired]), and the matching engine's report of that order can come before the service says
- * so. So a first report of an order that an open algo order could have become is held against the
- * algo order as Binance has it now ([algoOrder]). Where Binance does not say in time, the order is
- * told under the matching engine's ID, and goes on being told under that one alone: when Binance
- * says what it was, the algo order is told as cancelled with nothing traded.
+ * trades is told once. That is the ID it was placed with. The matching engine's reports often come
+ * before the algo service says that the trigger was reached, and they name the algo order the order
+ * was. What the service says after the engine has closed the order is not told.
+ *
+ * Where a report names none, a first report of an order that an open algo order could have become
+ * is held against the algo order as Binance has it now ([algoOrder]). Where Binance does not say in
+ * time, the order is told under the matching engine's ID, and goes on being told under that one
+ * alone: when Binance says what it was, the algo order is told as cancelled with nothing traded.
  */
 internal class BinanceOrderMerger(
     private val markets: BinanceMarkets,
@@ -166,6 +168,9 @@ internal class BinanceOrderMerger(
 
   /** The orders of the matching engine told under their own IDs, by those, the oldest first. */
   private val toldAsItself = LinkedHashSet<String>()
+
+  /** The algo orders that the matching engine's reports have been told as, the oldest first. */
+  private val toldAsPlaced = LinkedHashSet<Pair<BinanceProduct, Long>>()
 
   /** Takes note of an algo order that is open when the stream starts, or that has changed. */
   fun waitsFor(product: BinanceProduct, algo: BinanceAlgoOrder) {
@@ -208,15 +213,15 @@ internal class BinanceOrderMerger(
     val asItself = held != null || id in toldAsItself
     val was =
         fired.of(message.product, native.symbol, native.orderId)
-            ?: if (asItself) null else firedAs(message)
+            ?: if (asItself) null else named(message) ?: firedAs(message)
     if (was != null && !asItself) {
       val placed = cached(was.algoId.toAlgoOrderId(instrument))
       val whole = if (placed == null) made(message.product, was) else was
       val order = whole.toOrder(instrument, native, createdAt = placed?.createdAt)
+      toldAsPlaced.remember(message.product to was.algoId)
       return listOf(merged(order.notBehind(placed)))
     }
-    toldAsItself += id
-    if (toldAsItself.size > MOST_TOLD) toldAsItself -= toldAsItself.first()
+    toldAsItself.remember(id)
     val order = merged(native.toOrder(instrument, createdAt = held?.createdAt))
     val given = was?.let { cached(it.algoId.toAlgoOrderId(instrument)) }
     return listOfNotNull(order, given?.let { givenUp(it) })
@@ -228,7 +233,8 @@ internal class BinanceOrderMerger(
   ): List<MergedOrder> {
     val product = message.product
     val algo = fired.learn(product, message.order)
-    waitsFor(product, algo)
+    val told = product to algo.algoId in toldAsPlaced
+    if (!told) waitsFor(product, algo)
     val market = markets.named(product, algo.symbol) ?: return emptyList()
     val instrument = market.instrument
     val held = cached(algo.algoId.toAlgoOrderId(instrument))
@@ -239,7 +245,7 @@ internal class BinanceOrderMerger(
     }
     val finished = algo.algoStatus == BinanceAlgoStatus.FINISHED
     // The matching engine's own reports have closed it already.
-    if (finished && held == null) return emptyList()
+    if (held == null && (finished || told)) return emptyList()
     val order =
         if (finished && became != null) {
           val native = orNull { engineOrder(product, algo.symbol, became) }
@@ -258,6 +264,16 @@ internal class BinanceOrderMerger(
                     OrderChange.Rejected(nativeDescription = message.rejectReason)
                 else null,
             nativeType = algo.algoStatus))
+  }
+
+  /** The algo order that [message] says its order was, or null when it names none. */
+  private suspend fun named(message: BinanceOrderPush): BinanceAlgoOrder? {
+    val algoId = message.algoId ?: return null
+    val key = message.product to algoId
+    val algo = waiting[key] ?: orNull { algoOrder(message.product, algoId, false) }
+    if (algo?.symbol != message.order.symbol) return null
+    waiting -= key
+    return fired.learn(message.product, algo.copy(actualOrderId = message.order.orderId.toString()))
   }
 
   /** The algo order that became the order of [message], among those that could have. */
@@ -293,6 +309,11 @@ internal class BinanceOrderMerger(
   private fun Order.notBehind(held: Order?): Order =
       if (held == null || held.sizeTraded <= sizeTraded) this
       else copy(sizeTraded = held.sizeTraded, averagePrice = held.averagePrice)
+
+  private fun <T> LinkedHashSet<T>.remember(told: T) {
+    add(told)
+    if (size > MOST_TOLD) remove(first())
+  }
 
   /** A read that a stream can do without: when it fails, the stream goes on with what it has. */
   private suspend fun <T> orNull(read: suspend () -> T?): T? =
