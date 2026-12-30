@@ -62,7 +62,9 @@ class TriggerMarketOrderCheck(market: Market) :
                             spec.asMarket(),
                             side,
                             price,
-                            market.smallestLimitSize(price),
+                            // An exchange may hold a market order's value at today's price to its
+                            // minimum, or at the trigger, so it is enough at both.
+                            market.smallestLimitSize(minOf(price, current)),
                             preferNotional = !instrument.isDerivative(),
                             exactly = false),
                         spec.options.immediate(),

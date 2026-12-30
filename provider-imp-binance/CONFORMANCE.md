@@ -4,28 +4,21 @@ The provider plugin for Binance. Its provider, host and venue all have the ID `b
 
 ## Conformance status
 
-**Gaps**
+**Fully covered**
 
-- **not run: `demo-futures-host`, `demo-futures-host-trade`, `demo-spot-host`:** 52 checks wait on these slices. They
-  need a Demo Trading key, as PLUREX_CONFORMANCE_BINANCE_KEY and _SECRET in conformance.demo.env, with funds in the
-  wallets it trades from
-  - host, usdm: PORTFOLIO 1, SETTINGS 4, ORDERS 18
-  - host, coinm: PORTFOLIO 1, SETTINGS 4, ORDERS 18
-  - host: PORTFOLIO 1, ORDERS 1, STREAMS 2, TRANSACTIONS 2
-
-- The list above is printed by the plan. Every gap would be closed by a Demo Trading key. No key is kept in this
-  repository: to run these slices, use a key of your own.
-- The host on PROD is not a gap. It is an optional confirmation: the host on spot is covered on TEST, and the host on
-  the futures is to be covered on DEMO, so nothing has to run on real funds.
-- The venue has no gap. Every check that applies has passed: on DEMO for the futures, and on PROD for all three
-  components.
+- The line above is the plan's own output: every check that applies has passed, and no slice's last run failed.
+- The host passed on 2026-12-30: on spot on TEST and DEMO, and on usdm and coinm on DEMO. Each was run with trading off,
+  and on TEST and on the futures of DEMO with orders that traded as well.
+- The venue passed on 2026-12-03: on DEMO for the futures, and on PROD for all three components.
+- The host on PROD is not a gap. It is an optional confirmation, so nothing has to run on real funds.
+- No key is kept in this repository: to run the host's slices, use a key of your own.
 
 ## Environments
 
 | ENV | Binance's name for it | Conformance status |
 |---|---|---|
-| TEST | Spot Test Network | **Verified** for the host on spot, the only component the test network has: both slices passed, 2026-12-03 |
-| DEMO | Demo Trading | **Partly verified**: the venue on usdm and coinm passed, 2026-12-03. No host slice has run, for lack of a key |
+| TEST | Spot Test Network | **Verified** for the host on spot, the only component the test network has, 2026-12-30 |
+| DEMO | Demo Trading | **Verified**: the host on all three components, 2026-12-30, and the venue on usdm and coinm, 2026-12-03 |
 | PROD | Binance | **Partly verified**: the venue on all components passed, 2026-12-03. The host is an optional confirmation, not run |
 
 - **PROD:** real funds.
@@ -93,16 +86,14 @@ Components: **split**. Each has its own API surface, and a key may work on one c
 ### Get the DEMO key
 
 1. Log in to binance.com, click Binance Demo Trading, and open API Key Management:
-   https://demo.binance.com/en/my/settings/api-management. Whether it asks for anything beyond a Binance account: not
-   confirmed.
-2. The key types and the permissions offered there: not confirmed. The host needs an HMAC key that can read and trade.
-   Never give it withdrawal permission.
-3. Funds: the host's slices need USDT in the USDⓈ-M wallet and BTC in the COIN-M wallet. Spot's demo balance is reset
-   from the UI. How the futures demo wallets are funded or topped up: not confirmed.
+   https://demo.binance.com/en/my/settings/api-management.
+2. Choose a system-generated key, which is HMAC. It must be able to read and trade. Never give it withdrawal permission.
+3. Funds: the host's slices need USDT in the USDⓈ-M wallet and BTC in the COIN-M wallet. On the demo site, open Assets
+   and choose Reset, which fills the wallets again. There is no transfer between them.
 4. Run ./gradlew :provider-imp-binance:bootstrapConformance, then put the key and its secret in
    conformance.demo.env, as PLUREX_CONFORMANCE_BINANCE_KEY and PLUREX_CONFORMANCE_BINANCE_SECRET.
 
-- Whether one key works on spot, usdm and coinm together: not confirmed.
+- One key works on spot, usdm and coinm together.
 - If a component has a key of its own, add PLUREX_CONFORMANCE_BINANCE_SPOT_KEY, _USDM_KEY or _COINM_KEY, with its
   _SECRET. A component's own key is used in place of this one.
 
@@ -124,9 +115,9 @@ Components: **split**. Each has its own API surface, and a key may work on one c
 2. Choose a system-generated key, which is HMAC. Tick [Enable Reading], and the trading permission of each component you
    will run; the labels of the trading boxes: not confirmed. Never tick the withdrawal permission. Restrict the key to
    your IP address: an HMAC key without an IP restriction can only read.
-3. Funds: small amounts. Spot: at least 5 USDT or USDC. A usdm perpetual: at least 5 of its settlement asset, and
-   collateral for the smallest order with a fifth to spare. A coinm perpetual: enough of its coin to do the same. Spot,
-   usdm and coinm each have their own wallet.
+3. Funds: small amounts. Spot: at least 5 USDT or USDC. A usdm perpetual: some of its settlement asset, and collateral
+   for the smallest order with a fifth to spare. A coinm perpetual: enough of its coin to do the same. Spot, usdm and
+   coinm each have their own wallet.
 4. Run ./gradlew :provider-imp-binance:bootstrapConformance, then put the key and its secret in
    conformance.prod.env, as PLUREX_CONFORMANCE_BINANCE_KEY and PLUREX_CONFORMANCE_BINANCE_SECRET.
 
@@ -152,21 +143,21 @@ Coverage, with a check on a market counted once for each kind of instrument:
 | venue, spot | `prod-venue` | 28 | 13 | 0 | 0 | 0 | 15 |
 | venue, usdm | `demo-futures-venue`, `prod-venue` | 56 | 47 | 0 | 0 | 0 | 9 |
 | venue, coinm | `demo-futures-venue`, `prod-venue` | 56 | 51 | 0 | 0 | 0 | 5 |
-| host, not tied to one market | `test-spot-host`, `test-spot-host-trade`, `demo-futures-host`, `demo-futures-host-trade`, `demo-spot-host` | 25 | 19 | 0 | 6 | 0 | 0 |
-| host, spot | `test-spot-host`, `test-spot-host-trade`, `demo-spot-host` | 23 | 16 | 0 | 0 | 0 | 7 |
-| host, usdm | `demo-futures-host`, `demo-futures-host-trade` | 23 | 0 | 0 | 23 | 0 | 0 |
-| host, coinm | `demo-futures-host`, `demo-futures-host-trade` | 23 | 0 | 0 | 23 | 0 | 0 |
+| host, not tied to one market | `test-spot-host`, `test-spot-host-trade`, `demo-futures-host`, `demo-futures-host-trade`, `demo-spot-host` | 25 | 21 | 0 | 0 | 0 | 4 |
+| host, spot | `test-spot-host`, `test-spot-host-trade`, `demo-spot-host` | 26 | 19 | 0 | 0 | 0 | 7 |
+| host, usdm | `demo-futures-host`, `demo-futures-host-trade` | 26 | 24 | 0 | 0 | 0 | 2 |
+| host, coinm | `demo-futures-host`, `demo-futures-host-trade` | 26 | 23 | 0 | 0 | 0 | 3 |
 
 The slices, in the order to run them:
 
 | Slice | Target | ENV | Components | Trading | Role | Last result |
 |---|---|---|---|---|---|---|
-| `test-spot-host` | host | TEST | spot | off | coverage | Passed: 32 passed, 0 failed, 16 skipped as accepted, 0 skipped unexpectedly, 2026-12-03 |
-| `test-spot-host-trade` | host | TEST | spot | on | coverage | Passed: 35 passed, 0 failed, 13 skipped as accepted, 0 skipped unexpectedly, 2026-12-03 |
+| `test-spot-host` | host | TEST | spot | off | coverage | Passed: 32 passed, 0 failed, 19 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
+| `test-spot-host-trade` | host | TEST | spot | on | coverage | Passed: 38 passed, 0 failed, 13 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
 | `demo-futures-venue` | venue | DEMO | usdm, coinm | - | coverage | Passed: 137 passed, 0 failed, 2 skipped as accepted, 0 skipped unexpectedly, 2026-12-03 |
-| `demo-futures-host` | host | DEMO | usdm, coinm | off | coverage | Not run |
-| `demo-futures-host-trade` | host | DEMO | usdm, coinm | on | coverage | Not run |
-| `demo-spot-host` | host | DEMO | spot | off | coverage | Not run |
+| `demo-futures-host` | host | DEMO | usdm, coinm | off | coverage | Passed: 54 passed, 0 failed, 23 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
+| `demo-futures-host-trade` | host | DEMO | usdm, coinm | on | coverage | Passed: 68 passed, 0 failed, 9 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
+| `demo-spot-host` | host | DEMO | spot | off | coverage | Passed: 32 passed, 0 failed, 19 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
 | `prod-venue` | venue | PROD | spot, usdm, coinm | - | coverage: public market data needs no key, so production costs nothing, and it is the only place where every component's venue is read together | Passed: 156 passed, 0 failed, 2 skipped as accepted, 0 skipped unexpectedly, 2026-12-03 |
 | `prod-host` | host | PROD | spot, usdm, coinm | off | optional confirmation: it repeats on real funds what the test network covers for spot and what Demo Trading covers for the futures | Not run |
 
@@ -177,7 +168,7 @@ The slices, in the order to run them:
    - Needs `PLUREX_CONFORMANCE_BINANCE_SPOT_KEY` and `_SECRET` in `conformance.test.env`.
      [Get the TEST key](#get-the-test-key)
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=test-spot-host`
-   - Last result: Passed: 32 passed, 0 failed, 16 skipped as accepted, 0 skipped unexpectedly, 2026-12-03
+   - Last result: Passed: 32 passed, 0 failed, 19 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
    - The suite picked the market `BTC-USDT-SPOT`.
 
 2. **`test-spot-host-trade`**: the host on spot, with trading on, in `BTC-USDT-SPOT`.
@@ -185,7 +176,7 @@ The slices, in the order to run them:
    - Needs `PLUREX_CONFORMANCE_BINANCE_SPOT_KEY` and `_SECRET` in `conformance.test.env`.
      [Get the TEST key](#get-the-test-key)
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=test-spot-host-trade`
-   - Last result: Passed: 35 passed, 0 failed, 13 skipped as accepted, 0 skipped unexpectedly, 2026-12-03
+   - Last result: Passed: 38 passed, 0 failed, 13 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
    - Skipped, as accepted: what spot or this host does not declare (leverage, position mode, hedged positions,
      cancelling several orders by client order ID, transactions and their stream), and an order size below the minimum,
      which spot's size increment makes impossible.
@@ -202,21 +193,21 @@ The slices, in the order to run them:
    - Needs `PLUREX_CONFORMANCE_BINANCE_KEY` and `_SECRET` in `conformance.demo.env`.
      [Get the DEMO key](#get-the-demo-key)
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=demo-futures-host`
-   - Last result: Not run
+   - Last result: Passed: 54 passed, 0 failed, 23 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
 
 5. **`demo-futures-host-trade`**: the host on usdm and coinm, with trading on, in the same two markets.
    - Environment: DEMO, usdm and coinm.
    - Needs `PLUREX_CONFORMANCE_BINANCE_KEY` and `_SECRET` in `conformance.demo.env`.
      [Get the DEMO key](#get-the-demo-key)
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=demo-futures-host-trade`
-   - Last result: Not run
+   - Last result: Passed: 68 passed, 0 failed, 9 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
 
 6. **`demo-spot-host`**: the host on spot, under production's rules and filters, with trading off.
    - Environment: DEMO, spot.
    - Needs `PLUREX_CONFORMANCE_BINANCE_KEY` and `_SECRET` in `conformance.demo.env`.
      [Get the DEMO key](#get-the-demo-key)
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=demo-spot-host`
-   - Last result: Not run
+   - Last result: Passed: 32 passed, 0 failed, 19 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
    - It repeats step 1 on DEMO, which is preferred to TEST where both can cover. Spot is covered either way.
 
 7. **`prod-venue`**: the venue on all three components together. It runs on PROD because public market data needs no
@@ -246,25 +237,26 @@ The slices, in the order to run them:
 - **The venue on spot:** PROD, by `prod-venue`. No slice reads spot's venue on TEST or DEMO.
 - **The venue on usdm and coinm:** DEMO, and again on PROD.
 
+### What the runs showed
+
+Binance's documents do not say these things of the futures. Demo Trading showed them on usdm and coinm.
+
+- When the trigger of an algo order is reached, the matching engine often reports the order it became, and its fills,
+  before the algo service reports the trigger. The engine's report names the algo order, in its field `si`.
+- The order it became has the client order ID of the algo order.
+- An algo order whose trigger is reached leaves the open algo orders.
+- An algo order that Binance has just taken can be answered as one that does not exist (-2013). It is read again.
+- A read of an unknown algo order is refused with -2013, and a cancel of an unknown or a closed one with -2011.
+- A second open algo order with the same client order ID is refused with -4116.
+- Margin is not checked when an algo order is placed. An order beyond the margin is accepted.
+- A market's own maximum leverage can be lowered under the leverage an account already has in it.
+- A long and a short in one hedged market can have one liquidation price between them.
+
 ### What is open
 
-- The host on usdm and coinm, on Demo Trading: [issue 19](https://github.com/Plurex/plurex-sdk/issues/19).
-- Trigger orders on futures, through the algo order service. They are built from Binance's documents and tested against
-  Binance in memory. They have not run on Demo Trading. The `demo-futures-host` slices place a trigger limit order and
-  cancel it. No check places a trigger market order or fires a trigger.
-- What Binance's documents do not say of the algo order service, and a run would show:
-  - whether the open algo orders still list an order whose trigger is reached
-  - whether the algo service or the matching engine is first to report a fired order
-  - whether the order that a trigger makes has the client order ID of the algo order
-  - the error for reading or cancelling an algo order that is unknown or closed
-  - what `actualQty` means when an algo order is read: Binance's example has it on an order that never triggered, so the
-    host does not use it
-  - whether an algo order that has the client order ID of another is refused, and with which error
-  - whether margin is checked when an algo order is placed, or only when it triggers
-- The maximum leverage of a futures market. Binance tells each market's own maximum to a signed request only, so the
-  host declares 150, the highest of any market, until a call with a credential reads a futures market's leverage or its
-  state, or sets its leverage. After that, every market of the same component declares its own. It has not run on Demo
-  Trading.
+- A maximum leverage of a futures market is known only once a call with a credential has read a futures market's leverage
+  or its state, or has set its leverage. Until then the host declares 150, the highest of any market, because Binance
+  tells each market's own maximum to a signed request only.
 - The host on PROD is not open: it is an optional confirmation, in step 8.
 
 ## Every host run

@@ -198,7 +198,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 
 | Provider | Conformance status | Its plan, runs and gaps |
 |---|---|---|
-| `binance` | **Gaps** | [provider-imp-binance/CONFORMANCE.md](provider-imp-binance/CONFORMANCE.md) |
+| `binance` | **Fully covered** | [provider-imp-binance/CONFORMANCE.md](provider-imp-binance/CONFORMANCE.md) |
 | `bybit` | **Fully covered** | [provider-imp-bybit/CONFORMANCE.md](provider-imp-bybit/CONFORMANCE.md) |
 | `valr` | **Fully covered** | [provider-imp-valr/CONFORMANCE.md](provider-imp-valr/CONFORMANCE.md) |
 
@@ -216,8 +216,8 @@ of mind.
   order type, a time in force or post only), because a host that wrongly accepted one would change the account. Position
   effect and reduce only are the exceptions. The plugins here refuse these through the shared helpers in
   `provider`, but nothing makes a plugin use them, and the gateway itself refuses nothing.
-- **Some declarations are never exercised.** No check submits a post only order or a trigger market order. Limit orders
-  that are fill or kill or immediate or cancel are used only to make an order trade.
+- **Some declarations are never exercised.** No check submits a post only order. Limit orders that are fill or kill or
+  immediate or cancel are used only to make an order trade.
 - **The suite's own report says "conforms" whatever was skipped.** `Conformance.assess` says "conforms" when nothing
   failed. A slice is stricter: it fails on a skip it does not accept, and the overall status counts a check that never
   passed as a gap. A run made without a slice gets only the looser verdict.

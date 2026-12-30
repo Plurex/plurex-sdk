@@ -190,20 +190,15 @@ internal val BINANCE_KEYS =
             "Binance, Demo Trading",
             page =
                 "Log in to binance.com, click Binance Demo Trading, and open API Key " +
-                    "Management: https://demo.binance.com/en/my/settings/api-management. Whether " +
-                    "it asks for anything beyond a Binance account: not confirmed.",
+                    "Management: https://demo.binance.com/en/my/settings/api-management.",
             choose =
-                "The key types and the permissions offered there: not confirmed. The host " +
-                    "needs an HMAC key that can read and trade. Never give it withdrawal " +
-                    "permission.",
+                "Choose a system-generated key, which is HMAC. It must be able to read and " +
+                    "trade. Never give it withdrawal permission.",
             funds =
                 "Funds: the host's slices need USDT in the USDⓈ-M wallet and BTC in the COIN-M " +
-                    "wallet. Spot's demo balance is reset from the UI. How the futures demo " +
-                    "wallets are funded or topped up: not confirmed.",
-            notes =
-                listOf(
-                    "Whether one key works on spot, usdm and coinm together: not confirmed.",
-                    OWN_KEY)),
+                    "wallet. On the demo site, open Assets and choose Reset, which fills the " +
+                    "wallets again. There is no transfer between them.",
+            notes = listOf("One key works on spot, usdm and coinm together.", OWN_KEY)),
         ProviderKeys(
             ProviderEnvironment.PROD,
             "Binance, production: REAL FUNDS, the last resort",

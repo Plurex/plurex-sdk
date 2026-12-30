@@ -1,4 +1,4 @@
-demo-spot-host	2026-12-30	true	Passed: 32 passed, 0 failed, 16 skipped as accepted, 0 skipped unexpectedly
+demo-spot-host	2026-12-30	true	Passed: 32 passed, 0 failed, 19 skipped as accepted, 0 skipped unexpectedly
 host-description	-	PASSED	-
 markets-listing	-	PASSED	-
 unsupported-reads	-	PASSED	-
@@ -29,6 +29,9 @@ cancel-by-client-order-id	SPOT	PASSED	-
 market-order-trades	SPOT	SKIPPED	TRADING_OFF
 limit-order-fills	SPOT	SKIPPED	TRADING_OFF
 hedge-mode-position	SPOT	SKIPPED	TRADING_OFF
+trigger-market-order	SPOT	SKIPPED	TRADING_OFF
+trigger-market-order-fires	SPOT	SKIPPED	TRADING_OFF
+trigger-limit-order-fires	SPOT	SKIPPED	TRADING_OFF
 fills	SPOT	SKIPPED	TRADING_OFF
 cancel-orders-by-ids	-	PASSED	-
 cancel-orders-by-client-order-ids	-	SKIPPED	NOT_DECLARED

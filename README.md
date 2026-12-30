@@ -86,7 +86,7 @@ its market data.
 
 | Provider | Orders on | Environments | Recorded conformance |
 |---|---|---|---|
-| `binance` | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` (spot only) | Gaps. The venue has passed every check that applies. The host has passed on spot. The host's runs on the futures are not recorded. [Record](provider-imp-binance/CONFORMANCE.md) |
+| `binance` | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` (spot only) | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-binance/CONFORMANCE.md) |
 | `bybit` | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-bybit/CONFORMANCE.md) |
 | `valr` | spot and perpetuals | `prod` | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-valr/CONFORMANCE.md) |
 

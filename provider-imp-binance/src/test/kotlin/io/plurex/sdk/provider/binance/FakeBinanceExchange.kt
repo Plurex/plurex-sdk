@@ -49,7 +49,7 @@ internal class FakeBinanceExchange(
 
   /**
    * Whether the algo service says what a fired order became before the matching engine says
-   * anything of the new order, or after. Binance's documents do not say which is first.
+   * anything of the new order, or after. Demo Trading does both.
    */
   var algoServiceFirst = false
 
