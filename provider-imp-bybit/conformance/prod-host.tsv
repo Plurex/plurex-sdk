@@ -1,4 +1,4 @@
-prod-host	2026-12-30	false	FAILED: 68 passed, 1 failed, 25 skipped as accepted, 0 skipped unexpectedly
+prod-host	2026-12-30	true	Passed: 69 passed, 0 failed, 25 skipped as accepted, 0 skipped unexpectedly
 host-description	-	PASSED	-
 markets-listing	-	PASSED	-
 unsupported-reads	-	PASSED	-
@@ -91,5 +91,5 @@ bad-credential	-	PASSED	-
 bad-credential-command	-	PASSED	-
 bad-credential-stream	-	PASSED	-
 wrong-credential	-	PASSED	-
-orders-reported-by-stream	-	FAILED	-
+orders-reported-by-stream	-	PASSED	-
 transactions-reported-by-stream	-	SKIPPED	NOT_DECLARED
