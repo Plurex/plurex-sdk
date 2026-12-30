@@ -219,8 +219,8 @@ internal val BINANCE_KEYS =
                     "Restrict the key to your IP address: an HMAC key without an IP restriction " +
                     "can only read.",
             funds =
-                "Funds: small amounts. Spot: at least 5 USDT or USDC. A usdm perpetual: at " +
-                    "least 5 of its settlement asset, and collateral for the smallest order with " +
+                "Funds: small amounts. Spot: at least 5 USDT or USDC. A usdm perpetual: " +
+                    "some of its settlement asset, and collateral for the smallest order with " +
                     "a fifth to spare. A coinm perpetual: enough of its coin to do the same. " +
                     "Spot, usdm and coinm each have their own wallet.",
             notes = listOf(OWN_KEY)),

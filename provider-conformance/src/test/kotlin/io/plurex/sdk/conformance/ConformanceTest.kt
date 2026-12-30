@@ -643,7 +643,7 @@ class ConformanceTest {
     val perp = FakeExecutionHost.PERP_MARKET
     val usdc = perp.copy(instrument = Instrument.Perp("BTC", "USDC"))
     fun perpFor(asset: String) =
-        MarketSelector.pick(InstrumentType.PERP, listOf(usdc, perp), mapOf(asset to BigDecimal.TEN))
+        MarketSelector.pick(InstrumentType.PERP, listOf(usdc, perp), mapOf(asset to BigDecimal.ONE))
     assertThat(perpFor("USDT")).isEqualTo(perp)
     assertThat(perpFor("BTC")).isNull()
   }

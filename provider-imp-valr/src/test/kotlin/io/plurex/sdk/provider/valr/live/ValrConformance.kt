@@ -8,12 +8,14 @@ import io.plurex.sdk.conformance.SliceTarget
 import io.plurex.sdk.conformance.VenueConformance
 import io.plurex.sdk.conformance.live.ProviderConformance
 import io.plurex.sdk.conformance.live.ProviderKeys
+import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.ProviderEnvironment
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionVenue
 import io.plurex.sdk.provider.valr.VALR_ID
 import io.plurex.sdk.provider.valr.ValrProviderFactory
+import kotlin.time.Duration.Companion.minutes
 
 /*
  * VALR's conformance: the slices it is made of, and the glue from a slice to a run of the suite on
@@ -29,13 +31,24 @@ private const val KEY =
 
 private const val ONLY = "VALR has no other environment"
 
-private fun host(name: String, trade: Boolean) =
+/**
+ * The markets the slice that trades is run in. A trigger fires when somebody trades at it, and of
+ * VALR's spot markets USDT/ZAR trades the most often: every minute or so, where the BTC/USDT the
+ * suite would pick can go ten minutes without a trade.
+ */
+private val TRADE_MARKETS = listOf(Instrument.Spot("USDT", "ZAR"), Instrument.Perp("BTC", "USDT"))
+
+/** How long a trigger is given to fire: VALR's markets trade less often than most. */
+private val TRIGGER_PATIENCE = 10.minutes
+
+private fun host(name: String, trade: Boolean, markets: List<Instrument> = emptyList()) =
     Slice(
             name,
             SliceTarget.HOST,
             ProviderEnvironment.PROD,
             trade = trade,
             instrumentTypes = TYPES,
+            markets = markets,
             needs = KEY,
             whyProduction = ONLY)
         .accepting(SkipClass.NOT_DECLARED, "VALR, or the market, does not declare support for this")
@@ -66,7 +79,7 @@ internal val VALR_PLAN =
                 .accepting(
                     SkipClass.NOT_DECLARED, "VALR's venue does not declare support for this"),
             host("prod-host", trade = false),
-            host("prod-host-trade", trade = true),
+            host("prod-host-trade", trade = true, TRADE_MARKETS),
         ))
 
 /** The key VALR's slices are run with, and how it is had. */
@@ -86,8 +99,9 @@ internal val VALR_KEYS =
             funds =
                 "Funds, for the host's slices: a small amount. Spot: at least 5 of the quote " +
                     "asset (ZAR, USDT or USDC), in a market for BTC, ETH, SOL, BNB, XRP or DOGE. " +
-                    "A perpetual: at least 5 of its settlement or quote asset, and enough " +
-                    "collateral for the smallest order with a fifth to spare."))
+                    "The slice that trades uses USDT/ZAR, so it needs about 50 ZAR and 5 USDT. " +
+                    "A perpetual: some of its settlement or quote asset, and enough collateral " +
+                    "for the smallest order with a fifth to spare."))
 
 /** VALR's plan, and a slice of it run on VALR's own host and venue. */
 internal val VALR_CONFORMANCE =
@@ -105,8 +119,8 @@ internal val VALR_CONFORMANCE =
             ValrTopOfBook().use { topOfBook ->
               // Every answer and stream message is held to the contract's rules as well.
               val host = ContractCheckingExecutionHost(provider.hosts().single())
-              Conformance.assess(
-                  host, account, topOfBook, run.config(host, bad, missing), run::select)
+              val config = run.config(host, bad, missing).copy(triggerPatience = TRIGGER_PATIENCE)
+              Conformance.assess(host, account, topOfBook, config, run::select)
             }
           } finally {
             provider.close()
