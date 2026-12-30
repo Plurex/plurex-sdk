@@ -79,6 +79,10 @@ private fun host(
               whyProduction = whyProduction,
               confirmation = whyProduction != null)
           .accepting(SkipClass.NOT_DECLARED, UNDECLARED)
+          .accepting(
+              "order-minimum-size",
+              "the market's minimum order size is its size increment: no smaller size exists",
+              skipClass = SkipClass.NOTHING_TO_CHECK)
   return if (trade) slice else slice.accepting(SkipClass.TRADING_OFF, TRADING_OFF)
 }
 
@@ -90,25 +94,14 @@ internal val BINANCE_PLAN =
     ConformancePlan(
         BINANCE_ID,
         listOf(
-            host("test-spot-host", ProviderEnvironment.TEST, listOf("spot"), SPOT)
-                // Spot's least size is one increment, so no size is under it and on the increment.
-                .accepting(
-                    "order-minimum-size",
-                    "on spot, the minimum order size is the size increment: no smaller size " +
-                        "exists",
-                    skipClass = SkipClass.NOTHING_TO_CHECK),
+            host("test-spot-host", ProviderEnvironment.TEST, listOf("spot"), SPOT),
             host(
-                    "test-spot-host-trade",
-                    ProviderEnvironment.TEST,
-                    listOf("spot"),
-                    SPOT,
-                    trade = true,
-                    markets = listOf(Instrument.Spot("BTC", "USDT")))
-                .accepting(
-                    "order-minimum-size",
-                    "on spot, the minimum order size is the size increment: no smaller size " +
-                        "exists",
-                    skipClass = SkipClass.NOTHING_TO_CHECK),
+                "test-spot-host-trade",
+                ProviderEnvironment.TEST,
+                listOf("spot"),
+                SPOT,
+                trade = true,
+                markets = listOf(Instrument.Spot("BTC", "USDT"))),
             venue(
                 "demo-futures-venue",
                 ProviderEnvironment.DEMO,
