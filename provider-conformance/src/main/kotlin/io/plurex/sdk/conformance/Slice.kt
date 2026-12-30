@@ -92,8 +92,8 @@ data class Slice(
 ) {
   init {
     require(environment != ProviderEnvironment.PROD || !whyProduction.isNullOrBlank()) {
-      "$name runs on production but does not say why: run conformance off " +
-          "production wherever you can"
+      "$name runs on production but does not say why: run conformance off production " +
+          "wherever you can"
     }
     require(Regex("[a-z0-9]+(-[a-z0-9]+)*").matches(name)) {
       "A slice name must be lower case words joined by hyphens, and '$name' is not"

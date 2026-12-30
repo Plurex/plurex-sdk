@@ -226,11 +226,11 @@ suspend fun expectError(code: String, what: String, call: suspend () -> Any?): E
         call()
       } catch (e: ExecutionHostException) {
         ensure(e.error.code == code) {
-          "$what: expected $code and the host answered ${e.error.inFull()}"
+          "$what: expected $code, but the host answered ${e.error.inFull()}"
         }
         return e.error
       }
-  fail("$what: expected $code and the host answered with $answer")
+  fail("$what: expected $code, but the host answered with $answer")
 }
 
 /**
@@ -239,9 +239,12 @@ suspend fun expectError(code: String, what: String, call: suspend () -> Any?): E
  */
 suspend fun expectValidationFailure(what: String, inOneField: Boolean, call: suspend () -> Any?) {
   val error = expectError(ErrorCodes.VALIDATION_FAILED, what, call)
-  ensure(error.issues.isNotEmpty()) { "$what: refused as VALIDATION_FAILED with no issue named" }
+  ensure(error.issues.isNotEmpty()) {
+    "$what: the host refused it as VALIDATION_FAILED but named no issue"
+  }
   ensure(!inOneField || error.issues.any { !it.path.isNullOrBlank() }) {
-    "$what: the fault is in one field and no issue names its path: ${error.issues}"
+    "$what: the fault is in one field of the request, but no issue names the path of " +
+        "that field: ${error.issues}"
   }
 }
 

@@ -18,10 +18,10 @@ closed-orders-listing	SPOT	PASSED	-
 get-orders	SPOT	PASSED	-
 trigger-limit-order	SPOT	PASSED	-
 hedge-mode-limit-order	SPOT	SKIPPED	NOT_DECLARED
-order-least-size	SPOT	SKIPPED	NOTHING_TO_CHECK
+order-minimum-size	SPOT	SKIPPED	NOTHING_TO_CHECK
 order-size-increment	SPOT	PASSED	-
 order-price-increment	SPOT	PASSED	-
-order-least-value	SPOT	PASSED	-
+order-minimum-value	SPOT	PASSED	-
 order-position-effect	SPOT	PASSED	-
 insufficient-funds	SPOT	PASSED	-
 duplicate-client-order-id	SPOT	PASSED	-

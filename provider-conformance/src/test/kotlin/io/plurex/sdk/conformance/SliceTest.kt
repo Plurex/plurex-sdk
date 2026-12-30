@@ -316,7 +316,8 @@ class SliceTest {
     assertThat(plan.gaps(results)).isEmpty()
     assertThat(plan.markdown(results))
         .contains(
-            "| `prod-host` | host | PROD | - | off | optional confirmation: it repeats the test host | Not run |")
+            "| `prod-host` | host | PROD | - | off | optional confirmation: it repeats the " +
+                "test host | Not run |")
   }
 
   @Test
@@ -327,8 +328,8 @@ class SliceTest {
 
     assertThat(refused.exceptionOrNull()?.message)
         .isEqualTo(
-            "prod-host runs on production but does not say why: run conformance off production " +
-                "wherever you can")
+            "prod-host runs on production but does not say why: run conformance off " +
+                "production wherever you can")
   }
 
   @Test
@@ -352,11 +353,11 @@ class SliceTest {
   fun `a skip accepted because the check does not apply leaves the check to the run to find`() {
     val named =
         careful.accepting(
-            "order-least-size",
+            "order-minimum-size",
             "the least size is the increment",
             skipClass = SkipClass.NOTHING_TO_CHECK)
-    val refusedByName = careful.accepting("order-least-size", "not looked at here")
-    val kind = HostChecks.KINDS.single { it.id == "order-least-size" }
+    val refusedByName = careful.accepting("order-minimum-size", "not looked at here")
+    val kind = HostChecks.KINDS.single { it.id == "order-minimum-size" }
 
     assertThat(named.expects(kind, InstrumentType.SPOT)).isTrue()
     assertThat(refusedByName.expects(kind, InstrumentType.SPOT)).isFalse()
@@ -392,7 +393,7 @@ class SliceTest {
 
     val table = plan.markdown()
 
-    assertThat(table).contains("| host, of no one market | `test-host`, `test-host-trade` | ")
+    assertThat(table).contains("| host, not tied to one market | `test-host`, `test-host-trade` | ")
     assertThat(table).contains("| host, spot | `test-host`, `test-host-trade` | ")
     assertThat(table).contains("| host, futures | `test-host`, `test-host-trade` | ")
     assertThat(

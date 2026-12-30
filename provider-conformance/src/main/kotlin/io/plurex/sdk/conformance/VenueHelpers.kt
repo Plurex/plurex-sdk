@@ -119,9 +119,9 @@ internal suspend fun <T> everyPage(
     items += next.items
     if (enough(items)) return items
     cursor = next.nextCursor ?: return items
-    ensure(seen.add(cursor)) { "$what gave the cursor '$cursor' twice" }
+    ensure(seen.add(cursor)) { "$what returned the cursor '$cursor' twice" }
   }
-  fail("$what gave a cursor for $mostPages pages and no end")
+  fail("$what returned a cursor on each of $mostPages pages and never reached the end")
 }
 
 internal suspend fun ExecutionVenue.everyMarket(mostPages: Int): List<VenueMarket> =
@@ -137,11 +137,11 @@ internal suspend fun refused(code: String, what: String, call: suspend () -> Any
         call()
       } catch (e: ExecutionHostException) {
         ensure(e.error.code == code) {
-          "$what: expected $code and the venue answered ${e.error.inFull()}"
+          "$what: expected $code, but the venue answered ${e.error.inFull()}"
         }
         return e.error
       }
-  fail("$what: expected $code and the venue answered with ${brief(answer)}")
+  fail("$what: expected $code, but the venue answered with ${brief(answer)}")
 }
 
 /** Holds [call] to being refused with VALIDATION_FAILED and to naming what is wrong. */
@@ -152,9 +152,10 @@ internal suspend fun refusedWithIssues(
     call: suspend () -> Any?,
 ) {
   val error = refused(code, what, call)
-  ensure(error.issues.isNotEmpty()) { "$what: refused as $code with no issue named" }
+  ensure(error.issues.isNotEmpty()) { "$what: the venue refused it as $code but named no issue" }
   ensure(!named || error.issues.any { !it.path.isNullOrBlank() }) {
-    "$what: the fault is in one market of the request and no issue names its path: ${error.issues}"
+    "$what: the fault is in one market of the request, but no issue names the path of " +
+        "that market: ${error.issues}"
   }
 }
 
@@ -165,8 +166,8 @@ internal suspend fun refusedWithIssues(
 internal suspend fun <T> VenueCheckContext.outcomeOf(open: () -> Flow<T>): String {
   val first = withTimeoutOrNull(config.patience) { listOf(open().firstOrNull()) }
   return when {
-    first == null -> "a stream still open after ${config.patience}, which sent nothing"
-    first.single() == null -> "a stream that ended with no error"
+    first == null -> "a stream that was still open after ${config.patience} and had sent nothing"
+    first.single() == null -> "a stream that ended without an error"
     else -> "a stream that sent ${brief(first.single())}"
   }
 }
@@ -201,8 +202,8 @@ internal fun topsApart(
   fun apart(side: String, a: BigDecimal?, b: BigDecimal?): String? =
       when {
         a == null && b == null -> null
-        a == null || b == null -> "the best $side is $a in one and $b in the other"
-        !near(a, b, tolerance) -> "the best $side is $a in one and $b in the other"
+        a == null || b == null -> "the best $side is $a in the first and $b in the second"
+        !near(a, b, tolerance) -> "the best $side is $a in the first and $b in the second"
         else -> null
       }
   return apart("bid", one.first, other.first) ?: apart("ask", one.second, other.second)
@@ -219,14 +220,16 @@ private fun onGrid(value: BigDecimal, increment: BigDecimal): Boolean =
 /** What is wrong with a level of [market]'s book, or null. A size of zero is an update's alone. */
 internal fun levelFault(market: VenueMarket, level: OrderBookLevel, inUpdate: Boolean): String? =
     when {
-      level.price.signum() <= 0 -> "a level is priced at ${level.price}"
+      level.price.signum() <= 0 -> "a level has a price of ${level.price}, which is not above zero"
       level.size.signum() < 0 || (!inUpdate && level.size.signum() == 0) ->
-          "the level at ${level.price} has a size of ${level.size}"
+          "the level at ${level.price} has a size of ${level.size}, which is " +
+              (if (inUpdate) "below zero" else "not above zero")
       !onGrid(level.price, market.increments.price) ->
-          "the price ${level.price} is no multiple of the increment ${market.increments.price}"
+          "the price ${level.price} is not a multiple of the price increment " +
+              "${market.increments.price}"
       !onGrid(level.size, market.increments.size) ->
-          "the size ${level.size} at ${level.price} is no multiple of the increment " +
-              "${market.increments.size}"
+          "the size ${level.size} at ${level.price} is not a multiple of the size " +
+              "increment ${market.increments.size}"
       else -> null
     }
 
@@ -238,16 +241,16 @@ internal fun bookFault(market: VenueMarket, book: OrderBookL2, depth: Int?): Str
     (book.bids + book.asks).firstNotNullOfOrNull { levelFault(market, it, inUpdate = false) }
         ?: when {
           book.bids.zipWithNext().any { (a, b) -> a.price <= b.price } ->
-              "the bids are not from the highest price down"
+              "the bids are not sorted from the highest price to the lowest"
           book.asks.zipWithNext().any { (a, b) -> a.price >= b.price } ->
-              "the asks are not from the lowest price up"
+              "the asks are not sorted from the lowest price to the highest"
           book.bids.isNotEmpty() &&
               book.asks.isNotEmpty() &&
               book.bids.first().price >= book.asks.first().price ->
-              "the book is crossed: the best bid ${book.bids.first().price} is not under the " +
-                  "best ask ${book.asks.first().price}"
+              "the order book is crossed: the best bid ${book.bids.first().price} is " +
+                  "not below the best ask ${book.asks.first().price}"
           depth != null && (book.bids.size > depth || book.asks.size > depth) ->
-              "${book.bids.size} bids and ${book.asks.size} asks, where the declared depth is $depth"
+              "${book.bids.size} bids and ${book.asks.size} asks, but the declared depth is $depth"
           else -> null
         }
 
@@ -257,7 +260,8 @@ internal fun topFault(market: VenueMarket, book: OrderBookL1): String? {
   val ask = book.ask
   return listOfNotNull(bid, ask).firstNotNullOfOrNull { levelFault(market, it, inUpdate = false) }
       ?: if (bid != null && ask != null && bid.price >= ask.price)
-          "crossed: the best bid ${bid.price} is not under the best ask ${ask.price}"
+          "the best bid and ask are crossed: the best bid ${bid.price} is not below " +
+              "the best ask ${ask.price}"
       else null
 }
 
@@ -274,10 +278,10 @@ internal fun timeFault(
 ): String? =
     when {
       observedAt != null && observedAt > now + skew ->
-          "observed at $observedAt, which is after now, $now"
-      receivedAt > now + skew -> "received at $receivedAt, which is after now, $now"
+          "observed at $observedAt, which is after the current time, $now"
+      receivedAt > now + skew -> "received at $receivedAt, which is after the current time, $now"
       receivedAt < since - skew ->
-          "received at $receivedAt, which is before it was asked for, at $since"
+          "received at $receivedAt, which is before the time it was asked for, $since"
       else -> null
     }
 
@@ -292,19 +296,19 @@ internal fun tradesFault(market: VenueMarket, trades: List<Trade>, now: Instant,
         trades.any { it.price.signum() <= 0 || it.size.signum() <= 0 } ->
             "a trade has a price or a size that is not above zero"
         trades.any { !onGrid(it.price, market.increments.price) } ->
-            "a trade's price is no multiple of the increment ${market.increments.price}"
+            "a trade's price is not a multiple of the price increment ${market.increments.price}"
         trades.zipWithNext().any { (a, b) -> a.observedAt > b.observedAt } ->
-            "the trades are not oldest first"
-        trades.any { it.observedAt > now + skew } -> "a trade happened after now, $now"
+            "the trades are not ordered oldest first"
+        trades.any { it.observedAt > now + skew } -> "a trade happened after the current time, $now"
         spec?.supportsTakerSide == true && trades.any { it.takerSide == null } ->
-            "a trade does not say which side took, and the market declares that trades do"
+            "a trade does not say which side was the taker, but the market declares that trades do"
         spec?.supportsTakerSide != true && trades.any { it.takerSide != null } ->
-            "a trade says which side took, and the market does not declare that trades do"
+            "a trade says which side was the taker, but the market does not declare that trades do"
         spec?.supportsTradeId == true && trades.any { it.id.isNullOrBlank() } ->
-            "a trade has no ID, and the market declares that trades have"
+            "a trade has no ID, but the market declares that trades have IDs"
         spec?.supportsTradeId != true && ids.isNotEmpty() ->
-            "a trade has an ID, and the market does not declare that trades have"
-        ids.toSet().size != ids.size -> "two trades have one ID"
+            "a trade has an ID, but the market does not declare that trades have IDs"
+        ids.toSet().size != ids.size -> "two trades have the same ID"
         else -> null
       }
     }
@@ -343,24 +347,24 @@ internal fun candlesFault(
   val descending = candles.zipWithNext().all { (a, b) -> b.endAt <= a.startAt }
   return when {
     candles.any { !aligned(it, interval) } ->
-        "a candle does not span $interval from one of its boundaries: " +
+        "a candle does not start on a boundary of $interval and last for one interval: " +
             candles.first { !aligned(it, interval) }.let { "${it.startAt} to ${it.endAt}" }
     candles.any {
       it.low > it.high || it.open !in it.low..it.high || it.close !in it.low..it.high
-    } -> "a candle's open or close is outside its low and high"
+    } -> "a candle's open or close is outside the range from its low to its high"
     candles.any { it.low.signum() <= 0 } -> "a candle has a price that is not above zero"
     ordering == CursorResultOrdering.CHRONOLOGICAL && !ascending ->
-        "the candles are not oldest first, each after the one before"
+        "the candles are not ordered oldest first, each after the one before it"
     ordering == CursorResultOrdering.REVERSE_CHRONOLOGICAL && !descending ->
-        "the candles are not newest first, each before the one before"
-    !ascending && !descending -> "the candles are in no order"
+        "the candles are not ordered newest first, each before the one before it"
+    !ascending && !descending -> "the candles are in neither oldest-first nor newest-first order"
     kind != PriceKind.TRADED && candles.any { it.volume != null || it.turnover != null } ->
         "a candle of the $kind price has an amount traded"
     candles.any { candle ->
       listOfNotNull(candle.volume, candle.turnover).any {
         it.asset !in assets || it.value.signum() < 0
       }
-    } -> "a candle's volume or turnover is negative, or in neither asset of the market"
+    } -> "a candle's volume or turnover is negative, or is in neither asset of the market"
     else -> null
   }
 }
@@ -386,13 +390,16 @@ internal fun candlesAgainstTrades(
     val said = "the candle from ${candle.startAt}"
     if (prices.any { it < candle.low || it > candle.high })
         return compared to
-            "$said has a low of ${candle.low} and a high of ${candle.high}, and a trade in it " +
-                "was at ${prices.first { it < candle.low || it > candle.high }}"
+            "$said has a low of ${candle.low} and a high of ${candle.high}, and a " +
+                "trade in it was at " +
+                "${prices.first { it < candle.low || it > candle.high }}, which is outside " +
+                "that range"
     if (candle.startAt <= from) continue
     val made = listOf(prices.first(), prices.max(), prices.min(), prices.last())
     val given = listOf(candle.open, candle.high, candle.low, candle.close)
     if (made.zip(given).any { (a, b) -> a.compareTo(b) != 0 })
-        return compared to "$said opens, peaks, dips and closes at $given, and its trades at $made"
+        return compared to
+            "$said has an open, high, low and close of $given, but its trades give $made"
   }
   return compared to null
 }

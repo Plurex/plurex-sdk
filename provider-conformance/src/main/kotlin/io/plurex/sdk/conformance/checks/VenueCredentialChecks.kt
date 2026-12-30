@@ -59,7 +59,9 @@ class RequiredVenueCredentialCheck :
         skip(SkipClass.NOT_DECLARED, "The venue does not require a credential")
     val asked = listOfNotNull(context.aRead(), context.aStream())
     if (asked.isEmpty())
-        skip(SkipClass.NOTHING_TO_CHECK, "No market checked in has a read or a stream to ask with")
+        skip(
+            SkipClass.NOTHING_TO_CHECK,
+            "None of the markets picked for checking has a read or a stream to call")
     for (call in asked) {
       refused(ErrorCodes.INVALID_CREDENTIAL, "${call.what}, with no credential") { call.with(null) }
     }
@@ -72,11 +74,11 @@ class RequiredVenueCredentialCheck :
  * anything is sent: one for another provider, and one of a kind the venue does not take.
  */
 class WrongVenueCredentialCheck :
-    VenueCheck("A credential the venue does not take is refused", VenueCheckScope.CREDENTIALS) {
+    VenueCheck("A credential the venue does not accept is refused", VenueCheckScope.CREDENTIALS) {
   override suspend fun perform(context: VenueCheckContext): String {
     val taken =
         context.described.credential
-            ?: skip(SkipClass.NOT_DECLARED, "The venue takes no credential")
+            ?: skip(SkipClass.NOT_DECLARED, "The venue accepts no credential")
     val provider = taken.providerId
     val wrong = buildList {
       add("A key of another provider" to context.described.credentialOfAnother())
@@ -90,7 +92,9 @@ class WrongVenueCredentialCheck :
     }
     val asked = listOfNotNull(context.aRead(), context.aStream())
     if (asked.isEmpty())
-        skip(SkipClass.NOTHING_TO_CHECK, "No market checked in has a read or a stream to ask with")
+        skip(
+            SkipClass.NOTHING_TO_CHECK,
+            "None of the markets picked for checking has a read or a stream to call")
     for ((which, credential) in wrong) {
       for (call in asked) {
         refused(ErrorCodes.INVALID_CREDENTIAL, "${call.what}, with ${which.lowercase()}") {
@@ -108,17 +112,19 @@ class WrongVenueCredentialCheck :
  */
 class UnrequiredVenueCredentialCheck :
     VenueCheck(
-        "A venue that requires no credential answers with one or without",
+        "A venue that requires no credential answers whether or not a credential is sent",
         VenueCheckScope.CREDENTIALS) {
   override suspend fun perform(context: VenueCheckContext): String {
     val taken = context.described.credential
     if (taken?.required == true) skip(SkipClass.NOT_DECLARED, "The venue requires a credential")
     val read =
         context.aRead()
-            ?: skip(SkipClass.NOTHING_TO_CHECK, "No market checked in has a read to ask with")
+            ?: skip(
+                SkipClass.NOTHING_TO_CHECK,
+                "None of the markets picked for checking has a read to call")
     read.with(null)
-    if (taken != null) return "${read.what} is answered with no credential"
+    if (taken != null) return "${read.what} is answered without a credential"
     read.with(context.described.credentialOfAnother())
-    return "${read.what} is answered with no credential, and with one, which is ignored"
+    return "${read.what} is answered without a credential, and with one, which is ignored"
   }
 }

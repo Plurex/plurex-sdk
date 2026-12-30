@@ -6,24 +6,27 @@ import kotlin.time.Instant
 import kotlinx.coroutines.coroutineScope
 
 /** What a host says about itself is consistent. */
-class HostDescriptionCheck : Check("The host's description is coherent", CheckScope.DESCRIPTION) {
+class HostDescriptionCheck : Check("The host's description is consistent", CheckScope.DESCRIPTION) {
   override suspend fun perform(context: CheckContext): String {
     val host = context.host.host
     ensure(host.id.isNotBlank()) { "The host has no ID" }
-    ensure(host.supportedCredentialTypes.isNotEmpty()) { "The host takes no kind of credential" }
+    ensure(host.supportedCredentialTypes.isNotEmpty()) { "The host accepts no kind of credential" }
     ensure(context.credential.type in host.supportedCredentialTypes) {
-      "The host does not take a ${context.credential.type}, the kind this run was given"
+      "The host does not accept a ${context.credential.type}, the kind of credential " +
+          "this run was given"
     }
     ensure(host.providerId.isNotBlank()) { "The host names no provider" }
     ensure(context.credential.providerId == host.providerId) {
-      "The credential is of ${context.credential.providerId} and the host takes one of ${host.providerId}"
+      "The credential is for ${context.credential.providerId}, but the host accepts " +
+          "one for ${host.providerId}"
     }
     ensure(host.supportedInstrumentTypes.toSet().size == host.supportedInstrumentTypes.size) {
       "The host lists a kind of instrument twice"
     }
     val types = host.capabilities.supportedTransactionTypes
     ensure(types.toSet().size == types.size) { "The host lists a type of transaction twice" }
-    return "${host.id} takes ${host.supportedCredentialTypes} of ${host.providerId} and lists ${host.supportedInstrumentTypes} on ${host.venueIds}"
+    return "${host.id} accepts ${host.supportedCredentialTypes} for ${host.providerId} and " +
+        "lists ${host.supportedInstrumentTypes} on ${host.venueIds}"
   }
 }
 
@@ -42,17 +45,19 @@ class MarketsListingCheck : Check("The markets are listed and read back", CheckS
     }
     for (market in markets) {
       ensure(market.instrument.type in host.host.supportedInstrumentTypes) {
-        "${market.instrument} is of a kind the host does not say it lists"
+        "${market.instrument} is of a kind of instrument the host does not declare"
       }
       ensure(market.venueId in host.host.venueIds) {
-        "${market.instrument} trades on ${market.venueId}, which is none of the host's venues " +
-            "${host.host.venueIds}"
+        "${market.instrument} trades on ${market.venueId}, which is not one of the " +
+            "host's venues ${host.host.venueIds}"
       }
       incoherence(host.host.capabilities, market)?.let { fail("${market.instrument}: $it") }
     }
     for (market in context.markets) {
       val read = host.getMarket(market.instrument)
-      ensure(read == market) { "${market.instrument} is not read back as it is listed" }
+      ensure(read == market) {
+        "${market.instrument} read by itself does not match its entry in the listing"
+      }
     }
     return "${markets.size} markets, ${context.markets.size} read back"
   }
@@ -61,7 +66,8 @@ class MarketsListingCheck : Check("The markets are listed and read back", CheckS
   private fun incoherence(capabilities: HostCapabilities, market: Market): String? {
     val status = market.status
     if (status is MarketStatus.Other && status.nativeDescription.isBlank())
-        return "its status is none of the set and has no word of the host's for it"
+        return "its status is not one the contract names, and the host's own word for the " +
+            "status is blank"
     val types = market.orderTypes
     val sizings =
         listOfNotNull(
@@ -74,9 +80,11 @@ class MarketsListingCheck : Check("The markets are listed and read back", CheckS
       val offered = (support.buy + support.sell).toSet()
       val (size, notional) = constraints
       if ((MarketOrderSizingType.SIZE in offered) != (size != null))
-          return "a $name order's size rules are present exactly when it can be sized by size"
+          return "a $name order can be sized by size but has no size rules, or has size rules " +
+              "but cannot be"
       if ((MarketOrderSizingType.NOTIONAL in offered) != (notional != null))
-          return "a $name order's notional rules are present exactly when it can be sized by it"
+          return "a $name order can be sized by notional but has no notional rules, or has " +
+              "notional rules but cannot be"
     }
     if (types.limit.price.increment.signum() <= 0) return "the price increment is not above zero"
     if (types.limit.size.increment.signum() <= 0) return "the size increment is not above zero"
@@ -94,20 +102,20 @@ class MarketsListingCheck : Check("The markets are listed and read back", CheckS
         return "the contract size is not above zero"
     val settings = market.settingSpecs
     settings.leverage?.let { leverage ->
-      if (leverage.min > leverage.max) return "the least leverage is above the most"
+      if (leverage.min > leverage.max) return "the minimum leverage is above the maximum"
       if (leverage.min < leverage.max && leverage.step.signum() <= 0)
           return "the leverage step is not above zero"
       if (leverage.supportsGet && !capabilities.supportsGetMarketLeverage)
-          return "its leverage can be read and the host has no call that reads it"
+          return "its leverage can be read, but the host has no call that reads it"
       if (leverage.setEffectScope != null && !capabilities.supportsSetMarketLeverage)
-          return "its leverage can be set and the host has no call that sets it"
+          return "its leverage can be set, but the host has no call that sets it"
     }
     settings.positionMode?.let { mode ->
-      if (mode.supportedModes.isEmpty()) return "it has a position mode and offers none"
+      if (mode.supportedModes.isEmpty()) return "it has a position mode but offers none"
       if (mode.supportsGet && !capabilities.supportsGetMarketPositionMode)
-          return "its position mode can be read and the host has no call that reads it"
+          return "its position mode can be read, but the host has no call that reads it"
       if (mode.setEffectScope != null && !capabilities.supportsSetMarketPositionMode)
-          return "its position mode can be set and the host has no call that sets it"
+          return "its position mode can be set, but the host has no call that sets it"
     }
     return null
   }
@@ -119,7 +127,7 @@ class MarketsListingCheck : Check("The markets are listed and read back", CheckS
  * have. Only reads are tried, since a command the host wrongly accepted would change the account.
  */
 class UnsupportedReadsCheck :
-    Check("A read that is not supported is refused as such", CheckScope.DESCRIPTION) {
+    Check("A read that is not supported is refused with NOT_SUPPORTED", CheckScope.DESCRIPTION) {
   override suspend fun perform(context: CheckContext): String {
     val host = context.host
     val credential = context.credential

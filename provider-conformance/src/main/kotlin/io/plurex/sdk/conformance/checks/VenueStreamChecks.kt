@@ -21,7 +21,7 @@ import kotlinx.coroutines.coroutineScope
 class VenueStreamCheck
 internal constructor(private val kind: VenueStreamKind<*>, private val market: VenueMarket) :
     VenueCheck(
-        "The ${kind.name} stream of ${market.instrument.name()} resets, then updates",
+        "The ${kind.name} stream of ${market.instrument.name()} sends a reset, then updates",
         VenueCheckScope.STREAMS) {
   override val id: String
     get() = "stream-${kind.id}"
@@ -44,8 +44,8 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
           val seen =
               if (updated) "a reset, then ${run.updates} updates"
               else
-                  "a reset, and no update within ${context.config.quietPatience}: " +
-                      "what an update is held to was not seen"
+                  "a reset, and no update within ${context.config.quietPatience}, so " +
+                      "updates could not be checked"
           listOfNotNull(seen, beside).joinToString("; ")
         } finally {
           run.stop()
@@ -60,7 +60,7 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
 class VenueStreamOfSeveralCheck
 internal constructor(private val kind: VenueStreamKind<*>, private val markets: List<VenueMarket>) :
     VenueCheck(
-        "The ${kind.name} stream resets each of ${markets.size} markets of " +
+        "The ${kind.name} stream sends a reset for each of ${markets.size} markets of " +
             markets.first().streamGroup,
         VenueCheckScope.STREAMS) {
   override val id: String
@@ -91,7 +91,7 @@ internal constructor(private val kind: VenueStreamKind<*>, private val markets: 
 class VenueStreamRequestCheck
 internal constructor(private val kind: VenueStreamKind<*>, private val market: VenueMarket) :
     VenueCheck(
-        "A request the ${kind.name} stream cannot carry is refused", VenueCheckScope.STREAMS) {
+        "A request the ${kind.name} stream cannot serve is refused", VenueCheckScope.STREAMS) {
   override val id: String
     get() = "stream-request-${kind.id}"
 
@@ -113,7 +113,7 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
       asked += what
     }
     refuse("no market", named = false, emptyList())
-    refuse("one market twice", named = true, listOf(instrument, instrument))
+    refuse("the same market twice", named = true, listOf(instrument, instrument))
     refuse(
         "a market the venue does not list",
         named = true,
@@ -129,7 +129,7 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
       val mates = streamMates(kind, market, venue, context.catalogue).take(most)
       if (mates.size == most)
           refuse(
-              "one market more than the $most ${market.streamGroup} takes",
+              "one market more than the maximum of $most in a stream of ${market.streamGroup}",
               named = false,
               listOf(instrument) + mates.map { it.instrument })
     }
@@ -144,7 +144,8 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
  * does not, the refusal names the market.
  */
 class UnsupportedVenueStreamsCheck :
-    VenueCheck("A stream that is not supported is refused as such", VenueCheckScope.STREAMS) {
+    VenueCheck(
+        "A stream that is not supported is refused with NOT_SUPPORTED", VenueCheckScope.STREAMS) {
   override suspend fun perform(context: VenueCheckContext): String {
     val venue = context.described
     val lacked =
@@ -161,7 +162,8 @@ class UnsupportedVenueStreamsCheck :
             }
           }
       ensure(!venue.capabilities.has(kind.call) || error.issues.isNotEmpty()) {
-        "$what: refused as NOT_SUPPORTED on a venue that has the stream, with no market named"
+        "$what: refused as NOT_SUPPORTED, but the error does not name the market. It " +
+            "must, because the venue declares this kind of call"
       }
     }
     return "${lacked.size} unsupported streams refused"

@@ -110,8 +110,8 @@ class VenueConformanceTest {
   private val credentialChecks =
       listOf(
           "A call without the credential the venue requires is refused",
-          "A credential the venue does not take is refused",
-          "A venue that requires no credential answers with one or without")
+          "A credential the venue does not accept is refused",
+          "A venue that requires no credential answers whether or not a credential is sent")
 
   @Test
   fun `a venue that does what it declares conforms, with no stream left open`() {
@@ -142,16 +142,17 @@ class VenueConformanceTest {
   fun `every stream of a busy market is seen to update, and a kept book agrees with the book read`() {
     val report = assess(FakeExecutionVenue(clock = clock::now))
 
-    val streams = namesOf(report.records).filter { it.endsWith("resets, then updates") }
+    val streams = namesOf(report.records).filter { it.endsWith("sends a reset, then updates") }
     assertThat(streams.size).isEqualTo(16)
     for (stream in streams) {
       assertThat(messageOf(report, stream), name = stream).contains("a reset, then ")
     }
-    assertThat(messageOf(report, "The order book stream of $SPOT resets, then updates"))
-        .contains("the book kept agrees with the book read")
-    assertThat(messageOf(report, "The best bid and ask stream of $SPOT resets, then updates"))
-        .contains("it agrees with the book it is made from")
-    assertThat(messageOf(report, "The mark price stream of $PERP resets, then updates"))
+    assertThat(messageOf(report, "The order book stream of $SPOT sends a reset, then updates"))
+        .contains("the order book kept from the stream agrees with the order book read")
+    assertThat(
+            messageOf(report, "The best bid and ask stream of $SPOT sends a reset, then updates"))
+        .contains("it agrees with the order book it is made from")
+    assertThat(messageOf(report, "The mark price stream of $PERP sends a reset, then updates"))
         .contains("it agrees with the price read")
   }
 
@@ -160,7 +161,7 @@ class VenueConformanceTest {
     val report = assess(FakeExecutionVenue(clock = clock::now), quiet = true)
 
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
-    val streams = namesOf(report.records).filter { it.endsWith("resets, then updates") }
+    val streams = namesOf(report.records).filter { it.endsWith("sends a reset, then updates") }
     assertThat(streams).isNotEmpty()
     for (stream in streams) {
       assertThat(messageOf(report, stream), name = stream)
@@ -170,7 +171,7 @@ class VenueConformanceTest {
 
   @Test
   fun `candles made from trades are held against the trades read beside them`() {
-    val candles = "The MINUTE_1 traded candle stream of $SPOT resets, then updates"
+    val candles = "The MINUTE_1 traded candle stream of $SPOT sends a reset, then updates"
 
     val report = assess(FakeExecutionVenue(clock = clock::now), quiet = true) { it.name == candles }
 
@@ -186,7 +187,7 @@ class VenueConformanceTest {
 
     val report =
         assess(venue, quiet = true) {
-          it.name.contains("cannot carry") ||
+          it.name.contains("cannot serve") ||
               it.name.contains("not supported") ||
               it.scope == VenueCheckScope.CREDENTIALS
         }
@@ -212,7 +213,7 @@ class VenueConformanceTest {
     assertThat(without.conforms).isFalse()
     assertThat(without.records).isEmpty()
     assertThat(without.fixtures.map { it.name }).containsExactly("The venue's credential")
-    assertThat(without.format()).contains("requires a credential of fake, and none was given")
+    assertThat(without.format()).contains("requires a credential for fake, and none was given")
   }
 
   @Test
@@ -243,8 +244,12 @@ class VenueConformanceTest {
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
     assertThat(report.markets.map { it.instrument }).containsExactly(FakeExecutionVenue.SOL_SPOT)
     assertThat(namesOf(report.records))
-        .contains("The best bid and ask stream resets each of 2 markets of spot")
-    assertThat(namesOf(report.records).none { it.contains("order book") }).isTrue()
+        .contains("The best bid and ask stream sends a reset for each of 2 markets of spot")
+    val aboutOrderBooks =
+        namesOf(report.records).filter {
+          it.contains("order book") && !it.endsWith("match its order book if it has one")
+        }
+    assertThat(aboutOrderBooks).isEmpty()
   }
 
   @Test
@@ -258,7 +263,7 @@ class VenueConformanceTest {
     assertThat(report.markets.map { it.instrument })
         .containsExactly(FakeExecutionVenue.ETH_PERP, FakeExecutionVenue.BTC_SPOT)
     assertThat(report.notes)
-        .containsExactly("DOGE-USDT-SPOT: not checked, as the venue lists no market of it")
+        .containsExactly("DOGE-USDT-SPOT: not checked, because the venue does not list it")
   }
 
   @Test
@@ -267,7 +272,7 @@ class VenueConformanceTest {
         assess(FakeExecutionVenue(clock = clock::now)) { it.scope == VenueCheckScope.FUNDING }
 
     assertThat(namesOf(report.records))
-        .containsExactly("The funding periods of $PERP list as declared")
+        .containsExactly("The funding periods of $PERP are listed as declared")
   }
 
   @Test
@@ -291,50 +296,50 @@ class VenueConformanceTest {
   fun `an update before a reset fails the stream it is on`() {
     assertThat(failedWith(VenueFault.UPDATES_BEFORE_A_RESET))
         .containsExactly(
-            "The order book stream of $SPOT resets, then updates",
-            "The order book stream resets each of 2 markets of spot")
+            "The order book stream of $SPOT sends a reset, then updates",
+            "The order book stream sends a reset for each of 2 markets of spot")
   }
 
   @Test
   fun `a market that is never reset fails the stream of several markets`() {
     assertThat(failedWith(VenueFault.RESETS_ONLY_THE_FIRST_MARKET))
-        .containsExactly("The order book stream resets each of 2 markets of spot")
+        .containsExactly("The order book stream sends a reset for each of 2 markets of spot")
   }
 
   @Test
   fun `a stream that names a market it was not opened on fails`() {
     assertThat(failedWith(VenueFault.STREAMS_A_MARKET_NOT_ASKED_FOR))
         .containsExactly(
-            "The order book stream of $SPOT resets, then updates",
-            "The order book stream resets each of 2 markets of spot")
+            "The order book stream of $SPOT sends a reset, then updates",
+            "The order book stream sends a reset for each of 2 markets of spot")
   }
 
   @Test
   fun `a crossed book fails, read and kept from a stream`() {
     assertThat(failedWith(VenueFault.CROSSES_THE_BOOK))
-        .containsExactly("The order book of $SPOT reads whole")
+        .containsExactly("The order book of $SPOT is read in full")
     assertThat(failedWith(VenueFault.CROSSES_THE_STREAMED_BOOK))
         .containsExactly(
-            "The order book stream of $SPOT resets, then updates",
-            "The order book stream resets each of 2 markets of spot")
+            "The order book stream of $SPOT sends a reset, then updates",
+            "The order book stream sends a reset for each of 2 markets of spot")
   }
 
   @Test
   fun `a level beyond the declared depth fails, read and kept from a stream`() {
     assertThat(failedWith(VenueFault.READS_A_LEVEL_BEYOND_DEPTH))
-        .containsExactly("The order book of $SPOT reads whole")
+        .containsExactly("The order book of $SPOT is read in full")
     assertThat(failedWith(VenueFault.STREAMS_A_LEVEL_BEYOND_DEPTH))
         .containsExactly(
-            "The order book stream of $SPOT resets, then updates",
-            "The order book stream resets each of 2 markets of spot")
+            "The order book stream of $SPOT sends a reset, then updates",
+            "The order book stream sends a reset for each of 2 markets of spot")
   }
 
   @Test
   fun `an unsupported call that answers fails`() {
     assertThat(failedWith(VenueFault.ANSWERS_AN_UNSUPPORTED_READ))
-        .containsExactly("A read that is not supported is refused as such")
+        .containsExactly("A read that is not supported is refused with NOT_SUPPORTED")
     assertThat(failedWith(VenueFault.ANSWERS_AN_UNSUPPORTED_STREAM))
-        .containsExactly("A stream that is not supported is refused as such")
+        .containsExactly("A stream that is not supported is refused with NOT_SUPPORTED")
   }
 
   @Test
@@ -348,7 +353,7 @@ class VenueConformanceTest {
   @Test
   fun `a market twice on one stream that is taken fails`() {
     assertThat(failedWith(VenueFault.TAKES_A_MARKET_TWICE))
-        .containsExactly("A request the order book stream cannot carry is refused")
+        .containsExactly("A request the order book stream cannot serve is refused")
   }
 
   @Test
@@ -358,7 +363,7 @@ class VenueConformanceTest {
     assertThat(failedWith(VenueFault.LISTS_A_MARKET_OF_NO_STREAM_GROUP))
         .containsExactly(
             "The markets are listed, each well formed",
-            "A request the best bid and ask stream cannot carry is refused")
+            "A request the best bid and ask stream cannot serve is refused")
     assertThat(failedWith(VenueFault.FINDS_AN_UNKNOWN_MARKET))
         .containsExactly("A market the venue does not list is not found")
   }
@@ -366,11 +371,12 @@ class VenueConformanceTest {
   @Test
   fun `a read that is not as its market declares fails`() {
     assertThat(failedWith(VenueFault.READS_TRADES_NEWEST_FIRST))
-        .containsExactly("The recent trades of $SPOT read oldest first, as declared")
+        .containsExactly("The recent trades of $SPOT are read oldest first, as declared")
     assertThat(failedWith(VenueFault.LISTS_THE_FORMING_CANDLE))
-        .containsExactly("The traded candles of $SPOT list as declared")
+        .containsExactly("The traded candles of $SPOT are listed as declared")
     assertThat(failedWith(VenueFault.READS_A_TOP_UNLIKE_THE_BOOK))
-        .containsExactly("The best bid and ask of $SPOT read as the top of its book")
+        .containsExactly(
+            "The best bid and ask of $SPOT are read, and match its order book if it has one")
   }
 
   @Test

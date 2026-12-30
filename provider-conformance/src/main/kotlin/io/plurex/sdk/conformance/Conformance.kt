@@ -101,7 +101,7 @@ object Conformance {
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {
-          val failed = FixtureRecord("The markets to check in", "${e.message}", e)
+          val failed = FixtureRecord("The markets the checks run in", "${e.message}", e)
           return@coroutineScope ConformanceReport(hostId, emptyList(), listOf(failed))
         }
     val markets = selection.markets
@@ -198,10 +198,10 @@ object Conformance {
       add(GetOrdersCheck(market).of(market))
       add(TriggerLimitOrderCheck(market).of(market))
       add(HedgeModeLimitOrderCheck(market).of(market))
-      add(OrderLeastSizeCheck(market).of(market))
+      add(OrderMinimumSizeCheck(market).of(market))
       add(OrderSizeIncrementCheck(market).of(market))
       add(OrderPriceIncrementCheck(market).of(market))
-      add(OrderLeastValueCheck(market).of(market))
+      add(OrderMinimumValueCheck(market).of(market))
       add(OrderPositionEffectCheck(market).of(market))
       add(InsufficientFundsCheck(market).of(market))
       add(DuplicateClientOrderIdCheck(market).of(market))
@@ -249,7 +249,7 @@ object Conformance {
       throw e
     } catch (e: Exception) {
       CheckResult.Failed(
-          "Threw ${e::class.simpleName} after ${started.elapsedNow()}: ${e.message}", e)
+          "The check threw ${e::class.simpleName} after ${started.elapsedNow()}: ${e.message}", e)
     }
   }
 }

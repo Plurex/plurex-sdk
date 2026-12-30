@@ -88,11 +88,11 @@ internal class BookFollower(private val of: Following) : StreamFollower<OrderBoo
     val ask = asks.firstEntry()?.key
     return when {
       bid != null && ask != null && bid >= ask ->
-          "the book kept from the stream is crossed: the best bid $bid is not under the best " +
-              "ask $ask"
+          "the order book kept from the stream is crossed: the best bid $bid is not " +
+              "below the best ask $ask"
       depth != null && (bids.size > depth || asks.size > depth) ->
-          "the book kept from the stream has ${bids.size} bids and ${asks.size} asks, where " +
-              "the declared depth is $depth"
+          "the order book kept from the stream has ${bids.size} bids and ${asks.size} " +
+              "asks, but the declared depth is $depth"
       else -> of.timeFault(value.observedAt, value.receivedAt, now)
     }
   }
@@ -108,14 +108,14 @@ internal class TradesFollower(private val of: Following) : StreamFollower<List<T
   }
 
   override fun update(value: List<Trade>, now: Instant): String? {
-    if (value.isEmpty()) return "an update of no trade"
+    if (value.isEmpty()) return "an update that contains no trade"
     tradesFault(of.market, value, now, of.config.clockSkew)?.let {
       return it
     }
     val before = newest
     newest = value.last().observedAt
     return if (before != null && value.first().observedAt < before)
-        "an update's trade at ${value.first().observedAt} is older than the update before it"
+        "a trade in an update, at ${value.first().observedAt}, is older than the update before it"
     else null
   }
 }
@@ -136,22 +136,24 @@ internal class CandlesFollower(
           ?: value
               .lastOrNull()
               ?.takeIf { it.startAt > now + of.config.clockSkew }
-              ?.let { "a candle starts at ${it.startAt}, which is after now, $now" }
+              ?.let { "a candle starts at ${it.startAt}, which is after the current time, $now" }
 
   override fun reset(value: List<Candle>, now: Instant): String? {
-    val forming = value.lastOrNull() ?: return "a reset of no candle, not even the one now forming"
+    val forming =
+        value.lastOrNull() ?: return "a reset that contains no candle, not even the one now forming"
     fault(value, now)?.let {
       return it
     }
     if (forming.endAt < now - of.config.clockSkew)
-        return "the last candle of the reset ended at ${forming.endAt}: it is not the one now forming"
+        return "the last candle in the reset ended at ${forming.endAt}, so it is not the " +
+            "candle now forming"
     candles.clear()
     candles += value
     return null
   }
 
   override fun update(value: List<Candle>, now: Instant): String? {
-    if (value.isEmpty()) return "an update of no candle"
+    if (value.isEmpty()) return "an update that contains no candle"
     fault(value, now)?.let {
       return it
     }
@@ -162,8 +164,8 @@ internal class CandlesFollower(
         candle.startAt == last.startAt -> candles[candles.lastIndex] = candle
         candle.startAt >= last.endAt -> candles += candle
         else ->
-            return "an update of the candle from ${candle.startAt}, which is before the one " +
-                "held, from ${last.startAt}"
+            return "an update to the candle from ${candle.startAt}, which is before the " +
+                "candle already held, from ${last.startAt}"
       }
     }
     return null
@@ -182,8 +184,9 @@ internal class WholeFollower<T>(private val fault: (T, Instant) -> String?) : St
 
 internal fun priceFault(of: Following, kind: PriceKind, price: Price, now: Instant): String? =
     when {
-      price.kind != kind -> "a price of the kind ${price.kind}, where $kind was asked for"
-      price.price != null && price.price!!.signum() <= 0 -> "a price of ${price.price}"
+      price.kind != kind -> "a price of the kind ${price.kind}, but $kind was asked for"
+      price.price != null && price.price!!.signum() <= 0 ->
+          "a price of ${price.price}, which is not above zero"
       else -> of.timeFault(price.observedAt, price.receivedAt, now)
     }
 
@@ -195,13 +198,13 @@ internal fun statisticsFault(of: Following, statistics: MarketStatistics, now: I
   val low = statistics.low
   return when {
     statistics.window != declared?.window ->
-        "the window ${statistics.window}, where the market declares ${declared?.window}"
+        "the window ${statistics.window}, but the market declares ${declared?.window}"
     undeclared.isNotEmpty() -> "the fields $undeclared, which the market does not declare"
-    high != null && low != null && low > high -> "a low of $low above the high of $high"
+    high != null && low != null && low > high -> "a low of $low, which is above the high of $high"
     listOfNotNull(statistics.open, high, low, statistics.previousClose).any { it.signum() <= 0 } ->
         "a price that is not above zero"
     listOfNotNull(statistics.volumeBase, statistics.volumeQuote).any { it.signum() < 0 } ->
-        "a volume under zero"
+        "a volume below zero"
     else -> of.timeFault(statistics.observedAt, statistics.receivedAt, now)
   }
 }
@@ -212,11 +215,11 @@ internal fun fundingFault(of: Following, funding: IndicativeFunding, now: Instan
   val next = funding.nextFundingTime
   return when {
     rate != null && terms?.rateCap != null && rate > terms.rateCap ->
-        "a rate of $rate, above the cap ${terms.rateCap} the market declares"
+        "a rate of $rate, which is above the cap ${terms.rateCap} the market declares"
     rate != null && terms?.rateFloor != null && rate < terms.rateFloor ->
-        "a rate of $rate, under the floor ${terms.rateFloor} the market declares"
+        "a rate of $rate, which is below the floor ${terms.rateFloor} the market declares"
     next != null && next < now - of.config.clockSkew ->
-        "the next funding at $next, which is before now, $now"
+        "the next funding at $next, which is before the current time, $now"
     else -> of.timeFault(funding.observedAt, funding.receivedAt, now)
   }
 }
@@ -225,8 +228,8 @@ internal fun openInterestFault(of: Following, interest: OpenInterest, now: Insta
   val declared = of.market.data.openInterest?.unit
   val amount = interest.amount
   return when {
-    interest.unit != declared -> "in ${interest.unit}, where the market declares $declared"
-    amount != null && amount.signum() < 0 -> "an amount of $amount"
+    interest.unit != declared -> "in ${interest.unit}, but the market declares $declared"
+    amount != null && amount.signum() < 0 -> "an amount of $amount, which is below zero"
     else -> of.timeFault(interest.observedAt, interest.receivedAt, now)
   }
 }
@@ -269,11 +272,12 @@ private val L2_STREAM =
         beside = { context, market, current ->
           if (!context.described.offers(market, VenueCall.GET_ORDER_BOOK_L2)) null
           else {
-            context.agree("The book kept from the stream and the book read beside it") {
-              val read = context.venue.getOrderBookL2(market.instrument, context.credential)
-              topsApart((current() as BookFollower).top(), read.top(), context.config.tolerance)
-            }
-            "the book kept agrees with the book read"
+            context.agree(
+                "The order book kept from the stream and the order book read alongside it") {
+                  val read = context.venue.getOrderBookL2(market.instrument, context.credential)
+                  topsApart((current() as BookFollower).top(), read.top(), context.config.tolerance)
+                }
+            "the order book kept from the stream agrees with the order book read"
           }
         })
 
@@ -293,14 +297,15 @@ private val L1_STREAM =
           suspend fun streamed() = (current() as WholeFollower<OrderBookL1>).last!!.top()
           when {
             context.described.offers(market, VenueCall.GET_ORDER_BOOK_L2) -> {
-              context.agree("The best bid and ask streamed and the top of the book read") {
+              context.agree("The best bid and ask streamed and the top of the order book read") {
                 val read = venue.getOrderBookL2(market.instrument, context.credential)
                 topsApart(streamed(), read.top(), context.config.tolerance)
               }
-              if (emulated) "it agrees with the book it is made from" else "it agrees with the book"
+              if (emulated) "it agrees with the order book it is made from"
+              else "it agrees with the order book"
             }
             context.described.offers(market, VenueCall.GET_ORDER_BOOK_L1) -> {
-              context.agree("The best bid and ask streamed and the one read beside it") {
+              context.agree("The best bid and ask streamed and the one read alongside it") {
                 val read = venue.getOrderBookL1(market.instrument, context.credential)
                 topsApart(streamed(), read.top(), context.config.tolerance)
               }
@@ -329,7 +334,7 @@ private fun priceStream(kind: PriceKind) =
         beside = { context, market, current ->
           if (!context.described.offers(market, VenueCall.GET_PRICE, kind)) null
           else {
-            context.agree("The $kind price streamed and the one read beside it") {
+            context.agree("The $kind price streamed and the one read alongside it") {
               val read = context.venue.getPrice(market.instrument, kind, context.credential).price
               val streamed = (current() as WholeFollower<Price>).last!!.price
               when {
@@ -395,8 +400,12 @@ private fun candleStream(kind: PriceKind, interval: CandleInterval) =
             val readAt = trades.lastOrNull()?.receivedAt ?: context.config.clock.now()
             val candles = (current() as CandlesFollower).candles.toList()
             val (compared, fault) = candlesAgainstTrades(candles, trades, readAt)
-            fault?.let { fail("The candles made from trades and the trades read beside them: $it") }
-            if (compared == 0) "no candle of it was in the recent trades, to hold it against them"
+            fault?.let {
+              fail("The candles made from trades and the trades read alongside them: $it")
+            }
+            if (compared == 0)
+                "none of the recent trades fell within a candle that has ended, so " +
+                    "there was nothing to compare"
             else "$compared candles agree with the trades they are made from"
           }
         })
@@ -488,8 +497,8 @@ internal class StreamRun<T>(
       val follower =
           followers[instrument]
               ?: fail(
-                  "$what sent a message of ${instrument.name()}, which it was not opened on, " +
-                      "as message $applied")
+                  "$what sent a message for ${instrument.name()}, which it was not " +
+                      "opened for, as message $applied")
       val fault =
           when (message) {
             is VenueStreamMessage.Reset -> {
@@ -499,7 +508,8 @@ internal class StreamRun<T>(
             }
             is VenueStreamMessage.Update -> {
               ensure(instrument in wasReset) {
-                "$what sent an update of ${instrument.name()} before its reset, as message $applied"
+                "$what sent an update for ${instrument.name()} before a reset for it, " +
+                    "as message $applied"
               }
               updates++
               follower.update(message.value, now)
@@ -507,7 +517,7 @@ internal class StreamRun<T>(
           }
       if (fault != null) {
         val which = if (message is VenueStreamMessage.Reset) "a reset" else "an update"
-        fail("$what, message $applied, $which of ${instrument.name()}: $fault")
+        fail("$what, message $applied, $which for ${instrument.name()}: $fault")
       }
     }
   }
@@ -519,7 +529,8 @@ internal class StreamRun<T>(
             "$what failed after ${observer.messages.size} messages: " +
                 ((failure as? ExecutionHostException)?.error?.inFull() ?: "${failure.message}"))
     ensure(!observer.ended) {
-      "$what ended with no error after ${observer.messages.size} messages, which no stream does"
+      "$what ended after ${observer.messages.size} messages without an error. A stream " +
+          "must end only with an error"
     }
   }
 
@@ -538,7 +549,8 @@ internal class StreamRun<T>(
     ensureOpen()
     val missing = markets.filter { it.instrument !in wasReset }
     ensure(missing.isEmpty()) {
-      "$what sent no reset of ${missing.names()} within $within; it sent ${observer.messages.size} messages"
+      "$what did not send a reset for ${missing.names()} within $within; it sent " +
+          "${observer.messages.size} messages"
     }
   }
 

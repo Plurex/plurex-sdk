@@ -60,9 +60,7 @@ This gateway has no host with that ID.
   Plurex Cloud for the paper hosts when it starts. Once Plurex Cloud answers, the list of hosts also has them, such as
   `bybit-paper`. Until it answers, the call that fails reports `UNAVAILABLE` in place of `NOT_FOUND`.
 
-The current version is 0.9.0. Its image and jars are in registries that are private until the SDK is made public, and
-the clients' packages are not on PyPI, npm, NuGet or crates.io yet. Until then, set `PLUREX_GATEWAY_IMAGE` to
-where you pull the image from, or build from source as below. [Releasing](#releasing) says what a release publishes.
+The current version is 0.10.0.
 
 To do the same from source, you need JDK 17 in place of Docker:
 
@@ -252,9 +250,9 @@ The asset catalogue:
 
 The gateway is published as two images:
 
-- `gateway:<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading, and the asset
-  catalogue's plugin, so it needs nothing else to start.
-- `gateway:<version>` holds no plugin. You mount the plugin jars you want at `/plugins`.
+- `ghcr.io/plurex/gateway:<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading, and the
+  asset catalogue's plugin, so it needs nothing else to start.
+- `ghcr.io/plurex/gateway:<version>` holds no plugin. You mount the plugin jars you want at `/plugins`.
 
 [`compose.yaml`](compose.yaml) starts a gateway from the `-all` image:
 
@@ -264,23 +262,25 @@ docker compose up
 
 - Your program connects to `localhost:7070`. The port is published only to your own machine.
 - No key is set anywhere. Each call carries its own.
+- A client can use gRPC keepalive to notice a connection that has gone silent. The gateway accepts a ping every ten
+  seconds.
 - To choose an exchange's environment, set its variable, such as `PLUREX_PROVIDER_BYBIT_ENV=demo`, before you run the
   command. `compose.yaml` passes on that variable for Binance, Bybit and VALR, and no other setting.
 
 A gateway started from the `-all` image calls Plurex Cloud, because it holds the provider plugin for paper trading.
-A gateway without that plugin never calls Plurex Cloud. To run such a gateway, use the `gateway:<version>` image and
-mount the plugins you want, without the plugin for paper trading.
+A gateway without that plugin never calls Plurex Cloud. To run such a gateway, use the
+`ghcr.io/plurex/gateway:<version>` image and mount the plugins you want, without the plugin for paper trading.
 
 To choose the plugins yourself, download each jar and its checksum from the GitHub release. Check each jar against
 its checksum. Then run the image that holds no plugin, with the directory mounted at `/plugins`:
 
 ```
 mkdir plugins && cd plugins
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.9.0/plurex-provider-imp-bybit-0.9.0-plugin.jar
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.9.0/plurex-provider-imp-bybit-0.9.0-plugin.jar.sha256
-sha256sum -c plurex-provider-imp-bybit-0.9.0-plugin.jar.sha256
+curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.10.0/plurex-provider-imp-bybit-0.10.0-plugin.jar
+curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.10.0/plurex-provider-imp-bybit-0.10.0-plugin.jar.sha256
+sha256sum -c plurex-provider-imp-bybit-0.10.0-plugin.jar.sha256
 cd ..
-docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" gateway:0.9.0
+docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" ghcr.io/plurex/gateway:0.10.0
 ```
 
 The gateway ignores the `.sha256` files in the directory. To add a plugin to the `-all` image, mount its jar as a
@@ -307,7 +307,7 @@ A gateway does not need every provider to be reachable, either when it starts or
   plugin and gives the reason. The gateway prints it once, and again only if the reason changes:
 
   ```
-  The provider plugin plurex-provider-imp-paper-0.9.0-plugin.jar cannot list its hosts yet and will be asked again: UNAVAILABLE: Plurex Cloud cannot be reached at app.plurex.io:443
+  The provider plugin plurex-provider-imp-paper-0.10.0-plugin.jar cannot list its hosts yet and will be asked again: UNAVAILABLE: Plurex Cloud cannot be reached at app.plurex.io:443
   ```
 
 - It asks that plugin again after one second, then after longer waits, never more than one minute apart. When the plugin
@@ -412,20 +412,20 @@ everything at the next version and publishes it. It then pushes the tag and crea
 
 Every release publishes these:
 
-- Every module except the gateway, as a jar in group `io.plurex.sdk`, to a private Maven repository. Each jar comes
-  with its sources, and with its test fixtures if it has any. It also comes with a javadoc jar, which holds only a note
-  that says where the documentation is. A provider plugin, and the asset catalogue's plugin, also has a plugin jar,
-  `-plugin.jar`.
-- The gateway, as the container image `gateway`, to a private registry. The image has two tags. `<version>` holds no
-  plugin. `<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading, and the asset
-  catalogue's plugin.
+- Every module except the gateway, as a jar in group `io.plurex.sdk`, to a Maven repository that only Plurex can read.
+  Each jar comes with its sources, and with its test fixtures if it has any. It also comes with a javadoc jar, which
+  holds only a note that says where the documentation is. A provider plugin, and the asset catalogue's plugin, also has
+  a plugin jar, `-plugin.jar`.
+- The gateway, as the container image `gateway`, to a registry that only Plurex can read. The image has two tags.
+  `<version>` holds no plugin. `<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading,
+  and the asset catalogue's plugin.
 - The plugin jar of each provider plugin and of the asset catalogue's plugin, each with its SHA-256 checksum,
   attached to the GitHub release.
 - The C# client, as the package `Plurex.<version>.nupkg` with its SHA-256 checksum, attached to the GitHub release.
 - The TypeScript client, as the package `plurex-sdk-<version>.tgz` with its SHA-256 checksum, attached to the GitHub
   release.
 - The Go client, as the module `github.com/plurex/plurex-sdk/gateway-client-go`. A second tag on the same commit,
-  `gateway-client-go/v<version>`, publishes it. Go can read it once this repository is public.
+  `gateway-client-go/v<version>`, publishes it.
 - The jars again, as one archive laid out as a Maven repository, `plurex-sdk-maven-<version>.zip`, with its SHA-256
   checksum, attached to the GitHub release.
 
@@ -443,8 +443,7 @@ environment `release`. A release publishes to a place only when its variable is 
 | `PUBLISH_CRATE` | the Rust client, as the crate `plurex` | crates.io |
 
 `https://maven.plurex.io` is a GitHub Pages site. The workflow Maven site makes all of it again from the archives that
-the GitHub releases hold. A release starts it, and it can be run by hand if it failed. It does nothing while this
-repository is private, because a Pages site is public.
+the GitHub releases hold. A release starts it, and it can be run by hand if it failed.
 
 The summary of a run says which switches were on and lists what the run published. The two files of the Python package,
 the sdist and the wheel, are also kept with the run as the artifact `python-package`, the C# package as
@@ -452,8 +451,8 @@ the sdist and the wheel, are also kept with the run as the artifact `python-pack
 
 To try a release without using up its version, tick `prerelease` when you start the workflow. The version is then the
 next version followed by `-rc.` and a number that counts up from 1, such as `0.6.0-rc.1`. The Python package writes the
-same version as `0.6.0rc1`. A pre-release is published to the same places as a release, private and public, by the same
-switches. Its GitHub release is marked as a pre-release and is not shown as the latest. On npm it has the tag `next`, so
+same version as `0.6.0rc1`. A pre-release is published to the same places as a release, by the same switches. Its GitHub
+release is marked as a pre-release and is not shown as the latest. On npm it has the tag `next`, so
 `npm install @plurex/sdk` does not install it.
 
 A version can be published only once. Maven Central, PyPI, NuGet, npm and crates.io keep a version for good, so a

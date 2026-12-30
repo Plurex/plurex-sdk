@@ -149,11 +149,11 @@ Coverage, with a check on a market counted once for each kind of instrument:
 
 | Surface | Slices that cover it | Checks | Passed | Failed | Not run | Not covered | Does not apply |
 |---|---|---|---|---|---|---|---|
-| venue, of no one market | `demo-futures-venue`, `prod-venue` | 34 | 30 | 0 | 0 | 0 | 4 |
+| venue, not tied to one market | `demo-futures-venue`, `prod-venue` | 34 | 30 | 0 | 0 | 0 | 4 |
 | venue, spot | `prod-venue` | 28 | 13 | 0 | 0 | 0 | 15 |
 | venue, usdm | `demo-futures-venue`, `prod-venue` | 56 | 47 | 0 | 0 | 0 | 9 |
 | venue, coinm | `demo-futures-venue`, `prod-venue` | 56 | 51 | 0 | 0 | 0 | 5 |
-| host, of no one market | `test-spot-host`, `test-spot-host-trade`, `demo-futures-host`, `demo-futures-host-trade`, `demo-spot-host` | 25 | 19 | 0 | 6 | 0 | 0 |
+| host, not tied to one market | `test-spot-host`, `test-spot-host-trade`, `demo-futures-host`, `demo-futures-host-trade`, `demo-spot-host` | 25 | 19 | 0 | 6 | 0 | 0 |
 | host, spot | `test-spot-host`, `test-spot-host-trade`, `demo-spot-host` | 23 | 16 | 0 | 0 | 0 | 7 |
 | host, usdm | `demo-futures-host`, `demo-futures-host-trade` | 23 | 0 | 0 | 23 | 0 | 0 |
 | host, coinm | `demo-futures-host`, `demo-futures-host-trade` | 23 | 0 | 0 | 23 | 0 | 0 |

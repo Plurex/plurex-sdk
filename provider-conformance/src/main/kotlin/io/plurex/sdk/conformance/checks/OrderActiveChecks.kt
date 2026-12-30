@@ -8,7 +8,7 @@ import java.math.RoundingMode
 import kotlin.time.Duration.Companion.minutes
 
 private const val TRADING_OFF =
-    "The run may not let an order trade (config.allowOrdersToTrade is off)"
+    "The run is not allowed to let an order trade (config.allowOrdersToTrade is off)"
 
 /** The account's position in a derivative market: the size of its long side and of its short. */
 internal data class Sides(val long: BigDecimal, val short: BigDecimal) {
@@ -61,7 +61,7 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
           market.contractDetails.quoteValue(market.instrument, price, size)
               ?: skip(
                   SkipClass.CIRCUMSTANCE,
-                  "The value of an order in ${market.instrument} cannot be worked out")
+                  "The value of an order in ${market.instrument} cannot be calculated")
       // A notional buys at the price of the moment: a twentieth more keeps what it buys, and so
       // what is sold back, above the least size.
       val amount =
@@ -77,7 +77,7 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
       else ->
           skip(
               SkipClass.NOT_DECLARED,
-              "${market.instrument} declares no sizing for a market order to $side")
+              "${market.instrument} does not declare how to size a market order to $side")
     }
   }
 
@@ -143,7 +143,7 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
     val accepted = submit(order)
     toUnwind += accepted.id to order.positionEffect
     ensure(accepted.state != OrderState.PENDING || accepted.sizeTraded.signum() == 0) {
-      "A pending order reports ${accepted.sizeTraded} traded"
+      "A pending order is reported as having traded ${accepted.sizeTraded}"
     }
     if (echoed) ensureEchoes(order, accepted, "as accepted")
     val closed = awaitClosed(accepted.id)
@@ -152,10 +152,10 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
       "Order ${closed.id}, priced to trade, was rejected"
     }
     ensure(closed.sizeTraded.signum() > 0) {
-      "Order ${closed.id}, priced to trade, closed ${closed.state} with nothing traded"
+      "Order ${closed.id}, priced to trade, closed as ${closed.state} with nothing traded"
     }
     ensure(closed.origin !is OrderOrigin.Liquidation) {
-      "The account's own order ${closed.id} reads as a liquidation"
+      "The account's own order ${closed.id} is reported as a liquidation"
     }
     ensure((closed.averagePrice?.signum() ?: 1) > 0) {
       "Order ${closed.id} traded at an average price of ${closed.averagePrice}"
@@ -189,7 +189,8 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
               .find { it.id == order.id }
         }
     ensure(listed?.state == order.state) {
-      "$what hold order ${order.id}, which is ${order.state}, as ${listed?.state}"
+      if (listed == null) "$what do not contain order ${order.id}, which is ${order.state}"
+      else "$what list order ${order.id}, which is ${order.state}, with the state ${listed.state}"
     }
   }
 
@@ -200,7 +201,9 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
   ): MarketPosition? {
     if (!market.instrument.isDerivative()) return null
     val position = await({ it != null && expected(it) }) { position(market) }
-    ensure(position != null && expected(position)) { "$what: the position reads $position" }
+    ensure(position != null && expected(position)) {
+      "$what: the position is reported as $position"
+    }
     return position
   }
 
@@ -260,10 +263,10 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
       if (start != null && failures.isEmpty()) {
         val after = await({ it != null && it.sides().same(start) }) { position(market) }
         if (after == null || !after.sides().same(start))
-            failures += "the position was $start before the check and is ${after?.sides()} after"
+            failures += "the position was $start before the check and is ${after?.sides()} after it"
       }
     }
-    if (failures.isNotEmpty()) error("What was traded was not all traded back: $failures")
+    if (failures.isNotEmpty()) error("Not everything that was traded was traded back: $failures")
   }
 
   /** The orders the check itself closed again, which the rollback has nothing to undo of. */
@@ -290,12 +293,12 @@ class MarketOrderTradesCheck(market: Market) :
         val before = position(market)?.sides()
         val side = fundedSide(market, book(market).ask)
         val traded = trade(tradingOrder(side, size = null), echoed = true)
-        ensure(traded.type is Order.Market) { "A market order reads as ${traded.type}" }
+        ensure(traded.type is Order.Market) { "A market order is reported as ${traded.type}" }
         ensureListedClosed(traded)
         if (before != null) {
           val moved = if (side == OrderSide.BUY) traded.sizeTraded else traded.sizeTraded.negate()
           val position =
-              awaitPosition("After a $side of ${traded.sizeTraded}, from $before") {
+              awaitPosition("After a $side of ${traded.sizeTraded}, starting from $before") {
                 (it.sides().net - before.net).compareTo(moved) == 0
               }
           position?.let { held -> wrong(held)?.let { fail(it) } }
@@ -320,10 +323,10 @@ class LimitOrderFillsCheck(market: Market) :
         val order = tradingOrder(side, size = null, asLimit = true)
         val limit = order.type as NewOrder.Limit
         val traded = trade(order)
-        ensure(traded.type is Order.Limit) { "A limit order reads as ${traded.type}" }
+        ensure(traded.type is Order.Limit) { "A limit order is reported as ${traded.type}" }
         traded.averagePrice?.let { average ->
           ensure(if (side == OrderSide.BUY) average <= limit.price else average >= limit.price) {
-            "A $side limited to ${limit.price} traded at an average of $average"
+            "A $side limited to ${limit.price} traded at an average price of $average"
           }
         }
         ensure(traded.sizeTraded <= limit.size) {
@@ -357,7 +360,9 @@ class HedgeModePositionCheck(market: Market) :
                 SkipClass.NOT_DECLARED,
                 "${market.instrument} does not declare a position effect on an order that trades")
         original = enterHedging(market)
-        val before = position(market)?.sides() ?: fail("${market.instrument} has no position state")
+        val before =
+            position(market)?.sides()
+                ?: fail("The account's state in ${market.instrument} contains no position")
 
         val long = trade(tradingOrder(OrderSide.BUY, null, PositionEffect.OPEN))
         val short = trade(tradingOrder(OrderSide.SELL, null, PositionEffect.OPEN))
@@ -365,12 +370,12 @@ class HedgeModePositionCheck(market: Market) :
         val hedged =
             awaitPosition(
                 "After opening a long of ${long.sizeTraded} and a short of " +
-                    "${short.sizeTraded}, from $before") {
+                    "${short.sizeTraded}, starting from $before") {
                   it.sides().same(both)
                 }!!
         wrong(hedged)?.let { fail(it) }
         ensure(hedged.mode == null || hedged.mode == PositionMode.HEDGING) {
-          "A position with both sides reads as ${hedged.mode}"
+          "A position with both sides is reported as ${hedged.mode}"
         }
         ledger.recordPositionIds(long.id, hedged.copy(shortSide = null))
         ledger.recordPositionIds(short.id, hedged.copy(longSide = null))
@@ -385,7 +390,7 @@ class HedgeModePositionCheck(market: Market) :
           "Closing a short of ${short.sizeTraded} traded ${closedShort.sizeTraded}"
         }
         undo(short.id)
-        awaitPosition("After closing both sides, from $before") { it.sides().same(before) }
+        awaitPosition("After closing both sides, starting from $before") { it.sides().same(before) }
         "a long of ${long.sizeTraded} and a short of ${short.sizeTraded}, opened and closed"
       }
 
@@ -402,7 +407,9 @@ class HedgeModePositionCheck(market: Market) :
  * traded.
  */
 class FillsCheck(private val market: Market) :
-    Check("The fills of what traded in ${market.instrument} are listed", CheckScope.ORDERS) {
+    Check(
+        "The fills of the orders that traded in ${market.instrument} are listed",
+        CheckScope.ORDERS) {
   override suspend fun perform(context: CheckContext): String {
     val host = context.host
     val listing = host.host.capabilities.listFills
@@ -444,11 +451,15 @@ class FillsCheck(private val market: Market) :
                 }
           }
       val ids = fills.mapNotNull { it.id }
-      ensure(ids.toSet().size == ids.size) { "$what hold one fill twice" }
+      ensure(ids.toSet().size == ids.size) { "$what contain one fill twice" }
       if (query is FillsQuery.ByOrderId)
-          ensure(fills.all { it.orderId == query.orderId }) { "$what hold another order's fill" }
+          ensure(fills.all { it.orderId == query.orderId }) {
+            "$what contain a fill of another order"
+          }
       if (query is FillsQuery.ByInstrument)
-          ensure(fills.all { it.instrument == instrument }) { "$what hold another market's fill" }
+          ensure(fills.all { it.instrument == instrument }) {
+            "$what contain a fill of another market"
+          }
       for (order in wanted) {
         val own = fills.of(order)
         val sum = own.sumOf { it.size }
@@ -457,7 +468,8 @@ class FillsCheck(private val market: Market) :
         }
         for (fill in own) {
           ensure(fill.instrument == order.instrument && fill.side == order.side) {
-            "A fill of order ${order.id}, a ${order.side} in ${order.instrument}, reads $fill"
+            "A fill of order ${order.id}, a ${order.side} in ${order.instrument}, is " +
+                "reported as $fill"
           }
           ensure(fill.price.signum() > 0 && fill.size.signum() > 0) {
             "A fill has no price or no size: $fill"

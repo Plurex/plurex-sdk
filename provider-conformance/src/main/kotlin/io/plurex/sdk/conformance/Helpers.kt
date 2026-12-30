@@ -21,7 +21,9 @@ suspend fun <T> ExecutionHost.listEvery(page: suspend (cursor: String?) -> Page<
     items += next.items
     cursor = next.nextCursor ?: return items
   }
-  fail("A listing on ${host.id} gave a cursor for $MOST_PAGES pages and no end")
+  fail(
+      "A listing on ${host.id} returned a cursor on each of $MOST_PAGES pages and never " +
+          "reached the end")
 }
 
 /**
@@ -42,9 +44,9 @@ internal suspend fun <T> CheckContext.follow(
     items += next.items
     if (enough(items)) return items
     cursor = next.nextCursor ?: return items
-    ensure(seen.add(cursor)) { "$what gave the cursor '$cursor' twice" }
+    ensure(seen.add(cursor)) { "$what returned the cursor '$cursor' twice" }
   }
-  fail("$what gave a cursor for ${config.mostPages} pages and no end")
+  fail("$what returned a cursor on each of ${config.mostPages} pages and never reached the end")
 }
 
 internal fun BigDecimal.roundTo(increment: BigDecimal, mode: RoundingMode): BigDecimal =
@@ -94,7 +96,7 @@ internal suspend fun CheckContext.awaitOrder(
   val last = await({ it != null && done(it) }) { readOrder(orderId) }
   if (last != null && done(last)) return last
   fail(
-      "Order $orderId did not $what within ${config.patience}: it reads " +
+      "Order $orderId did not $what within ${config.patience}: it is reported as " +
           (last?.state?.toString() ?: ErrorCodes.ORDER_NOT_FOUND))
 }
 
@@ -109,9 +111,11 @@ internal suspend fun CheckContext.awaitClosed(orderId: String): Order =
 /** The order once it rests: past pending, live, with nothing traded. */
 internal suspend fun CheckContext.awaitResting(orderId: String): Order {
   val resting = awaitSettled(orderId)
-  ensure(resting.state == OrderState.LIVE) { "The resting order $orderId reads ${resting.state}" }
+  ensure(resting.state == OrderState.LIVE) {
+    "The resting order $orderId is reported as ${resting.state}"
+  }
   ensure(resting.sizeTraded.signum() == 0) {
-    "The resting order $orderId reads ${resting.sizeTraded} traded"
+    "The resting order $orderId is reported as having ${resting.sizeTraded} traded"
   }
   return resting
 }
@@ -120,7 +124,7 @@ internal suspend fun CheckContext.awaitResting(orderId: String): Order {
 internal suspend fun CheckContext.awaitCancelled(orderId: String): Order {
   val cancelled = awaitClosed(orderId)
   ensure(cancelled.state == OrderState.CANCELLED) {
-    "The cancelled order $orderId reads ${cancelled.state}"
+    "The cancelled order $orderId is reported as ${cancelled.state}"
   }
   return cancelled
 }
@@ -171,9 +175,12 @@ internal suspend fun CheckContext.restingLimitPrice(market: Market, side: OrderS
                 ?.roundTo(increment, RoundingMode.DOWN)
         OrderSide.SELL ->
             (book.ask ?: book.bid)?.multiply(BigDecimal("1.2"))?.roundTo(increment, RoundingMode.UP)
-      } ?: skip(SkipClass.CIRCUMSTANCE, "The top of book for ${market.instrument} has no price")
+      }
+          ?: skip(
+              SkipClass.CIRCUMSTANCE,
+              "The top of the order book for ${market.instrument} has no price")
   ensure(price.signum() > 0) {
-    "The top of book for ${market.instrument} gives no price above zero"
+    "The top of the order book for ${market.instrument} has no price above zero"
   }
   return price
 }
@@ -184,7 +191,7 @@ internal suspend fun CheckContext.touch(market: Market, side: OrderSide): BigDec
   return (if (side == OrderSide.BUY) book.ask else book.bid)
       ?: skip(
           SkipClass.CIRCUMSTANCE,
-          "The top of book for ${market.instrument} has no price to trade at")
+          "The top of the order book for ${market.instrument} has no price to trade at")
 }
 
 /**
@@ -291,15 +298,17 @@ internal fun Host.unknownInstrument(): Instrument? =
  */
 internal fun echoFault(submitted: NewOrder, order: Order): String? {
   if (order.instrument != submitted.instrument)
-      return "submitted in ${submitted.instrument}, reported in ${order.instrument}"
-  if (order.side != submitted.side) return "submitted to ${submitted.side}, reported ${order.side}"
+      return "submitted in ${submitted.instrument}, reported as being in ${order.instrument}"
+  if (order.side != submitted.side)
+      return "submitted as ${submitted.side}, reported as ${order.side}"
   if (order.clientOrderId != null && order.clientOrderId != submitted.clientOrderId)
       return "submitted as ${submitted.clientOrderId}, reported as ${order.clientOrderId}"
   if (order.reduceOnly != null && order.reduceOnly != submitted.reduceOnly)
-      return "submitted reduce only ${submitted.reduceOnly}, reported ${order.reduceOnly}"
+      return "submitted with reduce only ${submitted.reduceOnly}, reported with reduce only " +
+          "${order.reduceOnly}"
   if (order.positionEffect != null && order.positionEffect != submitted.positionEffect)
-      return "submitted with position effect ${submitted.positionEffect}, " +
-          "reported ${order.positionEffect}"
+      return "submitted with position effect ${submitted.positionEffect}, reported with " +
+          "position effect ${order.positionEffect}"
   fun <T> differs(reported: T?, sent: T): Boolean = reported != null && reported != sent
   fun off(reported: BigDecimal, sent: BigDecimal): Boolean = reported.compareTo(sent) != 0
   fun triggerDiffers(reported: Trigger, sent: Trigger): Boolean =

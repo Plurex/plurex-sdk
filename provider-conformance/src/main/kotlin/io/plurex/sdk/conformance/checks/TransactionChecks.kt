@@ -14,7 +14,7 @@ import kotlin.time.Duration.Companion.days
  * asset, one credited and one debited.
  */
 class TransactionsListingCheck :
-    Check("The transactions are listed to their end", CheckScope.TRANSACTIONS) {
+    Check("The transactions can be listed to their end", CheckScope.TRANSACTIONS) {
   override suspend fun perform(context: CheckContext): String {
     val host = context.host
     val capabilities = host.host.capabilities
@@ -29,15 +29,16 @@ class TransactionsListingCheck :
 
     val transactions = list()
     val ids = transactions.map { it.id }
-    ensure(ids.none { it.isBlank() }) { "$what holds a posting with no ID" }
+    ensure(ids.none { it.isBlank() }) { "$what contains a posting with no ID" }
     ensure(ids.toSet().size == ids.size) {
-      "$what holds a posting twice: ${ids.groupBy { it }.filterValues { it.size > 1 }.keys}"
+      "$what contains a posting twice: ${ids.groupBy { it }.filterValues { it.size > 1 }.keys}"
     }
     for (transaction in transactions) {
       ensure(transaction.type in declared) {
-        "Posting ${transaction.id} is of type ${transaction.type}, and the host declares $declared"
+        "Posting ${transaction.id} has the type ${transaction.type}, but the host " +
+            "declares $declared"
       }
-      ensure(transaction.amount.asset.isNotBlank()) { "Posting ${transaction.id} is of no asset" }
+      ensure(transaction.amount.asset.isNotBlank()) { "Posting ${transaction.id} has no asset" }
     }
 
     val orders = context.ledger.orders.associateBy { it.orderId }
@@ -47,13 +48,13 @@ class TransactionsListingCheck :
       val order = orders[transaction.orderId] ?: continue
       joined++
       ensure(transaction.instrument == null || transaction.instrument == order.instrument) {
-        "Posting ${transaction.id} names order ${order.orderId}, of ${order.instrument}, and is " +
-            "in ${transaction.instrument}"
+        "Posting ${transaction.id} names order ${order.orderId}, which is in " +
+            "${order.instrument}, but the posting is in ${transaction.instrument}"
       }
       val sides = positionIds[order.orderId]
       ensure(sides == null || transaction.positionId == null || transaction.positionId in sides) {
         "Posting ${transaction.id} names order ${order.orderId} and the position " +
-            "${transaction.positionId}, and the order traded into $sides"
+            "${transaction.positionId}, but the order traded into $sides"
       }
     }
 
@@ -88,11 +89,11 @@ class TransactionsListingCheck :
                     list { unexplained(it).isEmpty() }
                   })
       ensure(left.isEmpty()) {
-        "Spot orders traded and have no TRADE leg credited in one of their assets and debited " +
-            "in the other: ${left.map { "${it.orderId} (${it.instrument})" }}"
+        "Spot orders traded but have no TRADE leg that credits one of their assets and " +
+            "debits the other: ${left.map { "${it.orderId} (${it.instrument})" }}"
       }
     }
-    return "${transactions.size} postings, $joined of them of the run's orders"
+    return "${transactions.size} postings, $joined of them for the run's orders"
   }
 }
 
@@ -102,7 +103,7 @@ class TransactionsListingCheck :
  * and the listing of transactions back to it.
  */
 class HistoryReachCheck :
-    Check("The histories reach an order older than a week", CheckScope.TRANSACTIONS) {
+    Check("The histories reach back to an order older than a week", CheckScope.TRANSACTIONS) {
   override suspend fun perform(context: CheckContext): String {
     val host = context.host
     val capabilities = host.host.capabilities
@@ -135,7 +136,8 @@ class HistoryReachCheck :
                 host.listFills(context.credential, FillsQuery.Global, it)
               }
       ensure(listed.any { it.orderId == order.id }) {
-        "The fills of the account end before those of order ${order.id}, of ${order.createdAt}"
+        "The fills of the account end before the fills of order ${order.id}, created " +
+            "${order.createdAt}"
       }
       reached += "fills"
     }
@@ -149,12 +151,13 @@ class HistoryReachCheck :
       // A host that names no order on any posting cannot be followed back to one.
       if (listed.any { it.orderId != null }) {
         ensure(listed.any { it.orderId == order.id }) {
-          "The transactions end before those of order ${order.id}, of ${order.createdAt}"
+          "The transactions end before the transactions of order ${order.id}, created " +
+              "${order.createdAt}"
         }
         reached += "transactions"
       }
     }
-    return "${reached.joinToString(" and ")} reach order ${order.id}, of ${order.createdAt}"
+    return "${reached.joinToString(" and ")} reach order ${order.id}, created ${order.createdAt}"
   }
 
   private companion object {

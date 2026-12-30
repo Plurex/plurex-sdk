@@ -44,8 +44,8 @@ Components: **<UNIFORM | split>**. <One line: why.>
 <!-- If the exchange is split, the endpoints as a table, with one row for each component. -->
 
 ### Get the <ENV> key
+
 1. <The page to open, as a link, and the account or login it asks for.>
-1. <The page to open, as a link, and the account or login it asks.>
 2. <What to choose: the key type, the permissions to tick and the ones never to tick, the IP restriction.>
 3. <How the account is funded, and into which wallet.>
 4. Run `./gradlew :provider-imp-<provider>:bootstrapConformance`, then put the key and its secret in
@@ -54,8 +54,8 @@ Components: **<UNIFORM | split>**. <One line: why.>
 <!-- Each line is confirmed on the exchange's own pages, or says "not confirmed". -->
 
 ## Conformance
+
 Run conformance off production wherever you can: DEMO before TEST, either of them before PROD, and PROD only as the last
-resort or as an optional confirmation.
 resort or as an optional confirmation.
 
 <!-- Paste the coverage table and the slice table from the plan's output. -->
@@ -67,7 +67,6 @@ resort or as an optional confirmation.
 
 1. **`<slice>`**: <what it covers>
    - Needs `<the variables>` in `conformance.<env>.env`. [Get the <ENV> key](#get-the-env-key)
-   - Needs: `conformance.<env>.env`: `<the variables>`. [Get the <ENV> key](#get-the-env-key)
    - Command: `./gradlew :provider-imp-<provider>:conformance -Pslice=<slice>`
    - Last result: <the slice table's, with its date, or Not run>
 
@@ -76,11 +75,12 @@ resort or as an optional confirmation.
 - **<part>:** <the environments that can cover it, and why not the others>
 
 ### What is open
+
 - **<what is open>.** <why it is open, what it needs, and which step closes it>
-- **<what>.** <why, what it needs, and which step closes it>
 
 ## Every host run
 
+- It places orders on the account the key belongs to. Use an account kept for testing.
 - It cancels every open order on the account before, during and after the run.
 - It will not start on an account that holds a position. It closes no position, and it fails if the positions at the end
   differ from those at the start.
@@ -89,12 +89,11 @@ resort or as an optional confirmation.
 - In a `-trade` slice, orders trade at the smallest size allowed, and what they buy or sell is traded back. The cost is
   the spread and the fees.
 - Never give a key withdrawal permission.
-- A key never has withdrawal permission.
 - The slice with trading off is run before its `-trade` twin.
 
 ## Run settings
+
 Each is optional. Set it in the shell, or in the environment's `conformance.<env>.env`.
-Each is optional, and is set in the shell or in the environment's `conformance.<env>.env`.
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -104,26 +103,26 @@ Each is optional, and is set in the shell or in the environment's `conformance.<
 | `PLUREX_CONFORMANCE_ALLOW_POSITIONS` | `false` | `true` lets the run start on an account that holds a position |
 | `PLUREX_CONFORMANCE_PATIENCE_SECONDS` | `5` | how long a check waits for the exchange to show the effect of a request |
 | `PLUREX_CONFORMANCE_PAUSE_MILLIS` | `0` | the wait between checks |
+
 - The slice decides whether orders trade. `PLUREX_CONFORMANCE_TRADE` is not read.
 - A venue's slice reads `PLUREX_VENUE_CONFORMANCE_MARKETS`, `_SCOPES`, `_PATIENCE_SECONDS`, `_QUIET_SECONDS` and
   `_PAUSE_MILLIS`, for the same purposes.
-  `_PAUSE_MILLIS`, to the same ends.
 - The full list:
+  [`SliceRuns`](../provider-conformance/src/testFixtures/kotlin/io/plurex/sdk/conformance/live/SliceRun.kt).
 - Reports are written to `build/reports/conformance/<slice>.txt` in this module, and are not committed.
 - Results are written to `conformance/<slice>.tsv` in this module, and are committed: the plan reads each slice's last
   result from its file.
-- Results: `conformance/<slice>.tsv` in this module. Committed: the plan reads each slice's last result from it.
 
 ## Keys
 
+1. Run `./gradlew :provider-imp-<provider>:bootstrapConformance`.
    - It creates the file of each environment the plugin has, at the root of the repository, or adds to the files
      already there.
    - It writes only this plugin's variables, each set to `changeme`, under the list that says how to get its key.
    - It never changes a value that is already there.
 2. For each slice you will run, replace `changeme` with the key and the secret.
-2. Replace `changeme` with the key and the secret, for the slices to be run.
+
 - A variable left as `changeme`, or left empty, counts as not set. A slice that needs it fails before it makes any call.
 - A variable already set in the shell is used in place of the one in the file. This is how a build server supplies a
   key.
-- A variable the shell has already is used in place of the file's, which is how a build server gives a key.
 - Git ignores `conformance.*.env`. A key is never committed, and never written in this document.

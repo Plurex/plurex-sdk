@@ -186,6 +186,18 @@ func (s side) apply(levels []*venuesv1.OrderBookLevel) error {
 	return nil
 }
 
+// best is the best price of a side, by decimal.Max for bids and decimal.Min for asks, or "none" if the side is empty.
+func (s side) best(pick func(decimal.Decimal, ...decimal.Decimal) decimal.Decimal) string {
+	var prices []decimal.Decimal
+	for price := range s {
+		prices = append(prices, decimal.RequireFromString(price))
+	}
+	if len(prices) == 0 {
+		return "none"
+	}
+	return pick(prices[0], prices[1:]...).String()
+}
+
 // followBook keeps the book from one stream until it ends, and answers with why it ended.
 func followBook(ctx context.Context, gateway *plurex.GatewayClient, instruments []*commonv1.Instrument) error {
 	stream, err := gateway.Venues.SubscribeToOrderBookL2S(ctx, &venuesv1.SubscribeToOrderBookL2SRequest{
@@ -209,7 +221,7 @@ func followBook(ctx context.Context, gateway *plurex.GatewayClient, instruments 
 		if err := errors.Join(bids.apply(newBids), asks.apply(newAsks)); err != nil {
 			return err
 		}
-		fmt.Println("levels", len(bids), "bid", len(asks), "ask")
+		fmt.Println("bid", bids.best(decimal.Max), "ask", asks.best(decimal.Min))
 	}
 }
 

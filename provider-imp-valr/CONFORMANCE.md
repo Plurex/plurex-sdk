@@ -16,6 +16,7 @@ The provider plugin for VALR. Its provider, host and venue all have the ID `valr
 - The list above is the plan's own output. Every gap is a slice with no recorded run.
 - The plugin was built and verified against production, with a production key. No report was kept. The venue last passed
   at release 0.3.0, with 60 checks passed and 1 skipped, before slices recorded their results.
+- The counts in the list above and in the tables below are of the suite at release 0.10.0, which has more checks.
 - A production key would close every gap, because VALR has no other environment. No key is kept in this
   repository: to run these slices, use a key of your own.
 
@@ -68,9 +69,9 @@ Coverage, with a check on a market counted once for each kind of instrument:
 
 | Surface | Slices that cover it | Checks | Passed | Failed | Not run | Not covered | Does not apply |
 |---|---|---|---|---|---|---|---|
-| venue, of no one market | `prod-venue` | 34 | 0 | 0 | 34 | 0 | 0 |
+| venue, not tied to one market | `prod-venue` | 34 | 0 | 0 | 34 | 0 | 0 |
 | venue, in each kind of market | `prod-venue` | 56 | 0 | 0 | 56 | 0 | 0 |
-| host, of no one market | `prod-host`, `prod-host-trade` | 25 | 0 | 0 | 25 | 0 | 0 |
+| host, not tied to one market | `prod-host`, `prod-host-trade` | 25 | 0 | 0 | 25 | 0 | 0 |
 | host, in each kind of market | `prod-host`, `prod-host-trade` | 46 | 0 | 0 | 46 | 0 | 0 |
 
 The slices, in the order to run them:

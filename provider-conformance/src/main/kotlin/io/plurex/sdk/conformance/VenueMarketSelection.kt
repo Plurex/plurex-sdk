@@ -31,7 +31,7 @@ internal object VenueMarketSelector {
     for (instrument in config.instruments.distinct()) {
       val market = catalogue.find { it.instrument == instrument }
       if (market != null) selected += market
-      else notes += "${instrument.name()}: not checked, as the venue lists no market of it"
+      else notes += "${instrument.name()}: not checked, because the venue does not list it"
     }
     for (type in InstrumentType.entries.filter { it in config.instrumentTypes }) {
       if (selected.any { it.instrument.type == type }) continue
@@ -39,8 +39,9 @@ internal object VenueMarketSelector {
       selected += market
       if (!market.trading)
           notes +=
-              "$type: ${market.instrument.name()} is checked though it is ${market.status}, " +
-                  "as the venue lists none of the kind that is trading"
+              "$type: ${market.instrument.name()} is checked although its status is " +
+                  "${market.status}, because the venue lists no market of that kind that " +
+                  "is trading"
     }
     return VenueMarketSelection(selected, catalogue, notes)
   }

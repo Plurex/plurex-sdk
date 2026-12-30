@@ -309,7 +309,7 @@ class ConformancePlan(
           val surface =
               target.name.lowercase() +
                   when {
-                    component == null -> ", of no one market"
+                    component == null -> ", not tied to one market"
                     !split -> ", in each kind of market"
                     else -> ", $component"
                   }

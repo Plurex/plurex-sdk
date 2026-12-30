@@ -124,9 +124,9 @@ Coverage, with a check on a market counted once for each kind of instrument:
 
 | Surface | Slices that cover it | Checks | Passed | Failed | Not run | Not covered | Does not apply |
 |---|---|---|---|---|---|---|---|
-| venue, of no one market | `test-venue`, `prod-venue` | 34 | 28 | 0 | 0 | 0 | 6 |
+| venue, not tied to one market | `test-venue`, `prod-venue` | 34 | 28 | 0 | 0 | 0 | 6 |
 | venue, in each kind of market | `test-venue`, `prod-venue` | 140 | 107 | 0 | 0 | 0 | 33 |
-| host, of no one market | `demo-host`, `demo-host-trade`, `test-host`, `test-host-trade` | 25 | 0 | 0 | 25 | 0 | 0 |
+| host, not tied to one market | `demo-host`, `demo-host-trade`, `test-host`, `test-host-trade` | 25 | 0 | 0 | 25 | 0 | 0 |
 | host, in each kind of market | `demo-host`, `demo-host-trade`, `test-host`, `test-host-trade` | 69 | 0 | 0 | 69 | 0 | 0 |
 
 The slices, in the order to run them:

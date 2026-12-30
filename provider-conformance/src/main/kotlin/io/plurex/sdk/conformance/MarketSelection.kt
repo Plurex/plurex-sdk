@@ -77,17 +77,17 @@ internal object MarketSelector {
       // Orders are placed only where the host says it takes them.
       var candidates = listed.filter { it.status == MarketStatus.Open }
       if (candidates.isEmpty()) {
-        notes += "$type: no market is checked, as the host takes orders on none of them now"
+        notes += "$type: no market is checked, because the host accepts orders in none of them now"
         continue
       }
       if (!funded) {
-        notes += "$type: no market is checked, as the account has no balance available"
+        notes += "$type: no market is checked, because the account has no balance available"
         continue
       }
       if (type == InstrumentType.SPOT) {
         val market = pick(type, candidates, balances)
         if (market != null) selected += market
-        else notes += "$type: no market is checked, as none matches the account's balances"
+        else notes += "$type: no market is checked, because none matches the account's balances"
         continue
       }
       var reason = "none matches the account's balances"
@@ -109,7 +109,7 @@ internal object MarketSelector {
         break
       }
       if (selected.none { it.instrument.type == type })
-          notes += "$type: no market is checked, as $reason"
+          notes += "$type: no market is checked, because $reason"
     }
     return MarketSelection(selected, leverage, notes)
   }
@@ -183,7 +183,7 @@ internal object MarketSelector {
         when (val setting = state.leverageSetting) {
           is MarketLeverageSetting.Enabled -> setting.leverage
           null -> BigDecimal.ONE
-          else -> return Funding.Unfunded("its leverage reads $setting")
+          else -> return Funding.Unfunded("its leverage is reported as $setting")
         }
     val book = topOfBook.topOfBook(instrument)
     val price = book.ask ?: book.bid ?: return Funding.AsItIs
@@ -198,7 +198,8 @@ internal object MarketSelector {
           collateral.valueAsset in USD_ASSETS && instrument.quote in USD_ASSETS -> value
           else ->
               return Funding.Unfunded(
-                  "its collateral is valued in ${collateral.valueAsset}, which its orders are not")
+                  "its collateral is valued in ${collateral.valueAsset}, but its " +
+                      "orders are not valued in that asset")
         }
     val required =
         if (collateral.available.signum() > 0)
@@ -212,8 +213,9 @@ internal object MarketSelector {
     return when {
       target == null ->
           Funding.Unfunded(
-              "its least order cannot be funded with ${collateral.available} " +
-                  "${collateral.valueAsset} within the leverage it accepts")
+              "its minimum order cannot be funded with ${collateral.available} " +
+                  "${collateral.valueAsset}, at the account's leverage or at any other the " +
+                  "run can set")
       target.compareTo(leverage) == 0 -> Funding.AsItIs
       else -> Funding.AtLeverage(target)
     }

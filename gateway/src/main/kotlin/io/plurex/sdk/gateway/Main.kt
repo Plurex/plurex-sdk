@@ -203,7 +203,13 @@ internal fun startGateway(
         }
     val gateway = Gateway(hosts, venues, log = warn, added = added)
     val builder =
-        gateway.serveOn(NettyServerBuilder.forAddress(InetSocketAddress(address, settings.port)))
+        gateway.serveOn(
+            NettyServerBuilder.forAddress(InetSocketAddress(address, settings.port))
+                // A client pings to notice a connection that went silent, which a quiet stream does
+                // not tell. gRPC's own limit is five minutes, and closes the connection of one that
+                // asks sooner. Five seconds leaves room for one that asks every ten, the least most
+                // clients allow.
+                .permitKeepAliveTime(5, TimeUnit.SECONDS))
     if (settings.tlsCertChain != null && settings.tlsPrivateKey != null) {
       val chain = readable(GatewaySettings.TLS_CERT_CHAIN, settings.tlsCertChain)
       val key = readable(GatewaySettings.TLS_PRIVATE_KEY, settings.tlsPrivateKey)
