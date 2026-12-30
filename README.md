@@ -10,8 +10,8 @@ The API is a gRPC API, defined in `.proto` files that we call the contract. It i
 - **Plurex Cloud**, which we run at `app.plurex.io`, for paper trading on models of real exchanges.
 
 This repository is the Plurex SDK: the contract, the gateway, the provider plugins for Binance, Bybit, VALR and paper
-trading, clients for Python, TypeScript, C#, Go and Kotlin, and the conformance suite that every plugin is checked
-against. It is for people who write their own trading programs.
+trading, clients for Python, TypeScript, C#, Go, Rust and Kotlin, and the conformance suite that every plugin is
+checked against. It is for people who write their own trading programs.
 
 - **Your keys stay with you.** Each call carries its own credential: an API key, its secret and the ID of the provider
   the key is held with, such as `bybit`. The gateway keeps none, and your exchange keys are never sent to Plurex Cloud.
@@ -61,8 +61,8 @@ This gateway has no host with that ID.
   `bybit-paper`. Until it answers, the call that fails reports `UNAVAILABLE` in place of `NOT_FOUND`.
 
 The current version is 0.9.0. Its image and jars are in registries that are private until the SDK is made public, and
-the clients' packages are not on PyPI, npm or NuGet yet. Until then, set `PLUREX_GATEWAY_IMAGE` to where you pull the
-image from, or build from source as below. [Releasing](#releasing) says what a release publishes.
+the clients' packages are not on PyPI, npm, NuGet or crates.io yet. Until then, set `PLUREX_GATEWAY_IMAGE` to
+where you pull the image from, or build from source as below. [Releasing](#releasing) says what a release publishes.
 
 To do the same from source, you need JDK 17 in place of Docker:
 
@@ -128,13 +128,15 @@ error that the call carries. The gateway checks each request.
 | TypeScript | `@plurex/sdk`, installed with `npm install @plurex/sdk` | [`gateway-client-typescript`](gateway-client-typescript/README.md) |
 | C# | `Plurex`, installed with `dotnet add package Plurex` | [`gateway-client-csharp`](gateway-client-csharp/README.md) |
 | Go | `github.com/plurex/plurex-sdk/gateway-client-go`, added with `go get` | [`gateway-client-go`](gateway-client-go/README.md) |
+| Rust | `plurex`, added with `cargo add plurex` | [`gateway-client-rust`](gateway-client-rust/README.md) |
 | Kotlin | `io.plurex.sdk:gateway-client-kotlin` | [`gateway-client-kotlin`](gateway-client-kotlin), and [Clients](https://docs.plurex.io/gateway/clients#the-kotlin-client) in the documentation |
 
 Each client has examples: programs that read markets, place orders, read an account and follow streams. They are in
 [`gateway-client-python/examples`](gateway-client-python/examples),
 [`gateway-client-typescript/examples`](gateway-client-typescript/examples),
 [`gateway-client-csharp/examples`](gateway-client-csharp/examples),
-[`gateway-client-go/examples`](gateway-client-go/examples) and
+[`gateway-client-go/examples`](gateway-client-go/examples),
+[`gateway-client-rust/examples`](gateway-client-rust/examples) and
 [`gateway-client-kotlin/examples`](gateway-client-kotlin/examples), the same programs in each. The documentation's
 examples are copied from them.
 
@@ -202,6 +204,7 @@ The gateway:
 | [`gateway-client-go`](gateway-client-go) | the Go client, a module of that name |
 | [`gateway-client-kotlin`](gateway-client-kotlin) | the Kotlin client |
 | [`gateway-client-python`](gateway-client-python) | the Python client, the package `plurex` |
+| [`gateway-client-rust`](gateway-client-rust) | the Rust client, the crate `plurex` |
 | [`gateway-client-typescript`](gateway-client-typescript) | the TypeScript client, the package `@plurex/sdk` |
 
 Provider plugins:
@@ -367,7 +370,17 @@ npm pack                       # the package, as a .tgz file
 node examples/first-calls.ts   # one example, with the client in this directory
 ```
 
-The code of these three clients is generated from the API when the package is built, and is not committed.
+Nor is the Rust client. Build it in [`gateway-client-rust`](gateway-client-rust), with Rust 1.88 or later and
+[buf](https://buf.build):
+
+```
+cargo run --manifest-path generate/Cargo.toml   # generate from the API
+cargo test
+cargo fmt && cargo clippy --all-targets
+cargo run --example first_calls                 # one example, with the client in this directory
+```
+
+The code of these four clients is generated from the API when the package is built, and is not committed.
 
 The Go client is in [`gateway-client-go`](gateway-client-go). Go reads a module from the repository, so its generated
 code is committed. When the API changes, generate it again with [buf](https://buf.build) and commit it:
@@ -379,7 +392,7 @@ go -C examples run ./first_calls   # one example, with the client in this direct
 ```
 
 To run every example of every client, with the Python client installed and the TypeScript client built as
-above, the .NET 10 SDK and Go:
+above, the Rust client's code generated, the .NET 10 SDK and Go:
 
 ```
 .github/scripts/run-examples.sh
@@ -413,7 +426,7 @@ Every release publishes these:
 - The jars again, as one archive laid out as a Maven repository, `plurex-sdk-maven-<version>.zip`, with its SHA-256
   checksum, attached to the GitHub release.
 
-A release can also publish to six public places. Each place has a switch, which is a variable of the GitHub
+A release can also publish to seven public places. Each place has a switch, which is a variable of the GitHub
 environment `release`. A release publishes to a place only when its variable is set to `true`.
 
 | Variable | What is published | Where |
@@ -424,6 +437,7 @@ environment `release`. A release publishes to a place only when its variable is 
 | `PUBLISH_PYPI` | the Python client, as the package `plurex` | PyPI |
 | `PUBLISH_NUGET` | the C# client, as the package `Plurex` | NuGet, by the account that the variable `NUGET_USER` names |
 | `PUBLISH_NPM` | the TypeScript client, as the package `@plurex/sdk` | npm |
+| `PUBLISH_CRATE` | the Rust client, as the crate `plurex` | crates.io |
 
 `https://maven.plurex.io` is a GitHub Pages site. The workflow Maven site makes all of it again from the archives that
 the GitHub releases hold. A release starts it, and it can be run by hand if it failed. It does nothing while this
@@ -431,7 +445,7 @@ repository is private, because a Pages site is public.
 
 The summary of a run says which switches were on and lists what the run published. The two files of the Python package,
 the sdist and the wheel, are also kept with the run as the artifact `python-package`, the C# package as
-`csharp-package` and the TypeScript package as `typescript-package`.
+`csharp-package`, the TypeScript package as `typescript-package` and the Rust crate as `rust-crate`.
 
 To try a release without using up its version, tick `prerelease` when you start the workflow. The version is then the
 next version followed by `-rc.` and a number that counts up from 1, such as `0.6.0-rc.1`. The Python package writes the
@@ -439,9 +453,9 @@ same version as `0.6.0rc1`. A pre-release is published to the same places as a r
 switches. Its GitHub release is marked as a pre-release and is not shown as the latest. On npm it has the tag `next`, so
 `npm install @plurex/sdk` does not install it.
 
-A version can be published only once. Maven Central, PyPI, NuGet and npm keep a version for good, so a release
-publishes to them last. When its switch is on, Maven Central checks the jars before anything is published anywhere. If
-it refuses them, the release publishes nothing.
+A version can be published only once. Maven Central, PyPI, NuGet, npm and crates.io keep a version for good, so a
+release publishes to them last. When its switch is on, Maven Central checks the jars before anything is published
+anywhere. If it refuses them, the release publishes nothing.
 
 `./gradlew publishToMavenLocal` puts the jars in your local Maven repository, at a version that no release can have.
 

@@ -1,0 +1,13 @@
+[package]
+name = "plurex-generate"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+prost = "0.14.6"
+prost-types = "0.14.6"
+tonic-prost-build = "0.14.11"
+
+# It builds the client's code, so it is not built with it.
+[workspace]

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs every example of the Python, the Kotlin, the C#, the TypeScript and the Go client against a gateway, as it is
-# written.
+# Runs every example of the Python, the Kotlin, the C#, the TypeScript, the Go and the Rust client against a gateway,
+# as it is written.
 #
 #   .github/scripts/run-examples.sh            every example
 #   .github/scripts/run-examples.sh orders     the examples whose path holds "orders"
@@ -21,7 +21,8 @@
 # gateway-client-python` or from a built wheel does, and the .NET 10 SDK, which builds each C# example with the
 # client in gateway-client-csharp, or with the package in gateway-client-csharp/dist whose version PlurexPackage says.
 # It also needs the Node.js that gateway-client-typescript/.nvmrc names, and that client installed and built, as
-# `npm ci && npm run build` does there, and Go at the version that gateway-client-go/go.mod names, or later.
+# `npm ci && npm run build` does there, Go at the version that gateway-client-go/go.mod names, or later,
+# and Rust, with that client's code generated, as `cargo run --manifest-path generate/Cargo.toml` does there.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -140,6 +141,18 @@ for file in gateway-client-go/examples/*/main.go; do
   name="$(basename "$(dirname "$file")")"
   go -C gateway-client-go/examples build -o "$work/go/$name" "./$name"
   run "$file" "$file" "$work/go/$name"
+done
+
+# The Rust examples are built together, and only when one is asked for.
+rust_target="${CARGO_TARGET_DIR:-$PWD/gateway-client-rust/target}"
+rust_built=""
+for file in gateway-client-rust/examples/*.rs; do
+  asked "$file" || continue
+  if [ -z "$rust_built" ]; then
+    cargo build --quiet --manifest-path gateway-client-rust/Cargo.toml --target-dir "$rust_target" --examples
+    rust_built=yes
+  fi
+  run "$file" "$file" "$rust_target/debug/examples/$(basename "$file" .rs)"
 done
 
 echo "$ran examples, $failed failed"

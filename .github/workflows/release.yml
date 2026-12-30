@@ -1,8 +1,8 @@
 # A release is made by running this workflow on main and choosing which part of the version to bump. It builds
-# the gateway's two images, every module's jars, the Python package `plurex`, the C# package `Plurex` and the
-# TypeScript package `@plurex/sdk` at the next version, publishes them, pushes the tag and creates the GitHub
-# release, with the jars, the C# package, the TypeScript package and their checksums attached. The tag is the
-# record of a release, not its trigger: pushing a tag by hand publishes nothing. A second tag at the same commit,
+# the gateway's two images, every module's jars, the Python package `plurex`, the C# package `Plurex`, the
+# TypeScript package `@plurex/sdk` and the Rust crate `plurex` at the next version, publishes them, pushes the tag and
+# creates the GitHub release, with the jars, the C# package, the TypeScript package and their checksums attached. The
+# tag is the record of a release, not its trigger: pushing a tag by hand publishes nothing. A second tag at the same commit,
 # `gateway-client-go/v<version>`, is the Go module's release: Go reads a module from the repository, at a tag that
 # names its directory.
 #
@@ -16,6 +16,7 @@
 #   PUBLISH_PYPI            the Python package, to PyPI
 #   PUBLISH_NUGET           the C# package, to nuget.org, by the account that the variable NUGET_USER names
 #   PUBLISH_NPM             the TypeScript package, to npm
+#   PUBLISH_CRATE           the Rust crate, to crates.io
 #
 # A pre-release is the next version with `-rc.<n>` after it, where <n> counts up from 1. It goes wherever a
 # release goes, so a switch is proven on it without spending the version. In Python's words `0.6.0-rc.1` is
@@ -23,14 +24,14 @@
 #
 # The order is by what can be taken back. Everything is built first, and Maven Central checks the jars before
 # anything is pushed. Artifact Registry is next, then ghcr.io, then the tag and the GitHub release. PyPI,
-# NuGet, npm and Maven Central keep a version for good, so they are last: PyPI, NuGet and npm, which check
+# NuGet, npm, crates.io and Maven Central keep a version for good, so they are last: the first four, which check
 # nothing beforehand, and then Maven Central, whose upload is dropped if anything before it fails. A run that
 # fails after Artifact Registry has spent its version, and the next run makes the next one. maven.plurex.io is made from the GitHub releases, so
 # it is a job of its own after them, and can be run again by itself.
 #
-# The job signs in to Google, to PyPI, to NuGet and to npm with GitHub's OIDC token, and to ghcr.io with the
+# The job signs in to Google, to PyPI, to NuGet, to npm and to crates.io with GitHub's OIDC token, and to ghcr.io with the
 # token GitHub gives the run, so the only stored credentials are Maven Central's: its user token and the signing
-# key, secrets of the environment `release`. All four accept the OIDC token only from that environment, and GitHub lets
+# key, secrets of the environment `release`. All five accept the OIDC token only from that environment, and GitHub lets
 # that environment run only from main, so a run from any other branch stops at the sign-in.
 #
 # Every registry holds a version once: an image's tag, a jar's version and a package's version cannot be
@@ -71,7 +72,7 @@ jobs:
       publish_maven_site: ${{ steps.switches.outputs.publish_maven_site }}
     permissions:
       contents: write # push the version tag and create the GitHub release
-      id-token: write # sign in to Google, to PyPI, to NuGet and to npm
+      id-token: write # sign in to Google, to PyPI, to NuGet, to npm and to crates.io
       actions: read # read the Check run of the commit's pull request
       pull-requests: read # find that pull request
       packages: write # push the images to ghcr.io
@@ -82,6 +83,7 @@ jobs:
       PUBLISH_PYPI: ${{ vars.PUBLISH_PYPI == 'true' }}
       PUBLISH_NUGET: ${{ vars.PUBLISH_NUGET == 'true' }}
       PUBLISH_NPM: ${{ vars.PUBLISH_NPM == 'true' }}
+      PUBLISH_CRATE: ${{ vars.PUBLISH_CRATE == 'true' }}
     steps:
       # The job that makes maven.plurex.io is outside the environment `release`, and cannot read its variables.
       - id: switches
@@ -176,6 +178,7 @@ jobs:
             switch PUBLISH_PYPI "$PUBLISH_PYPI" "PyPI, the Python package"
             switch PUBLISH_NUGET "$PUBLISH_NUGET" "NuGet, the C# package"
             switch PUBLISH_NPM "$PUBLISH_NPM" "npm, the TypeScript package"
+            switch PUBLISH_CRATE "$PUBLISH_CRATE" "crates.io, the Rust crate"
             echo
             echo "Published:"
             echo
@@ -199,6 +202,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: gateway-client-typescript/.nvmrc
+
+      # What generates the Rust client reads the contract with it.
+      - uses: bufbuild/buf-action@v1
+        with:
+          version: 1.50.0
+          setup_only: true
+
+      - run: rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0
 
       # Everything is built before anything is pushed, so a build failure publishes nothing. The image -all is
       # the plain image and the plugin jars that installPlugins gathers. The files that must have been made at
@@ -225,6 +236,9 @@ jobs:
           ls "gateway-client-csharp/dist/Plurex.$VERSION.nupkg"
           (cd gateway-client-typescript && npm ci && npm pkg set "version=$VERSION" && npm pack)
           ls "gateway-client-typescript/plurex-sdk-$VERSION.tgz"
+          sed -i "0,/^version = .*/s//version = \"$VERSION\"/" gateway-client-rust/Cargo.toml
+          (cd gateway-client-rust && cargo run --manifest-path generate/Cargo.toml && cargo package --allow-dirty)
+          ls "gateway-client-rust/target/package/plurex-$VERSION.crate"
 
       # The jars as a Maven repository takes them: one archive of every module, checked here for what Maven
       # Central asks of each. Every release makes it, for the GitHub release and maven.plurex.io, and only one that
@@ -257,6 +271,13 @@ jobs:
         with:
           name: typescript-package
           path: gateway-client-typescript/plurex-sdk-*.tgz
+          if-no-files-found: error
+
+      - name: Keep the Rust crate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-crate
+          path: gateway-client-rust/target/package/plurex-*.crate
           if-no-files-found: error
 
       # Central checks the archive and publishes nothing yet. It is here, before anything is pushed, because
@@ -386,6 +407,21 @@ jobs:
         run: |
           npx --yes npm@12.2.3 publish "./gateway-client-typescript/plurex-sdk-$VERSION.tgz" --access public --tag "$TAG"
           echo "- the TypeScript package \`@plurex/sdk\` at \`$VERSION\` on npm" >> "$GITHUB_STEP_SUMMARY"
+
+      # crates.io knows this workflow in the environment `release` as the publisher of `plurex`, and gives it a token
+      # that lasts half an hour. The crate holds the generated code, which git does not: hence --allow-dirty.
+      - name: Sign in to crates.io
+        id: crates
+        if: env.PUBLISH_CRATE == 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish the Rust crate to crates.io
+        if: env.PUBLISH_CRATE == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
+        run: |
+          cargo publish --allow-dirty --manifest-path gateway-client-rust/Cargo.toml
+          echo "- the Rust crate \`plurex\` at \`$VERSION\` on crates.io" >> "$GITHUB_STEP_SUMMARY"
 
       # Last, because from here it cannot be dropped. Central takes some minutes to serve what it was told to
       # publish, and a run that stops waiting has still published.

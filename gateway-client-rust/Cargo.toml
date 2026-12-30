@@ -1,0 +1,33 @@
+[package]
+name = "plurex"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.88"
+description = "The Rust client of the Plurex SDK: one trading API for many exchanges and brokers."
+license = "Apache-2.0"
+authors = ["Plurex Technologies Ltd"]
+homepage = "https://plurex.io"
+repository = "https://github.com/Plurex/plurex-sdk"
+documentation = "https://docs.rs/plurex"
+readme = "README.md"
+keywords = ["trading", "exchange", "grpc", "plurex"]
+categories = ["api-bindings"]
+# The generated code is not in git, and a program that uses the package needs it.
+include = ["/src", "/README.md", "/LICENSE", "/NOTICE"]
+
+[features]
+default = ["tls"]
+# Calls an address that starts with https, such as Plurex Cloud's.
+tls = ["tonic/tls-ring", "tonic/tls-webpki-roots"]
+
+[dependencies]
+prost = "0.14.6"
+prost-types = "0.14.6"
+tonic = { version = "0.14.11", default-features = false, features = ["channel", "codegen"] }
+tonic-prost = "0.14.11"
+
+[dev-dependencies]
+bigdecimal = "0.4.11"
+tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread", "time"] }
+tokio-stream = { version = "0.1.19", features = ["net"] }
+tonic = { version = "0.14.11", default-features = false, features = ["router", "server"] }
