@@ -345,6 +345,7 @@ class BybitV5Client(
       orderId: String?,
       orderLinkId: String?,
       orderFilter: BybitV5OrderFilter?,
+      orderStatuses: List<BybitV5OrderStatus>,
       limit: Int,
       cursor: String?,
       startTime: Long?,
@@ -359,6 +360,8 @@ class BybitV5Client(
               orderId?.let { parameter("orderId", it) }
               orderLinkId?.let { parameter("orderLinkId", it) }
               orderFilter?.let { parameter("orderFilter", it.name) }
+              if (orderStatuses.isNotEmpty())
+                  parameter("orderStatus", orderStatuses.joinToString(",") { it.name })
               parameter("limit", limit)
               cursor?.let { parameter("cursor", it) }
               startTime?.let { parameter("startTime", it) }

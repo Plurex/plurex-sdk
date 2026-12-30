@@ -53,10 +53,13 @@ private fun host(
             instrumentTypes = HOST,
             markets = markets,
             needs = needs,
-            whyProduction = whyProduction,
-            confirmation = whyProduction != null)
+            whyProduction = whyProduction)
         .accepting(
             SkipClass.NOT_DECLARED, "Bybit, or the market, does not declare support for this")
+        .accepting(
+            "order-minimum-size",
+            "the market's minimum order size is its size increment: no smaller size exists",
+            skipClass = SkipClass.NOTHING_TO_CHECK)
         .let {
           if (trade) it
           else
@@ -70,6 +73,9 @@ private const val TEST_KEY =
         "the unified account"
 private const val DEMO_KEY =
     "a Demo Trading key, as $VARIABLES in conformance.demo.env, with demo funds"
+private const val WHY_PRODUCTION =
+    "Bybit does not offer demo trading and the testnet in every country, so where neither " +
+        "opens, only production covers the host"
 private const val PROD_KEY =
     "a production key, as $VARIABLES in conformance.prod.env, on an account kept " + "for testing"
 
@@ -85,9 +91,9 @@ private val DEMO_MARKETS =
 
 /**
  * The slices, in the order to run them: off production first, and no trade before a trade. The host
- * is covered on demo trading, which has production's rules, or on the testnet; the host on
- * production only confirms them. The venue is read on production: demo trading serves no public
- * stream, and the testnet's books are its own.
+ * is covered on demo trading, which has production's rules, or on the testnet, or, where Bybit
+ * offers neither, on production with real funds. The venue is read on production: demo trading
+ * serves no public stream, and the testnet's books are its own.
  */
 internal val BYBIT_PLAN =
     ConformancePlan(
@@ -108,7 +114,13 @@ internal val BYBIT_PLAN =
                 ProviderEnvironment.PROD,
                 trade = false,
                 PROD_KEY,
-                whyProduction = "it repeats on real funds what demo trading or the testnet covers"),
+                whyProduction = WHY_PRODUCTION),
+            host(
+                "prod-host-trade",
+                ProviderEnvironment.PROD,
+                trade = true,
+                PROD_KEY,
+                whyProduction = WHY_PRODUCTION),
         ))
 
 private const val CHOOSE =

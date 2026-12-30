@@ -49,6 +49,7 @@ import io.plurex.sdk.provider.bybit.client.BybitV5MarketUnit
 import io.plurex.sdk.provider.bybit.client.BybitV5NewOrder
 import io.plurex.sdk.provider.bybit.client.BybitV5Order
 import io.plurex.sdk.provider.bybit.client.BybitV5OrderFilter
+import io.plurex.sdk.provider.bybit.client.BybitV5OrderStatus
 import io.plurex.sdk.provider.bybit.client.BybitV5OrderType
 import io.plurex.sdk.provider.bybit.client.BybitV5TimeInForce
 import io.plurex.sdk.provider.bybit.client.BybitV5TriggerBy
@@ -65,7 +66,9 @@ import io.plurex.sdk.provider.bybit.host.walkWindows
 import io.plurex.sdk.provider.bybit.toBybitSymbol
 import java.math.BigDecimal
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -76,6 +79,14 @@ private const val OPEN_ORDER_PAGE_SIZE = 50
 private const val FILL_PAGE_SIZE = 100
 private const val BATCH_CANCEL_SIZE = 10
 private const val CLOSED_ORDER_PAGE_SIZE = 50
+
+/** The statuses of an order that closed with nothing traded, which Bybit lists only by name. */
+private val UNTRADED_STATUSES =
+    listOf(
+        BybitV5OrderStatus.Cancelled, BybitV5OrderStatus.Rejected, BybitV5OrderStatus.Deactivated)
+
+/** How far back Bybit is asked by status: just under the 7 days past which it refuses. */
+private val UNTRADED_REACH = 7.days - 1.minutes
 private const val MAX_PAGES_PER_INSTANT = 20
 
 /** How long a new order is given to appear among the open orders before it is looked up alone. */
@@ -206,6 +217,9 @@ class BybitOrders(
    * back from the upper bound with a created-time cursor, so pages across categories merge in
    * reverse chronological order and orders sharing a millisecond survive page boundaries. A bound
    * is on when an order was created, which is the time Bybit's history is asked by.
+   *
+   * An order that closed with nothing traded is listed for 24 hours, if it was created in the last
+   * 7 days: Bybit lists no other.
    */
   suspend fun listClosed(
       credential: Credential.ApiKey,
@@ -238,24 +252,34 @@ class BybitOrders(
       position: HistoryCursor,
   ): Pair<List<Order>, HistoryCursor?> = coroutineScope {
     val windowStart = maxOf(position.lower, position.upper + 1 - HISTORY_WINDOW.inWholeMilliseconds)
+    val oldestUntraded = (clock.now() - UNTRADED_REACH).toEpochMilliseconds()
+    // What closed with nothing traded is a listing of its own, and merges as a category does.
+    val listings =
+        categories.map { ClosedOrderListing(it, emptyList(), windowStart) } +
+            if (position.upper < oldestUntraded) emptyList()
+            else
+                categories.map {
+                  ClosedOrderListing(it, UNTRADED_STATUSES, maxOf(windowStart, oldestUntraded))
+                }
     val pages =
-        categories
-            .map { category ->
+        listings
+            .map { listing ->
               async {
                 val history =
                     client
                         .getOrdersHistory(
                             credentials = credential,
-                            category = category,
+                            category = listing.category,
                             symbol = instrument?.toBybitSymbol(),
-                            startTime = windowStart,
+                            orderStatuses = listing.statuses,
+                            startTime = listing.from,
                             endTime = position.upper + 1,
                             limit = CLOSED_ORDER_PAGE_SIZE)
                         .list
                 val oldest = history.minOfOrNull { it.createdAtMillis() }
                 val orders =
                     if (instrument != null) history.map { it.toOrder(instrument) }
-                    else history.toHistoryOrders(category)
+                    else history.toHistoryOrders(listing.category)
                 ClosedOrderPage(orders, oldest.takeIf { history.size >= CLOSED_ORDER_PAGE_SIZE })
               }
             }
@@ -878,7 +902,14 @@ private class Cancel(
     val item: BybitV5BatchCancelOrderItem,
 )
 
-/** A category's closed [orders], [cutAt] the oldest created time when Bybit holds older ones. */
+/** One request of a window: a [category]'s orders created since [from], in [statuses] if any. */
+private class ClosedOrderListing(
+    val category: BybitProductType,
+    val statuses: List<BybitV5OrderStatus>,
+    val from: Long,
+)
+
+/** A listing's closed [orders], [cutAt] the oldest created time when Bybit holds older ones. */
 private class ClosedOrderPage(val orders: List<Order>, val cutAt: Long?)
 
 /** [executions] from the newest back, [cut] when Bybit holds older ones in the window. */
