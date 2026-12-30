@@ -12,6 +12,7 @@ import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.MarketsQuery
 import java.math.BigDecimal
+import kotlin.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
@@ -39,7 +40,7 @@ class VenueMarketCatalogueTest {
 
   private fun catalogue(pageSize: Int = 100) =
       VenueMarketCatalogue(pageSize = pageSize) { all.reversed() }
-          .also { runBlocking { it.warmUp() } }
+          .also { runBlocking { it.refresh(Duration.INFINITE) } }
 
   @Test
   fun `a venue's markets are listed as a host's are, by type then base then quote`() = runBlocking {
@@ -96,7 +97,7 @@ class VenueMarketCatalogueTest {
   fun `two markets with one instrument are held as the last of them`() = runBlocking {
     val renamed = market(btcSpot.instrument, symbol = "XBTUSDT")
     val catalogue = VenueMarketCatalogue { listOf(btcSpot, renamed) }
-    catalogue.warmUp()
+    catalogue.refresh(Duration.INFINITE)
 
     assertThat(catalogue.list().items).containsExactly(renamed)
   }

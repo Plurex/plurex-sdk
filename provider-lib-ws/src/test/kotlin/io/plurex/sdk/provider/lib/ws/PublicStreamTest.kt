@@ -121,7 +121,7 @@ class PublicStreamTest {
 
     assertThat(stream.ended?.error?.code).isEqualTo(ErrorCodes.UNAVAILABLE)
     assertThat(stream.ended?.error?.message)
-        .isEqualTo("The exchange's public stream sent no frame for 40s")
+        .isEqualTo("The exchange's public stream sent no frame for 30s")
   }
 
   @Test

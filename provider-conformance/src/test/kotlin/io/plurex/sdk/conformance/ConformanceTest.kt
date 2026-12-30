@@ -525,6 +525,26 @@ class ConformanceTest {
   }
 
   @Test
+  fun `a spot account buys only when it can pay for the order with some to spare`() {
+    // The least order is of 0.001 BTC, which costs 60 USDT.
+    fun side(usdt: String, btc: String) = runBlocking {
+      val host = FakeExecutionHost(usdt = BigDecimal(usdt), btc = BigDecimal(btc))
+      CheckContext(
+              host,
+              host.account,
+              { TopOfBook(BigDecimal("59999"), BigDecimal("60000")) },
+              ConformanceConfig(),
+              FakeExecutionHost.MARKETS)
+          .fundedSide(FakeExecutionHost.SPOT_MARKET, BigDecimal("60000"))
+    }
+
+    assertThat(side(usdt = "66", btc = "1")).isEqualTo(OrderSide.BUY)
+    assertThat(side(usdt = "62", btc = "1")).isEqualTo(OrderSide.SELL)
+    // With nothing to sell it buys, so that the host says what is missing.
+    assertThat(side(usdt = "62", btc = "0")).isEqualTo(OrderSide.BUY)
+  }
+
+  @Test
   fun `the leverage that funds the least order is the least the market accepts that does`() {
     val spec = FakeExecutionHost.INVERSE_MARKET.settingSpecs.leverage!!
     fun least(required: String?) =

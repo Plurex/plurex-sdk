@@ -225,6 +225,7 @@ class BinanceVenueStreamsTest {
     }
     assertThat(refused?.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     assertThat(refused?.nativeDescription).isEqualTo("Invalid request")
+    assertThat(refused?.instruments).isEqualTo(listOf(spot.instrument))
 
     assertThat(testObj.closed()).isNull()
     assertThat(testObj.take("""{"e":"serverShutdown","E":1}""")).isEmpty()

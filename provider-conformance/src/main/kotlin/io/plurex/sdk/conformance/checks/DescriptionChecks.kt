@@ -53,9 +53,10 @@ class MarketsListingCheck : Check("The markets are listed and read back", CheckS
       }
       incoherence(host.host.capabilities, market)?.let { fail("${market.instrument}: $it") }
     }
+    val listed = markets.associateBy { it.instrument }
     for (market in context.markets) {
       val read = host.getMarket(market.instrument)
-      ensure(read == market) {
+      ensure(read == listed[market.instrument]) {
         "${market.instrument} read by itself does not match its entry in the listing"
       }
     }

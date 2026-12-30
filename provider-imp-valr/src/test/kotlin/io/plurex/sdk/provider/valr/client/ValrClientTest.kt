@@ -22,6 +22,7 @@ import java.math.BigDecimal
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.time.Duration
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -534,6 +535,7 @@ class ValrClientTest {
       ValrProvider(client, client).use { provider ->
         runBlocking {
           val host = provider.hosts().single()
+          host.refreshMarkets(Duration.INFINITE)
           // VALR's list goes away with the host's first call still to come.
           listed = false
           asked.clear()

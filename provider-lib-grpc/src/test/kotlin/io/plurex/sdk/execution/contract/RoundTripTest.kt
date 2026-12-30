@@ -7,6 +7,7 @@ import assertk.assertions.isNotEmpty
 import com.google.protobuf.Descriptors.Descriptor
 import com.google.protobuf.Descriptors.FieldDescriptor
 import com.google.protobuf.Descriptors.FileDescriptor
+import com.google.protobuf.Duration
 import com.google.protobuf.Message
 import com.google.protobuf.Timestamp
 import io.plurex.sdk.common.v1.Credential
@@ -138,6 +139,9 @@ class RoundTripTest {
     val builder = like.newBuilderForType()
     if (type.fullName == Timestamp.getDescriptor().fullName) {
       return Timestamp.newBuilder().setSeconds(1_700_000_000L + pick).setNanos(5).build()
+    }
+    if (type.fullName == Duration.getDescriptor().fullName) {
+      return Duration.newBuilder().setSeconds(3_600L * (1 + pick)).setNanos(7).build()
     }
     val chosen = type.realOneofs.map { it.fields[pick % it.fieldCount] }.toSet()
     for (field in type.fields) {

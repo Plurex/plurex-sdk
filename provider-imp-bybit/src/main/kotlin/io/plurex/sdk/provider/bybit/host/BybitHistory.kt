@@ -49,13 +49,17 @@ internal suspend fun <CURSOR, ITEM> walkWindows(
   return Page(emptyList(), encode(position))
 }
 
-/** Bybit's limits reset each second and walking windows can reach them, so a hit waits it out. */
+/**
+ * Bybit's limits reset each second and walking windows can reach them, so a hit waits it out. One
+ * that Bybit says lasts longer, as when it has stopped answering an address, is thrown at once.
+ */
 internal suspend fun <RESULT> waitingOutRateLimit(fetch: suspend () -> RESULT): RESULT {
   repeat(RATE_LIMIT_RETRIES) {
     try {
       return fetch()
     } catch (e: ExecutionHostException) {
       if (e.error.code != ErrorCodes.RATE_LIMITED) throw e
+      if ((e.error.retryAfter ?: RATE_LIMIT_WAIT) > RATE_LIMIT_WAIT) throw e
       delay(RATE_LIMIT_WAIT)
     }
   }

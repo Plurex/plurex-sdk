@@ -1,9 +1,6 @@
 package io.plurex.sdk.provider.binance.client
 
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.url
@@ -14,13 +11,17 @@ import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.provider.lib.http.HMAC_SHA256
+import io.plurex.sdk.provider.lib.http.exchangeHttpClient
 import io.plurex.sdk.provider.lib.http.hmacHex
+import io.plurex.sdk.provider.lib.http.retryAfter
 import io.plurex.sdk.provider.lib.http.upstream
 import io.plurex.sdk.provider.lib.ws.StreamProtocol
 import io.plurex.sdk.provider.lib.ws.privateStream
 import io.plurex.sdk.provider.lib.ws.publicStream
 import java.math.BigDecimal
+import java.net.ProxySelector
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -54,23 +55,13 @@ class BinanceClient(
     private val endpoints: BinanceEndpoints = BinanceEndpoints(),
     private val timeoutMillis: Long = 30_000,
     httpClient: HttpClient? = null,
+    proxies: ProxySelector? = null,
     private val clock: Clock = Clock.System,
 ) : BinanceMarketDataApi, BinanceClientApi, AutoCloseable {
   private val json = BINANCE_JSON
 
-  // A request that may have been sent is never sent again by the engine.
   private val client: HttpClient =
-      httpClient
-          ?: HttpClient(OkHttp) {
-            expectSuccess = false
-            engine { config { retryOnConnectionFailure(false) } }
-            install(WebSockets)
-            install(HttpTimeout) {
-              requestTimeoutMillis = timeoutMillis
-              connectTimeoutMillis = timeoutMillis
-              socketTimeoutMillis = timeoutMillis
-            }
-          }
+      httpClient ?: exchangeHttpClient(proxies, timeoutMillis.milliseconds)
 
   override fun close() {
     client.close()
@@ -340,7 +331,7 @@ class BinanceClient(
           } catch (e: SerializationException) {
             null
           }
-      throw binanceRefusal(status.value, refusal?.code, refusal?.msg, headers["Retry-After"])
+      throw binanceRefusal(status.value, refusal?.code, refusal?.msg, retryAfter())
     }
     return try {
       json.decodeFromString<T>(text)

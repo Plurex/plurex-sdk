@@ -368,6 +368,7 @@ fun FundingPeriodP.toModel(): FundingPeriod =
         rate = rate.decimal(),
         interval = if (hasInterval()) interval.toModel() else null,
         settlementPrice = if (hasSettlementPrice()) settlementPrice.decimal() else null,
+        settlementPriceKind = if (hasSettlementPriceKind()) settlementPriceKind.toModel() else null,
     )
 
 fun ListVenueMarketsRequestP.toModel(): MarketsQuery =

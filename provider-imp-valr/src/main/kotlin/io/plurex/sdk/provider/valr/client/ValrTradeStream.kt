@@ -116,7 +116,8 @@ internal class ValrTradeStream(
 
   /**
    * What an error frame ends the stream with. VALR names a pair it will not send the event of, and
-   * the stream ends as closed by the venue, naming it; its other errors are failures of its own.
+   * the stream ends as closed by the venue, naming it; its other errors are failures of its own,
+   * and may be of any market the stream was opened for.
    */
   private fun refusal(said: String): ExecutionHostException {
     val refused = INVALID_PAIR.find(said)?.groupValues?.get(1)
@@ -125,12 +126,14 @@ internal class ValrTradeStream(
         valrError(
             ErrorCodes.VENUE_CLOSED_STREAM,
             "VALR refused to stream ${event.name} for ${pairs[refused]?.name() ?: refused}",
-            nativeDescription = description)
+            nativeDescription = description,
+            instruments = listOfNotNull(pairs[refused]))
     else
         valrError(
             ErrorCodes.UPSTREAM_FAILURE,
             "VALR answered the trade stream with an error",
-            nativeDescription = description)
+            nativeDescription = description,
+            instruments = pairs.values.toList())
   }
 
   override fun ping(): String = json.encodeToString(ValrPing())

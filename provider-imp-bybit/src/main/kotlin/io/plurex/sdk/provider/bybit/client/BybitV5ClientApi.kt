@@ -70,6 +70,11 @@ interface BybitV5ClientApi {
       limit: Int = 50,
   ): BybitListResult<BybitV5Order>
 
+  /**
+   * Bybit leaves the orders that closed with nothing traded out of the answer unless
+   * [orderStatuses] names theirs, and then lists those alone, for 24 hours, and refuses a
+   * [startTime] over 7 days ago.
+   */
   suspend fun getOrdersHistory(
       credentials: Credential.ApiKey,
       category: BybitProductType,
@@ -79,6 +84,7 @@ interface BybitV5ClientApi {
       orderId: String? = null,
       orderLinkId: String? = null,
       orderFilter: BybitV5OrderFilter? = null,
+      orderStatuses: List<BybitV5OrderStatus> = emptyList(),
       limit: Int = 50,
       cursor: String? = null,
       startTime: Long? = null,

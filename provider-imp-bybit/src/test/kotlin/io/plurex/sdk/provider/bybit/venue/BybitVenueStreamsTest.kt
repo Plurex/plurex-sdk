@@ -440,6 +440,8 @@ class BybitVenueStreamsTest {
     assertThat(spotRefusal.error.code).isEqualTo(ErrorCodes.VENUE_CLOSED_STREAM)
     assertThat(spotRefusal.error.message)
         .isEqualTo("Bybit refused to stream orderbook.1 for ETH-USDT-SPOT")
+    assertThat(spotRefusal.error.instruments).isEqualTo(listOf(ethSpot.instrument))
+    assertThat(linearRefusal.error.instruments).isEqualTo(listOf(perp.instrument))
     assertThat(spotRefusal.error.nativeDescription)
         .isEqualTo("Invalid symbol :[orderbook.1.ETHUSDT]")
     assertThat(linearRefusal.error.code).isEqualTo(ErrorCodes.VENUE_CLOSED_STREAM)
@@ -470,6 +472,7 @@ class BybitVenueStreamsTest {
     assertThat(refusal.error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     assertThat(refusal.error.nativeDescription).isEqualTo("args size >10")
     assertThat(refusal.error.message).contains("ETH-USDT-SPOT")
+    assertThat(refusal.error.instruments).isEqualTo(many.drop(10).map { it.instrument })
   }
 
   @Test

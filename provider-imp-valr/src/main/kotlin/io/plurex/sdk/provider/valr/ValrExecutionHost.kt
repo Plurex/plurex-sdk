@@ -11,7 +11,6 @@ import io.plurex.sdk.execution.CursorQueryCapability
 import io.plurex.sdk.execution.CursorResultOrdering
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHost
-import io.plurex.sdk.execution.ExecutionHostSource
 import io.plurex.sdk.execution.Fill
 import io.plurex.sdk.execution.FillsQuery
 import io.plurex.sdk.execution.GetOrderCapabilities
@@ -38,10 +37,11 @@ import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.OrdersScope
 import io.plurex.sdk.execution.Page
 import io.plurex.sdk.execution.PositionMode
+import io.plurex.sdk.execution.Provider
 import io.plurex.sdk.execution.ProviderEnvironment
+import io.plurex.sdk.execution.ProviderFactory
 import io.plurex.sdk.execution.ProviderSettings
 import io.plurex.sdk.execution.ProviderTarget
-import io.plurex.sdk.execution.ProviderTargeted
 import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
@@ -64,7 +64,6 @@ import io.plurex.sdk.execution.requireSubmitOrder
 import io.plurex.sdk.execution.requireSubscribeToOrders
 import io.plurex.sdk.execution.requireSubscribeToTransactions
 import io.plurex.sdk.execution.venue.ExecutionVenue
-import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import io.plurex.sdk.execution.venue.VenueMarketCatalogue
 import io.plurex.sdk.provider.valr.client.ValrClient
 import io.plurex.sdk.provider.valr.client.ValrClientApi
@@ -78,7 +77,9 @@ import io.plurex.sdk.provider.valr.host.portfolio.ValrPortfolio
 import io.plurex.sdk.provider.valr.host.settings.ValrLeverageSettings
 import io.plurex.sdk.provider.valr.venue.ValrVenueMarkets
 import java.math.BigDecimal
+import java.net.ProxySelector
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -87,7 +88,7 @@ import kotlinx.coroutines.flow.Flow
  * account's orders and transactions as they change. VALR has no position mode to read or set: that
  * is refused as not supported, and the description says so.
  *
- * It reads its markets from [markets], which whoever makes it warms up and closes.
+ * It reads its markets from [markets], which whoever makes it closes.
  */
 class ValrExecutionHost(
     client: ValrClientApi,
@@ -110,6 +111,8 @@ class ValrExecutionHost(
           supportedCredentialTypes = listOf(CredentialType.API_KEY),
           venueIds = listOf(VALR_ID),
       )
+
+  override suspend fun refreshMarkets(maxAge: Duration) = markets.refresh(maxAge)
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> =
       markets.list(query, cursor)
@@ -370,29 +373,29 @@ val VALR_ENVIRONMENTS: Set<ProviderEnvironment> = setOf(ProviderEnvironment.PROD
  * The provider plugin for VALR: one host and one venue, the exchange itself as somewhere to trade
  * and as somewhere prices form.
  *
- * A gateway finds it by its name in `META-INF/services` and makes it with no argument: it then
- * reads its settings from the gateway's environment ([ProviderSettings]). `env` can only be `prod`:
- * VALR has no other environment, and any other is refused. It has a client of its own that it
- * closes when it is closed. Making it calls nobody. Given a client, it leaves that client to
- * whoever made it.
+ * [ValrProviderFactory] makes it for a gateway, with its settings and its way out. `env` can only
+ * be `prod`: VALR has no other environment, and any other is refused. It has a client of its own
+ * that it closes when it is closed. Making it calls nobody. Given a client, it leaves that client
+ * to whoever made it.
  *
- * It lists its host once the host's markets are loaded, and its venue once the venue's are, and
- * from then on refreshes them in the background until it is closed.
+ * It lists its host and its venue at once, with no market loaded. The markets of each are loaded by
+ * its `refreshMarkets`, and from then on refreshed in the background until the plugin is closed.
  */
 class ValrProvider
 private constructor(
     client: ValrClientApi,
     marketData: ValrMarketDataApi,
     private val owned: ValrClient?,
-) : ExecutionHostSource, ExecutionVenueSource, ProviderTargeted, AutoCloseable {
-  constructor() : this(ProviderSettings(VALR_ID))
-
+) : Provider {
   /** The plugin as [settings] say. An environment other than production is refused. */
   constructor(
-      settings: ProviderSettings
+      settings: ProviderSettings,
+      proxies: ProxySelector? = null,
   ) : this(
       // Read before the client is made, so that a refusal leaves nothing open.
-      ProviderEnvironment.from(settings, "VALR", VALR_ENVIRONMENTS).let { ValrClient() })
+      ProviderEnvironment.from(settings, "VALR", VALR_ENVIRONMENTS).let {
+        ValrClient(proxies = proxies)
+      })
 
   constructor(client: ValrClientApi, marketData: ValrMarketDataApi) : this(client, marketData, null)
 
@@ -405,19 +408,21 @@ private constructor(
   private val host = ValrExecutionHost(client, hostMarkets)
   private val venue = ValrExecutionVenue(marketData, venueMarkets)
 
-  override suspend fun hosts(): List<ExecutionHost> {
-    hostMarkets.warmUp()
-    return listOf(host)
-  }
+  override suspend fun hosts(): List<ExecutionHost> = listOf(host)
 
-  override suspend fun venues(): List<ExecutionVenue> {
-    venueMarkets.warmUp()
-    return listOf(venue)
-  }
+  override suspend fun venues(): List<ExecutionVenue> = listOf(venue)
 
   override fun close() {
     hostMarkets.close()
     venueMarkets.close()
     owned?.close()
   }
+}
+
+/** What a gateway finds the plugin for VALR by. */
+class ValrProviderFactory : ProviderFactory {
+  override val providerId = VALR_ID
+
+  override fun create(settings: ProviderSettings, proxies: ProxySelector?): Provider =
+      ValrProvider(settings, proxies)
 }

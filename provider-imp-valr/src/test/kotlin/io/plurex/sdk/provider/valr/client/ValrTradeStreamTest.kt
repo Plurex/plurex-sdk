@@ -180,6 +180,7 @@ class ValrTradeStreamTest {
     assertThat(error?.code).isEqualTo(ErrorCodes.VENUE_CLOSED_STREAM)
     assertThat(error?.message)
         .isEqualTo("VALR refused to stream AGGREGATED_ORDERBOOK_UPDATE for BTC-ZAR-SPOT")
+    assertThat(error?.instruments).isEqualTo(listOf(Instrument.Spot("BTC", "ZAR")))
     assertThat(error?.nativeDescription)
         .isEqualTo("Channel AGGREGATED_ORDERBOOK_UPDATE, pair BTCZAR combination invalid")
   }
@@ -190,6 +191,8 @@ class ValrTradeStreamTest {
 
     assertThat(error?.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     assertThat(error?.nativeDescription).isEqualTo("Something went wrong")
+    // It names no pair, so it may be of any the stream was opened for.
+    assertThat(error?.instruments).isEqualTo(listOf(btcZar, btcPerp))
   }
 
   @Test

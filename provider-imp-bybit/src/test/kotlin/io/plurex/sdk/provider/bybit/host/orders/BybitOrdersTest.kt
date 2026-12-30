@@ -626,7 +626,7 @@ class BybitOrdersTest {
                     category = category,
                     symbol = if (category == BybitProductType.inverse) "BTCUSD" else "BTCUSDT",
                     orderId = "$category-$i",
-                    status = BybitV5OrderStatus.Cancelled,
+                    status = BybitV5OrderStatus.Filled,
                     created = now - (i / 3 * 18).hours - category.ordinal.minutes)
               }
             }
@@ -675,6 +675,40 @@ class BybitOrdersTest {
               end!! - start!! > 7.days.inWholeMilliseconds
             })
         .isEmpty()
+  }
+
+  @Test
+  fun `an order cancelled with nothing traded is among the closed orders, and pages with the traded`() {
+    val traded =
+        (0 until 70).map {
+          hold(
+              BybitProductType.linear,
+              "BTCUSDT",
+              "traded-$it",
+              BybitV5OrderStatus.Filled,
+              created = now - (it * 2 + 1).minutes)
+        }
+    val untraded =
+        (0 until 70).map {
+          hold(
+              BybitProductType.linear,
+              "BTCUSDT",
+              "untraded-$it",
+              if (it % 2 == 0) BybitV5OrderStatus.Cancelled else BybitV5OrderStatus.Rejected,
+              created = now - (it * 2 + 2).minutes)
+        }
+
+    for (scope in listOf(OrdersScope.Global, OrdersScope.ByInstrument(perp))) {
+      val listed = runBlocking {
+        walk { testObj.listClosed(account, ClosedOrdersQuery(scope), it) }
+      }
+
+      assertThat(listed.map { it.id }, name = "$scope")
+          .containsExactlyInAnyOrder(
+              *(traded + untraded).map { "BTC-USDT-PERP::${it.orderId}" }.toTypedArray())
+      assertThat(listed.map { it.createdAt })
+          .isEqualTo(listed.map { it.createdAt }.sortedDescending())
+    }
   }
 
   @Test

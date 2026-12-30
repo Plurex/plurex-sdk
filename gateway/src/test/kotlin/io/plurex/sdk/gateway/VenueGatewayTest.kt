@@ -17,7 +17,7 @@ import io.plurex.sdk.execution.CredentialType
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
-import io.plurex.sdk.execution.contract.RemoteExecutionVenueSource
+import io.plurex.sdk.execution.contract.RemoteProvider
 import io.plurex.sdk.execution.contract.errorDetail
 import io.plurex.sdk.execution.contract.toContract
 import io.plurex.sdk.execution.venue.CandleInterval
@@ -200,8 +200,7 @@ class VenueGatewayTest {
 
   @Test
   fun `every call over the contract answers as the venue itself does`() = runBlocking {
-    val remote =
-        RemoteExecutionVenueSource(gateway.channel).venues().single { it.venue.id == "either" }
+    val remote = RemoteProvider(gateway.channel).venues().single { it.venue.id == "either" }
     val perp = StubVenue.PERP
     val markets = listOf(perp)
     val newest = CandlesQuery.ByInstrument(perp)

@@ -75,6 +75,8 @@ data class LiveRun(
       badCredential: Credential?,
       missingOrderId: String?,
   ): ConformanceConfig {
+    // A host has no markets to read until it is asked to load them.
+    if (markets.isNotEmpty()) host.refreshMarkets(Duration.INFINITE)
     val listed =
         markets.map { instrument ->
           try {

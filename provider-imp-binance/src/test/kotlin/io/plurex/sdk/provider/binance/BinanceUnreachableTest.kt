@@ -10,6 +10,7 @@ import io.plurex.sdk.execution.ProviderSettings
 import io.plurex.sdk.provider.binance.client.BinanceClient
 import io.plurex.sdk.provider.binance.client.BinanceEndpoints
 import java.net.ServerSocket
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -18,9 +19,9 @@ import org.junit.jupiter.api.Test
 
 /**
  * The plugin for Binance when Binance cannot be reached: nobody listens where its requests go. It
- * is made all the same. It lists its host and its venue only once their markets are loaded, and
- * until then fails with `UNAVAILABLE` and does not hang. A host that has its markets still reads
- * them while Binance is away, and a call or a stream on an account fails with `UNAVAILABLE`.
+ * is made all the same. It lists its host and its venue, and to load their markets fails with
+ * `UNAVAILABLE` and does not hang. A host that has its markets still reads them while Binance is
+ * away, and a call or a stream on an account fails with `UNAVAILABLE`.
  *
  * These are tests of the plugin and not checks of the conformance suite: the suite's checks run
  * against the exchange itself, which cannot be made to go away.
@@ -58,10 +59,12 @@ class BinanceUnreachableTest {
   }
 
   @Test
-  fun `it is made, and lists neither its host nor its venue while Binance is away, and says so soon`() {
+  fun `it lists its host and its venue while Binance is away, and says soon that no market can be loaded`() {
     provider().use { provider ->
-      assertThat(codeOf { provider.hosts() }).isEqualTo(ErrorCodes.UNAVAILABLE)
-      assertThat(codeOf { provider.venues() }).isEqualTo(ErrorCodes.UNAVAILABLE)
+      assertThat(codeOf { provider.hosts().single().refreshMarkets(Duration.INFINITE) })
+          .isEqualTo(ErrorCodes.UNAVAILABLE)
+      assertThat(codeOf { provider.venues().single().refreshMarkets(Duration.INFINITE) })
+          .isEqualTo(ErrorCodes.UNAVAILABLE)
     }
   }
 

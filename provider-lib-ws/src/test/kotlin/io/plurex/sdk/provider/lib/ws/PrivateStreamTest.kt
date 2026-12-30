@@ -15,6 +15,7 @@ import io.ktor.websocket.Frame
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.STREAM_SILENCE_LIMIT
 import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -156,11 +157,16 @@ class PrivateStreamTest {
   }
 
   @Test
+  fun `the answer to a ping has 20 seconds before the stream is given up`() {
+    assertThat(STREAM_SILENCE_LIMIT - PING_INTERVAL).isEqualTo(20.seconds)
+  }
+
+  @Test
   fun `any frame is a sign of life, whatever it holds`() = runTest {
     val socket = Socket(this)
-    advanceTimeBy(35.seconds)
+    advanceTimeBy(29.seconds)
     socket.incoming.trySend(Frame.Binary(true, byteArrayOf(1)))
-    advanceTimeBy(5.seconds)
+    advanceTimeBy(29.seconds)
     runCurrent()
 
     assertThat(socket.done).isFalse()

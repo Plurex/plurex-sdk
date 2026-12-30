@@ -1,9 +1,7 @@
 package io.plurex.sdk.provider.valr.client
 
 import io.ktor.client.*
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.*
-import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -12,14 +10,18 @@ import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.NativeFeedSignal
 import io.plurex.sdk.provider.lib.http.HMAC_SHA512
+import io.plurex.sdk.provider.lib.http.exchangeHttpClient
 import io.plurex.sdk.provider.lib.http.hmacHex
+import io.plurex.sdk.provider.lib.http.retryAfter
 import io.plurex.sdk.provider.lib.http.upstream
 import io.plurex.sdk.provider.lib.ws.privateStream
 import io.plurex.sdk.provider.lib.ws.publicStream
 import io.plurex.sdk.provider.valr.toInstrument
 import io.plurex.sdk.provider.valr.toValrSymbol
+import java.net.ProxySelector
 import java.time.ZonedDateTime
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.time.TimeMark
@@ -47,25 +49,15 @@ class ValrClient(
     private val timeoutMillis: Long = 30_000,
     private val rateLimitBackoffMillis: Long = 5_000,
     httpClient: HttpClient? = null,
+    proxies: ProxySelector? = null,
 ) : ValrClientApi, ValrMarketDataApi {
   private val json = Json {
     ignoreUnknownKeys = true
     explicitNulls = false
     encodeDefaults = true
   }
-  // A request that may have been sent is never sent again by the engine.
   private val client: HttpClient =
-      httpClient
-          ?: HttpClient(OkHttp) {
-            expectSuccess = false
-            engine { config { retryOnConnectionFailure(false) } }
-            install(WebSockets)
-            install(HttpTimeout) {
-              requestTimeoutMillis = timeoutMillis
-              connectTimeoutMillis = timeoutMillis
-              socketTimeoutMillis = timeoutMillis
-            }
-          }
+      httpClient ?: exchangeHttpClient(proxies, timeoutMillis.milliseconds)
   private val instrumentsMutex = Mutex()
   @Volatile private var instrumentCache: InstrumentCache? = null
 
@@ -487,7 +479,8 @@ class ValrClient(
   /**
    * Sends one request, signed when [credential] is given. A GET, POST or PUT that VALR rate limits
    * (429, so not acted on) is sent again, signed afresh, after a back-off that doubles, up to
-   * [RATE_LIMIT_RETRIES] times; a DELETE is not.
+   * [RATE_LIMIT_RETRIES] times; a DELETE is not. When VALR asks for a longer wait than the
+   * back-off, its answer is returned at once.
    */
   private suspend fun send(
       method: HttpMethod,
@@ -524,7 +517,9 @@ class ValrClient(
           Random.nextLong(
               (0.95 * rateLimitBackoffMillis).toLong(),
               (1.05 * rateLimitBackoffMillis).toLong() + 1)
-      delay(jittered shl retries)
+      val wait = (jittered shl retries).milliseconds
+      if ((response.retryAfter() ?: wait) > wait) return response
+      delay(wait)
       retries++
     }
   }

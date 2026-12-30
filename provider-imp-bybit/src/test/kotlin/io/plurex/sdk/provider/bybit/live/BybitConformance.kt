@@ -14,9 +14,8 @@ import io.plurex.sdk.execution.ProviderEnvironment
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionVenue
 import io.plurex.sdk.provider.bybit.BYBIT_ID
-import io.plurex.sdk.provider.bybit.BybitProvider
+import io.plurex.sdk.provider.bybit.BybitProviderFactory
 import io.plurex.sdk.provider.bybit.client.BybitEnv
-import io.plurex.sdk.provider.bybit.client.BybitV5Client
 
 /*
  * Bybit's conformance: the slices it is made of, and the glue from a slice to a run of the suite on
@@ -54,10 +53,17 @@ private fun host(
             instrumentTypes = HOST,
             markets = markets,
             needs = needs,
-            whyProduction = whyProduction,
-            confirmation = whyProduction != null)
+            whyProduction = whyProduction)
         .accepting(
             SkipClass.NOT_DECLARED, "Bybit, or the market, does not declare support for this")
+        .accepting(
+            "order-minimum-size",
+            "the market's minimum order size is its size increment: no smaller size exists",
+            skipClass = SkipClass.NOTHING_TO_CHECK)
+        .accepting(
+            "unoffered-position-mode",
+            "the market offers every position mode, so there is none to refuse",
+            skipClass = SkipClass.NOTHING_TO_CHECK)
         .let {
           if (trade) it
           else
@@ -71,6 +77,9 @@ private const val TEST_KEY =
         "the unified account"
 private const val DEMO_KEY =
     "a Demo Trading key, as $VARIABLES in conformance.demo.env, with demo funds"
+private const val WHY_PRODUCTION =
+    "Bybit does not offer demo trading and the testnet in every country, so where neither " +
+        "opens, only production covers the host"
 private const val PROD_KEY =
     "a production key, as $VARIABLES in conformance.prod.env, on an account kept " + "for testing"
 
@@ -86,9 +95,9 @@ private val DEMO_MARKETS =
 
 /**
  * The slices, in the order to run them: off production first, and no trade before a trade. The host
- * is covered on demo trading, which has production's rules, or on the testnet; the host on
- * production only confirms them. The venue is read on production: demo trading serves no public
- * stream, and the testnet's books are its own.
+ * is covered on demo trading, which has production's rules, or on the testnet, or, where Bybit
+ * offers neither, on production with real funds. The venue is read on production: demo trading
+ * serves no public stream, and the testnet's books are its own.
  */
 internal val BYBIT_PLAN =
     ConformancePlan(
@@ -109,7 +118,13 @@ internal val BYBIT_PLAN =
                 ProviderEnvironment.PROD,
                 trade = false,
                 PROD_KEY,
-                whyProduction = "it repeats on real funds what demo trading or the testnet covers"),
+                whyProduction = WHY_PRODUCTION),
+            host(
+                "prod-host-trade",
+                ProviderEnvironment.PROD,
+                trade = true,
+                PROD_KEY,
+                whyProduction = WHY_PRODUCTION),
         ))
 
 private const val CHOOSE =
@@ -158,7 +173,7 @@ internal val BYBIT_KEYS =
                     "account you keep for testing.",
             choose = CHOOSE,
             funds =
-                "Funds: a small amount, in the unified trading account. Spot: at least 5 " +
+                "Funds: a small amount, in the unified trading account. Spot: at least 6 " +
                     "USDT or USDC. A linear perpetual: at least 5 of its settlement asset, and " +
                     "enough collateral for the smallest order with a fifth to spare. An inverse " +
                     "perpetual: enough of its coin to do the same."),
@@ -175,8 +190,7 @@ internal val BYBIT_CONFORMANCE =
           val bad = setUp.env.bybitBadCredential(account)
           val missing = setUp.env.bybitMissingOrderId()
           val bybit = BybitEnv.from(setUp.settings)
-          val client = BybitV5Client(bybit)
-          val provider = BybitProvider(client, client, bybit.environment)
+          val provider = BybitProviderFactory().create(setUp.settings, proxies = null)
           try {
             // The suite prices its orders from the tickers of the same Bybit the orders go to.
             BybitTopOfBook(bybit).use { topOfBook ->
@@ -187,18 +201,14 @@ internal val BYBIT_CONFORMANCE =
             }
           } finally {
             provider.close()
-            client.close()
           }
         },
         venue = { setUp, run ->
-          val bybit = BybitEnv.from(setUp.settings)
-          val client = BybitV5Client(bybit)
-          val provider = BybitProvider(client, client, bybit.environment)
+          val provider = BybitProviderFactory().create(setUp.settings, proxies = null)
           try {
             val venue = ContractCheckingExecutionVenue(provider.venues().single())
             VenueConformance.assess(venue, null, run.config(), run::select)
           } finally {
             provider.close()
-            client.close()
           }
         })

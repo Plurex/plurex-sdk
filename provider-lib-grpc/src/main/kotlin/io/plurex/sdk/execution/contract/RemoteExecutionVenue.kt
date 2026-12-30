@@ -9,12 +9,10 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.MarketsQuery
 import io.plurex.sdk.execution.Page
-import io.plurex.sdk.execution.everyPage
 import io.plurex.sdk.execution.venue.Candle
 import io.plurex.sdk.execution.venue.CandleInterval
 import io.plurex.sdk.execution.venue.CandlesQuery
 import io.plurex.sdk.execution.venue.ExecutionVenue
-import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import io.plurex.sdk.execution.venue.FundingPeriod
 import io.plurex.sdk.execution.venue.IndicativeFunding
 import io.plurex.sdk.execution.venue.MarketStatistics
@@ -28,7 +26,6 @@ import io.plurex.sdk.execution.venue.Venue
 import io.plurex.sdk.execution.venue.VenueMarket
 import io.plurex.sdk.execution.venue.VenueStreamMessage
 import io.plurex.sdk.execution.venue.requireCredential
-import io.plurex.sdk.execution.venues.v1.ListVenuesRequest
 import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutineStub
 import io.plurex.sdk.execution.venues.v1.getIndicativeFundingRequest
 import io.plurex.sdk.execution.venues.v1.getMarketRequest
@@ -46,6 +43,7 @@ import io.plurex.sdk.execution.venues.v1.subscribeToOrderBookL1sRequest
 import io.plurex.sdk.execution.venues.v1.subscribeToOrderBookL2sRequest
 import io.plurex.sdk.execution.venues.v1.subscribeToPricesRequest
 import io.plurex.sdk.execution.venues.v1.subscribeToTradesRequest
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
@@ -77,6 +75,9 @@ class RemoteExecutionVenue(channel: Channel, override val venue: Venue) : Execut
       open: (VenueServiceCoroutineStub) -> Flow<P>,
       convert: (P) -> M,
   ): Flow<M> = flow { call { open(with(credential)).collect { emit(convert(it)) } } }
+
+  /** The server holds the markets, and is asked for them each time. */
+  override suspend fun refreshMarkets(maxAge: Duration) {}
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<VenueMarket> = call {
     val page = venues.listMarkets(query.toListVenueMarketsRequest(venue.id, cursor))
@@ -350,21 +351,4 @@ class RemoteExecutionVenue(channel: Channel, override val venue: Venue) : Execut
           }) {
             it.toModel()
           }
-}
-
-/**
- * The venues that a server of the contract offers, each reached over [channel], which you own and
- * close.
- */
-class RemoteExecutionVenueSource(private val channel: Channel) : ExecutionVenueSource {
-  override suspend fun venues(): List<ExecutionVenue> {
-    val stub = VenueServiceCoroutineStub(channel)
-    val described = everyPage { cursor ->
-      val request = ListVenuesRequest.newBuilder()
-      cursor?.let { request.setCursor(it) }
-      val page = call { stub.listVenues(request.build()) }
-      Page(page.itemsList.map { it.toModel() }, page.nextCursor.takeIf { page.hasNextCursor() })
-    }
-    return described.map { RemoteExecutionVenue(channel, it) }
-  }
 }

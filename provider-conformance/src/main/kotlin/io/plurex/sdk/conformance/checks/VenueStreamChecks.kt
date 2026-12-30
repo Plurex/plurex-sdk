@@ -86,7 +86,8 @@ internal constructor(private val kind: VenueStreamKind<*>, private val markets: 
  * opened. One that names no market, the same market twice, markets of two stream groups, or one
  * market more than its stream group's maximum is refused with VALIDATION_FAILED; the last two are
  * tried only where the venue has enough markets to try them. One that names a market the venue does
- * not list is refused with NOT_FOUND.
+ * not list is refused with NOT_FOUND. Each refusal has the markets at fault in its instruments,
+ * which are all of them where they cannot be on one stream together.
  */
 class VenueStreamRequestCheck
 internal constructor(private val kind: VenueStreamKind<*>, private val market: VenueMarket) :
@@ -107,8 +108,14 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
         instruments: List<Instrument>,
         code: String = ErrorCodes.VALIDATION_FAILED,
     ) {
-      refusedWithIssues(code, "The ${kind.name} stream of $what", named) {
-        context.outcomeOf { kind.open(context.venue, instruments, context.credential) }
+      val stream = "The ${kind.name} stream of $what"
+      val error =
+          refusedWithIssues(code, stream, named) {
+            context.outcomeOf { kind.open(context.venue, instruments, context.credential) }
+          }
+      ensure(error.instruments == instruments.distinct()) {
+        "$stream: refused, but the error's instruments are ${error.instruments}, and not the " +
+            "markets at fault"
       }
       asked += what
     }
@@ -141,7 +148,7 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
  * A stream the venue or a market does not support is refused with NOT_SUPPORTED before anything is
  * opened: each kind of stream, asked for on a market that lacks it (one of the markets checked in
  * if there is one, otherwise any the venue lists). Where the venue has the stream but the market
- * does not, the refusal names the market.
+ * does not, the refusal names the market, in its issues and in its instruments.
  */
 class UnsupportedVenueStreamsCheck :
     VenueCheck(
@@ -164,6 +171,10 @@ class UnsupportedVenueStreamsCheck :
       ensure(!venue.capabilities.has(kind.call) || error.issues.isNotEmpty()) {
         "$what: refused as NOT_SUPPORTED, but the error does not name the market. It " +
             "must, because the venue declares this kind of call"
+      }
+      ensure(!venue.capabilities.has(kind.call) || error.instruments == listOf(market.instrument)) {
+        "$what: refused as NOT_SUPPORTED, but the error's instruments are ${error.instruments}, " +
+            "and not the market it was refused for"
       }
     }
     return "${lacked.size} unsupported streams refused"

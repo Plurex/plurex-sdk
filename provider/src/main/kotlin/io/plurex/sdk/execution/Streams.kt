@@ -2,6 +2,8 @@ package io.plurex.sdk.execution
 
 import java.math.BigDecimal
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -9,6 +11,14 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+/**
+ * The longest that a stream of a host or a venue stays open while its exchange says nothing at all.
+ * An exchange that is there answers pings, however quiet its markets are, so a stream that has
+ * heard nothing for this long has lost its connection, and ends with [ErrorCodes.UNAVAILABLE].
+ * While a stream is open, then, what it last said of a market was still true at most this long ago.
+ */
+val STREAM_SILENCE_LIMIT: Duration = 30.seconds
 
 /*
  * What a host that follows an exchange's own feed builds its two streams with: the order stream,

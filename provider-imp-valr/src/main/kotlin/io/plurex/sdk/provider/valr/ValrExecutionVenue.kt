@@ -57,6 +57,7 @@ import io.plurex.sdk.provider.valr.venue.toPrice
 import io.plurex.sdk.provider.valr.venue.toTrade
 import io.plurex.sdk.provider.valr.venue.toTrades
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
@@ -76,8 +77,7 @@ import kotlinx.coroutines.flow.flow
  * stream's socket is signed. Without one they are read from its public routes, which it caches for
  * up to half a minute, and VALR closes a stream's socket fifteen minutes after it opened.
  *
- * The markets are VALR's pairs, read from [markets], which whoever makes the venue warms up and
- * closes.
+ * The markets are VALR's pairs, read from [markets], which whoever makes the venue closes.
  */
 class ValrExecutionVenue(
     private val client: ValrMarketDataApi,
@@ -96,6 +96,8 @@ class ValrExecutionVenue(
                   required = false),
           // VALR documents no limit to the pairs of one socket.
           streamGroups = listOf(StreamGroup(VALR_STREAM_GROUP)))
+
+  override suspend fun refreshMarkets(maxAge: Duration) = markets.refresh(maxAge)
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<VenueMarket> =
       markets.list(query, cursor)

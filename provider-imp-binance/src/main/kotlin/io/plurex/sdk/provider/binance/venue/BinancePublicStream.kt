@@ -176,12 +176,14 @@ internal abstract class BinancePublicStream<T>(
     val error = answer["error"] as? JsonObject ?: answer.takeIf { "code" in it }
     val frame = frames.getOrNull(asked)
     if (error != null) {
-      val named = (frame ?: markets).joinToString { it.instrument.name() }
+      // Binance refuses a frame whole, and does not say which of its markets is at fault.
+      val refused = (frame ?: markets).map { it.instrument }
       throw binanceError(
           ErrorCodes.UPSTREAM_FAILURE,
-          "Binance refused a request on the stream of $named",
+          "Binance refused a request on the stream of ${refused.joinToString { it.name() }}",
           code = error.string("code")?.toIntOrNull(),
-          msg = error.string("msg"))
+          msg = error.string("msg"),
+          instruments = refused)
     }
     if (frame == null || answer.long("id") != (asked + 1).toLong()) return emptyList()
     if (answer["result"].let { it != null && it !is JsonNull })

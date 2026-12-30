@@ -2,6 +2,7 @@ package io.plurex.sdk.execution
 
 import java.util.Base64
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -12,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -19,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A host's markets, held in memory, for a host that serves [ExecutionHost.listMarkets] and
@@ -55,11 +58,12 @@ class MarketCatalogue(
  * Markets held in memory, one for each instrument. [MarketCatalogue] is the version for a host's
  * markets, and [io.plurex.sdk.execution.venue.VenueMarketCatalogue] the version for a venue's.
  *
- * [warmUp] loads the markets. From then until [close], they are loaded again each time the refresh
+ * [refresh] loads the markets. From then until [close], they are loaded again each time the refresh
  * interval has passed, in the background. [list] and [get] only read what is held: neither ever
  * loads, or waits for a load. Before there are markets to read, they are refused with
- * [ErrorCodes.UNAVAILABLE]. A provider plugin therefore warms a catalogue up before it offers the
- * host or the venue the markets are of, and closes it when the plugin is closed.
+ * [ErrorCodes.UNAVAILABLE]. The host or the venue the markets are of passes its `refreshMarkets` to
+ * [refresh], which is how they are first loaded, and the provider plugin closes the catalogue when
+ * it is closed.
  *
  * If a refresh fails, the markets already held stay in place, and the load is tried again after a
  * second, then after waits that double, up to a minute. A refresh that has not ended in
@@ -72,12 +76,12 @@ class MarketCatalogue(
  * to be done.
  *
  * A catalogue can be given markets to start with, such as those its caller saved from an earlier
- * run. It then has markets before any load succeeds: if it is warmed up while its exchange cannot
- * be reached, [warmUp] throws nothing, and the load is tried again as a failed refresh is. Starting
- * markets are never treated as fresh: warming up still loads, and what it loads replaces them.
- * Their age is not known, so they are held for the same bounded time from when the catalogue was
- * made. The markets of each load are passed to the caller as the catalogue takes them, so the
- * caller can save them.
+ * run. It then has markets before any load succeeds: if [refresh] is called while its exchange
+ * cannot be reached, it throws, the markets can be read, and the load is tried again as a failed
+ * refresh is. Starting markets are never treated as fresh: [refresh] always loads over them. Their
+ * age is not known, so they are held for the same bounded time from when the catalogue was made.
+ * The markets of each load are passed to the caller as the catalogue takes them, so the caller can
+ * save them.
  *
  * Markets are sorted by kind of instrument, spot first, then by base, by quote, and by whatever
  * else tells two instruments apart. When two markets have the same instrument, only the last one is
@@ -105,7 +109,7 @@ internal constructor(
    * [heldSince] is when the markets were loaded, or when the catalogue was made for the markets it
    * started with.
    */
-  private inner class Held(val markets: List<M>, val heldSince: TimeMark) {
+  private inner class Held(val markets: List<M>, val heldSince: TimeMark, val loaded: Boolean) {
     val byInstrument = markets.associateBy(instrumentOf)
   }
 
@@ -114,27 +118,46 @@ internal constructor(
 
   @Volatile
   private var held: Held? =
-      startWith.takeIf { it.isNotEmpty() }?.let { Held(listed(it), timeSource.markNow()) }
+      startWith
+          .takeIf { it.isNotEmpty() }
+          ?.let { Held(listed(it), timeSource.markNow(), loaded = false) }
 
   /** What the last load failed with, or null when it did not. */
   @Volatile private var failure: Throwable? = null
 
-  private val warming = Mutex()
+  /** Held while the markets are being loaded, so that two loads never run at once. */
+  private val loading = Mutex()
   private val job = SupervisorJob(context[Job])
   private val scope = CoroutineScope(context + job)
   private var refreshing: Job? = null
 
+  /** Told when a load that was asked for fails, so that it is tried again before the interval. */
+  private val failedWhenAsked = Channel<Unit>(Channel.CONFLATED)
+
   /**
-   * Loads the markets, and keeps them fresh from then on. Throws what the loader threw when the
-   * load fails and there are no markets to start with: nothing is refreshed then, and the next call
-   * loads again. Once it has succeeded, calling it again does nothing.
+   * Loads the markets, unless the ones held were loaded no longer ago than [maxAge], and keeps them
+   * fresh from then on. [Duration.INFINITE] accepts any that were loaded and can still be listed;
+   * markets the catalogue was given to start with were never loaded. Two calls never load at once:
+   * the second waits, and then loads only if what the first loaded is older than it accepts.
+   *
+   * Throws what the load failed with. Markets that are held stay as they were, and the load is
+   * tried again in the background. When none are held, nothing is tried in the background, and the
+   * next call loads again.
    */
-  suspend fun warmUp() {
-    warming.withLock {
-      if (refreshing != null) return
-      loadOnce()
-      failure?.let { if (held == null) throw it }
-      refreshing = scope.launch { keepFresh() }
+  suspend fun refresh(maxAge: Duration) {
+    loading.withLock {
+      val now = held
+      val failed =
+          if (now != null && now.loaded && now.heldSince.elapsedNow() <= minOf(maxAge, longestHold))
+              null
+          else {
+            loadOnce(REFRESH_LIMIT)
+            failure?.also { failedWhenAsked.trySend(Unit) }
+          }
+      if (refreshing == null && held != null) refreshing = scope.launch { keepFresh() }
+      // A load that ran out of time is a failure of it, and not the end of whoever called.
+      if (failed is CancellationException) throw unavailable("was not loaded in $REFRESH_LIMIT")
+      if (failed != null) throw failed
     }
   }
 
@@ -184,17 +207,32 @@ internal constructor(
       ExecutionHostException(
           ExecutionError(ErrorCodes.UNAVAILABLE, "The $owner's list of markets $why"), failure)
 
+  /**
+   * Loads the markets again each time the refresh interval has passed since they were last loaded,
+   * by this or by [refresh].
+   */
   private suspend fun keepFresh() {
     var retry = FIRST_RETRY
+    var due = refreshInterval
     while (true) {
+      val before = held
       if (failure == null) {
         retry = FIRST_RETRY
-        delay(refreshInterval)
+        if (withTimeoutOrNull(due) { failedWhenAsked.receive() } != null) {
+          due = refreshInterval - (held?.heldSince?.elapsedNow() ?: Duration.ZERO)
+          continue
+        }
       } else {
         delay(minOf(retry, refreshInterval))
         retry = minOf(retry * 2, LONGEST_RETRY)
       }
-      loadOnce(REFRESH_LIMIT)
+      due = refreshInterval
+      loading.withLock {
+        val now = held
+        // Loaded meanwhile because someone asked: the interval counts from then.
+        if (now !== before && now != null) due = refreshInterval - now.heldSince.elapsedNow()
+        else loadOnce(REFRESH_LIMIT)
+      }
     }
   }
 
@@ -203,9 +241,9 @@ internal constructor(
    * goes wrong otherwise is a load that failed, whatever it is, running out of memory included: a
    * refresh that threw would be the last one.
    */
-  private suspend fun loadOnce(limit: Duration = Duration.INFINITE) {
+  private suspend fun loadOnce(limit: Duration) {
     val taken =
-        tried(limit) { Held(listed(load()), timeSource.markNow()) }
+        tried(limit) { Held(listed(load()), timeSource.markNow(), loaded = true) }
             .getOrElse {
               failure = it
               return

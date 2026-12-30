@@ -1089,7 +1089,10 @@ func (x *OrderTypes) GetTriggerMarket() *TriggerMarketOrderSpec {
 type MarketLeverageSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Min   string                 `protobuf:"bytes,1,opt,name=min,proto3" json:"min,omitempty"`
-	Max   string                 `protobuf:"bytes,2,opt,name=max,proto3" json:"max,omitempty"`
+	// No higher leverage is accepted. If the host tells a market's own maximum to an account only, this is the highest
+	// of all its markets until a call with a credential reads this market's leverage or its state, or sets its leverage.
+	// The market's own can be lower: get the market again after that call.
+	Max string `protobuf:"bytes,2,opt,name=max,proto3" json:"max,omitempty"`
 	// Positive. Irrelevant when min equals max.
 	Step string `protobuf:"bytes,3,opt,name=step,proto3" json:"step,omitempty"`
 	// Whether GetMarketLeverage is supported on this market.

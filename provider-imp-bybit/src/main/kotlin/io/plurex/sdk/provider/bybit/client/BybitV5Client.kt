@@ -3,9 +3,7 @@
 package io.plurex.sdk.provider.bybit.client
 
 import io.ktor.client.*
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.*
-import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -17,6 +15,7 @@ import io.plurex.sdk.execution.ProviderEnvironment
 import io.plurex.sdk.execution.ProviderSettings
 import io.plurex.sdk.provider.bybit.toInstrument
 import io.plurex.sdk.provider.lib.http.HMAC_SHA256
+import io.plurex.sdk.provider.lib.http.exchangeHttpClient
 import io.plurex.sdk.provider.lib.http.hmacHex
 import io.plurex.sdk.provider.lib.http.upstream
 import io.plurex.sdk.provider.lib.json.*
@@ -24,7 +23,9 @@ import io.plurex.sdk.provider.lib.ws.StreamProtocol
 import io.plurex.sdk.provider.lib.ws.privateStream
 import io.plurex.sdk.provider.lib.ws.publicStream
 import java.math.BigDecimal
+import java.net.ProxySelector
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -70,25 +71,15 @@ class BybitV5Client(
     private val env: BybitEnv = BybitEnv.Prod,
     private val timeoutMillis: Long = 30_000,
     httpClient: HttpClient? = null,
+    proxies: ProxySelector? = null,
 ) : BybitV5ClientApi, BybitV5MarketDataApi {
   private val json = Json {
     ignoreUnknownKeys = true
     explicitNulls = false
     encodeDefaults = true
   }
-  // A request that may have been sent is never sent again by the engine.
   private val client: HttpClient =
-      httpClient
-          ?: HttpClient(OkHttp) {
-            expectSuccess = false
-            engine { config { retryOnConnectionFailure(false) } }
-            install(WebSockets)
-            install(HttpTimeout) {
-              requestTimeoutMillis = timeoutMillis
-              connectTimeoutMillis = timeoutMillis
-              socketTimeoutMillis = timeoutMillis
-            }
-          }
+      httpClient ?: exchangeHttpClient(proxies, timeoutMillis.milliseconds)
   private val instrumentsMutex = Mutex()
   private val delistedInstruments = ConcurrentHashMap<Pair<BybitProductType, String>, Instrument>()
   private val instrumentCaches = ConcurrentHashMap<BybitProductType, InstrumentCache>()
@@ -354,6 +345,7 @@ class BybitV5Client(
       orderId: String?,
       orderLinkId: String?,
       orderFilter: BybitV5OrderFilter?,
+      orderStatuses: List<BybitV5OrderStatus>,
       limit: Int,
       cursor: String?,
       startTime: Long?,
@@ -368,6 +360,8 @@ class BybitV5Client(
               orderId?.let { parameter("orderId", it) }
               orderLinkId?.let { parameter("orderLinkId", it) }
               orderFilter?.let { parameter("orderFilter", it.name) }
+              if (orderStatuses.isNotEmpty())
+                  parameter("orderStatus", orderStatuses.joinToString(",") { it.name })
               parameter("limit", limit)
               cursor?.let { parameter("cursor", it) }
               startTime?.let { parameter("startTime", it) }

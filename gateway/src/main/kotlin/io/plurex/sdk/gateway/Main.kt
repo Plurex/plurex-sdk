@@ -9,7 +9,6 @@ import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder
 import io.grpc.netty.shaded.io.netty.handler.ssl.util.InsecureTrustManagerFactory
-import io.plurex.sdk.execution.ProviderTargeted
 import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -98,7 +97,7 @@ internal constructor(
   /**
    * Stops taking calls, gives those under way [grace] to end, a stream among them, and then ends
    * them; then stops asking the plugins that have not answered, and closes each plugin, and with it
-   * each source that is [AutoCloseable].
+   * its providers.
    */
   @Synchronized
   fun close(grace: Long, unit: TimeUnit) {
@@ -170,25 +169,22 @@ internal fun startGateway(
                 "plugin in ${settings.plugins}")
     for (plugin in plugins) {
       // Where each provider is pointed comes first, so that a demo or a test account is never
-      // taken for a real one. A provider is a source of hosts and of venues, and is said once.
-      (plugin.sources + plugin.venueSources)
-          .filterIsInstance<ProviderTargeted>()
-          .map { it.target }
-          .distinct()
+      // taken for a real one.
+      plugin.providers
+          .mapNotNull { it.target }
           .forEach { say("Provider ${it.providerId} from ${plugin.name}: $it") }
       val offered = hosts.all.filter { it.plugin == plugin.name }.map { it.described.id }
-      // A plugin that has yet to answer is said when it does, or when it is found not ready.
-      if (offered.isNotEmpty() ||
-          plugin.sources.isNotEmpty() &&
-              plugin.name != Plugin.OWN &&
-              !sources.waitingForHosts(plugin.name))
-          say("Hosts from ${plugin.name}: ${offered.joinToString().ifEmpty { "none" }}")
       val read = venues.all.filter { it.plugin == plugin.name }.map { it.described.id }
-      if (read.isNotEmpty() ||
-          plugin.venueSources.isNotEmpty() &&
-              plugin.name != Plugin.OWN &&
-              !sources.waitingForVenues(plugin.name))
-          say("Venues from ${plugin.name}: ${read.joinToString().ifEmpty { "none" }}")
+      if (offered.isNotEmpty()) say("Hosts from ${plugin.name}: ${offered.joinToString()}")
+      if (read.isNotEmpty()) say("Venues from ${plugin.name}: ${read.joinToString()}")
+      // A plugin that has yet to answer is said when it does, or when it is found not ready.
+      if (offered.isEmpty() &&
+          read.isEmpty() &&
+          plugin.providers.isNotEmpty() &&
+          plugin.name != Plugin.OWN &&
+          !sources.waitingForHosts(plugin.name) &&
+          !sources.waitingForVenues(plugin.name))
+          say("Hosts and venues from ${plugin.name}: none")
     }
 
     val added = addedServices(plugins, Core(hosts, venues), say)
@@ -346,19 +342,18 @@ internal object QuietNameResolution {
  * container runs on.
  *
  * **Plugins.** A provider plugin is a jar in the plugins directory, or a directory of jars there.
- * It names its `ExecutionHostSource` in
- * `META-INF/services/io.plurex.sdk.execution.ExecutionHostSource`, its `ExecutionVenueSource` in
- * `META-INF/services/io.plurex.sdk.execution.venue.ExecutionVenueSource`, or both; in a directory,
- * one jar names them. The gateway loads each plugin once, when it starts. It does not start in any
- * of these cases: a plugin cannot be loaded or names no source; two hosts or two venues have the
- * same ID; or it has no host, no venue and no extension, and no plugin that has yet to answer. It
- * says what is at fault and exits with status 1. The gateway passes no configuration to a plugin.
- * Each plugin reads its own settings from environment variables named
- * `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, such as `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`. If you
- * set none of them, it trades on its exchange's production environment.
- * `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`, `test` or `demo`; a value the exchange does not have
- * stops the gateway from starting. The paper plugin gets its paper hosts from Plurex Cloud, with a
- * request that carries no key; a gateway without it never calls Plurex Cloud.
+ * It names its `ProviderFactory` in `META-INF/services/io.plurex.sdk.execution.ProviderFactory`; in
+ * a directory, one jar names it. The gateway loads each plugin once, when it starts, and has its
+ * factory make its provider. It does not start in any of these cases: a plugin cannot be loaded or
+ * names no factory; two hosts or two venues have the same ID; or it has no host, no venue and no
+ * extension, and no plugin that has yet to answer. It says what is at fault and exits with
+ * status 1. The gateway gives each plugin its settings, which are the gateway's environment
+ * variables named `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, such as
+ * `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`. If you set none of them, it trades on its exchange's
+ * production environment. `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`, `test` or `demo`; a value the
+ * exchange does not have stops the gateway from starting. The paper plugin gets its paper hosts
+ * from Plurex Cloud, with a request that carries no key; a gateway without it never calls Plurex
+ * Cloud.
  *
  * **Plugins that extend the API.** A plugin need not be a provider. One that names a
  * `GatewayExtension` in `META-INF/services/io.plurex.sdk.gateway.extension.GatewayExtension` adds

@@ -62,6 +62,7 @@ import io.plurex.sdk.provider.binance.venue.toTrade
 import io.plurex.sdk.provider.binance.venue.toTradedPrice
 import io.plurex.sdk.provider.lib.ws.StreamProtocol
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
@@ -74,10 +75,10 @@ import kotlinx.coroutines.flow.flow
  * credential, and ignores one that is sent. One made for some of the three APIs is of those alone,
  * as its [markets] are.
  *
- * Nothing is kept but the market catalogue, which whoever makes the venue warms up and closes. A
- * read is one request to Binance, converted. A stream is one connection to a stream endpoint of the
- * product its markets are of, with those markets subscribed to as it opens: what it holds of them
- * is its own and is gone with it, and it does not connect again.
+ * Nothing is kept but the market catalogue, which whoever makes the venue closes. A read is one
+ * request to Binance, converted. A stream is one connection to a stream endpoint of the product its
+ * markets are of, with those markets subscribed to as it opens: what it holds of them is its own
+ * and is gone with it, and it does not connect again.
  *
  * Everything a market has is Binance's own, but the stream of its best bid and ask, which is the
  * top of the partial book Binance pushes ten times a second and is declared as emulated. Binance
@@ -111,6 +112,8 @@ class BinanceExecutionVenue(
           streamGroups =
               BINANCE_STREAM_GROUPS.filter { group -> products.any { it.name == group.id } },
       )
+
+  override suspend fun refreshMarkets(maxAge: Duration) = markets.refresh(maxAge)
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<VenueMarket> =
       markets.list(query, cursor)

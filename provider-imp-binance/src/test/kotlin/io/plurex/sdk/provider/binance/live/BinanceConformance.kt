@@ -14,10 +14,9 @@ import io.plurex.sdk.execution.ProviderEnvironment
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionVenue
 import io.plurex.sdk.provider.binance.BINANCE_ID
-import io.plurex.sdk.provider.binance.BinanceProvider
-import io.plurex.sdk.provider.binance.client.BinanceClient
-import io.plurex.sdk.provider.binance.client.BinanceEndpoints
+import io.plurex.sdk.provider.binance.BinanceProviderFactory
 import io.plurex.sdk.provider.binance.client.BinanceProduct
+import kotlin.time.Duration
 
 /*
  * Binance's conformance: the slices it is made of, and the glue from a slice to a run of the suite
@@ -241,29 +240,26 @@ internal val BINANCE_CONFORMANCE =
           val products = BinanceProduct.from(setUp.settings)
           val bad = setUp.env.binanceBadCredential(account)
           val missing = setUp.env.binanceMissingOrderId(products)
-          val client = BinanceClient(BinanceEndpoints.from(setUp.settings))
-          val provider = BinanceProvider(client, client, products)
+          val provider = BinanceProviderFactory().create(setUp.settings, proxies = null)
           try {
             // The suite prices its orders from the book of the same Binance the orders go to.
-            val topOfBook = BinanceTopOfBook(provider.venues().single())
+            val prices = provider.venues().single()
+            prices.refreshMarkets(Duration.INFINITE)
+            val topOfBook = BinanceTopOfBook(prices)
             // Every answer and stream message is held to the contract's rules as well.
             val host = ContractCheckingExecutionHost(provider.hosts().single())
             Conformance.assess(
                 host, account, topOfBook, run.config(host, bad, missing), run::select)
           } finally {
             provider.close()
-            client.close()
           }
         },
         venue = { setUp, run ->
-          val products = BinanceProduct.from(setUp.settings)
-          val client = BinanceClient(BinanceEndpoints.from(setUp.settings))
-          val provider = BinanceProvider(client, client, products)
+          val provider = BinanceProviderFactory().create(setUp.settings, proxies = null)
           try {
             val venue = ContractCheckingExecutionVenue(provider.venues().single())
             VenueConformance.assess(venue, null, run.config(), run::select)
           } finally {
             provider.close()
-            client.close()
           }
         })

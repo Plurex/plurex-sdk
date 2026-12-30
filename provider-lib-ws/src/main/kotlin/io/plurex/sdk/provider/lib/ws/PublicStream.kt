@@ -5,6 +5,7 @@ import io.ktor.client.request.HttpRequestBuilder
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.STREAM_SILENCE_LIMIT
 import kotlin.time.Duration
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -41,7 +42,7 @@ fun <T> HttpClient.publicStream(
     protocol: StreamProtocol<T>,
     buffer: Int = BUFFER,
     pingInterval: Duration = PING_INTERVAL,
-    staleAfter: Duration = STALE_AFTER,
+    staleAfter: Duration = STREAM_SILENCE_LIMIT,
     request: HttpRequestBuilder.() -> Unit = {},
 ): Flow<T> =
     exchangeStream("public stream", url, protocol, pingInterval, staleAfter, request)

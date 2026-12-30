@@ -199,7 +199,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 | Provider | Conformance status | Its plan, runs and gaps |
 |---|---|---|
 | `binance` | **Gaps** | [provider-imp-binance/CONFORMANCE.md](provider-imp-binance/CONFORMANCE.md) |
-| `bybit` | **Gaps** | [provider-imp-bybit/CONFORMANCE.md](provider-imp-bybit/CONFORMANCE.md) |
+| `bybit` | **Fully covered** | [provider-imp-bybit/CONFORMANCE.md](provider-imp-bybit/CONFORMANCE.md) |
 | `valr` | **Gaps** | [provider-imp-valr/CONFORMANCE.md](provider-imp-valr/CONFORMANCE.md) |
 
 - The table is the output of `./gradlew conformanceStatus`, which prints each plugin's plan and takes each plugin's
@@ -234,12 +234,13 @@ of mind.
 
 1. Copy [`CONFORMANCE_TEMPLATE.md`](provider-conformance/CONFORMANCE_TEMPLATE.md) to the plugin's module
    as `CONFORMANCE.md`.
-2. Have the plugin read `ProviderSettings`, take its environment from `ProviderEnvironment.from`, and implement
-   `ProviderTargeted` to say where it is pointed.
+2. Have the plugin's `ProviderFactory` read the `ProviderSettings` it is given and take the environment from
+   `ProviderEnvironment.from`. Have its `Provider` say where it is pointed in `target`.
 3. Declare the plan in the module's test code, in `<Provider>Conformance.kt`:
    - its slices, in run order, non-production first;
    - its `ProviderKeys`, one for each environment it has a key in;
-   - the code that turns a slice into a run of the suite on its host and its venue.
+   - the code that turns a slice into a run of the suite on its host and its venue, which it takes from the plugin's
+     factory. The suite loads their markets itself.
 4. Add a short `<Provider>LiveConformanceTest` that only calls `SliceRuns.run` with the plan.
 5. Add the module's name to `liveProviders` in the root `build.gradle.kts`. That gives it the two Gradle tasks,
    `conformance` and `bootstrapConformance`.

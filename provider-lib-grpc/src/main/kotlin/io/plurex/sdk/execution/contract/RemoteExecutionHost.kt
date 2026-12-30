@@ -12,7 +12,6 @@ import io.plurex.sdk.execution.hosts.v1.GetMarketPositionModeRequest
 import io.plurex.sdk.execution.hosts.v1.GetMarketRequest
 import io.plurex.sdk.execution.hosts.v1.GetMarketStateRequest
 import io.plurex.sdk.execution.hosts.v1.HostServiceGrpcKt.HostServiceCoroutineStub
-import io.plurex.sdk.execution.hosts.v1.ListHostsRequest
 import io.plurex.sdk.execution.hosts.v1.ListMarginStatesRequest
 import io.plurex.sdk.execution.hosts.v1.ListOpenPositionsRequest
 import io.plurex.sdk.execution.hosts.v1.ListTransactionsRequest
@@ -30,6 +29,7 @@ import io.plurex.sdk.paper.v1.PaperAccountServiceGrpcKt.PaperAccountServiceCorou
 import io.plurex.sdk.paper.v1.SetFeeTierRequest
 import io.plurex.sdk.paper.v1.WithdrawRequest
 import java.math.BigDecimal
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
@@ -58,6 +58,9 @@ class RemoteExecutionHost(channel: Channel, override val host: Host) : Execution
 
   private fun account(credential: Credential): AccountServiceCoroutineStub =
       accounts.withInterceptors(host.carrying(credential))
+
+  /** The server holds the markets, and is asked for them each time. */
+  override suspend fun refreshMarkets(maxAge: Duration) {}
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> = call {
     val page = hosts.listMarkets(query.toListMarketsRequest(host.id, cursor))
@@ -345,30 +348,3 @@ internal inline fun <T> answered(what: String, read: () -> T): T =
       throw ExecutionHostException(
           ExecutionError(ErrorCodes.UPSTREAM_FAILURE, "$what cannot be used: ${e.message}"), e)
     }
-
-/**
- * The hosts that a server of the contract offers, each reached over [channel], which you own and
- * close. A provider plugin whose hosts are served somewhere else is built from this. A paper host
- * is offered as a [RemotePaperExecutionHost], with the calls that only a paper account has. If a
- * host is listed without something every host must have, such as the venues its markets trade on,
- * that is an [ErrorCodes.UPSTREAM_FAILURE] error and no host at all is offered.
- */
-class RemoteExecutionHostSource(private val channel: Channel) : ExecutionHostSource {
-  override suspend fun hosts(): List<ExecutionHost> {
-    val stub = HostServiceCoroutineStub(channel)
-    val described = everyPage { cursor ->
-      val request = ListHostsRequest.newBuilder()
-      cursor?.let { request.setCursor(it) }
-      val page = call { stub.listHosts(request.build()) }
-      Page(
-          page.itemsList.map {
-            answered("The host ${it.id}, as the server lists it,") { it.toModel() }
-          },
-          page.nextCursor.takeIf { page.hasNextCursor() })
-    }
-    return described.map {
-      if (it.kind is HostKind.Paper) RemotePaperExecutionHost(channel, it)
-      else RemoteExecutionHost(channel, it)
-    }
-  }
-}

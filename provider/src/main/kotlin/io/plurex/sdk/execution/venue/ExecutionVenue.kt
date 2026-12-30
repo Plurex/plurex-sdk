@@ -6,6 +6,7 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.MarketsQuery
 import io.plurex.sdk.execution.Page
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -30,6 +31,12 @@ import kotlinx.coroutines.flow.Flow
 interface ExecutionVenue {
   /** The venue as it describes itself: its ID, what it supports, and the credential it takes. */
   val venue: Venue
+
+  /**
+   * Loads the venue's markets, unless the ones it holds were loaded no longer ago than [maxAge], as
+   * [io.plurex.sdk.execution.ExecutionHost.refreshMarkets] does a host's.
+   */
+  suspend fun refreshMarkets(maxAge: Duration)
 
   suspend fun listMarkets(
       query: MarketsQuery = MarketsQuery(),
@@ -124,28 +131,4 @@ interface ExecutionVenue {
       interval: CandleInterval,
       credential: Credential? = null,
   ): Flow<VenueStreamMessage<List<Candle>>>
-}
-
-/**
- * What a provider plugin gives a gateway besides its hosts: the venues it reads. An exchange's
- * plugin offers that exchange's own venue.
- */
-interface ExecutionVenueSource {
-  /**
-   * The venues this provider plugin offers. The gateway asks for them when it starts, and does not
-   * ask again once it has an answer.
-   *
-   * Answer when each venue is ready to be called. A venue that holds its markets in memory loads
-   * them here first, with [VenueMarketCatalogue.warmUp], so that no call has to wait for them.
-   *
-   * Throw an exception when the venues cannot be listed now, for example when the provider cannot
-   * be reached. The gateway then starts without them, prints the exception's message, and asks
-   * again after one second, then after longer waits, up to one minute apart. When this answers, the
-   * gateway adds the venues.
-   *
-   * Answer or throw quickly. A gateway that starts waits up to 15 seconds for the answer before it
-   * serves without these venues. It ends a call to this that takes more than a minute, and asks
-   * again later. Until this answers or throws, the gateway prints nothing about this plugin.
-   */
-  suspend fun venues(): List<ExecutionVenue>
 }

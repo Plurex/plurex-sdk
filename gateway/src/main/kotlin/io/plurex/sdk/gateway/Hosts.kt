@@ -1,11 +1,13 @@
 package io.plurex.sdk.gateway
 
 import io.plurex.sdk.execution.ExecutionHost
-import io.plurex.sdk.execution.ExecutionHostSource
 import io.plurex.sdk.execution.Host
+import io.plurex.sdk.execution.Provider
+import io.plurex.sdk.execution.ProviderFactory
+import io.plurex.sdk.execution.ProviderSettings
 import io.plurex.sdk.execution.hosts.v1.Host as HostP
-import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import io.plurex.sdk.gateway.extension.GatewayExtension
+import java.net.ProxySelector
 import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
@@ -21,21 +23,20 @@ class GatewayStartException(message: String, cause: Throwable? = null) :
 
 /**
  * What adds to a gateway: a plugin as it was found, with what it names in `META-INF/services`. A
- * provider plugin names [sources] under `io.plurex.sdk.execution.ExecutionHostSource`,
- * [venueSources] under `io.plurex.sdk.execution.venue.ExecutionVenueSource`, or both. A plugin that
- * extends the API names [extensions] under `io.plurex.sdk.gateway.extension.GatewayExtension`. A
- * plugin names at least one of the three. Closing it closes each of them that is [AutoCloseable],
- * and the plugin's class loader.
+ * provider plugin names its factory under `io.plurex.sdk.execution.ProviderFactory`, and
+ * [providers] are what the factories made. A plugin that extends the API names [extensions] under
+ * `io.plurex.sdk.gateway.extension.GatewayExtension`. A plugin names at least one of the two.
+ * Closing it closes each provider, each extension that is [AutoCloseable], and the plugin's class
+ * loader.
  */
 class Plugin(
     val name: String,
-    val sources: List<ExecutionHostSource>,
-    val venueSources: List<ExecutionVenueSource> = emptyList(),
+    val providers: List<Provider>,
     val extensions: List<GatewayExtension> = emptyList(),
     private val loader: URLClassLoader? = null,
 ) : AutoCloseable {
   override fun close() {
-    (sources + venueSources + extensions).filterIsInstance<AutoCloseable>().forEach {
+    (providers + extensions).filterIsInstance<AutoCloseable>().forEach {
       runCatching { it.close() }
     }
     runCatching { loader?.close() }
@@ -55,19 +56,28 @@ class Plugin(
      * else the gateway has, and what only the plugin brings is the plugin's and no other plugin
      * sees it.
      *
+     * To mount a provider's plugin is to configure it: each factory found is asked once for its
+     * provider, which is given its settings from [variables], the gateway's environment, and
+     * [proxies] as its way out. With none given a plugin connects as the JVM is set up to.
+     *
      * A directory that does not exist holds no plugin. A plugin that cannot be loaded, or that
-     * names no source of hosts, none of venues and no extension, stops the gateway: whoever mounted
-     * it expects what it offers.
+     * names no factory and no extension, stops the gateway: whoever mounted it expects what it
+     * offers.
      */
-    fun find(directory: Path?, own: ClassLoader = Plugin::class.java.classLoader): List<Plugin> {
+    fun find(
+        directory: Path?,
+        own: ClassLoader = Plugin::class.java.classLoader,
+        variables: (String) -> String? = System::getenv,
+        proxies: ProxySelector? = null,
+    ): List<Plugin> {
       val found = mutableListOf<Plugin>()
       try {
         found +=
-            Plugin(
-                OWN,
-                sourcesOf<ExecutionHostSource>(OWN, own, ownOnly = false),
-                sourcesOf<ExecutionVenueSource>(OWN, own, ownOnly = false),
-                sourcesOf<GatewayExtension>(OWN, own, ownOnly = false))
+            loaded(OWN) {
+              val extensions = named<GatewayExtension>(own, ownOnly = false)
+              val factories = named<ProviderFactory>(own, ownOnly = false)
+              Plugin(OWN, made(factories, variables, proxies), extensions)
+            }
         if (directory == null || !directory.isDirectory()) return found
         val entries =
             Files.list(directory).use { it.toList() }.filterNot { it.name.startsWith(".") }
@@ -83,23 +93,20 @@ class Plugin(
           val loader = URLClassLoader(jars.map { it.toUri().toURL() }.toTypedArray(), own)
           val plugin =
               try {
-                Plugin(
-                    entry.name,
-                    sourcesOf<ExecutionHostSource>(entry.name, loader, ownOnly = true),
-                    sourcesOf<ExecutionVenueSource>(entry.name, loader, ownOnly = true),
-                    sourcesOf<GatewayExtension>(entry.name, loader, ownOnly = true),
-                    loader)
+                loaded(entry.name) {
+                  val extensions = named<GatewayExtension>(loader, ownOnly = true)
+                  val factories = named<ProviderFactory>(loader, ownOnly = true)
+                  Plugin(entry.name, made(factories, variables, proxies), extensions, loader)
+                }
               } catch (e: Throwable) {
                 loader.close()
                 throw e
               }
           found += plugin
-          if (plugin.sources.isEmpty() &&
-              plugin.venueSources.isEmpty() &&
-              plugin.extensions.isEmpty())
+          if (plugin.providers.isEmpty() && plugin.extensions.isEmpty())
               throw GatewayStartException(
-                  "The plugin ${entry.name} names no ExecutionHostSource, no " +
-                      "ExecutionVenueSource and no GatewayExtension in META-INF/services")
+                  "The plugin ${entry.name} names no ProviderFactory and no GatewayExtension in " +
+                      "META-INF/services")
         }
         return found
       } catch (e: Throwable) {
@@ -110,22 +117,47 @@ class Plugin(
 
     private fun Path.isJar() = isRegularFile() && name.endsWith(".jar")
 
-    private inline fun <reified S : Any> sourcesOf(
-        plugin: String,
+    /** The provider of each of [factories], all of them or none. */
+    private fun made(
+        factories: List<ProviderFactory>,
+        variables: (String) -> String?,
+        proxies: ProxySelector?,
+    ): List<Provider> {
+      val made = mutableListOf<Provider>()
+      try {
+        for (factory in factories) {
+          made += factory.create(ProviderSettings(factory.providerId, variables), proxies)
+        }
+        return made
+      } catch (e: Throwable) {
+        made.forEach { runCatching { it.close() } }
+        throw e
+      }
+    }
+
+    private inline fun <reified SERVICE : Any> named(
         loader: ClassLoader,
         ownOnly: Boolean,
-    ): List<S> =
+    ): List<SERVICE> =
+        ServiceLoader.load(SERVICE::class.java, loader)
+            .stream()
+            // A plugin's loader also finds what its parent, the gateway, names.
+            .filter { !ownOnly || it.type().classLoader === loader }
+            .map { it.get() }
+            .toList()
+
+    private fun loaded(plugin: String, load: () -> Plugin): Plugin =
         try {
-          ServiceLoader.load(S::class.java, loader)
-              .stream()
-              // A plugin's loader also finds what its parent, the gateway, names.
-              .filter { !ownOnly || it.type().classLoader === loader }
-              .map { it.get() }
-              .toList()
+          load()
         } catch (e: Throwable) {
           if (e is VirtualMachineError) throw e
-          // A provider that refuses its settings says why in the cause, which is what is told.
-          val why = (e as? ServiceConfigurationError)?.cause?.message ?: e.toString()
+          // A provider that refuses its settings says why in its message, which is what is told.
+          val why =
+              when (e) {
+                is IllegalArgumentException -> e.message
+                is ServiceConfigurationError -> e.cause?.message
+                else -> null
+              } ?: e.toString()
           throw GatewayStartException("The plugin $plugin could not be loaded: $why", e)
         }
   }
@@ -141,8 +173,8 @@ class OfferedHost(
 
 /**
  * The hosts a gateway offers, by ID and by the provider whose credentials each takes. They only
- * grow: the hosts of a source are added when it answers, which [GatewaySources] sees to, and a host
- * that is listed does not change and does not leave.
+ * grow: the hosts of a provider are added when it answers, which [GatewaySources] sees to, and a
+ * host that is listed does not change and does not leave.
  */
 class GatewayHosts
 internal constructor(@PublishedApi internal val waiting: () -> List<Waiting> = { emptyList() }) {

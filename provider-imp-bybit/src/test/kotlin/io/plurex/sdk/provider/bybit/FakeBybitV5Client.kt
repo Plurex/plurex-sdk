@@ -453,6 +453,7 @@ class FakeBybitV5Client : BybitV5ClientApi {
       orderId: String?,
       orderLinkId: String?,
       orderFilter: BybitV5OrderFilter?,
+      orderStatuses: List<BybitV5OrderStatus>,
       limit: Int,
       cursor: String?,
       startTime: Long?,
@@ -460,8 +461,13 @@ class FakeBybitV5Client : BybitV5ClientApi {
   ): BybitCategoryListResult<BybitV5Order> {
     called("getOrdersHistory", credentials, category)
     if (startTime != null || endTime != null) historyWindows += Triple(category, startTime, endTime)
+    if (orderStatuses.isNotEmpty() &&
+        startTime != null &&
+        startTime < now() - 7.days.inWholeMilliseconds)
+        throw bybitRetCodeError(10001, "Parameter orderStatus input is invalid.")!!
     val history =
         held(category, symbol, orderId, orderLinkId)
+            .filter { orderId != null || orderLinkId != null || it.isListed(orderStatuses) }
             .filter {
               val created = it.createdTime.toLong()
               (startTime == null || created >= startTime) && (endTime == null || created <= endTime)
@@ -469,6 +475,16 @@ class FakeBybitV5Client : BybitV5ClientApi {
             .sortedByDescending { it.createdTime.toLong() }
             .take(limit)
     return BybitCategoryListResult(category, history)
+  }
+
+  /** An order closed with nothing traded is listed only by its status, and for a day. */
+  private fun BybitV5Order.isListed(statuses: List<BybitV5OrderStatus>): Boolean {
+    val untraded = orderStatus in UNTRADED && (cumExecQty?.signum() ?: 0) == 0
+    return if (statuses.isEmpty()) !untraded
+    else
+        untraded &&
+            orderStatus in statuses &&
+            (updatedTime ?: createdTime).toLong() >= now() - 1.days.inWholeMilliseconds
   }
 
   /** Newest first, a page at a time by a cursor that counts what came before. */
@@ -574,6 +590,10 @@ class FakeBybitV5Client : BybitV5ClientApi {
       currency: String?
   ) = unused("getCurrencyCollateralInfo")
 }
+
+private val UNTRADED =
+    listOf(
+        BybitV5OrderStatus.Cancelled, BybitV5OrderStatus.Rejected, BybitV5OrderStatus.Deactivated)
 
 private val OPEN =
     setOf(

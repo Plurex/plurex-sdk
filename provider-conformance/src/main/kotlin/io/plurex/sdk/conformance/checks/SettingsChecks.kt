@@ -28,8 +28,9 @@ class LeverageSettingCheck(private val market: Market) :
         skip(
             SkipClass.NOT_DECLARED,
             "Neither the host nor $instrument declares that its leverage can be read")
-    val spec = market.settingSpecs.leverage!!
     val initial = host.getMarketLeverage(context.credential, instrument)
+    // Asked again, since a host can learn the market's own maximum from the account's call.
+    val spec = host.getMarket(instrument).settingSpecs.leverage!!
     if (initial is MarketLeverageSetting.Enabled) {
       ensure(initial.leverage >= spec.min && initial.leverage <= spec.max) {
         "The leverage is reported as ${initial.leverage}, which is outside ${spec.min} " +
@@ -91,9 +92,10 @@ class LeverageOutOfRangeCheck(private val market: Market) :
         skip(
             SkipClass.NOT_DECLARED,
             "Neither the host nor $instrument declares that its leverage can be set")
-    val spec = market.settingSpecs.leverage!!
     // What to put back, should the host take what it says it does not.
     val before = host.getMarketState(context.credential, instrument).leverage()
+    // Asked again, since a host can learn the market's own maximum from the account's call.
+    val spec = host.getMarket(instrument).settingSpecs.leverage!!
     original = (before as? MarketLeverageSetting.Enabled)?.leverage
     val beyond = spec.max + spec.step.max(BigDecimal.ONE)
     expectValidationFailure("Setting a leverage of $beyond, above ${spec.max}", inOneField = true) {

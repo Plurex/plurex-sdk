@@ -48,6 +48,7 @@ import io.plurex.sdk.execution.hosts.v1.setMarketLeverageResponse
 import io.plurex.sdk.execution.hosts.v1.setMarketPositionModeResponse
 import io.plurex.sdk.execution.hosts.v1.submitOrderResponse
 import java.math.BigDecimal
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.onEach
 
@@ -135,6 +136,8 @@ class ContractCheckingExecutionHost(
     check(call, response(this))
     return this
   }
+
+  override suspend fun refreshMarkets(maxAge: Duration) = wrapped.refreshMarkets(maxAge)
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> =
       wrapped.listMarkets(query, cursor).checked("ListMarkets") { page ->

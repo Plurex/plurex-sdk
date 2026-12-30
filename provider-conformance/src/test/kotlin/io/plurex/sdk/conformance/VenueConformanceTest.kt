@@ -374,6 +374,8 @@ class VenueConformanceTest {
         .containsExactly("The recent trades of $SPOT are read oldest first, as declared")
     assertThat(failedWith(VenueFault.LISTS_THE_FORMING_CANDLE))
         .containsExactly("The traded candles of $SPOT are listed as declared")
+    assertThat(failedWith(VenueFault.NAMES_A_KIND_OF_NO_SETTLEMENT_PRICE))
+        .containsExactly("The funding periods of $PERP are listed as declared")
     assertThat(failedWith(VenueFault.READS_A_TOP_UNLIKE_THE_BOOK))
         .containsExactly(
             "The best bid and ask of $SPOT are read, and match its order book if it has one")

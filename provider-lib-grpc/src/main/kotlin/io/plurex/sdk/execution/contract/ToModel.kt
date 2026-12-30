@@ -193,6 +193,8 @@ fun ErrorDetailP.toModel(): ExecutionError =
             issuesList.map {
               ExecutionError.Issue(it.path.takeIf { _ -> it.hasPath() }, it.message)
             },
+        retryAfter = if (hasRetryAfter()) retryAfter.toModel() else null,
+        instruments = instrumentsList.map { it.toModel() },
     )
 
 fun HostCapabilitiesP.toModel(): HostCapabilities =

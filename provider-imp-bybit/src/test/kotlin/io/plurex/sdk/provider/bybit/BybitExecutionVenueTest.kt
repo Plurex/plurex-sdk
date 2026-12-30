@@ -14,9 +14,9 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.MarketsQuery
+import io.plurex.sdk.execution.ProviderFactory
 import io.plurex.sdk.execution.venue.CandleInterval
 import io.plurex.sdk.execution.venue.CandlesQuery
-import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import io.plurex.sdk.execution.venue.OpenInterestUnit
 import io.plurex.sdk.execution.venue.PriceKind
 import io.plurex.sdk.execution.venue.VenueStreamMessage
@@ -87,17 +87,13 @@ class BybitExecutionVenueTest {
   }
 
   @Test
-  fun `the provider offers the one venue, and a gateway finds it as a source of venues`() {
+  fun `the provider offers the one venue, and a gateway finds its factory`() {
     val venues = runBlocking { BybitProvider(FakeBybitV5Client(), bybit).venues() }
 
     assertThat(venues.map { it.venue.id }).containsExactly(BYBIT_ID)
     assertThat(venues.single()).isInstanceOf(BybitExecutionVenue::class)
-    assertThat(
-            ServiceLoader.load(ExecutionVenueSource::class.java)
-                .stream()
-                .map { it.type() }
-                .toList())
-        .containsExactly(BybitProvider::class.java)
+    assertThat(ServiceLoader.load(ProviderFactory::class.java).stream().map { it.type() }.toList())
+        .containsExactly(BybitProviderFactory::class.java)
   }
 
   @Test

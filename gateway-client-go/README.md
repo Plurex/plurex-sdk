@@ -135,6 +135,9 @@ if refusal := plurex.ErrorDetail(err); refusal.GetCode() == plurex.CodeNotFound 
   program meets a code that it does not know, it should act on the gRPC status of the failure, `status.Code(err)`.
 - The gateway refuses a request that breaks a rule of the API. It uses the gRPC status `codes.InvalidArgument` and the
   code `VALIDATION_FAILED`. The error's `Issues` list each field that is wrong, and what is wrong with it.
+- When the code is `RATE_LIMITED`, `GetRetryAfter` says how long the host asks you to wait before you call it again. It
+  is `nil` when the host does not say.
+- When a venue refuses a stream, `GetInstruments` lists the instruments it was refused for.
 
 ## Licence
 

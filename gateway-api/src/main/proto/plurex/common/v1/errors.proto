@@ -3,6 +3,8 @@ syntax = "proto3";
 package plurex.common.v1;
 
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "plurex/common/v1/common.proto";
 
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.common.v1";
@@ -36,7 +38,8 @@ option java_package = "io.plurex.sdk.common.v1";
 //                                                   account's current state does not allow it.
 //   CANCEL_ALL_FAILED          ABORTED              At least one cancel failed: reconcile with ListOpenOrders.
 //   RATE_LIMITED               RESOURCE_EXHAUSTED   The host rate limited the request, or will open no more
-//                                                   streams.
+//                                                   streams. retry_after says how long to wait, where the host
+//                                                   says so.
 //   SLOW_CONSUMER              RESOURCE_EXHAUSTED   A venue's stream ended because your program read it too
 //                                                   slowly. Nothing was dropped before it ended, and the
 //                                                   last messages can be old.
@@ -63,6 +66,12 @@ message ErrorDetail {
   optional string native_description = 4 [(buf.validate.field).string.min_len = 1];
   // What is wrong, one entry per fault, for codes that list faults (such as VALIDATION_FAILED); empty otherwise.
   repeated Issue issues = 5;
+  // How long the host asks you to wait before you call it again, for RATE_LIMITED. A host can ban an address that goes
+  // on calling, so make no call to this host in that time. Absent when the host does not say.
+  optional google.protobuf.Duration retry_after = 6 [(buf.validate.field).duration.gte = {}];
+  // The instruments a venue's stream was refused for. When the venue refused several together and did not say which is
+  // at fault, this lists all of them. Empty for any other failure.
+  repeated Instrument instruments = 7;
 
   message Issue {
     // The field at fault, such as "order.limit.price"; absent when the fault is not in one field.

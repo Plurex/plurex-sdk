@@ -10,6 +10,7 @@ import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import java.math.BigDecimal
 import java.time.LocalDate
+import kotlin.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
@@ -79,7 +80,7 @@ class OrderNamingTest {
   @Test
   fun `a market the catalogue does not list is not found, and no market is no question`() {
     val catalogue = MarketCatalogue { emptyList() }
-    runBlocking { catalogue.warmUp() }
+    runBlocking { catalogue.refresh(Duration.INFINITE) }
 
     assertThat(codeOf { catalogue.requireListed(perp) }).isEqualTo(ErrorCodes.NOT_FOUND)
     assertThat(codeOf { catalogue.requireListed(null) }).isNull()

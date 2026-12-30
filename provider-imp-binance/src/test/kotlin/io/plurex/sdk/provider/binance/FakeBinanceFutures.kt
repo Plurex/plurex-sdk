@@ -80,6 +80,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
       "GET v1/positionSide/dual" -> json("dualSidePosition" to exchange.hedged)
       "POST v1/positionSide/dual" -> setHedged(request.need("dualSidePosition") == "true")
       "POST v1/leverage" -> setLeverage(request)
+      "GET ${if (inverse) "v2" else "v1"}/leverageBracket" -> leverageBrackets()
       "GET v1/order" ->
           read(request.order()?.takeIf { kept(it) } ?: refuse(-2013, "Order does not exist."))
       "GET v1/openOrders" -> request.openOrders().map { read(it) }.listed()
@@ -160,7 +161,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
   private fun setLeverage(request: Asked): JsonObject {
     val symbol = request.symbol()
     val leverage = request.need("leverage").whole("leverage").toInt()
-    if (leverage !in 1..125) refuse(-4028, "Leverage $leverage is not valid")
+    if (leverage !in 1..maximumLeverage(symbol)) refuse(-4028, "Leverage $leverage is not valid")
     leverages[symbol.symbol] = leverage
     return json(
         "leverage" to leverage,
@@ -169,6 +170,30 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
   }
 
   private fun leverage(symbol: BinanceSymbol): Int = leverages[symbol.symbol] ?: 20
+
+  /** Each symbol's own: more on Bitcoin's than on any other. */
+  private fun maximumLeverage(symbol: BinanceSymbol): Int =
+      when {
+        symbol.baseAsset != "BTC" -> 75
+        inverse -> 125
+        else -> 150
+      }
+
+  /** Two brackets for each symbol, of which the first has its maximum. */
+  private fun leverageBrackets(): JsonElement =
+      listed.values
+          .map { symbol ->
+            val most = maximumLeverage(symbol)
+            json(
+                "symbol" to symbol.symbol,
+                "brackets" to
+                    listOf(most, most / 2)
+                        .mapIndexed { at, leverage ->
+                          json("bracket" to at + 1, "initialLeverage" to leverage)
+                        }
+                        .listed())
+          }
+          .listed()
 
   private fun assets(): Set<String> =
       if (inverse) wallets.keys + listed.values.mapNotNull { it.marginAsset } else wallets.keys

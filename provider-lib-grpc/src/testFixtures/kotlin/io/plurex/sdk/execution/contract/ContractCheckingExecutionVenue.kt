@@ -35,6 +35,7 @@ import io.plurex.sdk.execution.venues.v1.listCandlesResponse
 import io.plurex.sdk.execution.venues.v1.listFundingPeriodsResponse
 import io.plurex.sdk.execution.venues.v1.listMarketsResponse
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.onEach
 
@@ -77,6 +78,8 @@ class ContractCheckingExecutionVenue(
   private fun <T> Flow<T>.eachChecked(call: String, response: (T) -> Message): Flow<T> = onEach {
     check(call, response(it))
   }
+
+  override suspend fun refreshMarkets(maxAge: Duration) = wrapped.refreshMarkets(maxAge)
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<VenueMarket> =
       wrapped.listMarkets(query, cursor).checked("ListMarkets") { page ->

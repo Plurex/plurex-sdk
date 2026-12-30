@@ -13,8 +13,10 @@ import io.plurex.sdk.common.v1.ErrorDetail
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.Instrument
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.time.Duration.Companion.seconds
 import org.junit.jupiter.api.Test
 
 class GrpcErrorsTest {
@@ -66,7 +68,13 @@ class GrpcErrorsTest {
   @Test
   fun `each code comes back as the error it went out as`() {
     for (code in listed.keys) {
-      val error = ExecutionError(code, "Why", issues = listOf(ExecutionError.Issue("a.b", "bad")))
+      val error =
+          ExecutionError(
+              code,
+              "Why",
+              issues = listOf(ExecutionError.Issue("a.b", "bad")),
+              retryAfter = 90.5.seconds,
+              instruments = listOf(Instrument.Spot("BTC", "USDT"), Instrument.Perp("BTC", "USDT")))
 
       val back = error.toStatusException().toExecutionHostException()
 

@@ -20,6 +20,13 @@ namespace Plurex.Tests;
 /// <summary>A gateway faked here: a gRPC server in this process, on loopback, that keeps what it is asked.</summary>
 public sealed class FakeGateway : IAsyncLifetime
 {
+    internal static readonly Instrument BtcPerp = new()
+    {
+        Base = "BTC",
+        Quote = "USDT",
+        Perp = new Instrument.Types.Perp(),
+    };
+
     private WebApplication _app = null!;
 
     internal ConcurrentDictionary<string, Metadata> Metadata { get; } = new();
@@ -93,7 +100,15 @@ public sealed class FakeGateway : IAsyncLifetime
             gateway.Asked("ListMarkets", context);
             throw Refusal(
                 StatusCode.NotFound,
-                new ErrorDetail { Code = "NOT_FOUND", Message = $"No host {request.HostId}" }
+                new ErrorDetail
+                {
+                    Code = "NOT_FOUND",
+                    Message = $"No host {request.HostId}",
+                    RetryAfter = Google.Protobuf.WellKnownTypes.Duration.FromTimeSpan(
+                        TimeSpan.FromSeconds(9)
+                    ),
+                    Instruments = { BtcPerp },
+                }
             );
         }
 
@@ -132,6 +147,25 @@ public sealed class FakeGateway : IAsyncLifetime
             gateway.Asked("ListVenues", context);
             return Task.FromResult(new ListVenuesResponse());
         }
+
+        public override Task<ListFundingPeriodsResponse> ListFundingPeriods(
+            ListFundingPeriodsRequest request,
+            ServerCallContext context
+        ) =>
+            Task.FromResult(
+                new ListFundingPeriodsResponse
+                {
+                    Items =
+                    {
+                        new FundingPeriod
+                        {
+                            Rate = "0.0001",
+                            SettlementPrice = "50010",
+                            SettlementPriceKind = PriceKind.Mark,
+                        },
+                    },
+                }
+            );
 
         public override async Task SubscribeToPrices(
             SubscribeToPricesRequest request,

@@ -7,9 +7,13 @@ import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.ExecutionHostException
-import io.plurex.sdk.execution.ExecutionHostSource
-import io.plurex.sdk.execution.contract.RemoteExecutionHostSource
+import io.plurex.sdk.execution.Provider
+import io.plurex.sdk.execution.ProviderFactory
+import io.plurex.sdk.execution.ProviderSettings
+import io.plurex.sdk.execution.STREAM_SILENCE_LIMIT
+import io.plurex.sdk.execution.contract.RemoteProvider
 import io.plurex.sdk.execution.contract.errorDetail
+import java.net.ProxySelector
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -33,10 +37,9 @@ const val PLUREX_CLOUD_PORT = 443
  * `UPSTREAM_FAILURE`, which names what is missing, and nothing is put in their place. What a paper
  * account has of its own, its funds put in and taken out and its fees, is passed on the same way.
  *
- * A gateway finds it by its name in `META-INF/services` and makes it with no argument: it then
- * reaches Plurex Cloud at [PLUREX_CLOUD_HOST], over TLS, with a channel of its own that it closes
- * when it is closed. Making it calls nobody. Given a channel, it leaves that channel to whoever
- * made it.
+ * [PaperProviderFactory] makes it for a gateway: it then reaches Plurex Cloud at
+ * [PLUREX_CLOUD_HOST], over TLS, with a channel of its own that it closes when it is closed. Making
+ * it calls nobody. Given a channel, it leaves that channel to whoever made it.
  *
  * When the gateway asks for its hosts, this plugin asks Plurex Cloud for them, and sends nothing
  * with the question: no key and no credential. If Plurex Cloud does not answer within [patience],
@@ -49,14 +52,15 @@ private constructor(
     channel: Channel,
     private val owned: ManagedChannel?,
     private val patience: Duration,
-) : ExecutionHostSource, AutoCloseable {
-  constructor() : this(cloud())
+) : Provider {
+  /** The plugin, whose channel leaves by [proxies], or as the JVM is set up to when it is null. */
+  constructor(proxies: ProxySelector?) : this(cloud(proxies))
 
   constructor(channel: Channel, patience: Duration = PATIENCE) : this(channel, null, patience)
 
   private constructor(owned: ManagedChannel) : this(owned, owned, PATIENCE)
 
-  private val source = RemoteExecutionHostSource(channel)
+  private val source = RemoteProvider(channel)
 
   /** Where the channel calls, as it is said when nobody is reached there. */
   private val address: String = channel.authority()
@@ -83,16 +87,36 @@ private constructor(
   private companion object {
     // The gateway asks again, so a try that fails costs little, and a short one is said sooner.
     val PATIENCE = 10.seconds
+    val PING_INTERVAL = 20.seconds
 
     /**
      * A channel to Plurex Cloud. It connects when it is first called. It tells Plurex Cloud it is
-     * there every half a minute, so that an account's stream on which nothing has happened is not
-     * taken for an idle connection by whatever stands between.
+     * there every 20 seconds, so that an account's stream on which nothing has happened is not
+     * taken for an idle connection by whatever stands between, and gives it up when it has not
+     * answered within [STREAM_SILENCE_LIMIT] of what it last said.
      */
-    fun cloud(): ManagedChannel =
-        ManagedChannelBuilder.forAddress(PLUREX_CLOUD_HOST, PLUREX_CLOUD_PORT)
+    fun cloud(proxies: ProxySelector?): ManagedChannel =
+        (if (proxies == null) ManagedChannelBuilder.forAddress(PLUREX_CLOUD_HOST, PLUREX_CLOUD_PORT)
+            else through(proxies))
             .useTransportSecurity()
-            .keepAliveTime(30, TimeUnit.SECONDS)
+            .keepAliveTime(PING_INTERVAL.inWholeSeconds, TimeUnit.SECONDS)
+            .keepAliveTimeout(
+                (STREAM_SILENCE_LIMIT - PING_INTERVAL).inWholeSeconds, TimeUnit.SECONDS)
             .build()
+
+    // The factory that replaces this one is registered for the whole process, and this one is for
+    // one channel's way out.
+    @Suppress("DEPRECATION")
+    fun through(proxies: ProxySelector): ManagedChannelBuilder<*> =
+        ManagedChannelBuilder.forTarget("$PLUREX_CLOUD_HOST:$PLUREX_CLOUD_PORT")
+            .nameResolverFactory(ProxiedAddresses(PLUREX_CLOUD_HOST, PLUREX_CLOUD_PORT, proxies))
   }
+}
+
+/** What a gateway finds the paper plugin by. It has no setting. */
+class PaperProviderFactory : ProviderFactory {
+  override val providerId = "paper"
+
+  override fun create(settings: ProviderSettings, proxies: ProxySelector?): Provider =
+      PaperProvider(proxies)
 }

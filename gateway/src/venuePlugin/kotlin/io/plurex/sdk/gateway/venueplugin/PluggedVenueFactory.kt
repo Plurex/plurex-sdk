@@ -7,22 +7,31 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.MarketsQuery
 import io.plurex.sdk.execution.Page
+import io.plurex.sdk.execution.Provider
+import io.plurex.sdk.execution.ProviderFactory
+import io.plurex.sdk.execution.ProviderSettings
 import io.plurex.sdk.execution.venue.CandleInterval
 import io.plurex.sdk.execution.venue.CandlesQuery
 import io.plurex.sdk.execution.venue.ExecutionVenue
-import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import io.plurex.sdk.execution.venue.PriceKind
 import io.plurex.sdk.execution.venue.Venue
 import io.plurex.sdk.execution.venue.VenueCapabilities
 import io.plurex.sdk.execution.venue.VenueMarket
+import java.net.ProxySelector
+import kotlin.time.Duration
 
 /**
  * What a plugin that offers a venue and no host names in `META-INF/services`. The gateway's tests
- * load it from a jar of its own, as a gateway loads a provider plugin, since no provider plugin has
- * a venue yet.
+ * load it from a jar of its own, as a gateway loads a provider plugin, since every provider plugin
+ * that has a venue has a host as well.
  */
-class PluggedVenueSource : ExecutionVenueSource {
-  override suspend fun venues(): List<ExecutionVenue> = listOf(PluggedVenue)
+class PluggedVenueFactory : ProviderFactory {
+  override val providerId = "plugged"
+
+  override fun create(settings: ProviderSettings, proxies: ProxySelector?): Provider =
+      object : Provider {
+        override suspend fun venues(): List<ExecutionVenue> = listOf(PluggedVenue)
+      }
 }
 
 /** A venue that lists no market and has no other call. */
@@ -31,6 +40,8 @@ object PluggedVenue : ExecutionVenue {
 
   private fun notHere(): Nothing =
       throw ExecutionHostException(ExecutionError(ErrorCodes.NOT_SUPPORTED, "Not here"))
+
+  override suspend fun refreshMarkets(maxAge: Duration) {}
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<VenueMarket> =
       Page(emptyList())

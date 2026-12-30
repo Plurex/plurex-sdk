@@ -146,12 +146,12 @@ class RemoteExecutionHostTest {
   @Test
   fun `a host listed without the venues its markets trade on cannot be used, and none is offered`() {
     val whole = FakeExecutionHost().host.toContract()
-    val listed = RemoteExecutionHostSource(serving(hosts = listOf(whole)))
+    val listed = RemoteProvider(serving(hosts = listOf(whole)))
     assertThat(runBlocking { listed.hosts() }.map { it.host.venueIds })
         .containsExactly(listOf(FakeExecutionHost.VENUE_ID))
 
     val without = whole.toBuilder().clearVenueIds().build()
-    val failure = failureOf { RemoteExecutionHostSource(serving(listOf(whole, without))).hosts() }
+    val failure = failureOf { RemoteProvider(serving(listOf(whole, without))).hosts() }
 
     assertThat(failure.error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     assertThat(failure.error.message)
@@ -196,7 +196,6 @@ class RemoteExecutionHostTest {
         .isEqualTo(ErrorCodes.UNAVAILABLE)
     assertThat(codeOf { host.subscribeToTransactions(account).first() })
         .isEqualTo(ErrorCodes.UNAVAILABLE)
-    assertThat(codeOf { RemoteExecutionHostSource(nobody).hosts() })
-        .isEqualTo(ErrorCodes.UNAVAILABLE)
+    assertThat(codeOf { RemoteProvider(nobody).hosts() }).isEqualTo(ErrorCodes.UNAVAILABLE)
   }
 }

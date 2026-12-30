@@ -25,6 +25,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	plurex "github.com/plurex/plurex-sdk/gateway-client-go"
 	assetsv1 "github.com/plurex/plurex-sdk/gateway-client-go/assets/v1"
@@ -33,6 +34,12 @@ import (
 	venuesv1 "github.com/plurex/plurex-sdk/gateway-client-go/execution/venues/v1"
 	paperv1 "github.com/plurex/plurex-sdk/gateway-client-go/paper/v1"
 )
+
+func btcPerp() *commonv1.Instrument {
+	return &commonv1.Instrument{
+		Base: "BTC", Quote: "USDT", Type: &commonv1.Instrument_Perp_{Perp: &commonv1.Instrument_Perp{}},
+	}
+}
 
 // asked is what the fake gateway was asked: each call's metadata, by method.
 type asked struct {
@@ -87,7 +94,10 @@ func (hosts) ListHosts(context.Context, *hostsv1.ListHostsRequest) (*hostsv1.Lis
 func (hosts) ListMarkets(_ context.Context, r *hostsv1.ListMarketsRequest) (*hostsv1.ListMarketsResponse, error) {
 	message := "No host " + r.GetHostId()
 	refusal, err := status.New(codes.NotFound, message).
-		WithDetails(&commonv1.ErrorDetail{Code: "NOT_FOUND", Message: message})
+		WithDetails(&commonv1.ErrorDetail{
+			Code: "NOT_FOUND", Message: message,
+			RetryAfter: durationpb.New(9 * time.Second), Instruments: []*commonv1.Instrument{btcPerp()},
+		})
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +125,16 @@ type venues struct {
 
 func (venues) ListVenues(context.Context, *venuesv1.ListVenuesRequest) (*venuesv1.ListVenuesResponse, error) {
 	return &venuesv1.ListVenuesResponse{}, nil
+}
+
+func (venues) ListFundingPeriods(
+	context.Context, *venuesv1.ListFundingPeriodsRequest,
+) (*venuesv1.ListFundingPeriodsResponse, error) {
+	period := &venuesv1.FundingPeriod{
+		Rate: "0.0001", SettlementPrice: proto.String("50010"),
+		SettlementPriceKind: venuesv1.PriceKind_PRICE_KIND_MARK.Enum(),
+	}
+	return &venuesv1.ListFundingPeriodsResponse{Items: []*venuesv1.FundingPeriod{period}}, nil
 }
 
 func (venues) SubscribeToPrices(
@@ -336,6 +356,24 @@ func TestTheErrorOfAFailedCallIsReadFromItsStatus(t *testing.T) {
 		if detail.GetCode() != plurex.CodeNotFound || detail.GetMessage() != "No host nowhere" {
 			t.Errorf("read %v from %v", detail, failed)
 		}
+		if detail.GetRetryAfter().AsDuration() != 9*time.Second {
+			t.Errorf("wait %v", detail.GetRetryAfter())
+		}
+		if refused := detail.GetInstruments(); len(refused) != 1 || !proto.Equal(refused[0], btcPerp()) {
+			t.Errorf("instruments %v", refused)
+		}
+	}
+}
+
+func TestAFundingPeriodSaysWhichKindOfPriceItWasSettledAt(t *testing.T) {
+	client, _ := start(t)
+
+	request := &venuesv1.ListFundingPeriodsRequest{VenueId: "bybit"}
+	listed := must(client.Venues.ListFundingPeriods(t.Context(), request))(t)
+	period := listed.GetItems()[0]
+	if period.GetSettlementPrice() != "50010" ||
+		period.GetSettlementPriceKind() != venuesv1.PriceKind_PRICE_KIND_MARK {
+		t.Errorf("read %v", period)
 	}
 }
 

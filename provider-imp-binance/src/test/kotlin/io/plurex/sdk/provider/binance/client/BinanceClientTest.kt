@@ -24,6 +24,7 @@ import io.plurex.sdk.provider.binance.BinanceProvider
 import io.plurex.sdk.provider.binance.isNumber
 import io.plurex.sdk.provider.binance.recorded
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
@@ -238,6 +239,7 @@ class BinanceClientTest {
     val limited = errorOf { place() }
     assertThat(limited?.code).isEqualTo(ErrorCodes.RATE_LIMITED)
     assertThat(limited?.message.orEmpty()).contains("try again in 9 seconds")
+    assertThat(limited?.retryAfter).isEqualTo(9.seconds)
     val broken = errorOf { place() }
     assertThat(broken?.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     assertThat(broken?.nativeCode).isNull()

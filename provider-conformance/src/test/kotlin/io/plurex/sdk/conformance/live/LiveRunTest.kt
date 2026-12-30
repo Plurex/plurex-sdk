@@ -19,13 +19,16 @@ import io.plurex.sdk.conformance.FixtureRecord
 import io.plurex.sdk.conformance.TopOfBook
 import io.plurex.sdk.conformance.checks.MissingOrderCheck
 import io.plurex.sdk.execution.Credential
+import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.LimitOrderTif
+import io.plurex.sdk.execution.Market
 import io.plurex.sdk.execution.NewOrder
 import io.plurex.sdk.execution.OrderState
 import java.math.BigDecimal
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
@@ -183,6 +186,30 @@ class LiveRunTest {
         .isEqualTo(
             "PLUREX_CONFORMANCE_MARKETS names DOGE-ZAR-SPOT, but fake lists no market for it: " +
                 "NOT_FOUND")
+  }
+
+  @Test
+  fun `the markets are loaded before one that is named is read`() {
+    val fake = FakeExecutionHost()
+    val named = FakeExecutionHost.MARKETS.first()
+    var loaded = false
+    val host =
+        object : ExecutionHost by fake {
+          override suspend fun refreshMarkets(maxAge: Duration) {
+            loaded = true
+          }
+
+          override suspend fun getMarket(instrument: Instrument): Market {
+            check(loaded) { "The markets are not loaded" }
+            return fake.getMarket(instrument)
+          }
+        }
+
+    val config = runBlocking {
+      LiveRun(markets = listOf(named.instrument)).config(host, null, null)
+    }
+
+    assertThat(config.markets).containsExactly(named)
   }
 
   /**

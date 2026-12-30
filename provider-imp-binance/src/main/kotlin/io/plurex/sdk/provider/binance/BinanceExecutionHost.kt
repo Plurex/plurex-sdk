@@ -11,7 +11,6 @@ import io.plurex.sdk.execution.CursorQueryCapability
 import io.plurex.sdk.execution.CursorResultOrdering
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHost
-import io.plurex.sdk.execution.ExecutionHostSource
 import io.plurex.sdk.execution.Fill
 import io.plurex.sdk.execution.FillsQuery
 import io.plurex.sdk.execution.GetOrderCapabilities
@@ -38,10 +37,11 @@ import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.OrdersScope
 import io.plurex.sdk.execution.Page
 import io.plurex.sdk.execution.PositionMode
+import io.plurex.sdk.execution.Provider
 import io.plurex.sdk.execution.ProviderEnvironment
+import io.plurex.sdk.execution.ProviderFactory
 import io.plurex.sdk.execution.ProviderSettings
 import io.plurex.sdk.execution.ProviderTarget
-import io.plurex.sdk.execution.ProviderTargeted
 import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
@@ -66,7 +66,6 @@ import io.plurex.sdk.execution.requireSubmitOrder
 import io.plurex.sdk.execution.requireSubscribeToOrders
 import io.plurex.sdk.execution.requireSubscribeToTransactions
 import io.plurex.sdk.execution.venue.ExecutionVenue
-import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import io.plurex.sdk.execution.venue.VenueMarketCatalogue
 import io.plurex.sdk.provider.binance.client.BinanceClient
 import io.plurex.sdk.provider.binance.client.BinanceClientApi
@@ -81,10 +80,13 @@ import io.plurex.sdk.provider.binance.host.markets.BinanceMarkets
 import io.plurex.sdk.provider.binance.host.orders.BinanceOrders
 import io.plurex.sdk.provider.binance.host.orders.product
 import io.plurex.sdk.provider.binance.host.portfolio.BinancePortfolio
+import io.plurex.sdk.provider.binance.host.settings.BinanceLeverageMaximums
 import io.plurex.sdk.provider.binance.host.settings.BinanceSettings
 import io.plurex.sdk.provider.binance.venue.BinanceVenueMarkets
 import java.math.BigDecimal
+import java.net.ProxySelector
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -104,7 +106,7 @@ import kotlinx.coroutines.flow.Flow
  * - Its account streams push changes to balances that no listing can be matched to, so there is no
  *   transaction stream.
  *
- * It is of the APIs its [markets] are of, which whoever makes it warms up and closes.
+ * It is of the APIs its [markets] are of, which whoever makes it closes.
  */
 class BinanceExecutionHost(
     client: BinanceClientApi,
@@ -113,6 +115,7 @@ class BinanceExecutionHost(
 ) : ExecutionHost {
   private val products = markets.products
   private val settings = BinanceSettings(client)
+  private val leverageMaximums = BinanceLeverageMaximums(client)
   private val portfolio = BinancePortfolio(client, markets, settings, products)
   private val orders = BinanceOrders(client, markets, products, clock)
   private val transactions = BinanceTransactions(client, markets, products, clock)
@@ -139,10 +142,15 @@ class BinanceExecutionHost(
           venueIds = listOf(BINANCE_ID),
       )
 
-  override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> =
-      markets.list(query, cursor)
+  override suspend fun refreshMarkets(maxAge: Duration) = markets.refresh(maxAge)
 
-  override suspend fun getMarket(instrument: Instrument): Market = markets.get(instrument)
+  override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> =
+      markets.list(query, cursor).let { page ->
+        page.copy(items = page.items.map(leverageMaximums::declaredOn))
+      }
+
+  override suspend fun getMarket(instrument: Instrument): Market =
+      leverageMaximums.declaredOn(markets.get(instrument))
 
   override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> {
     val account = apiKey(credential)
@@ -170,7 +178,9 @@ class BinanceExecutionHost(
 
   override suspend fun getMarketState(credential: Credential, instrument: Instrument): MarketState {
     val account = apiKey(credential)
-    return portfolio.marketState(account, listed(instrument))
+    val market = listed(instrument)
+    leverageMaximums.read(account, instrument.product())
+    return portfolio.marketState(account, market)
   }
 
   override suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order {
@@ -236,6 +246,7 @@ class BinanceExecutionHost(
     val account = apiKey(credential)
     val market = listed(instrument)
     capabilities.requireGetMarketLeverage(market)
+    leverageMaximums.read(account, instrument.product())
     return settings.leverage(account, market)
   }
 
@@ -287,7 +298,8 @@ class BinanceExecutionHost(
   ): MarketLeverageSetting {
     val account = apiKey(credential)
     val market = listed(instrument)
-    capabilities.requireSetMarketLeverage(market, leverage)
+    leverageMaximums.read(account, instrument.product())
+    capabilities.requireSetMarketLeverage(leverageMaximums.declaredOn(market), leverage)
     return settings.setLeverage(account, market, leverage)
   }
 
@@ -413,15 +425,14 @@ class BinanceExecutionHost(
  * The provider plugin for Binance: one host, the exchange itself, and one venue, its public market
  * data.
  *
- * A gateway finds it by its name in `META-INF/services`, once as a source of hosts and once as a
- * source of venues, and makes it with no argument each time: it then reads its settings from the
- * gateway's environment ([ProviderSettings]). `env` says which Binance it trades on and reads,
- * production with nothing set, and `components` which of the three APIs it is of, every one the
- * environment has with nothing set. It has a client of its own that it closes when it is closed.
- * Making it calls nobody. Given clients, it leaves them to whoever made them.
+ * [BinanceProviderFactory] makes it for a gateway, with its settings and its way out. `env` says
+ * which Binance it trades on and reads, production with nothing set, and `components` which of the
+ * three APIs it is of, every one the environment has with nothing set. It has a client of its own
+ * that it closes when it is closed. Making it calls nobody. Given clients, it leaves them to
+ * whoever made them.
  *
- * It lists its host once the host's markets are loaded, and its venue once the venue's are, and
- * from then on refreshes them in the background until it is closed.
+ * It lists its host and its venue at once, with no market loaded. The markets of each are loaded by
+ * its `refreshMarkets`, and from then on refreshed in the background until the plugin is closed.
  */
 class BinanceProvider
 private constructor(
@@ -430,20 +441,20 @@ private constructor(
     products: Set<BinanceProduct>,
     environment: ProviderEnvironment,
     private val owned: BinanceClient?,
-) : ExecutionHostSource, ExecutionVenueSource, ProviderTargeted, AutoCloseable {
-  constructor() : this(ProviderSettings(BINANCE_ID))
-
+) : Provider {
   /**
    * The plugin as [settings] say: its environment, which of the APIs it is of, and where each is
    * reached. An environment or a component Binance does not have there is refused.
    */
   constructor(
-      settings: ProviderSettings
+      settings: ProviderSettings,
+      proxies: ProxySelector? = null,
   ) : this(
       // The components are read first: they refuse what the environment does not have.
       BinanceProduct.from(settings),
       BinanceProduct.environment(settings),
       settings,
+      proxies,
   )
 
   constructor(
@@ -457,7 +468,8 @@ private constructor(
       products: Set<BinanceProduct>,
       environment: ProviderEnvironment,
       settings: ProviderSettings,
-  ) : this(BinanceClient(BinanceEndpoints.from(settings)), products, environment)
+      proxies: ProxySelector?,
+  ) : this(BinanceClient(BinanceEndpoints.from(settings), proxies = proxies), products, environment)
 
   private constructor(
       owned: BinanceClient,
@@ -475,19 +487,21 @@ private constructor(
   private val host = BinanceExecutionHost(client, hostMarkets)
   private val venue = BinanceExecutionVenue(marketData, venueMarkets, products = products)
 
-  override suspend fun hosts(): List<ExecutionHost> {
-    hostMarkets.warmUp()
-    return listOf(host)
-  }
+  override suspend fun hosts(): List<ExecutionHost> = listOf(host)
 
-  override suspend fun venues(): List<ExecutionVenue> {
-    venueMarkets.warmUp()
-    return listOf(venue)
-  }
+  override suspend fun venues(): List<ExecutionVenue> = listOf(venue)
 
   override fun close() {
     hostMarkets.close()
     venueMarkets.close()
     owned?.close()
   }
+}
+
+/** What a gateway finds the plugin for Binance by. */
+class BinanceProviderFactory : ProviderFactory {
+  override val providerId = BINANCE_ID
+
+  override fun create(settings: ProviderSettings, proxies: ProxySelector?): Provider =
+      BinanceProvider(settings, proxies)
 }

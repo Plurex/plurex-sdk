@@ -48,7 +48,8 @@ internal fun requireTopicsFit(topic: String, markets: List<VenueMarket>) {
         ExecutionError(
             ErrorCodes.VALIDATION_FAILED,
             message,
-            issues = listOf(ExecutionError.Issue("instruments", message))))
+            issues = listOf(ExecutionError.Issue("instruments", message)),
+            instruments = markets.map { it.instrument }))
   }
 }
 
@@ -128,17 +129,20 @@ internal abstract class BybitPublicStream<T>(
     val said = answer.string("ret_msg").orEmpty()
     // Spot says "Invalid symbol :[topic]" and a contract "error:handler not found,topic:topic".
     val refused = (asked ?: markets).filter { said.containsTopic(topicOf(it)) }
-    val named = refused.ifEmpty { asked ?: markets }.joinToString { it.instrument.name() }
+    val instruments = refused.ifEmpty { asked ?: markets }.map { it.instrument }
+    val named = instruments.joinToString { it.name() }
     throw if (refused.isNotEmpty())
         bybitError(
             ErrorCodes.VENUE_CLOSED_STREAM,
             "Bybit refused to stream $topic for $named",
-            retMsg = said.takeIf { it.isNotBlank() })
+            retMsg = said.takeIf { it.isNotBlank() },
+            instruments = instruments)
     else
         bybitError(
             ErrorCodes.UPSTREAM_FAILURE,
             "Bybit refused the subscription to $topic for $named",
-            retMsg = said.takeIf { it.isNotBlank() })
+            retMsg = said.takeIf { it.isNotBlank() },
+            instruments = instruments)
   }
 
   private fun unreadable(topic: String, cause: Exception) =

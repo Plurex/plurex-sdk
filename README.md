@@ -87,7 +87,7 @@ its market data.
 | Provider | Orders on | Environments | Recorded conformance |
 |---|---|---|---|
 | `binance` | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` (spot only) | Gaps. The venue has passed every check that applies. The host has passed on spot. The host's runs on the futures are not recorded. [Record](provider-imp-binance/CONFORMANCE.md) |
-| `bybit` | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | Gaps. The venue has passed every check that applies. The host has no recorded run. [Record](provider-imp-bybit/CONFORMANCE.md) |
+| `bybit` | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-bybit/CONFORMANCE.md) |
 | `valr` | spot and perpetuals | `prod` | Gaps. Neither the venue nor the host has a recorded run. [Record](provider-imp-valr/CONFORMANCE.md) |
 
 - **Environments.** `prod` is the exchange itself, with real funds. `demo` has pretend funds, with the prices, order
@@ -95,6 +95,8 @@ its market data.
 - A plugin uses `prod` unless you set `PLUREX_PROVIDER_<PROVIDER>_ENV`, such as `PLUREX_PROVIDER_BYBIT_ENV=demo`. Use
   an API key that you made in that environment.
 - Bybit's `demo` has no public streams, so its venue cannot open a stream there.
+- Bybit lists an order that closed with nothing traded for 24 hours, and only when it was placed in the last 7 days. After
+  that, read the order by its ID.
 - The venues of Binance and Bybit also give market data for the dated futures.
 - The provider plugin for Binance does not show everything in your account. It leaves out orders and positions in dated
   futures. You can see these on Binance's own site.
@@ -156,14 +158,42 @@ your gateway runs. [Clients](https://docs.plurex.io/gateway/clients) has the `bu
 Anyone can add an exchange or a broker to a gateway by writing a provider plugin. It is a Kotlin jar.
 
 1. **Implement the interfaces** in [`provider`](provider): `ExecutionHost` for accounts and orders, `ExecutionVenue`
-   for market data, or both. Offer hosts through an `ExecutionHostSource` and venues through an
-   `ExecutionVenueSource`, and name each source in `META-INF/services`.
-2. **Use the shared libraries** you need: [`provider-lib-json`](provider-lib-json),
+   for market data, or both. A host and a venue describe themselves without calling the exchange. Each loads its
+   markets when the gateway calls its `refreshMarkets`.
+2. **Offer them through a `Provider`, and make it in a `ProviderFactory`.** The factory is given the plugin's settings,
+   and the proxies its connections must use, if there are any. The plugin reads no environment variable of its own.
+   Name the factory in the file `META-INF/services/io.plurex.sdk.execution.ProviderFactory`.
+3. **Use the shared libraries** you need: [`provider-lib-json`](provider-lib-json),
    [`provider-lib-http`](provider-lib-http), [`provider-lib-ws`](provider-lib-ws) and
-   [`provider-lib-grpc`](provider-lib-grpc).
-3. **Pass the conformance suite**, in [`provider-conformance`](provider-conformance). It runs your host and your venue
+   [`provider-lib-grpc`](provider-lib-grpc). `exchangeHttpClient`, in `provider-lib-http`, makes a client that uses the
+   proxies you are given and never sends a request twice.
+4. **Pass the conformance suite**, in [`provider-conformance`](provider-conformance). It runs your host and your venue
    against the exchange itself. It checks that they do what the API says, and what their own capabilities declare.
-4. **Build the plugin jar**, whose name ends `-plugin.jar`, and put it in the gateway's plugins directory.
+5. **Build the plugin jar**, whose name ends `-plugin.jar`, and put it in the gateway's plugins directory.
+
+The whole of a plugin around its host and its venue is this:
+
+```kotlin
+class MyProviderFactory : ProviderFactory {
+  override val providerId = "my-exchange"
+
+  override fun create(settings: ProviderSettings, proxies: ProxySelector?): Provider =
+      MyProvider(MyClient(settings["rest url"] ?: "https://api.my-exchange.com", exchangeHttpClient(proxies)))
+}
+
+class MyProvider(private val client: MyClient) : Provider {
+  private val markets = MarketCatalogue(load = client::markets)
+
+  override suspend fun hosts() = listOf(MyExecutionHost(client, markets))
+
+  override fun close() {
+    markets.close()
+    client.close()
+  }
+}
+```
+
+A user of the gateway sets the setting `rest url` as `PLUREX_PROVIDER_MY_EXCHANGE_REST_URL`.
 
 For more detail:
 
@@ -229,7 +259,8 @@ Provider plugins:
 
 - Each provider plugin is built as a jar whose name ends `-plugin.jar`, which the gateway loads from its plugins
   directory.
-- A plugin reads its settings from the gateway's environment variables, named `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`.
+- The gateway gives each plugin its settings, from the gateway's environment variables named
+  `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`.
 - Binance is split into the components `spot`, `usdm` and `coinm`, each with its own account.
   `PLUREX_PROVIDER_BINANCE_COMPONENTS` names the ones the plugin uses, separated by commas. If it is not set, the
   plugin uses every component the environment has.

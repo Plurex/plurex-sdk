@@ -239,8 +239,10 @@ internal fun Market.smallestLimitSize(price: BigDecimal): BigDecimal =
 
 /**
  * The side an order can be funded on. A spot account buys when its quote balance pays for the
- * smallest order at [buyPrice], sells when it does not and holds base, and otherwise buys, so that
- * the host says the account cannot fund it. A derivative account buys.
+ * smallest order at [buyPrice] with a tenth to spare, sells when it does not and holds base, and
+ * otherwise buys, so that the host says the account cannot fund it. The tenth is for an exchange
+ * that sets aside more than an order's price, as Bybit does for a market order. A derivative
+ * account buys.
  */
 internal suspend fun CheckContext.fundedSide(
     market: Market,
@@ -255,9 +257,13 @@ internal suspend fun CheckContext.fundedSide(
   val price = buyPrice ?: restingLimitPrice(market, OrderSide.BUY)
   val cost =
       market.contractDetails.quoteValue(market.instrument, price, market.smallestLimitSize(price))
-  return if (cost != null && quote.available < cost && base.available.signum() > 0) OrderSide.SELL
+  return if (cost != null && quote.available < cost * SPARE && base.available.signum() > 0)
+      OrderSide.SELL
   else OrderSide.BUY
 }
+
+/** What a balance is to cover, over the cost of the order itself. */
+private val SPARE = BigDecimal("1.1")
 
 internal fun OrderSide.opposite(): OrderSide =
     if (this == OrderSide.BUY) OrderSide.SELL else OrderSide.BUY

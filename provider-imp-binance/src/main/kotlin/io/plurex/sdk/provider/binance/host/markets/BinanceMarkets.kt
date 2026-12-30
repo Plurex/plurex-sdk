@@ -49,6 +49,7 @@ import io.plurex.sdk.provider.binance.isNameable
 import io.plurex.sdk.provider.binance.toInstrument
 import java.math.BigDecimal
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -61,7 +62,8 @@ import kotlinx.coroutines.sync.withLock
  * made for: spot, and the perpetuals of USDⓈ-M and of COIN-M. Each trades on Binance's own venue.
  * Dated futures are the venue's alone.
  *
- * They are loaded by [warmUp], and refreshed from then on until [close], as [MarketCatalogue] says.
+ * They are loaded by [refresh], and refreshed from then on until [close], as [MarketCatalogue]
+ * says.
  *
  * It is also where a symbol of Binance's is read back, for what Binance lists by symbol: the open
  * orders of an account, its positions, and the orders its streams push. That needs a symbol's name
@@ -81,7 +83,7 @@ class BinanceMarkets(
 
   private val catalogue = MarketCatalogue(load = ::load)
 
-  suspend fun warmUp() = catalogue.warmUp()
+  suspend fun refresh(maxAge: Duration) = catalogue.refresh(maxAge)
 
   override fun close() = catalogue.close()
 
@@ -241,11 +243,15 @@ internal fun binanceHostStatus(word: String?): MarketStatus =
 private val GTC_IOC_FOK = listOf(LimitOrderTif.GTC, LimitOrderTif.IOC, LimitOrderTif.FOK)
 private val EITHER_WAY = listOf(TriggerCondition.REF_PRICE_GTE, TriggerCondition.REF_PRICE_LTE)
 
-/** Binance's API takes a leverage from 1 to 125, in whole numbers; a symbol's own most is lower. */
+/**
+ * A leverage is a whole number, from 1 to the symbol's own maximum. Binance tells that maximum to
+ * an account alone, so this is the highest it has, on `BTCUSDT` for one, until
+ * [io.plurex.sdk.provider.binance.host.settings.BinanceLeverageMaximums] knows the symbol's.
+ */
 private val LEVERAGE =
     MarketLeverageSpec(
         min = BigDecimal.ONE,
-        max = BigDecimal(125),
+        max = BigDecimal(150),
         step = BigDecimal.ONE,
         supportsGet = true,
         setEffectScope = MarketSettingEffectScope.MARKET,

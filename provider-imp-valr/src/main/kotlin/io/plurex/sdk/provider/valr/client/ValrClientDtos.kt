@@ -8,10 +8,13 @@ import io.ktor.http.HttpStatusCode
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.OrderSide
+import io.plurex.sdk.provider.lib.http.retryAfter
 import io.plurex.sdk.provider.lib.http.upstream
 import io.plurex.sdk.provider.lib.json.*
 import java.math.BigDecimal
+import kotlin.time.Duration
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -447,12 +450,13 @@ private const val NATIVE_DESCRIPTION_LIMIT = 500
  * The error for a response whose status is not the one the call answers with. VALR tells its
  * refusals apart by HTTP status; [body], `{"code": ..., "message": ...}`, gives its own code and
  * words. [notFound] is what a 404 means for the call: [ErrorCodes.ORDER_NOT_FOUND] on a call that
- * names one order.
+ * names one order. [retryAfter] is how long VALR said to wait, when it said so.
  */
 internal fun valrStatusError(
     status: Int,
     body: String,
     notFound: String = ErrorCodes.NOT_FOUND,
+    retryAfter: Duration? = null,
 ): ExecutionHostException {
   val refusal =
       try {
@@ -468,7 +472,13 @@ internal fun valrStatusError(
   fun error(code: String, message: String) =
       valrError(code, "$message (status $status)", nativeCode, nativeDescription)
   return when (status) {
-    429 -> error(ErrorCodes.RATE_LIMITED, "VALR rate limited the request")
+    429 ->
+        valrError(
+            ErrorCodes.RATE_LIMITED,
+            "VALR rate limited the request (status $status)",
+            nativeCode,
+            nativeDescription,
+            retryAfter = retryAfter)
     401 -> error(ErrorCodes.CREDENTIAL_REJECTED, "VALR rejected the credential")
     403 -> error(ErrorCodes.ACCESS_DENIED, "VALR denied access")
     404 -> error(notFound, "VALR did not find what was requested")
@@ -491,13 +501,17 @@ internal fun valrError(
     nativeCode: String? = null,
     nativeDescription: String? = null,
     cause: Throwable? = null,
+    retryAfter: Duration? = null,
+    instruments: List<Instrument> = emptyList(),
 ): ExecutionHostException =
     ExecutionHostException(
         ExecutionError(
             code = code,
             message = message,
             nativeCode = nativeCode,
-            nativeDescription = nativeDescription),
+            nativeDescription = nativeDescription,
+            retryAfter = retryAfter,
+            instruments = instruments),
         cause)
 
 /** VALR, as a failure to reach it names it. */
@@ -514,7 +528,7 @@ internal suspend fun HttpResponse.valrChecked(
     notFound: String = ErrorCodes.NOT_FOUND,
 ): String {
   val text = upstream(VALR) { bodyAsText() }
-  if (status != expected) throw valrStatusError(status.value, text, notFound)
+  if (status != expected) throw valrStatusError(status.value, text, notFound, retryAfter())
   return text
 }
 

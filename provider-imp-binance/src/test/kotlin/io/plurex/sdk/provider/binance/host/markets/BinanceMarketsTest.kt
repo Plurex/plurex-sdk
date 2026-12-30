@@ -176,7 +176,8 @@ class BinanceMarketsTest {
       val market = market(name)
       val leverage = market.settingSpecs.leverage!!
       assertThat(leverage.min).isNumber("1")
-      assertThat(leverage.max).isNumber("125")
+      // The highest Binance has: a symbol's own is told to an account alone.
+      assertThat(leverage.max).isNumber("150")
       assertThat(leverage.setEffectScope).isEqualTo(MarketSettingEffectScope.MARKET)
       val mode = market.settingSpecs.positionMode!!
       assertThat(mode.supportedModes).containsExactly(PositionMode.NETTING, PositionMode.HEDGING)

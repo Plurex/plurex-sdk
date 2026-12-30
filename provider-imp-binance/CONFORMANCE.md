@@ -261,6 +261,10 @@ The slices, in the order to run them:
     host does not use it
   - whether an algo order that has the client order ID of another is refused, and with which error
   - whether margin is checked when an algo order is placed, or only when it triggers
+- The maximum leverage of a futures market. Binance tells each market's own maximum to a signed request only, so the
+  host declares 150, the highest of any market, until a call with a credential reads a futures market's leverage or its
+  state, or sets its leverage. After that, every market of the same component declares its own. It has not run on Demo
+  Trading.
 - The host on PROD is not open: it is an optional confirmation, in step 8.
 
 ## Every host run

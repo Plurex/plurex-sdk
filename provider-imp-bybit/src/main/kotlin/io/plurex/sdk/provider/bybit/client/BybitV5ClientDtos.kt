@@ -13,6 +13,9 @@ import io.plurex.sdk.execution.MarketSizing
 import io.plurex.sdk.execution.OrderOrigin
 import io.plurex.sdk.provider.lib.json.*
 import java.math.BigDecimal
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -672,13 +675,17 @@ internal fun bybitError(
     retCode: Int? = null,
     retMsg: String? = null,
     cause: Throwable? = null,
+    retryAfter: Duration? = null,
+    instruments: List<Instrument> = emptyList(),
 ): ExecutionHostException =
     ExecutionHostException(
         ExecutionError(
             code = code,
             message = message,
             nativeCode = retCode?.toString(),
-            nativeDescription = retMsg),
+            nativeDescription = retMsg,
+            retryAfter = retryAfter,
+            instruments = instruments),
         cause)
 
 @Serializable
@@ -722,8 +729,7 @@ internal suspend inline fun <reified T> HttpResponse.bybitV5ResponseBody(): Bybi
             try {
               json.decodeFromString<BybitV5ResponseEmpty>(text)
             } catch (notBybit: SerializationException) {
-              throw bybitError(
-                  statusCode(), "The response is not in Bybit's format (status $status)", cause = e)
+              throw unreadable(text, e)
             }
         if (empty.retCode == 0) {
           throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "deserialization failed", cause = e)
@@ -741,5 +747,45 @@ internal suspend inline fun <reified T> HttpResponse.bybitV5ResponseBody(): Bybi
   // happened.
   if (status.value >= 500 && error?.code == ErrorCodes.REJECTED)
       throw bybitError(ErrorCodes.UPSTREAM_FAILURE, error.message, answer.retCode, answer.retMsg)
+  if (error?.code == ErrorCodes.RATE_LIMITED)
+      throw bybitError(
+          error.code,
+          error.message,
+          answer.retCode,
+          answer.retMsg,
+          retryAfter = limitResetsIn(answer.time))
   return answer
 }
+
+/**
+ * How long until the limit a request ran into resets: Bybit gives the time it does in a header, and
+ * [answeredAt], its own time, in the answer. Null when it does not give both, or when the limit in
+ * the header has reset already: the header is of the account's limit alone, and not of the others.
+ */
+@PublishedApi
+internal fun HttpResponse.limitResetsIn(answeredAt: Long?): Duration? {
+  val resetsAt = headers["X-Bapi-Limit-Reset-Timestamp"]?.toLongOrNull() ?: return null
+  return answeredAt?.let { resetsAt - it }?.takeIf { it > 0 }?.milliseconds
+}
+
+/** What Bybit says to an address it has stopped answering for calling too often. */
+private const val TOO_FREQUENT = "access too frequent"
+
+/**
+ * How long Bybit asks such an address to wait: https://bybit-exchange.github.io/docs/v5/rate-limit
+ */
+private val TOO_FREQUENT_WAIT = 10.minutes
+
+/** The failure of an answer that is not in Bybit's format, whose body is [text]. */
+@PublishedApi
+internal fun HttpResponse.unreadable(text: String, cause: Exception): ExecutionHostException =
+    if (status.value == 403 && text.contains(TOO_FREQUENT, ignoreCase = true))
+        bybitError(
+            ErrorCodes.RATE_LIMITED,
+            "Bybit has stopped answering this IP address for sending too many requests",
+            retMsg = text.trim(),
+            cause = cause,
+            retryAfter = TOO_FREQUENT_WAIT)
+    else
+        bybitError(
+            statusCode(), "The response is not in Bybit's format (status $status)", cause = cause)

@@ -77,7 +77,6 @@ class RemoteExecutionVenueTest {
     assertThat(codeOf { open.getMarket(market) }).isEqualTo(ErrorCodes.UNAVAILABLE)
     assertThat(codeOf { open.subscribeToOpenInterests(listOf(market)).first() })
         .isEqualTo(ErrorCodes.UNAVAILABLE)
-    assertThat(codeOf { RemoteExecutionVenueSource(nobody).venues() })
-        .isEqualTo(ErrorCodes.UNAVAILABLE)
+    assertThat(codeOf { RemoteProvider(nobody).venues() }).isEqualTo(ErrorCodes.UNAVAILABLE)
   }
 }

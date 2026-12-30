@@ -27,6 +27,7 @@ import io.plurex.sdk.provider.binance.warmMarkets
 import io.plurex.sdk.provider.lib.ws.TextSender
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -92,6 +93,19 @@ class BinanceOrderStreamTest {
           sender)
     }
     assertThat(error?.code).isEqualTo(ErrorCodes.CREDENTIAL_REJECTED)
+  }
+
+  @Test
+  fun `a subscription from an address Binance has banned says how long the ban has left`() {
+    val error = errorOf {
+      BinanceSpotUserStream(ACCOUNT)
+          .received(
+              """{"id":1,"status":418,"error":{"code":-1003,"msg":"IP banned until 1659146400000.",""" +
+                  """"data":{"serverTime":1659146390000,"retryAfter":1659146400000}}}""",
+              sender)
+    }
+    assertThat(error?.code).isEqualTo(ErrorCodes.RATE_LIMITED)
+    assertThat(error?.retryAfter).isEqualTo(10.seconds)
   }
 
   @Test

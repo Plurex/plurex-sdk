@@ -1,8 +1,6 @@
 package io.plurex.sdk.provider.bybit.live
 
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
@@ -20,6 +18,7 @@ import io.plurex.sdk.provider.bybit.BYBIT_ID
 import io.plurex.sdk.provider.bybit.client.BybitEnv
 import io.plurex.sdk.provider.bybit.toBybitProductType
 import io.plurex.sdk.provider.bybit.toBybitSymbol
+import io.plurex.sdk.provider.lib.http.exchangeHttpClient
 import java.math.BigDecimal
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -99,15 +98,7 @@ private fun JsonObject.price(field: String): BigDecimal? {
  */
 internal class BybitTopOfBook(
     private val env: BybitEnv,
-    private val client: HttpClient =
-        HttpClient(OkHttp) {
-          expectSuccess = false
-          install(HttpTimeout) {
-            requestTimeoutMillis = 30_000
-            connectTimeoutMillis = 30_000
-            socketTimeoutMillis = 30_000
-          }
-        },
+    private val client: HttpClient = exchangeHttpClient(),
 ) : TopOfBookSource, AutoCloseable {
   override suspend fun topOfBook(instrument: Instrument): TopOfBook {
     val symbol = instrument.toBybitSymbol()

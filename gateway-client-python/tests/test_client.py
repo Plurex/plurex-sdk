@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import re
 from concurrent import futures
+from datetime import timedelta
 from pathlib import Path
 
 import grpc
 import pytest
-from google.protobuf import any_pb2
+from google.protobuf import any_pb2, duration_pb2
 from google.rpc import status_pb2
 
 from plurex import CREDENTIAL_METADATA_KEY, ErrorCodes, GatewayClient, error_detail
@@ -75,7 +76,12 @@ class Hosts(host_service_pb2_grpc.HostServiceServicer):
         refuse(
             context,
             grpc.StatusCode.NOT_FOUND,
-            ErrorDetail(code="NOT_FOUND", message=f"No host {request.host_id}"),
+            ErrorDetail(
+                code="NOT_FOUND",
+                message=f"No host {request.host_id}",
+                retry_after=duration_pb2.Duration(seconds=9),
+                instruments=[BTC_PERP],
+            ),
         )
 
     def GetMarket(self, request, context):
@@ -101,6 +107,14 @@ class Venues(venue_service_pb2_grpc.VenueServiceServicer):
     def ListVenues(self, request, context):
         self.gateway.asked("ListVenues", context)
         return venue_service_pb2.ListVenuesResponse()
+
+    def ListFundingPeriods(self, request, context):
+        period = data_pb2.FundingPeriod(
+            rate="0.0001",
+            settlement_price="50010",
+            settlement_price_kind=data_pb2.PRICE_KIND_MARK,
+        )
+        return venue_service_pb2.ListFundingPeriodsResponse(items=[period])
 
     def SubscribeToPrices(self, request, context):
         self.gateway.asked("SubscribeToPrices", context)
@@ -266,6 +280,17 @@ def test_the_error_of_a_failed_call_is_read_from_its_status(gateway, client):
     error = error_detail(failed.value)
     assert error.code == ErrorCodes.NOT_FOUND
     assert error.message == "No host nowhere"
+    assert error.retry_after.ToTimedelta() == timedelta(seconds=9)
+    assert list(error.instruments) == [BTC_PERP]
+
+
+def test_a_funding_period_says_which_kind_of_price_it_was_settled_at(client):
+    listed = client.venues.ListFundingPeriods(
+        venue_service_pb2.ListFundingPeriodsRequest(venue_id="bybit")
+    )
+
+    assert listed.items[0].settlement_price == "50010"
+    assert listed.items[0].settlement_price_kind == data_pb2.PRICE_KIND_MARK
 
 
 def test_a_failure_whose_status_carries_no_error_has_none(client):

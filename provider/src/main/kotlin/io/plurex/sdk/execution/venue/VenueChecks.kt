@@ -129,7 +129,9 @@ fun Venue.requireRead(
  * Throws with [ErrorCodes.NOT_SUPPORTED] when the venue does not have the stream, or when every
  * fault is a market that does not have it; with [ErrorCodes.NOT_FOUND] when every fault is a market
  * the venue does not list, as a read of one is; otherwise with [ErrorCodes.VALIDATION_FAILED]. Each
- * error names each fault by the path of its instrument in the request.
+ * error names each fault by the path of its instrument in the request, and has the instruments that
+ * are at fault themselves in [ExecutionError.instruments]: all of them when they cannot be on one
+ * stream together.
  */
 suspend fun Venue.requireStream(
     call: VenueCall,
@@ -145,11 +147,13 @@ suspend fun Venue.requireStream(
   val unknown = mutableListOf<ExecutionError.Issue>()
   val unsupported = mutableListOf<ExecutionError.Issue>()
   val markets = mutableListOf<VenueMarket>()
+  val atFault = mutableListOf<Instrument>()
   val seen = mutableSetOf<Instrument>()
   instruments.forEachIndexed { index, instrument ->
     val path = "instruments[$index]"
     if (!seen.add(instrument)) {
       invalid += ExecutionError.Issue(path, "${instrument.name()} is named more than once")
+      atFault += instrument
       return@forEachIndexed
     }
     val market = marketOf(instrument)
@@ -162,21 +166,26 @@ suspend fun Venue.requireStream(
                   path, "${instrument.name()} on $id does not support ${call.described}")
       else -> markets += market
     }
+    if (market == null || !market.supports(call, kind, interval)) atFault += instrument
   }
   val groups = markets.map { it.streamGroup }.distinct()
-  if (groups.size > 1)
-      invalid +=
-          ExecutionError.Issue(
-              "instruments",
-              "A stream takes markets of only one stream group, but these are in the groups " +
-                  groups.joinToString())
+  if (groups.size > 1) {
+    invalid +=
+        ExecutionError.Issue(
+            "instruments",
+            "A stream takes markets of only one stream group, but these are in the groups " +
+                groups.joinToString())
+    atFault += instruments
+  }
   val most = streamGroups.firstOrNull { it.id == groups.singleOrNull() }?.maxMarketsPerStream
-  if (most != null && instruments.size > most)
-      invalid +=
-          ExecutionError.Issue(
-              "instruments",
-              "A stream on $id takes at most $most ${groups.single()} markets, but " +
-                  "${instruments.size} were named")
+  if (most != null && instruments.size > most) {
+    invalid +=
+        ExecutionError.Issue(
+            "instruments",
+            "A stream on $id takes at most $most ${groups.single()} markets, but " +
+                "${instruments.size} were named")
+    atFault += instruments
+  }
   val faults = invalid + unknown + unsupported
   if (faults.isEmpty()) return markets
   refused(
@@ -185,7 +194,8 @@ suspend fun Venue.requireStream(
         unsupported -> ErrorCodes.NOT_SUPPORTED
         else -> ErrorCodes.VALIDATION_FAILED
       },
-      faults)
+      faults,
+      atFault.distinct())
 }
 
 private fun invalidCredential(message: String): Nothing =
@@ -197,6 +207,14 @@ private fun notSupported(message: String): Nothing =
 private fun invalid(issues: List<ExecutionError.Issue>): Nothing =
     refused(ErrorCodes.VALIDATION_FAILED, issues)
 
-private fun refused(code: String, issues: List<ExecutionError.Issue>): Nothing =
+private fun refused(
+    code: String,
+    issues: List<ExecutionError.Issue>,
+    instruments: List<Instrument> = emptyList(),
+): Nothing =
     throw ExecutionHostException(
-        ExecutionError(code, issues.joinToString("; ") { it.message }, issues = issues))
+        ExecutionError(
+            code,
+            issues.joinToString("; ") { it.message },
+            issues = issues,
+            instruments = instruments))

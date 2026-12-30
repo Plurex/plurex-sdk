@@ -1,11 +1,13 @@
 package io.plurex.sdk.execution
 
 /**
- * The settings of one provider plugin, read from the environment of the gateway that loads it. Each
- * setting is the variable `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, with the provider's ID and the
- * setting's name in upper case and each character that is not a letter or digit replaced by an
- * underscore: the setting `spot rest url` of the provider `binance` is
- * `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`.
+ * The settings of one provider plugin. Each setting is the variable
+ * `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, with the provider's ID and the setting's name in upper
+ * case and each character that is not a letter or digit replaced by an underscore: the setting
+ * `spot rest url` of the provider `binance` is `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`.
+ *
+ * Whoever makes the plugin says where the variables are read, in [variables]: a gateway gives those
+ * of its own environment, `System::getenv`, and another program can give the `get` of a map.
  *
  * A plugin reads its settings when it is created. A setting that is not set or is blank is absent,
  * and with nothing set, a plugin connects to its exchange's production environment. Every plugin
@@ -14,14 +16,14 @@ package io.plurex.sdk.execution
  */
 class ProviderSettings(
     private val providerId: String,
-    private val environment: (String) -> String? = System::getenv,
+    private val variables: (String) -> String?,
 ) {
-  /** The environment variable the setting [name] is read from. */
+  /** The variable the setting [name] is read from. */
   fun variable(name: String): String = "PLUREX_PROVIDER_${upper(providerId)}_${upper(name)}"
 
   /** The setting [name], or null where it is not set or is blank. */
   operator fun get(name: String): String? =
-      environment(variable(name))?.trim()?.takeIf { it.isNotEmpty() }
+      variables(variable(name))?.trim()?.takeIf { it.isNotEmpty() }
 
   private fun upper(words: String): String =
       words.uppercase().map { if (it.isLetterOrDigit()) it else '_' }.joinToString("")
@@ -88,13 +90,4 @@ data class ProviderTarget(
   override fun toString(): String =
       "environment ${environment.setting}" +
           if (components.isEmpty()) "" else ", components ${components.joinToString()}"
-}
-
-/**
- * A source of hosts or of venues implements this as well when it reaches an exchange that has
- * environments. It says where the source is pointed, and a gateway prints that at start, so that
- * nobody mistakes a demo account for a real one.
- */
-interface ProviderTargeted {
-  val target: ProviderTarget
 }

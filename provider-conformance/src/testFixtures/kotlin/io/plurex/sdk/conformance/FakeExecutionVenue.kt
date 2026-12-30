@@ -5,6 +5,7 @@ import io.plurex.sdk.execution.venue.*
 import java.math.BigDecimal
 import java.util.TreeMap
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -30,6 +31,8 @@ enum class VenueFault {
   READS_A_TOP_UNLIKE_THE_BOOK,
   READS_TRADES_NEWEST_FIRST,
   LISTS_THE_FORMING_CANDLE,
+  NAMES_A_KIND_OF_NO_SETTLEMENT_PRICE,
+  REFUSES_A_STREAM_IN_WORDS_ONLY,
 
   // The streams.
   UPDATES_BEFORE_A_RESET,
@@ -120,6 +123,8 @@ class FakeExecutionVenue(
   fun streams(): Int = synchronized(lock) { subscriptions.size }
 
   // The catalogue.
+
+  override suspend fun refreshMarkets(maxAge: Duration) {}
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<VenueMarket> {
     val from = cursor?.let { MARKET_CURSORS.decode(it).single().toCursorCount() } ?: 0
@@ -261,7 +266,11 @@ class FakeExecutionVenue(
                   fundingTime = last - length * ago,
                   rate = BigDecimal("0.0001") + BigDecimal("0.00001") * ago.toBigDecimal(),
                   interval = length,
-                  settlementPrice = state.mid)
+                  settlementPrice =
+                      state.mid.takeIf {
+                        VenueFault.NAMES_A_KIND_OF_NO_SETTLEMENT_PRICE !in faults
+                      },
+                  settlementPriceKind = PriceKind.MARK)
             }
         page(periods, FUNDING_CURSORS, cursor, size = 5) { it.fundingTime.toEpochMilliseconds() }
       }
@@ -380,7 +389,13 @@ class FakeExecutionVenue(
     val admitted =
         if (books && VenueFault.ANSWERS_AN_UNSUPPORTED_STREAM in faults && lacking != null)
             listOf(lacking)
-        else venue.requireStream(call, asked, kind, interval) { marketOf(it) }
+        else
+            try {
+              venue.requireStream(call, asked, kind, interval) { marketOf(it) }
+            } catch (e: ExecutionHostException) {
+              if (!books || VenueFault.REFUSES_A_STREAM_IN_WORDS_ONLY !in faults) throw e
+              throw ExecutionHostException(e.error.copy(instruments = emptyList()))
+            }
     val channel = Channel<VenueStreamMessage<Any?>>(Channel.UNLIMITED)
     val subscription =
         Subscription(call, kind, interval, admitted.map { it.instrument }.toSet(), channel)

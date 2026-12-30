@@ -7,7 +7,9 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
@@ -15,6 +17,7 @@ import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.provider.valr.VALR_ID
 import java.io.IOException
 import java.math.BigDecimal
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
@@ -242,8 +245,28 @@ class ValrClientErrorsTest {
         }
         assertThat(error.code).isEqualTo(ErrorCodes.RATE_LIMITED)
         assertThat(error.nativeCode).isEqualTo("-9")
+        assertThat(error.retryAfter).isEqualTo(null)
       }
       assertThat(attempts).isEqualTo(4)
+    }
+  }
+
+  @Test
+  fun `a request is not sent again when VALR asks for a longer wait than the back-off`() {
+    runBlocking {
+      var attempts = 0
+      val engine = MockEngine {
+        attempts++
+        respond("", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "30"))
+      }
+      HttpClient(engine).use { http ->
+        val error = errorOf {
+          ValrClient(rateLimitBackoffMillis = 1, httpClient = http).openOrders(credential)
+        }
+        assertThat(error.code).isEqualTo(ErrorCodes.RATE_LIMITED)
+        assertThat(error.retryAfter).isEqualTo(30.seconds)
+      }
+      assertThat(attempts).isEqualTo(1)
     }
   }
 

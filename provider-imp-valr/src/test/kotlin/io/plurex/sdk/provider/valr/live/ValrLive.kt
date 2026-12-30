@@ -1,8 +1,6 @@
 package io.plurex.sdk.provider.valr.live
 
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.URLProtocol
@@ -15,6 +13,7 @@ import io.plurex.sdk.conformance.live.badCredential
 import io.plurex.sdk.conformance.live.missingOrderId
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.Instrument
+import io.plurex.sdk.provider.lib.http.exchangeHttpClient
 import io.plurex.sdk.provider.valr.VALR_ID
 import io.plurex.sdk.provider.valr.toValrSymbol
 import java.math.BigDecimal
@@ -84,15 +83,7 @@ private fun JsonObject.price(field: String): BigDecimal? {
  * data.
  */
 internal class ValrTopOfBook(
-    private val client: HttpClient =
-        HttpClient(OkHttp) {
-          expectSuccess = false
-          install(HttpTimeout) {
-            requestTimeoutMillis = 30_000
-            connectTimeoutMillis = 30_000
-            socketTimeoutMillis = 30_000
-          }
-        },
+    private val client: HttpClient = exchangeHttpClient(),
 ) : TopOfBookSource, AutoCloseable {
   override suspend fun topOfBook(instrument: Instrument): TopOfBook {
     val pair = instrument.toValrSymbol()

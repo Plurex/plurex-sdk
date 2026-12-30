@@ -2,11 +2,15 @@ package io.plurex.sdk.provider.lib.http
 
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.statement.HttpResponse
+import io.ktor.http.HttpHeaders
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
 import java.io.IOException
 import java.net.SocketTimeoutException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Runs [send], which sends a request to [exchange] and gets its response. If that fails, it turns
@@ -42,3 +46,10 @@ internal fun notReached(exchange: String, cause: Throwable): ExecutionHostExcept
 internal fun notInTime(exchange: String, cause: Throwable): ExecutionHostException =
     ExecutionHostException(
         ExecutionError(ErrorCodes.UPSTREAM_TIMEOUT, "$exchange did not answer in time"), cause)
+
+/**
+ * How long an exchange asks for before it is called again, in the seconds of the answer's
+ * `Retry-After` header, or null when it does not say so.
+ */
+fun HttpResponse.retryAfter(): Duration? =
+    headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.seconds

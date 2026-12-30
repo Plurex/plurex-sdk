@@ -9,6 +9,7 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
+import io.ktor.http.headersOf
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
@@ -20,6 +21,9 @@ import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -156,6 +160,36 @@ class BybitV5SigningTest {
     // A setting that is the one asked for already is no refusal.
     assertThat(bybitRetCodeError(110025, "Position mode is not modified")).isEqualTo(null)
     assertThat(bybitRetCodeError(110043, "Set leverage has not been modified")).isEqualTo(null)
+  }
+
+  @Test
+  fun `a request over a limit says how long until the limit resets, or an address may call again`() {
+    fun refusedWith(body: String, status: HttpStatusCode, resetsAt: String? = null) =
+        HttpClient(
+                MockEngine {
+                  val headers = resetsAt?.let { headersOf("X-Bapi-Limit-Reset-Timestamp", it) }
+                  respond(body, status, headers ?: headersOf())
+                })
+            .use { http ->
+              runBlocking {
+                errorOf { BybitV5Client(httpClient = http).getTickers(BybitProductType.spot) }
+              }
+            }
+    val visits =
+        """{"retCode":10006,"retMsg":"Too many visits!","result":{},"time":1672738134824}"""
+
+    val limited = refusedWith(visits, HttpStatusCode.OK, resetsAt = "1672738135624")
+    val unsaid = refusedWith(visits, HttpStatusCode.OK)
+    val stopped = refusedWith("403, access too frequent", HttpStatusCode.Forbidden)
+    val denied = refusedWith("<html>403 Forbidden</html>", HttpStatusCode.Forbidden)
+
+    assertThat(limited.code).isEqualTo(ErrorCodes.RATE_LIMITED)
+    assertThat(limited.retryAfter).isEqualTo(800.milliseconds)
+    assertThat(unsaid.code).isEqualTo(ErrorCodes.RATE_LIMITED)
+    assertThat(unsaid.retryAfter).isEqualTo(null)
+    assertThat(stopped.code).isEqualTo(ErrorCodes.RATE_LIMITED)
+    assertThat(stopped.retryAfter).isEqualTo(10.minutes)
+    assertThat(denied.code).isEqualTo(ErrorCodes.ACCESS_DENIED)
   }
 
   @Test
@@ -346,6 +380,7 @@ class BybitV5SigningTest {
       BybitProvider(client, client).use { provider ->
         runBlocking {
           val host = provider.hosts().single()
+          host.refreshMarkets(Duration.INFINITE)
           // Bybit's list goes away with the host's first call still to come.
           listed = false
           asked.clear()
