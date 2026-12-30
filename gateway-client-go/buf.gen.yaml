@@ -1,4 +1,5 @@
 # The Go generated from the contract. It is committed, because Go reads a module from the repository as it stands there.
+# Its layout depends on the version of Go that makes it, so `go generate` names one: the oldest that the module supports.
 version: v2
 inputs:
   - directory: ..

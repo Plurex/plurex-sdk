@@ -2989,23 +2989,23 @@ var file_plurex_execution_venues_v1_venue_service_proto_goTypes = []any{
 	(*ListCandlesRequest_ByInstrument)(nil),        // 40: plurex.execution.venues.v1.ListCandlesRequest.ByInstrument
 	(*ListCandlesRequest_ByInstrumentBefore)(nil),  // 41: plurex.execution.venues.v1.ListCandlesRequest.ByInstrumentBefore
 	(*ListFundingPeriodsRequest_ByInstrument)(nil), // 42: plurex.execution.venues.v1.ListFundingPeriodsRequest.ByInstrument
-	(*Venue)(nil),                                  // 43: plurex.execution.venues.v1.Venue
-	(v1.InstrumentType)(0),                         // 44: plurex.common.v1.InstrumentType
-	(*Market)(nil),                                 // 45: plurex.execution.venues.v1.Market
-	(*v1.Instrument)(nil),                          // 46: plurex.common.v1.Instrument
-	(*OrderBookL2)(nil),                            // 47: plurex.execution.venues.v1.OrderBookL2
-	(*OrderBookL1)(nil),                            // 48: plurex.execution.venues.v1.OrderBookL1
-	(*Trades)(nil),                                 // 49: plurex.execution.venues.v1.Trades
-	(*timestamppb.Timestamp)(nil),                  // 50: google.protobuf.Timestamp
-	(PriceKind)(0),                                 // 51: plurex.execution.venues.v1.PriceKind
-	(*Price)(nil),                                  // 52: plurex.execution.venues.v1.Price
-	(*MarketStatistics)(nil),                       // 53: plurex.execution.venues.v1.MarketStatistics
-	(*IndicativeFunding)(nil),                      // 54: plurex.execution.venues.v1.IndicativeFunding
-	(*OpenInterest)(nil),                           // 55: plurex.execution.venues.v1.OpenInterest
-	(CandleInterval)(0),                            // 56: plurex.execution.venues.v1.CandleInterval
-	(*Candle)(nil),                                 // 57: plurex.execution.venues.v1.Candle
-	(*FundingPeriod)(nil),                          // 58: plurex.execution.venues.v1.FundingPeriod
-	(*Candles)(nil),                                // 59: plurex.execution.venues.v1.Candles
+	(*Venue)(nil),                 // 43: plurex.execution.venues.v1.Venue
+	(v1.InstrumentType)(0),        // 44: plurex.common.v1.InstrumentType
+	(*Market)(nil),                // 45: plurex.execution.venues.v1.Market
+	(*v1.Instrument)(nil),         // 46: plurex.common.v1.Instrument
+	(*OrderBookL2)(nil),           // 47: plurex.execution.venues.v1.OrderBookL2
+	(*OrderBookL1)(nil),           // 48: plurex.execution.venues.v1.OrderBookL1
+	(*Trades)(nil),                // 49: plurex.execution.venues.v1.Trades
+	(*timestamppb.Timestamp)(nil), // 50: google.protobuf.Timestamp
+	(PriceKind)(0),                // 51: plurex.execution.venues.v1.PriceKind
+	(*Price)(nil),                 // 52: plurex.execution.venues.v1.Price
+	(*MarketStatistics)(nil),      // 53: plurex.execution.venues.v1.MarketStatistics
+	(*IndicativeFunding)(nil),     // 54: plurex.execution.venues.v1.IndicativeFunding
+	(*OpenInterest)(nil),          // 55: plurex.execution.venues.v1.OpenInterest
+	(CandleInterval)(0),           // 56: plurex.execution.venues.v1.CandleInterval
+	(*Candle)(nil),                // 57: plurex.execution.venues.v1.Candle
+	(*FundingPeriod)(nil),         // 58: plurex.execution.venues.v1.FundingPeriod
+	(*Candles)(nil),               // 59: plurex.execution.venues.v1.Candles
 }
 var file_plurex_execution_venues_v1_venue_service_proto_depIdxs = []int32{
 	43, // 0: plurex.execution.venues.v1.ListVenuesResponse.items:type_name -> plurex.execution.venues.v1.Venue

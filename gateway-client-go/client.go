@@ -20,7 +20,7 @@ import (
 	paperv1 "github.com/plurex/plurex-sdk/gateway-client-go/paper/v1"
 )
 
-//go:generate buf generate
+//go:generate env GOTOOLCHAIN=go1.26.0 buf generate
 
 // CredentialMetadataKey is the metadata entry a credential is sent in, as a serialized plurex.common.v1.Credential.
 const CredentialMetadataKey = "plurex-credential-bin"
