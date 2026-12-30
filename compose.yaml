@@ -8,11 +8,10 @@
 # The paper plugin asks Plurex Cloud for the list of paper hosts, with a request that carries no
 # key. The gateway starts whether or not Plurex Cloud, or an exchange, can be reached.
 #
-# The image is the gateway's image `-all`. Until its registry is open, set PLUREX_GATEWAY_IMAGE to
-# where you pull it from, or build it as gateway/Dockerfile.all says and tag it as below.
+# To run an image you built yourself, as gateway/Dockerfile.all says, set PLUREX_GATEWAY_IMAGE to its tag.
 services:
   gateway:
-    image: ${PLUREX_GATEWAY_IMAGE:-gateway:0.10.0-all}
+    image: ${PLUREX_GATEWAY_IMAGE:-ghcr.io/plurex/gateway:0.10.0-all}
     # Only this machine reaches the port: every call carries its account's secret, in plaintext.
     ports:
       - "127.0.0.1:7070:7070"

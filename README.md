@@ -60,9 +60,7 @@ This gateway has no host with that ID.
   Plurex Cloud for the paper hosts when it starts. Once Plurex Cloud answers, the list of hosts also has them, such as
   `bybit-paper`. Until it answers, the call that fails reports `UNAVAILABLE` in place of `NOT_FOUND`.
 
-The current version is 0.10.0. Its image and jars are in registries that are private until the SDK is made public, and
-the clients' packages are not on PyPI, npm, NuGet or crates.io yet. Until then, set `PLUREX_GATEWAY_IMAGE` to
-where you pull the image from, or build from source as below. [Releasing](#releasing) says what a release publishes.
+The current version is 0.10.0.
 
 To do the same from source, you need JDK 17 in place of Docker:
 
@@ -252,9 +250,9 @@ The asset catalogue:
 
 The gateway is published as two images:
 
-- `gateway:<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading, and the asset
+- `ghcr.io/plurex/gateway:<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading, and the asset
   catalogue's plugin, so it needs nothing else to start.
-- `gateway:<version>` holds no plugin. You mount the plugin jars you want at `/plugins`.
+- `ghcr.io/plurex/gateway:<version>` holds no plugin. You mount the plugin jars you want at `/plugins`.
 
 [`compose.yaml`](compose.yaml) starts a gateway from the `-all` image:
 
@@ -280,7 +278,7 @@ curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.10.0/plurex-pr
 curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.10.0/plurex-provider-imp-bybit-0.10.0-plugin.jar.sha256
 sha256sum -c plurex-provider-imp-bybit-0.10.0-plugin.jar.sha256
 cd ..
-docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" gateway:0.10.0
+docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" ghcr.io/plurex/gateway:0.10.0
 ```
 
 The gateway ignores the `.sha256` files in the directory. To add a plugin to the `-all` image, mount its jar as a
@@ -425,7 +423,7 @@ Every release publishes these:
 - The TypeScript client, as the package `plurex-sdk-<version>.tgz` with its SHA-256 checksum, attached to the GitHub
   release.
 - The Go client, as the module `github.com/plurex/plurex-sdk/gateway-client-go`. A second tag on the same commit,
-  `gateway-client-go/v<version>`, publishes it. Go can read it once this repository is public.
+  `gateway-client-go/v<version>`, publishes it.
 - The jars again, as one archive laid out as a Maven repository, `plurex-sdk-maven-<version>.zip`, with its SHA-256
   checksum, attached to the GitHub release.
 
