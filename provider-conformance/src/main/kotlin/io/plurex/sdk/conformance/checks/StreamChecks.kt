@@ -38,19 +38,25 @@ private fun termsOf(order: Order): List<Any?> =
     }
 
 /**
- * Whether two average prices are of the same trades. They are equal, but in a contract sized in the
- * quote asset an exchange can work the average out from the amount of the base asset, which it
- * rounds. There, the amounts the two give for [size] are within one unit of the eighth decimal.
+ * Whether two average prices are of the same trades. They are equal, but for two roundings. An
+ * average of several trades can have more decimals than a price of the market has: one of the two
+ * can be cut off at the last where the other is rounded. And in a contract sized in the quote asset
+ * an exchange can work the average out from the amount of the base asset, which it rounds: there,
+ * the amounts the two give for [size] are within one unit of the eighth decimal.
  */
 internal fun sameAverage(
     one: BigDecimal,
     other: BigDecimal,
     size: BigDecimal,
-    contract: ContractDetails,
-    instrument: Instrument,
+    market: Market,
 ): Boolean {
   if (one.compareTo(other) == 0) return true
-  if (contract.contractSizeAsset != instrument.quote) return false
+  val decimals = maxOf(one.scale(), other.scale())
+  val finerThanAPrice =
+      decimals > market.orderTypes.limit.price.increment.stripTrailingZeros().scale()
+  if (finerThanAPrice && (one - other).abs() <= BigDecimal.ONE.movePointLeft(decimals)) return true
+  val contract = market.contractDetails
+  if (contract.contractSizeAsset != market.instrument.quote) return false
   if (one.signum() <= 0 || other.signum() <= 0) return false
   val value = size.multiply(contract.contractSize)
   val apart = value.divide(one, MathContext.DECIMAL64) - value.divide(other, MathContext.DECIMAL64)
@@ -85,8 +91,7 @@ private suspend fun CheckContext.streamedFault(streamed: Order): String? {
                 streamedAverage,
                 readAverage,
                 streamed.sizeTraded,
-                host.getMarket(streamed.instrument).contractDetails,
-                streamed.instrument)))
+                host.getMarket(streamed.instrument))))
         add("average price $streamedAverage and $readAverage")
     if (fees(read) != fees(streamed)) add("fees ${streamed.totalFees} and ${read.totalFees}")
     if (read.clientOrderId != streamed.clientOrderId)

@@ -719,15 +719,27 @@ class ConformanceTest {
             BigDecimal("48364.4"),
             BigDecimal(other),
             BigDecimal.ONE,
-            market.contractDetails.copy(
-                contractSize = BigDecimal(contractSize), contractSizeAsset = asset),
-            market.instrument)
+            market.copy(
+                contractDetails =
+                    market.contractDetails.copy(
+                        contractSize = BigDecimal(contractSize), contractSizeAsset = asset)))
     val inverse = FakeExecutionHost.INVERSE_MARKET
     val linear = FakeExecutionHost.PERP_MARKET
     assertThat(same(inverse, "100", inverse.instrument.quote, "48364.55")).isTrue()
     assertThat(same(inverse, "100", inverse.instrument.quote, "48365")).isFalse()
     assertThat(same(linear, "1", linear.instrument.base, "48364.55")).isFalse()
     assertThat(same(linear, "1", linear.instrument.base, "48364.40")).isTrue()
+  }
+
+  @Test
+  fun `averages a unit apart in a decimal no price of the market has are the same average`() {
+    fun same(one: String, other: String) =
+        sameAverage(
+            BigDecimal(one), BigDecimal(other), BigDecimal.ONE, FakeExecutionHost.PERP_MARKET)
+    assertThat(same("49780.518181", "49780.518182")).isTrue()
+    assertThat(same("49777.30909", "49777.309091")).isTrue()
+    assertThat(same("49780.518181", "49780.518183")).isFalse()
+    assertThat(same("49780.5", "49780.6")).isFalse()
   }
 
   @Test

@@ -17,6 +17,7 @@ import io.plurex.sdk.provider.binance.BINANCE_ID
 import io.plurex.sdk.provider.binance.BinanceProviderFactory
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 /*
  * Binance's conformance: the slices it is made of, and the glue from a slice to a run of the suite
@@ -240,8 +241,9 @@ internal val BINANCE_CONFORMANCE =
             val topOfBook = BinanceTopOfBook(prices)
             // Every answer and stream message is held to the contract's rules as well.
             val host = ContractCheckingExecutionHost(provider.hosts().single())
-            Conformance.assess(
-                host, account, topOfBook, run.config(host, bad, missing), run::select)
+            // Demo Trading's COIN-M can go minutes without a trade at the touch.
+            val config = run.config(host, bad, missing).copy(triggerPatience = 10.minutes)
+            Conformance.assess(host, account, topOfBook, config, run::select)
           } finally {
             provider.close()
           }
