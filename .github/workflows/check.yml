@@ -80,9 +80,10 @@ jobs:
         if: always()
         with:
           files: '*/build/test-results/**/*.xml'
-  # What a release sends to Maven Central, made as a release makes it and published nowhere: one archive of
+  # The jars of a release, made as a release makes them and published nowhere: one archive of
   # every module, each with its sources jar, its javadoc jar, its checksums, its signatures and the POM
   # Central asks for. It is signed with a key that is made here and thrown away, so nothing here is a secret.
+  # Then the Maven repository of maven.plurex.io, made from that archive.
   maven-central:
     runs-on: ubuntu-latest
     steps:
@@ -105,9 +106,14 @@ jobs:
           PLUREX_SDK_SIGNING_KEY=$(gpg --batch --pinentry-mode loopback --passphrase throwaway \
             --armor --export-secret-keys)
           export PLUREX_SDK_SIGNING_KEY PLUREX_SDK_SIGNING_PASSWORD=throwaway
-          ./gradlew centralBundle
+          PLUREX_SDK_VERSION=0.0.1 ./gradlew centralBundle
       - name: Check the archive for what Maven Central asks
         run: python3 .github/scripts/central_bundle_check.py build/central/central-bundle.zip --signed
+      - name: Make the Maven repository from the archive
+        run: |
+          mkdir archives
+          cp build/central/central-bundle.zip archives/plurex-sdk-maven-0.0.1.zip
+          python3 .github/scripts/maven_site.py archives site
   # The Python client: built as a release builds it, tested from the wheel, and its first example run against a
   # gateway built from this commit. Then every example of the Python and the Kotlin client, run against a gateway
   # with the fake provider.

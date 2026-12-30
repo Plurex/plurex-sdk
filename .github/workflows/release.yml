@@ -8,7 +8,8 @@
 # variable is `true`:
 #
 #   PUBLISH_GHCR            the two images, to ghcr.io/plurex/gateway
-#   PUBLISH_MAVEN_CENTRAL   the jars, signed, to Maven Central
+#   PUBLISH_MAVEN_SITE      the jars, to our own Maven repository at maven.plurex.io (maven-site.yml)
+#   PUBLISH_MAVEN_CENTRAL   the jars, signed, to Maven Central. Not in use: the jars are at maven.plurex.io
 #   PUBLISH_PYPI            the Python package, to PyPI
 #   PUBLISH_NUGET           the C# package, to nuget.org, by the account that the variable NUGET_USER names
 #
@@ -20,7 +21,8 @@
 # anything is pushed. Artifact Registry is next, then ghcr.io, then the tag and the GitHub release. PyPI,
 # NuGet and Maven Central keep a version for good, so they are last: PyPI and NuGet, which check nothing
 # beforehand, and then Maven Central, whose upload is dropped if anything before it fails. A run that fails after Artifact Registry
-# has spent its version, and the next run makes the next one.
+# has spent its version, and the next run makes the next one. maven.plurex.io is made from the GitHub releases, so
+# it is a job of its own after them, and can be run again by itself.
 #
 # The job signs in to Google, to PyPI and to NuGet with GitHub's OIDC token, and to ghcr.io with the token GitHub gives
 # the run, so the only stored credentials are Maven Central's: its user token and the signing key, secrets of
@@ -61,6 +63,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     environment: release
+    outputs:
+      publish_maven_site: ${{ steps.switches.outputs.publish_maven_site }}
     permissions:
       contents: write # push the version tag and create the GitHub release
       id-token: write # sign in to Google, to PyPI and to NuGet
@@ -74,6 +78,10 @@ jobs:
       PUBLISH_PYPI: ${{ vars.PUBLISH_PYPI == 'true' }}
       PUBLISH_NUGET: ${{ vars.PUBLISH_NUGET == 'true' }}
     steps:
+      # The job that makes maven.plurex.io is outside the environment `release`, and cannot read its variables.
+      - id: switches
+        run: echo "publish_maven_site=${{ vars.PUBLISH_MAVEN_SITE == 'true' }}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the next version is computed from the existing tags
@@ -156,8 +164,9 @@ jobs:
             echo "| Place | This run |"
             echo "|---|---|"
             echo "| Artifact Registry, the jars and the images | always |"
-            echo "| GitHub release, the plugin jars and the C# package | always |"
+            echo "| GitHub release, the jars, the plugin jars and the C# package | always |"
             switch PUBLISH_GHCR "$PUBLISH_GHCR" "ghcr.io, the images"
+            switch PUBLISH_MAVEN_SITE "${{ steps.switches.outputs.publish_maven_site }}" "maven.plurex.io, the jars, in the job after this one"
             switch PUBLISH_MAVEN_CENTRAL "$PUBLISH_MAVEN_CENTRAL" "Maven Central, the jars"
             switch PUBLISH_PYPI "$PUBLISH_PYPI" "PyPI, the Python package"
             switch PUBLISH_NUGET "$PUBLISH_NUGET" "NuGet, the C# package"
@@ -205,10 +214,10 @@ jobs:
           dotnet pack gateway-client-csharp/src/Plurex -o gateway-client-csharp/dist
           ls "gateway-client-csharp/dist/Plurex.$VERSION.nupkg"
 
-      # The jars as Maven Central takes them: one archive of every module, checked here for what Central asks
-      # of each. It is made by every release, and signed only by one that goes to Central: no other step has
-      # the key.
-      - name: Make the archive of the jars for Maven Central
+      # The jars as a Maven repository takes them: one archive of every module, checked here for what Maven
+      # Central asks of each. Every release makes it, for the GitHub release and maven.plurex.io, and only one that
+      # goes to Central signs it: no other step has the key.
+      - name: Make the archive of the jars
         env:
           PLUREX_SDK_SIGNING_KEY: ${{ env.PUBLISH_MAVEN_CENTRAL == 'true' && secrets.MAVEN_CENTRAL_SIGNING_KEY || '' }}
           PLUREX_SDK_SIGNING_PASSWORD: ${{ env.PUBLISH_MAVEN_CENTRAL == 'true' && secrets.MAVEN_CENTRAL_SIGNING_PASSWORD || '' }}
@@ -278,15 +287,17 @@ jobs:
             echo "- \`$GHCR_IMAGE:$tag\`" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      # Each plugin jar, and the C# package, goes with its checksum, in a file named for it, as sha256sum writes it and
-      # `sha256sum -c` reads it. It is made here, from the file that is uploaded. The notes are of what changed
+      # The jars' archive, each plugin jar and the C# package go with their checksums, each in a file named for
+      # it, as sha256sum writes it and `sha256sum -c` reads it. It is made here, from the file that is uploaded. The notes are of what changed
       # since the release before, whatever pre-releases came between.
       - name: Push the tag and create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          files=(provider-imp-*/build/libs/*-"$VERSION"-plugin.jar
+          cp build/central/central-bundle.zip "build/central/plurex-sdk-maven-$VERSION.zip"
+          files=("build/central/plurex-sdk-maven-$VERSION.zip"
+            provider-imp-*/build/libs/*-"$VERSION"-plugin.jar
             gateway-extension-assets/build/libs/*-"$VERSION"-plugin.jar
             "gateway-client-csharp/dist/Plurex.$VERSION.nupkg")
           for file in "${files[@]}"; do
@@ -298,7 +309,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" --silent
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" "${as[@]}" \
             "${files[@]}" "${files[@]/%/.sha256}"
-          echo "- the GitHub release \`$VERSION\`, with the plugin jars and the C# package" >> "$GITHUB_STEP_SUMMARY"
+          echo "- the GitHub release \`$VERSION\`, with the jars, the plugin jars and the C# package" >> "$GITHUB_STEP_SUMMARY"
 
       # README.md and compose.yaml name the release a reader should run. Nothing here can change them, so a
       # release that leaves them behind says so.
@@ -369,3 +380,13 @@ jobs:
           CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
         run: .github/scripts/central.sh drop "$CENTRAL_DEPLOYMENT"
+
+  # maven.plurex.io, made again with this release in it.
+  maven-site:
+    needs: release
+    if: needs.release.outputs.publish_maven_site == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/maven-site.yml

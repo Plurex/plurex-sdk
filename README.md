@@ -378,16 +378,23 @@ Every release publishes these:
 - The plugin jar of each provider plugin and of the asset catalogue's plugin, each with its SHA-256 checksum,
   attached to the GitHub release.
 - The C# client, as the package `Plurex.<version>.nupkg` with its SHA-256 checksum, attached to the GitHub release.
+- The jars again, as one archive laid out as a Maven repository, `plurex-sdk-maven-<version>.zip`, with its SHA-256
+  checksum, attached to the GitHub release.
 
-A release can also publish to four public places. Each place has a switch, which is a variable of the GitHub
+A release can also publish to five public places. Each place has a switch, which is a variable of the GitHub
 environment `release`. A release publishes to a place only when its variable is set to `true`.
 
 | Variable | What is published | Where |
 |---|---|---|
 | `PUBLISH_GHCR` | the gateway's image, under both tags | `ghcr.io/plurex/gateway` |
-| `PUBLISH_MAVEN_CENTRAL` | the same jars, signed | Maven Central, in group `io.plurex.sdk` |
+| `PUBLISH_MAVEN_SITE` | the jars, without the plugin jars | the Maven repository `https://maven.plurex.io`, in group `io.plurex.sdk` |
+| `PUBLISH_MAVEN_CENTRAL` | the same jars, signed. This switch is not in use | Maven Central, in group `io.plurex.sdk` |
 | `PUBLISH_PYPI` | the Python client, as the package `plurex` | PyPI |
 | `PUBLISH_NUGET` | the C# client, as the package `Plurex` | NuGet, by the account that the variable `NUGET_USER` names |
+
+`https://maven.plurex.io` is a GitHub Pages site. The workflow Maven site makes all of it again from the archives that
+the GitHub releases hold. A release starts it, and it can be run by hand if it failed. It does nothing while this
+repository is private, because a Pages site is public.
 
 The summary of a run says which switches were on and lists what the run published. The two files of the Python package,
 the sdist and the wheel, are also kept with the run as the artifact `python-package`, and the C# package as
