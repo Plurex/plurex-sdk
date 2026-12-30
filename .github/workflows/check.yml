@@ -221,3 +221,52 @@ jobs:
         env:
           PlurexPackage: ${{ env.PLUREX_SDK_VERSION }}
         run: .github/scripts/run-examples.sh gateway-client-csharp
+  # The TypeScript client: built as a release builds it, tested from what the package holds, installed in a program of
+  # its own, and every example run against a gateway built from this commit, with the fake provider.
+  typescript-client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: gateway-client-typescript/.nvmrc
+      - name: Build the package
+        working-directory: gateway-client-typescript
+        run: |
+          npm ci
+          npm pkg set version=0.0.1-check
+          npm pack
+      # What the package holds takes the place of what the build made, so the tests and the examples run on that.
+      - name: Test the package
+        working-directory: gateway-client-typescript
+        run: |
+          rm -r dist
+          tar -xzf plurex-sdk-0.0.1-check.tgz --strip-components=1 package/dist
+          npm run check
+          npm test
+      # A program has the package's own dependencies and nothing else, on the oldest Node.js the package supports.
+      - name: Set up the oldest Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.18.0
+      - name: Install the package in a program
+        run: |
+          mkdir "$RUNNER_TEMP/program" && cd "$RUNNER_TEMP/program"
+          npm init -y >/dev/null
+          npm install "$GITHUB_WORKSPACE/gateway-client-typescript/plurex-sdk-0.0.1-check.tgz"
+          test -f node_modules/@plurex/sdk/LICENSE && test -f node_modules/@plurex/sdk/NOTICE
+          for part in "" /assets/v1 /common/v1 /execution/hosts/v1 /execution/venues/v1 /paper/v1; do
+            node --input-type=module -e "await import('@plurex/sdk$part')"
+          done
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Run every example with the package
+        run: .github/scripts/run-examples.sh gateway-client-typescript

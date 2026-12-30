@@ -1,7 +1,8 @@
 # A release is made by running this workflow on main and choosing which part of the version to bump. It builds
-# the gateway's two images, every module's jars, the Python package `plurex` and the C# package `Plurex` at the
-# next version, publishes them, pushes the tag and creates the GitHub release, with each plugin jar, the C#
-# package and their checksums attached. The tag is the record of a release, not its trigger: pushing a tag by hand publishes nothing.
+# the gateway's two images, every module's jars, the Python package `plurex`, the C# package `Plurex` and the
+# TypeScript package `@plurex/sdk` at the next version, publishes them, pushes the tag and creates the GitHub
+# release, with the jars, the C# package, the TypeScript package and their checksums attached. The tag is the
+# record of a release, not its trigger: pushing a tag by hand publishes nothing.
 #
 # Every release goes to Artifact Registry, the images and the jars, and to the GitHub release. Each public
 # place has a switch, a variable of the environment `release`, and a release goes there only when the
@@ -12,6 +13,7 @@
 #   PUBLISH_MAVEN_CENTRAL   the jars, signed, to Maven Central. Not in use: the jars are at maven.plurex.io
 #   PUBLISH_PYPI            the Python package, to PyPI
 #   PUBLISH_NUGET           the C# package, to nuget.org, by the account that the variable NUGET_USER names
+#   PUBLISH_NPM             the TypeScript package, to npm
 #
 # A pre-release is the next version with `-rc.<n>` after it, where <n> counts up from 1. It goes wherever a
 # release goes, so a switch is proven on it without spending the version. In Python's words `0.6.0-rc.1` is
@@ -19,14 +21,14 @@
 #
 # The order is by what can be taken back. Everything is built first, and Maven Central checks the jars before
 # anything is pushed. Artifact Registry is next, then ghcr.io, then the tag and the GitHub release. PyPI,
-# NuGet and Maven Central keep a version for good, so they are last: PyPI and NuGet, which check nothing
-# beforehand, and then Maven Central, whose upload is dropped if anything before it fails. A run that fails after Artifact Registry
-# has spent its version, and the next run makes the next one. maven.plurex.io is made from the GitHub releases, so
+# NuGet, npm and Maven Central keep a version for good, so they are last: PyPI, NuGet and npm, which check
+# nothing beforehand, and then Maven Central, whose upload is dropped if anything before it fails. A run that
+# fails after Artifact Registry has spent its version, and the next run makes the next one. maven.plurex.io is made from the GitHub releases, so
 # it is a job of its own after them, and can be run again by itself.
 #
-# The job signs in to Google, to PyPI and to NuGet with GitHub's OIDC token, and to ghcr.io with the token GitHub gives
-# the run, so the only stored credentials are Maven Central's: its user token and the signing key, secrets of
-# the environment `release`. All three accept the OIDC token only from that environment, and GitHub lets
+# The job signs in to Google, to PyPI, to NuGet and to npm with GitHub's OIDC token, and to ghcr.io with the
+# token GitHub gives the run, so the only stored credentials are Maven Central's: its user token and the signing
+# key, secrets of the environment `release`. All four accept the OIDC token only from that environment, and GitHub lets
 # that environment run only from main, so a run from any other branch stops at the sign-in.
 #
 # Every registry holds a version once: an image's tag, a jar's version and a package's version cannot be
@@ -67,7 +69,7 @@ jobs:
       publish_maven_site: ${{ steps.switches.outputs.publish_maven_site }}
     permissions:
       contents: write # push the version tag and create the GitHub release
-      id-token: write # sign in to Google, to PyPI and to NuGet
+      id-token: write # sign in to Google, to PyPI, to NuGet and to npm
       actions: read # read the Check run of the commit's pull request
       pull-requests: read # find that pull request
       packages: write # push the images to ghcr.io
@@ -77,6 +79,7 @@ jobs:
       PUBLISH_MAVEN_CENTRAL: ${{ vars.PUBLISH_MAVEN_CENTRAL == 'true' }}
       PUBLISH_PYPI: ${{ vars.PUBLISH_PYPI == 'true' }}
       PUBLISH_NUGET: ${{ vars.PUBLISH_NUGET == 'true' }}
+      PUBLISH_NPM: ${{ vars.PUBLISH_NPM == 'true' }}
     steps:
       # The job that makes maven.plurex.io is outside the environment `release`, and cannot read its variables.
       - id: switches
@@ -164,12 +167,13 @@ jobs:
             echo "| Place | This run |"
             echo "|---|---|"
             echo "| Artifact Registry, the jars and the images | always |"
-            echo "| GitHub release, the jars, the plugin jars and the C# package | always |"
+            echo "| GitHub release, the jars, the plugin jars, the C# package and the TypeScript package | always |"
             switch PUBLISH_GHCR "$PUBLISH_GHCR" "ghcr.io, the images"
             switch PUBLISH_MAVEN_SITE "${{ steps.switches.outputs.publish_maven_site }}" "maven.plurex.io, the jars, in the job after this one"
             switch PUBLISH_MAVEN_CENTRAL "$PUBLISH_MAVEN_CENTRAL" "Maven Central, the jars"
             switch PUBLISH_PYPI "$PUBLISH_PYPI" "PyPI, the Python package"
             switch PUBLISH_NUGET "$PUBLISH_NUGET" "NuGet, the C# package"
+            switch PUBLISH_NPM "$PUBLISH_NPM" "npm, the TypeScript package"
             echo
             echo "Published:"
             echo
@@ -190,11 +194,15 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: gateway-client-typescript/.nvmrc
+
       # Everything is built before anything is pushed, so a build failure publishes nothing. The image -all is
       # the plain image and the plugin jars that installPlugins gathers. The files that must have been made at
       # the version are named, the Python package's as Python writes it, so that a build that read the version
       # differently stops the release here.
-      - name: Build the jars, the gateway's images, the Python package and the C# package
+      - name: Build the jars, the gateway's images and the clients' packages
         env:
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
         run: |
@@ -213,6 +221,8 @@ jobs:
           twine check --strict gateway-client-python/dist/*
           dotnet pack gateway-client-csharp/src/Plurex -o gateway-client-csharp/dist
           ls "gateway-client-csharp/dist/Plurex.$VERSION.nupkg"
+          (cd gateway-client-typescript && npm ci && npm pkg set "version=$VERSION" && npm pack)
+          ls "gateway-client-typescript/plurex-sdk-$VERSION.tgz"
 
       # The jars as a Maven repository takes them: one archive of every module, checked here for what Maven
       # Central asks of each. Every release makes it, for the GitHub release and maven.plurex.io, and only one that
@@ -238,6 +248,13 @@ jobs:
         with:
           name: csharp-package
           path: gateway-client-csharp/dist/
+          if-no-files-found: error
+
+      - name: Keep the TypeScript package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: typescript-package
+          path: gateway-client-typescript/plurex-sdk-*.tgz
           if-no-files-found: error
 
       # Central checks the archive and publishes nothing yet. It is here, before anything is pushed, because
@@ -287,9 +304,9 @@ jobs:
             echo "- \`$GHCR_IMAGE:$tag\`" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      # The jars' archive, each plugin jar and the C# package go with their checksums, each in a file named for
-      # it, as sha256sum writes it and `sha256sum -c` reads it. It is made here, from the file that is uploaded. The notes are of what changed
-      # since the release before, whatever pre-releases came between.
+      # The jars' archive, each plugin jar, the C# package and the TypeScript package go with their checksums, each
+      # in a file named for it, as sha256sum writes it and `sha256sum -c` reads it. It is made here, from the file
+      # that is uploaded. The notes are of what changed since the release before, whatever pre-releases came between.
       - name: Push the tag and create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -299,7 +316,8 @@ jobs:
           files=("build/central/plurex-sdk-maven-$VERSION.zip"
             provider-imp-*/build/libs/*-"$VERSION"-plugin.jar
             gateway-extension-assets/build/libs/*-"$VERSION"-plugin.jar
-            "gateway-client-csharp/dist/Plurex.$VERSION.nupkg")
+            "gateway-client-csharp/dist/Plurex.$VERSION.nupkg"
+            "gateway-client-typescript/plurex-sdk-$VERSION.tgz")
           for file in "${files[@]}"; do
             (cd "$(dirname "$file")" && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
           done
@@ -309,7 +327,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" --silent
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" "${as[@]}" \
             "${files[@]}" "${files[@]/%/.sha256}"
-          echo "- the GitHub release \`$VERSION\`, with the jars, the plugin jars and the C# package" >> "$GITHUB_STEP_SUMMARY"
+          echo "- the GitHub release \`$VERSION\`, with the jars, the plugin jars, the C# package and the TypeScript package" >> "$GITHUB_STEP_SUMMARY"
 
       # README.md and compose.yaml name the release a reader should run. Nothing here can change them, so a
       # release that leaves them behind says so.
@@ -352,6 +370,18 @@ jobs:
           dotnet nuget push "gateway-client-csharp/dist/Plurex.$VERSION.nupkg" \
             --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
           echo "- the C# package \`Plurex\` at \`$VERSION\` on NuGet" >> "$GITHUB_STEP_SUMMARY"
+
+      # npm knows this workflow in the environment `release` as the publisher of `@plurex/sdk`, so there is no token.
+      # That takes a newer npm than the one Node.js 22 comes with. A pre-release goes under the tag `next`, so that
+      # nobody installs it who did not ask for it. npm gives the package a statement of where it was built only
+      # while this repository is public.
+      - name: Publish the TypeScript package to npm
+        if: env.PUBLISH_NPM == 'true'
+        env:
+          TAG: ${{ inputs.prerelease && 'next' || 'latest' }}
+        run: |
+          npx --yes npm@12.2.3 publish "./gateway-client-typescript/plurex-sdk-$VERSION.tgz" --access public --tag "$TAG"
+          echo "- the TypeScript package \`@plurex/sdk\` at \`$VERSION\` on npm" >> "$GITHUB_STEP_SUMMARY"
 
       # Last, because from here it cannot be dropped. Central takes some minutes to serve what it was told to
       # publish, and a run that stops waiting has still published.
