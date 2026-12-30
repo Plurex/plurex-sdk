@@ -9,9 +9,10 @@
 //	go run ./credentials
 //
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
-package main
 
 // region setup
+package main
+
 import (
 	"cmp"
 	"context"
@@ -28,8 +29,8 @@ import (
 
 // endregion
 
+// region setup
 func main() {
-	// region setup
 	ctx := context.Background()
 	live, err := plurex.NewAPIKeyCredential(
 		"bybit", os.Getenv("BYBIT_API_KEY"), os.Getenv("BYBIT_API_SECRET"))

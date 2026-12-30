@@ -6,12 +6,14 @@
 // Trading, Funding and Settings.
 //
 //	go get github.com/plurex/plurex-sdk/gateway-client-go
+//	go get github.com/shopspring/decimal
 //	go run ./paper_account
 //
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
-package main
 
 // region setup
+package main
+
 import (
 	"cmp"
 	"context"
@@ -19,7 +21,6 @@ import (
 	"log"
 	"os"
 
-	"github.com/shopspring/decimal"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -31,8 +32,10 @@ import (
 
 // endregion
 
+import "github.com/shopspring/decimal"
+
+// region setup
 func main() {
-	// region setup
 	ctx := context.Background()
 	address := cmp.Or(os.Getenv("PLUREX_GATEWAY"), "localhost:7070")
 	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))

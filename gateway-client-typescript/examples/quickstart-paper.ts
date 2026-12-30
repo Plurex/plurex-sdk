@@ -4,7 +4,7 @@
  * Put a paper account's API key in the environment, as PLUREX_PAPER_KEY and PLUREX_PAPER_SECRET. The account is on the paper
  * host bybit-paper and has funds.
  *
- *     npm install @plurex/sdk
+ *     npm install @plurex/sdk decimal.js
  *     node quickstart-paper.ts
  *
  * It calls Plurex Cloud at app.plurex.io, and needs no gateway. To call a gateway that has the paper plugin instead, set

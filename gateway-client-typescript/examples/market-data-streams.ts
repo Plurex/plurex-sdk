@@ -5,7 +5,7 @@
  *
  * Start a gateway that has a venue's plugin first. This example needs no API key, because the venue bybit takes none.
  *
- *     npm install @plurex/sdk
+ *     npm install @plurex/sdk decimal.js
  *     node market-data-streams.ts
  *
  * It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.

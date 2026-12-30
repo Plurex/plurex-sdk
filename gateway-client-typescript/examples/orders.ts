@@ -4,7 +4,7 @@
  * Start a gateway that has the paper plugin first, and put a paper account's API key in the environment, as
  * PLUREX_PAPER_KEY and PLUREX_PAPER_SECRET. The account is on the paper host bybit-paper and has funds.
  *
- *     npm install @plurex/sdk
+ *     npm install @plurex/sdk decimal.js
  *     node orders.ts
  *
  * It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
@@ -163,6 +163,7 @@ const UNCLEAR = [
   Code.DeadlineExceeded, // UPSTREAM_TIMEOUT, or your own deadline
   Code.Unknown, // UPSTREAM_FAILURE
   Code.Internal, // UNEXPECTED_ERROR
+  Code.Canceled, // the call was cut off before its answer
 ];
 const host = (await gateway.hosts.listHosts({})).items.find(({ id }) => id === "bybit-paper");
 

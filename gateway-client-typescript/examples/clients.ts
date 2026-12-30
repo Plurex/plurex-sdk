@@ -90,8 +90,10 @@ try {
       },
     },
   });
-  placed = order?.id;
   console.log(order?.id, order && OrderState[order.state]);
+  // endregion
+  placed = order?.id;
+  // region submit-order
 } catch (refused) {
   const error = errorDetail(refused);
   switch (error?.code) {

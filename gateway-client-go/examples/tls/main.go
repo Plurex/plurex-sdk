@@ -7,9 +7,10 @@
 //	go run ./tls
 //
 // To call a gateway that serves in plaintext instead, set PLUREX_GATEWAY to its address.
-package main
 
 // region setup
+package main
+
 import (
 	"context"
 	"log"

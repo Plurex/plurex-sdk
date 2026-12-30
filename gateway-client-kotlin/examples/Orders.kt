@@ -201,6 +201,7 @@ suspend fun main() {
           Status.Code.DEADLINE_EXCEEDED, // UPSTREAM_TIMEOUT, or your own deadline
           Status.Code.UNKNOWN, // UPSTREAM_FAILURE
           Status.Code.INTERNAL, // UNEXPECTED_ERROR
+          Status.Code.CANCELLED, // the call was cut off before its answer
       )
   val host = gateway.hosts.listHosts(listHostsRequest {}).itemsList.first { it.id == "bybit-paper" }
 

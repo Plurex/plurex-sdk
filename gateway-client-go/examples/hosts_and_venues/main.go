@@ -7,9 +7,10 @@
 //	go run ./hosts_and_venues
 //
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
-package main
 
 // region setup
+package main
+
 import (
 	"cmp"
 	"context"
@@ -18,7 +19,6 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/protobuf/proto"
 
 	plurex "github.com/plurex/plurex-sdk/gateway-client-go"
 	commonv1 "github.com/plurex/plurex-sdk/gateway-client-go/common/v1"
@@ -28,8 +28,10 @@ import (
 
 // endregion
 
+import "google.golang.org/protobuf/proto"
+
+// region setup
 func main() {
-	// region setup
 	ctx := context.Background()
 	address := cmp.Or(os.Getenv("PLUREX_GATEWAY"), "localhost:7070")
 	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))

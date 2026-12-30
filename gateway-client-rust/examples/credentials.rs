@@ -21,9 +21,16 @@ use plurex::{ApiKeyCredential, GatewayClient, PaperApiKeyCredential};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let live = ApiKeyCredential::new("bybit", &env::var("BYBIT_API_KEY")?, &env::var("BYBIT_API_SECRET")?)?;
-    let paper =
-        PaperApiKeyCredential::new("bybit-paper", &env::var("PLUREX_PAPER_KEY")?, &env::var("PLUREX_PAPER_SECRET")?)?;
+    let live = ApiKeyCredential::new(
+        "bybit",
+        &env::var("BYBIT_API_KEY").unwrap_or_default(),
+        &env::var("BYBIT_API_SECRET").unwrap_or_default(),
+    )?;
+    let paper = PaperApiKeyCredential::new(
+        "bybit-paper",
+        &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
+        &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
+    )?;
 
     let address = env::var("PLUREX_GATEWAY").unwrap_or("localhost:7070".into());
     let gateway = GatewayClient::at(format!("http://{address}"))?;

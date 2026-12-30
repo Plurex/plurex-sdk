@@ -31,8 +31,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let address = env::var("PLUREX_GATEWAY").unwrap_or("localhost:7070".into());
     let gateway = GatewayClient::at(format!("http://{address}"))?;
 
-    let credential =
-        PaperApiKeyCredential::new("bybit-paper", &env::var("PLUREX_PAPER_KEY")?, &env::var("PLUREX_PAPER_SECRET")?)?;
+    let credential = PaperApiKeyCredential::new(
+        "bybit-paper",
+        &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
+        &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
+    )?;
     let mut account = gateway.account(&credential);
     let btc_spot = Instrument {
         base: "BTC".into(),

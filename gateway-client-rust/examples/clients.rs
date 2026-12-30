@@ -35,7 +35,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // endregion
 
     // region credential
-    let credential = ApiKeyCredential::new("bybit", &env::var("BYBIT_API_KEY")?, &env::var("BYBIT_API_SECRET")?)?;
+    let credential = ApiKeyCredential::new(
+        "bybit",
+        &env::var("BYBIT_API_KEY").unwrap_or_default(),
+        &env::var("BYBIT_API_SECRET").unwrap_or_default(),
+    )?;
 
     let mut account = gateway.account(&credential);
     for wallet in account.list_wallets(ListWalletsRequest::default()).await?.into_inner().items {
@@ -62,8 +66,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let mut placed = None;
     // region submit-order
-    let paper =
-        PaperApiKeyCredential::new("bybit-paper", &env::var("PLUREX_PAPER_KEY")?, &env::var("PLUREX_PAPER_SECRET")?)?;
+    let paper = PaperApiKeyCredential::new(
+        "bybit-paper",
+        &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
+        &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
+    )?;
     let mut paper_account = gateway.account(&paper);
 
     let order = NewOrder {
@@ -86,7 +93,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Ok(response) => {
             let order = response.into_inner().order.ok_or("no order came back")?;
             println!("{} {:?}", order.id, order.state());
+            // endregion
             placed = Some(order.id);
+            // region submit-order
         }
         Err(refused) => {
             let error = error_detail(&refused).unwrap_or_default();

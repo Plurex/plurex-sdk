@@ -264,6 +264,8 @@ test("a credential never shows its secret", () => {
 test("a credential with a part missing is refused, and the part is named", () => {
   assert.throws(() => new ApiKeyCredential("bybit", undefined, "secret"), /bybit has no key/);
   assert.throws(() => new PaperApiKeyCredential("bybit-paper", "plxp_a", ""), /has no secret/);
+  assert.throws(() => new ApiKeyCredential("", "key", "secret"), /has no provider/);
+  assert.throws(() => new ApiKeyCredential("okx", "key", "secret", ""), /okx has no passphrase/);
 });
 
 test("the codes are the ones the contract lists", (context) => {

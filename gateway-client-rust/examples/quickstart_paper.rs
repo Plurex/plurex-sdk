@@ -30,8 +30,10 @@ fn plurex_cloud() -> Result<GatewayClient, Box<dyn Error>> {
     Ok(client)
 }
 
+// region setup
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
+    // endregion
     // PLUREX_GATEWAY is set where the examples are checked, to call a gateway instead.
     let client = match env::var("PLUREX_GATEWAY") {
         Ok(other) => GatewayClient::at(format!("http://{other}"))?,
@@ -63,8 +65,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // endregion
 
     // region submit
-    let credential =
-        PaperApiKeyCredential::new("bybit-paper", &env::var("PLUREX_PAPER_KEY")?, &env::var("PLUREX_PAPER_SECRET")?)?;
+    let credential = PaperApiKeyCredential::new(
+        "bybit-paper",
+        &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
+        &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
+    )?;
     let mut account = client.account(&credential);
 
     let tick: BigDecimal = prices.increment.parse()?;

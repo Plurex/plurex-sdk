@@ -192,6 +192,7 @@ StatusCode[] unclear =
     StatusCode.DeadlineExceeded, // UPSTREAM_TIMEOUT, or your own deadline
     StatusCode.Unknown, // UPSTREAM_FAILURE
     StatusCode.Internal, // UNEXPECTED_ERROR
+    StatusCode.Cancelled, // the call was cut off before its answer
 ];
 var hosts = (await gateway.Hosts.ListHostsAsync(new ListHostsRequest())).Items;
 var host = hosts.Single(host => host.Id == "bybit-paper");

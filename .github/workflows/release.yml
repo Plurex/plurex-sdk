@@ -70,6 +70,7 @@ jobs:
     environment: release
     outputs:
       publish_maven_site: ${{ steps.switches.outputs.publish_maven_site }}
+      on_github: ${{ steps.github.outputs.released }}
     permissions:
       contents: write # push the version tag and create the GitHub release
       id-token: write # sign in to Google, to PyPI, to NuGet, to npm and to crates.io
@@ -204,7 +205,7 @@ jobs:
           node-version-file: gateway-client-typescript/.nvmrc
 
       # What generates the Rust client reads the contract with it.
-      - uses: bufbuild/buf-action@v1
+      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
           version: 1.50.0
           setup_only: true
@@ -331,6 +332,7 @@ jobs:
       # in a file named for it, as sha256sum writes it and `sha256sum -c` reads it. It is made here, from the file
       # that is uploaded. The notes are of what changed since the release before, whatever pre-releases came between.
       - name: Push the tag and create the GitHub release
+        id: github
         env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ inputs.prerelease }}
@@ -352,6 +354,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/gateway-client-go/v$VERSION" -f "sha=$GITHUB_SHA" --silent
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" "${as[@]}" \
             "${files[@]}" "${files[@]/%/.sha256}"
+          echo "released=true" >> "$GITHUB_OUTPUT"
           echo "- the GitHub release \`$VERSION\`, with the jars, the plugin jars, the C# package and the TypeScript package" >> "$GITHUB_STEP_SUMMARY"
 
       # README.md and compose.yaml name the release a reader should run. Nothing here can change them, so a
@@ -451,10 +454,11 @@ jobs:
           CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
         run: .github/scripts/central.sh drop "$CENTRAL_DEPLOYMENT"
 
-  # maven.plurex.io, made again with this release in it.
+  # maven.plurex.io, made again with this release in it. It needs the GitHub release and nothing after it, so it runs
+  # although a later step, such as npm's, failed.
   maven-site:
     needs: release
-    if: needs.release.outputs.publish_maven_site == 'true'
+    if: ${{ !cancelled() && needs.release.outputs.on_github == 'true' && needs.release.outputs.publish_maven_site == 'true' }}
     permissions:
       contents: read
       pages: write

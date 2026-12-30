@@ -5,7 +5,7 @@
  * PLUREX_PAPER_KEY and PLUREX_PAPER_SECRET. The account is on the paper host bybit-paper. It reads the account and
  * places no order.
  *
- *     npm install @plurex/sdk
+ *     npm install @plurex/sdk decimal.js
  *     node conventions.ts
  *
  * It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.

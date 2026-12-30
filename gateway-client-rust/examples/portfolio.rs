@@ -74,8 +74,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let gateway = GatewayClient::at(format!("http://{address}"))?;
 
     // The credential names the provider and holds the key. It is all that says which account a call is for.
-    let credential =
-        PaperApiKeyCredential::new("bybit-paper", &env::var("PLUREX_PAPER_KEY")?, &env::var("PLUREX_PAPER_SECRET")?)?;
+    let credential = PaperApiKeyCredential::new(
+        "bybit-paper",
+        &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
+        &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
+    )?;
     let mut account = gateway.account(&credential);
     let btc_perp = Instrument {
         base: "BTC".into(),

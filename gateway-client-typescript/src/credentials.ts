@@ -53,6 +53,8 @@ export class ApiKeyCredential extends AccountCredential {
     passphrase?: string,
   ) {
     const parts = present(providerId, key, secret);
+    if (passphrase === "")
+      throw new TypeError(`The credential for ${providerId} has no passphrase`);
     const value = passphrase === undefined ? parts : { ...parts, passphrase };
     super(
       create(CredentialSchema, { providerId, credential: { case: "apiKey", value } }),
@@ -89,6 +91,7 @@ export function serialized(credential: AccountCredential): Uint8Array {
 
 // An environment variable that is not set is undefined, so the part that is missing is named.
 function present(providerId: string, key: string | undefined, secret: string | undefined) {
+  if (!providerId) throw new TypeError("The credential has no provider");
   if (!key) throw new TypeError(`The credential for ${providerId} has no key`);
   if (!secret) throw new TypeError(`The credential for ${providerId} has no secret`);
   return { key, secret };

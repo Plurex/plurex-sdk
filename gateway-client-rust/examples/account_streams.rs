@@ -163,8 +163,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // The credential names the provider and holds the key. It is all that says which account a call is for. A stream is
     // given it once, when it is opened.
-    let credential =
-        PaperApiKeyCredential::new("bybit-paper", &env::var("PLUREX_PAPER_KEY")?, &env::var("PLUREX_PAPER_SECRET")?)?;
+    let credential = PaperApiKeyCredential::new(
+        "bybit-paper",
+        &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
+        &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
+    )?;
     let account = gateway.account(&credential);
     // endregion
 

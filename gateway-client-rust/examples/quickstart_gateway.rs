@@ -50,7 +50,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // endregion
 
     // region account
-    let bybit = ApiKeyCredential::new("bybit", &env::var("BYBIT_API_KEY")?, &env::var("BYBIT_API_SECRET")?)?;
+    let bybit = ApiKeyCredential::new(
+        "bybit",
+        &env::var("BYBIT_API_KEY").unwrap_or_default(),
+        &env::var("BYBIT_API_SECRET").unwrap_or_default(),
+    )?;
     let mut account = gateway.account(&bybit);
 
     for wallet in account.list_wallets(ListWalletsRequest::default()).await?.into_inner().items {
@@ -59,8 +63,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // endregion
 
     // region paper
-    let paper =
-        PaperApiKeyCredential::new("bybit-paper", &env::var("PLUREX_PAPER_KEY")?, &env::var("PLUREX_PAPER_SECRET")?)?;
+    let paper = PaperApiKeyCredential::new(
+        "bybit-paper",
+        &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
+        &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
+    )?;
     let mut account = gateway.account(&paper);
     let wallets = account.list_wallets(ListWalletsRequest::default()).await?.into_inner().items;
     // endregion

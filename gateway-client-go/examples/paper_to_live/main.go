@@ -8,9 +8,10 @@
 //	go run ./paper_to_live
 //
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
-package main
 
 // region setup
+package main
+
 import (
 	"cmp"
 	"context"

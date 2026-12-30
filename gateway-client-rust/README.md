@@ -87,7 +87,7 @@ use plurex::execution::hosts::v1::ListWalletsRequest;
 use plurex::{ApiKeyCredential, GatewayClient};
 
 async fn list_wallets(gateway: &GatewayClient) -> Result<(), Box<dyn std::error::Error>> {
-    let credential = ApiKeyCredential::new("bybit", &env::var("BYBIT_API_KEY")?, &env::var("BYBIT_API_SECRET")?)?;
+    let credential = ApiKeyCredential::new("bybit", &env::var("BYBIT_API_KEY").unwrap_or_default(), &env::var("BYBIT_API_SECRET").unwrap_or_default())?;
 
     let mut account = gateway.account(&credential);
     for wallet in account.list_wallets(ListWalletsRequest::default()).await?.into_inner().items {

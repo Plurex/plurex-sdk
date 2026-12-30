@@ -4,12 +4,14 @@
 // PLUREX_PAPER_KEY and PLUREX_PAPER_SECRET. The account is on the paper host bybit-paper and has funds.
 //
 //	go get github.com/plurex/plurex-sdk/gateway-client-go
+//	go get github.com/shopspring/decimal
 //	go run ./orders
 //
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
-package main
 
 // region setup
+package main
+
 import (
 	"cmp"
 	"context"
@@ -34,8 +36,8 @@ import (
 
 // endregion
 
+// region setup
 func main() {
-	// region setup
 	ctx := context.Background()
 	address := cmp.Or(os.Getenv("PLUREX_GATEWAY"), "localhost:7070")
 	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -252,7 +254,8 @@ func submit(
 	case codes.Unavailable, // UNAVAILABLE
 		codes.DeadlineExceeded, // UPSTREAM_TIMEOUT, or your own deadline
 		codes.Unknown,          // UPSTREAM_FAILURE
-		codes.Internal:         // UNEXPECTED_ERROR
+		codes.Internal,         // UNEXPECTED_ERROR
+		codes.Canceled:         // the call was cut off before its answer
 	default:
 		return nil, err // refused: it was not placed
 	}

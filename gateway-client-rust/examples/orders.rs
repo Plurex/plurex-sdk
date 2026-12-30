@@ -30,11 +30,12 @@ use tokio::time::sleep;
 
 // endregion
 // region submit-and-reconcile
-const UNCLEAR: [Code; 4] = [
+const UNCLEAR: [Code; 5] = [
     Code::Unavailable,      // UNAVAILABLE
-    Code::DeadlineExceeded, // UPSTREAM_TIMEOUT, or your own deadline
+    Code::DeadlineExceeded, // UPSTREAM_TIMEOUT
     Code::Unknown,          // UPSTREAM_FAILURE
     Code::Internal,         // UNEXPECTED_ERROR
+    Code::Cancelled,        // your own deadline, or the call was cut off before its answer
 ];
 const LOOKS: u32 = 5;
 
@@ -103,8 +104,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let gateway = GatewayClient::at(format!("http://{address}"))?;
 
     // The credential names the provider and holds the key. It is all that says which account a call is for.
-    let credential =
-        PaperApiKeyCredential::new("bybit-paper", &env::var("PLUREX_PAPER_KEY")?, &env::var("PLUREX_PAPER_SECRET")?)?;
+    let credential = PaperApiKeyCredential::new(
+        "bybit-paper",
+        &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
+        &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
+    )?;
     let mut account = gateway.account(&credential);
     let btc_perp = Instrument {
         base: "BTC".into(),

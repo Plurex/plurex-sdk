@@ -4,13 +4,15 @@
 // paper host bybit-paper and has funds.
 //
 //	go get github.com/plurex/plurex-sdk/gateway-client-go
+//	go get github.com/shopspring/decimal
 //	go run ./quickstart_paper
 //
 // It calls Plurex Cloud at app.plurex.io, and needs no gateway. To call a gateway that has the paper plugin instead,
 // set PLUREX_GATEWAY to its address.
-package main
 
 // region setup
+package main
+
 import (
 	"cmp"
 	"context"
@@ -21,7 +23,6 @@ import (
 	"github.com/shopspring/decimal"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
 
 	plurex "github.com/plurex/plurex-sdk/gateway-client-go"
@@ -30,6 +31,8 @@ import (
 )
 
 // endregion
+
+import "google.golang.org/grpc/credentials/insecure"
 
 func connect() *grpc.ClientConn {
 	// PLUREX_GATEWAY is set where the examples are checked, to call a gateway instead.
@@ -50,8 +53,8 @@ func connect() *grpc.ClientConn {
 	return conn
 }
 
+// region setup
 func main() {
-	// region setup
 	ctx := context.Background()
 	// endregion
 	conn := connect()

@@ -3,12 +3,14 @@
 // Start a gateway that has a venue's plugin first. This example needs no API key, because the venue bybit takes none.
 //
 //	go get github.com/plurex/plurex-sdk/gateway-client-go
+//	go get github.com/shopspring/decimal
 //	go run ./market_data
 //
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
-package main
 
 // region setup
+package main
+
 import (
 	"cmp"
 	"context"
@@ -30,8 +32,8 @@ import (
 
 // endregion
 
+// region setup
 func main() {
-	// region setup
 	ctx := context.Background()
 	address := cmp.Or(os.Getenv("PLUREX_GATEWAY"), "localhost:7070")
 	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -111,7 +113,9 @@ func main() {
 		log.Fatal(err)
 	}
 	mark := price.GetPrice()
-	fmt.Println("mark", mark.GetPrice(), "observed", mark.GetObservedAt().AsTime())
+	if mark != nil {
+		fmt.Println("mark", mark.GetPrice(), "observed", mark.GetObservedAt().AsTime())
+	}
 	// endregion
 	check(len(bids) > 0 && len(asks) > 0, "the book has two sides")
 	check(decimal.RequireFromString(bids[0].GetPrice()).LessThan(decimal.RequireFromString(asks[0].GetPrice())),

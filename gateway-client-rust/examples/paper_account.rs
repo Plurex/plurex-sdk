@@ -30,8 +30,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // The credential names the paper host's provider and holds the paper API key. It is all that says which account a
     // call is for.
-    let credential =
-        PaperApiKeyCredential::new("bybit-paper", &env::var("PLUREX_PAPER_KEY")?, &env::var("PLUREX_PAPER_SECRET")?)?;
+    let credential = PaperApiKeyCredential::new(
+        "bybit-paper",
+        &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
+        &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
+    )?;
     let mut paper = gateway.paper_account(&credential); // the calls only a paper account has
     let mut account = gateway.account(&credential); // the calls every account has
     let btc_perp = Instrument {

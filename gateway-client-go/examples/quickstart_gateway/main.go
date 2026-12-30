@@ -9,9 +9,10 @@
 //	go run ./quickstart_gateway
 //
 // It calls the gateway at localhost:7070. To call another address, set PLUREX_GATEWAY.
-package main
 
 // region setup
+package main
+
 import (
 	"cmp"
 	"context"
@@ -30,8 +31,8 @@ import (
 
 // endregion
 
+// region setup
 func main() {
-	// region setup
 	ctx := context.Background()
 	address := cmp.Or(os.Getenv("PLUREX_GATEWAY"), "localhost:7070")
 	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -104,6 +105,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	fmt.Println("the paper account has", len(onPaper.GetItems()), "wallet(s)")
 	// endregion
 	check(len(onPaper.GetItems()) > 0, "the paper account has a wallet")
 }

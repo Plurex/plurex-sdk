@@ -46,8 +46,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let host_id = "bybit-paper";
         let credential = PaperApiKeyCredential::new(
             "bybit-paper",
-            &env::var("PLUREX_PAPER_KEY")?,
-            &env::var("PLUREX_PAPER_SECRET")?,
+            &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
+            &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
         )?;
         // endregion
 
@@ -63,7 +63,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         // Live
         let gateway = GatewayClient::at(format!("http://{address}"))?;
         let host_id = "bybit";
-        let credential = ApiKeyCredential::new("bybit", &env::var("BYBIT_API_KEY")?, &env::var("BYBIT_API_SECRET")?)?;
+        let credential = ApiKeyCredential::new(
+            "bybit",
+            &env::var("BYBIT_API_KEY").unwrap_or_default(),
+            &env::var("BYBIT_API_SECRET").unwrap_or_default(),
+        )?;
         // endregion
 
         assert!(!read(&gateway, host_id, &credential).await?.is_empty());
