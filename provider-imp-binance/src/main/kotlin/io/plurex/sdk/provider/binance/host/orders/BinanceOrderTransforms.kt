@@ -300,19 +300,35 @@ internal fun BinanceOrder.toOrder(instrument: Instrument, createdAt: Instant? = 
  * matching engine. So its state, and what it has traded, are those of [became] once there is one,
  * and its ID, its client's ID, its trigger and the time it was made are always its own.
  *
- * Without [became], what the service says of that order stands for it: one that has finished is
- * filled if it traded its whole size, and cancelled if it did not. An order that closes a whole
- * position has no size, and an order of a type the host does not place, such as a trailing stop, is
- * read as a market order.
+ * An order whose trigger was not reached has traded nothing. Where it became an order and that
+ * order cannot be read, it has traded what a report of the service's said, [traded], if there is
+ * one. With neither, one that has finished is cancelled where Binance gives no price for a trade;
+ * where it gives one the order did trade, and how much cannot be told, so it is a failure to read.
+ *
+ * An order that closes a whole position has no size, and an order of a type the host does not
+ * place, such as a trailing stop, is read as a market order.
  */
 internal fun BinanceAlgoOrder.toOrder(
     instrument: Instrument,
     became: BinanceOrder? = null,
     createdAt: Instant? = null,
+    traded: BigDecimal? = null,
 ): Order {
   val side = orderSide(this.side)
   val size = quantity ?: BigDecimal.ZERO
-  val traded = (if (became != null) became.executedQty else actualQty) ?: BigDecimal.ZERO
+  if (algoStatus == BinanceAlgoStatus.FINISHED &&
+      became == null &&
+      traded == null &&
+      (actualPrice?.signum() ?: 0) > 0)
+      throw binanceError(
+          ErrorCodes.UPSTREAM_FAILURE,
+          "Algo order $algoId traded, and Binance does not give the order it became")
+  val executed =
+      when {
+        becameOrderId == null -> BigDecimal.ZERO
+        became != null -> became.executedQty ?: BigDecimal.ZERO
+        else -> traded ?: BigDecimal.ZERO
+      }
   val average = if (became != null) became.avgPrice else actualPrice
   val changed = listOfNotNull(updateTime, became?.updateTime ?: became?.transactTime).maxOrNull()
   val made =
@@ -333,9 +349,9 @@ internal fun BinanceAlgoOrder.toOrder(
       instrument = instrument,
       state =
           if (became != null) binanceOrderState(became.status)
-          else binanceAlgoState(algoStatus, filled = traded.signum() > 0 && traded >= size),
-      sizeTraded = traded,
-      averagePrice = average?.takeIf { traded.signum() > 0 && it.signum() > 0 },
+          else binanceAlgoState(algoStatus, filled = executed.signum() > 0 && executed >= size),
+      sizeTraded = executed,
+      averagePrice = average?.takeIf { executed.signum() > 0 && it.signum() > 0 },
       clientOrderId = clientAlgoId?.takeIf { it.isNotBlank() },
       origin = OrderOrigin.User,
       reduceOnly = if (closePosition == true) true else reduceOnly,
@@ -357,6 +373,16 @@ internal fun BinanceAlgoOrder.toOrder(
             else -> Order.Market(sizing)
           },
   )
+}
+
+/** Whether [order], in the matching engine, is one this algo order could have become. */
+internal fun BinanceAlgoOrder.couldBecome(order: BinanceOrder): Boolean {
+  val limited = orderType == BinanceOrderType.STOP || orderType == BinanceOrderType.TAKE_PROFIT
+  val size = quantity?.takeIf { it.signum() > 0 }
+  return symbol == order.symbol &&
+      side == order.side &&
+      (!limited || order.price == null || price == null || order.price.compareTo(price) == 0) &&
+      (size == null || order.origQty == null || order.origQty <= size)
 }
 
 /** An algo order's state from its status, where the order it became is not known. */
@@ -475,7 +501,7 @@ internal fun BinanceOrderTradeUpdate.toBinanceOrder(): BinanceOrder =
 
 /**
  * A futures API's report of a change to an algo order as the order after it, which says when the
- * change was, [at], and not when the order was made.
+ * change was, [at]. That is when the order was made only where the report is that it was taken.
  */
 internal fun BinanceAlgoUpdate.toAlgoOrder(at: Long?): BinanceAlgoOrder =
     BinanceAlgoOrder(
@@ -493,8 +519,8 @@ internal fun BinanceAlgoUpdate.toAlgoOrder(at: Long?): BinanceAlgoOrder =
         workingType = workingType,
         reduceOnly = reduceOnly,
         closePosition = closePosition,
+        createTime = at.takeIf { algoStatus == BinanceAlgoStatus.NEW },
         updateTime = at,
         actualOrderId = actualOrderId,
         actualPrice = averagePrice,
-        actualQty = executedQty,
     )

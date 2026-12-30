@@ -41,7 +41,10 @@ internal class FakeBinanceOrder(
 
   val buys = side == "BUY"
   val open
-    get() = status == "NEW"
+    get() = status == "NEW" || status == "PARTIALLY_FILLED"
+
+  val remaining: BigDecimal
+    get() = quantity - executed
 }
 
 /** One order of a futures account's algo service, which waits there for its trigger. */

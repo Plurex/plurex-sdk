@@ -20,6 +20,7 @@ import io.plurex.sdk.provider.binance.venue.long
 import io.plurex.sdk.provider.binance.venue.string
 import io.plurex.sdk.provider.lib.ws.PrivateStreamProtocol
 import io.plurex.sdk.provider.lib.ws.TextSender
+import java.math.BigDecimal
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -49,6 +50,8 @@ data class BinanceOrderPush(
 data class BinanceAlgoPush(
     override val product: BinanceProduct,
     val order: BinanceAlgoOrder,
+    /** What the order it became has traded, when Binance says. */
+    val traded: BigDecimal? = null,
     /** Why the matching engine did not take the order it was to become, when Binance said why. */
     val rejectReason: String? = null,
 ) : BinancePush
@@ -166,6 +169,7 @@ internal class BinanceFuturesUserStream(private val product: BinanceProduct) :
                 BinanceAlgoPush(
                     product = product,
                     order = update.toAlgoOrder(at = frame.long("T") ?: frame.long("E")),
+                    traded = update.executedQty,
                     rejectReason = update.failure.stated())))
       }
       "listenKeyExpired" ->

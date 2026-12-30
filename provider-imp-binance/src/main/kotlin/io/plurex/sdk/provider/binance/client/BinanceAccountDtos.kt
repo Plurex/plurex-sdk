@@ -56,7 +56,8 @@ data class BinanceOrder(
 /**
  * An order of a futures API's algo service, which waits there for its trigger. When the trigger is
  * reached the service places an order in the matching engine, and [actualOrderId] is that order's
- * number. The listings do not say what it traded; a read of one order does.
+ * number. What it traded is that order's to say: Binance also answers with an `actualQty` here,
+ * which it gives for an order whose trigger was never reached too, so it is not read.
  */
 @Serializable
 data class BinanceAlgoOrder(
@@ -81,8 +82,6 @@ data class BinanceAlgoOrder(
     @Serializable(with = FlexibleStringSerializer::class) val actualOrderId: String? = null,
     @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
     val actualPrice: BigDecimal? = null,
-    @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
-    val actualQty: BigDecimal? = null,
 ) {
   /** The number of the order it became, or null while its trigger has not been reached. */
   val becameOrderId: Long?

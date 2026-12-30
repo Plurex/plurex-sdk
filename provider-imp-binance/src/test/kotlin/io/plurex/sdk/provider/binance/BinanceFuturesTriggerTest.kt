@@ -10,6 +10,7 @@ import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import io.plurex.sdk.execution.ClosedOrdersQuery
 import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.FillsQuery
 import io.plurex.sdk.execution.Instrument
@@ -35,6 +36,8 @@ import java.math.BigDecimal
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
@@ -100,6 +103,25 @@ class BinanceFuturesTriggerTest {
           NewOrder.TriggerLimit(size, best.first, LimitOrderTif.GTC, postOnly = true, trigger = it)
         })
 
+    /** A limit order that rests, with the client's ID the stops have. */
+    fun limit() =
+        stop().copy(type = NewOrder.Limit(size, best.first, LimitOrderTif.GTC, postOnly = true))
+
+    /** Does [what] as a request arrives, once, [after] others of the kind have. */
+    fun onceAsked(method: String, path: String, after: Int = 0, what: () -> Unit) {
+      var left = after
+      binance.onAsked = { asked ->
+        if (asked.product == product && asked.method == method && asked.path == path) {
+          if (left-- == 0) {
+            binance.onAsked = {}
+            what()
+          }
+        }
+      }
+    }
+
+    fun follow() = Followed(host)
+
     suspend fun open() = host.listOpenOrders(ACCOUNT, OrdersScope.ByInstrument(instrument)).items
 
     suspend fun closed(bound: TimeBound? = null): List<Order> {
@@ -117,10 +139,33 @@ class BinanceFuturesTriggerTest {
     suspend fun get(id: String) = host.getOrder(ACCOUNT, OrderIdentifier.ById(id))
   }
 
+  /** The order stream of [host], as a program that adds up its fills follows it. */
+  private class Followed(host: ExecutionHost) {
+    val messages = CopyOnWriteArrayList<OrderStreamMessage>()
+    private val following =
+        CoroutineScope(Dispatchers.Default).launch {
+          host.subscribeToOrders(ACCOUNT).collect { messages += it }
+        }
+
+    suspend fun until(count: Int) =
+        withTimeout(10.seconds) { while (messages.size < count) delay(5) }
+
+    fun stop() = following.cancel()
+
+    fun updates() = messages.drop(1).map { it as OrderStreamMessage.Update }
+
+    /** The most each order was told to have traded, over every ID. */
+    fun traded(): BigDecimal =
+        updates()
+            .groupBy { it.order.id }
+            .values
+            .sumOf { told -> told.maxOf { it.order.sizeTraded } }
+  }
+
   private fun onEach(test: suspend Account.() -> Unit) =
       listOf(
               Account(Instrument.Perp("BTC", "USDT"), BinanceProduct.usdm, "0.002"),
-              Account(Instrument.PerpInv("BTC", "USD"), BinanceProduct.coinm, "1"))
+              Account(Instrument.PerpInv("BTC", "USD"), BinanceProduct.coinm, "2"))
           .forEach { runBlocking { it.test() } }
 
   private suspend fun codeOf(block: suspend () -> Unit): String? =
@@ -269,19 +314,271 @@ class BinanceFuturesTriggerTest {
   }
 
   @Test
-  fun `a host that was not told what an order became lists it once, under the ID it has now`() =
+  fun `a host that was not told what an order became looks it up`() = onEach {
+    val order = host.submitOrder(ACCOUNT, resting())
+    binance.tick()
+
+    // The host that placed it, which was told nothing since, and one that was told nothing at all.
+    for (host in listOf(host, newHost())) {
+      val listed = host.listOpenOrders(ACCOUNT, OrdersScope.ByInstrument(instrument)).items
+      assertThat(listed.map { it.id }).containsExactly(order.id)
+      assertThat(listed.single().createdAt).isEqualTo(order.createdAt)
+    }
+  }
+
+  @Test
+  fun `an order that no trigger made is looked up once, when it is old enough to tell`() = onEach {
+    // It was placed elsewhere.
+    host.submitOrder(ACCOUNT, limit())
+    val other = newHost()
+    fun lookedUp() = binance.asked.count { it.path == "v1/allAlgoOrders" }
+    suspend fun list() =
+        other.listOpenOrders(ACCOUNT, OrdersScope.ByInstrument(instrument)).items.size
+
+    assertThat(list()).isEqualTo(1)
+    val soon = lookedUp()
+    val later = System.currentTimeMillis() + 2.minutes.inWholeMilliseconds
+    now = { later }
+    repeat(3) { assertThat(list()).isEqualTo(1) }
+    assertThat(lookedUp()).isEqualTo(soon + 1)
+
+    // The host that placed it has no need to.
+    open()
+    assertThat(lookedUp()).isEqualTo(soon + 1)
+  }
+
+  @Test
+  fun `an order that waited longer than a week is listed once, under the ID it has now`() = onEach {
+    val today = System.currentTimeMillis()
+    now = { today - 20.days.inWholeMilliseconds }
+    val order = host.submitOrder(ACCOUNT, resting())
+    now = { today }
+    binance.tick()
+    val became = futures.algoOrders.single().became!!
+    host = newHost()
+
+    assertThat(open().map { it.id.substringAfter("::") }).containsExactly(became.id.toString())
+    // Once the order is read by the ID it was placed with, the host knows.
+    assertThat(get(order.id).state).isEqualTo(OrderState.LIVE)
+    assertThat(open().map { it.id }).containsExactly(order.id)
+  }
+
+  @Test
+  fun `an order whose trigger is reached as the open orders are listed is listed once`() {
+    for (path in listOf("v1/openAlgoOrders", "v1/openOrders")) for (age in
+        listOf(0, 20)) for (listed in listOf(true, false)) onEach {
+      binance.listsFiredAsOpen = listed
+      val today = System.currentTimeMillis()
+      now = { today - age.days.inWholeMilliseconds }
+      val order = host.submitOrder(ACCOUNT, resting())
+      now = { today }
+      onceAsked("GET", path) { binance.tick() }
+
+      val open = open().single()
+
+      assertThat(futures.algoOrders.single().became?.open).isEqualTo(true)
+      // One that waited longer than a week, and that neither listing names, is found by neither.
+      val named = listed || age == 0 || path == "v1/openOrders"
+      if (named) assertThat(open.id).isEqualTo(order.id)
+    }
+  }
+
+  @Test
+  fun `cancelling every order cancels one whose trigger is reached meanwhile`() {
+    val arrivals =
+        listOf(
+            "GET v1/openAlgoOrders",
+            "GET v1/openOrders",
+            "DELETE v1/algoOpenOrders",
+            "DELETE v1/allOpenOrders")
+    for (scope in listOf(null, OrdersScope.Global)) for (arrival in arrivals) onEach {
+      host.submitOrder(ACCOUNT, resting())
+      val (method, path) = arrival.split(" ")
+      onceAsked(method, path) { binance.tick() }
+
+      host.cancelAllOrders(ACCOUNT, scope ?: OrdersScope.ByInstrument(instrument))
+
+      assertThat(futures.orders.filter { it.open }).isEmpty()
+      assertThat(futures.algoOrders.filter { it.waits }).isEmpty()
+    }
+  }
+
+  @Test
+  fun `cancelling every order follows one that is on its way to the matching engine`() = onEach {
+    binance.listsFiredAsOpen = true
+    binance.holdsFiring = true
+    host.submitOrder(ACCOUNT, resting())
+    binance.tick()
+    onceAsked("GET", "v1/algoOrder") { binance.placeFiring() }
+
+    host.cancelAllOrders(ACCOUNT, OrdersScope.ByInstrument(instrument))
+
+    assertThat(futures.algoOrders.single().became?.status).isEqualTo("CANCELED")
+  }
+
+  @Test
+  fun `a cancel follows an order whose trigger is reached to what it becomes`() = onEach {
+    binance.holdsFiring = true
+    // Its trigger is reached as the cancel arrives, and it is a while on its way.
+    val order = host.submitOrder(ACCOUNT, resting())
+    onceAsked("DELETE", "v1/algoOrder") {
+      binance.tick()
+      onceAsked("GET", "v1/algoOrder", after = 2) { binance.placeFiring() }
+    }
+
+    host.cancelOrder(ACCOUNT, OrderIdentifier.ById(order.id))
+
+    assertThat(futures.algoOrders.single().became?.status).isEqualTo("CANCELED")
+    assertThat(get(order.id).state).isEqualTo(OrderState.CANCELLED)
+  }
+
+  @Test
+  fun `a cancel that Binance will not say the end of says that the order stands`() = onEach {
+    binance.holdsFiring = true
+    val order = host.submitOrder(ACCOUNT, resting())
+    binance.tick()
+
+    val byId = codeOf { host.cancelOrder(ACCOUNT, OrderIdentifier.ById(order.id)) }
+
+    assertThat(byId).isEqualTo(ErrorCodes.UNAVAILABLE)
+    assertThat(get(order.id).state).isEqualTo(OrderState.LIVE)
+  }
+
+  @Test
+  fun `a client's ID that is used again is the order that is open, to read and to cancel`() =
       onEach {
-        val order = host.submitOrder(ACCOUNT, resting())
-        binance.tick()
-        val became = futures.algoOrders.single().became!!
+        val identifier = OrderIdentifier.ByClientOrderIdForInstrument(instrument, "plx-stop")
+        val first = host.submitOrder(ACCOUNT, limit())
+        host.cancelOrder(ACCOUNT, OrderIdentifier.ById(first.id))
+        val second = host.submitOrder(ACCOUNT, resting())
 
-        host = newHost()
+        assertThat(host.getOrder(ACCOUNT, identifier).id).isEqualTo(second.id)
+        host.cancelOrder(ACCOUNT, identifier)
 
-        assertThat(open().map { it.id.substringAfter("::") }).containsExactly(became.id.toString())
-        // Once the order is read by the ID it was placed with, the host knows.
-        assertThat(get(order.id).state).isEqualTo(OrderState.LIVE)
-        assertThat(open().map { it.id }).containsExactly(order.id)
+        assertThat(futures.algoOrders.single().status).isEqualTo("CANCELED")
+        val third = host.submitOrder(ACCOUNT, limit())
+        assertThat(host.getOrder(ACCOUNT, identifier).id).isEqualTo(third.id)
+        host.cancelOrder(ACCOUNT, identifier)
+        assertThat(open()).isEmpty()
       }
+
+  @Test
+  fun `an order keeps the time it was placed once a stream has told of its trigger`() = onEach {
+    val placed = System.currentTimeMillis()
+    now = { placed }
+    val stream = follow()
+    stream.until(1)
+    val order = host.submitOrder(ACCOUNT, resting())
+    val later = placed + 1.hours.inWholeMilliseconds
+    now = { later }
+    binance.tick()
+    stream.until(2)
+    delay(100)
+
+    assertThat(open().map { it.createdAt }).containsExactly(order.createdAt)
+    val byClientId = OrderIdentifier.ByClientOrderIdForInstrument(instrument, "plx-stop")
+    assertThat(host.getOrder(ACCOUNT, byClientId).createdAt).isEqualTo(order.createdAt)
+    stream.stop()
+  }
+
+  @Test
+  fun `a fired order that trades in part says so, and its fills are told once`() {
+    for (algoFirst in listOf(true, false)) onEach {
+      binance.algoServiceFirst = algoFirst
+      val half = size.divide(BigDecimal(2))
+      futures.depth = half
+      val stream = follow()
+      stream.until(1)
+
+      val order =
+          host.submitOrder(
+              ACCOUNT,
+              stop({
+                NewOrder.TriggerLimit(
+                    size, best.second, LimitOrderTif.GTC, postOnly = false, trigger = it)
+              }))
+      binance.tick()
+      stream.until(3)
+      val partly = get(order.id)
+      assertThat(partly.state).isEqualTo(OrderState.LIVE)
+      assertThat(partly.sizeTraded.compareTo(half)).isEqualTo(0)
+      assertThat(open()).containsExactly(partly)
+
+      futures.trade(futures.algoOrders.single().became!!, half)
+      stream.until(4)
+      delay(50)
+      stream.stop()
+
+      val filled = get(order.id)
+      assertThat(filled.state).isEqualTo(OrderState.FILLED)
+      assertThat(filled.sizeTraded.compareTo(size)).isEqualTo(0)
+      assertThat(stream.updates().map { it.order.id }.distinct()).containsExactly(order.id)
+      assertThat(stream.updates().map { it.change })
+          .containsExactly(OrderChange.Opened, OrderChange.Filled, OrderChange.Filled)
+      assertThat(stream.traded().compareTo(size)).isEqualTo(0)
+      val fills = host.listFills(ACCOUNT, FillsQuery.ByOrderId(order.id)).items
+      assertThat(fills.map { it.orderId }).containsExactly(order.id, order.id)
+    }
+  }
+
+  @Test
+  fun `a fired market order that finds less than its size is cancelled, with what it traded`() {
+    for (algoFirst in listOf(true, false)) onEach {
+      binance.algoServiceFirst = algoFirst
+      val half = size.divide(BigDecimal(2))
+      futures.depth = half
+      val stream = follow()
+      stream.until(1)
+
+      val order = host.submitOrder(ACCOUNT, stop())
+      binance.tick()
+      stream.until(4)
+      delay(50)
+      stream.stop()
+
+      val closed = get(order.id)
+      assertThat(closed.state).isEqualTo(OrderState.CANCELLED)
+      assertThat(closed.sizeTraded.compareTo(half)).isEqualTo(0)
+      assertThat(closed().single()).isEqualTo(closed)
+      assertThat(stream.updates().map { it.order.id to it.change })
+          .containsExactly(
+              order.id to OrderChange.Opened,
+              order.id to OrderChange.Filled,
+              order.id to OrderChange.Cancelled)
+      assertThat(stream.traded().compareTo(half)).isEqualTo(0)
+    }
+  }
+
+  @Test
+  fun `a stream that starts after the trigger tells the order under one ID, and its fills once`() {
+    for (age in listOf(0, 20)) onEach {
+      val today = System.currentTimeMillis()
+      now = { today - age.days.inWholeMilliseconds }
+      val order = host.submitOrder(ACCOUNT, resting())
+      now = { today }
+      binance.tick()
+      val became = futures.algoOrders.single().became!!
+      host = newHost()
+
+      val stream = follow()
+      stream.until(1)
+      val listed = (stream.messages.first() as OrderStreamMessage.Reset).orders.single().id
+      futures.trade(became, size.divide(BigDecimal(2)))
+      stream.until(2)
+      // Reading the order tells the host what it was, which changes nothing the stream has said.
+      get(order.id)
+      futures.trade(became, size.divide(BigDecimal(2)))
+      stream.until(3)
+      delay(50)
+      stream.stop()
+
+      if (age == 0) assertThat(listed).isEqualTo(order.id)
+      else assertThat(listed.substringAfter("::")).isEqualTo(became.id.toString())
+      assertThat(stream.updates().map { it.order.id to it.change })
+          .containsExactly(listed to OrderChange.Filled, listed to OrderChange.Filled)
+      assertThat(stream.traded().compareTo(size)).isEqualTo(0)
+    }
+  }
 
   @Test
   fun `an order the matching engine refuses once it is fired is rejected`() = onEach {

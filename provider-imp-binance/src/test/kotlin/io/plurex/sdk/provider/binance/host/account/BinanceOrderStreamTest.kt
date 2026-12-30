@@ -16,13 +16,16 @@ import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.provider.binance.ACCOUNT
 import io.plurex.sdk.provider.binance.FakeBinanceClient
 import io.plurex.sdk.provider.binance.FakeBinanceExchangeInfo
+import io.plurex.sdk.provider.binance.client.BinanceAlgoOrder
 import io.plurex.sdk.provider.binance.client.BinanceProduct
+import io.plurex.sdk.provider.binance.host.orders.BinanceFiredOrders
 import io.plurex.sdk.provider.binance.host.orders.BinanceOrders
 import io.plurex.sdk.provider.binance.isNumber
 import io.plurex.sdk.provider.binance.recorded
 import io.plurex.sdk.provider.binance.refuse
 import io.plurex.sdk.provider.binance.warmMarkets
 import io.plurex.sdk.provider.lib.ws.TextSender
+import java.math.BigDecimal
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import kotlinx.coroutines.async
@@ -226,7 +229,7 @@ class BinanceOrderStreamTest {
   }
 
   @Test
-  fun `an order told under its own ID before Binance says what it was goes on being told there too`() {
+  fun `an order told under its own ID before Binance says what it was is told under that ID alone`() {
     val merger = BinanceOrderMerger(markets)
     val open = mutableMapOf<String, Order>()
     fun told(frame: String) = runBlocking {
@@ -234,19 +237,50 @@ class BinanceOrderStreamTest {
       merger
           .merge((signal as NativeFeedSignal.Message).native) { open[it] }
           .map { it.order }
-          .onEach { open[it.id] = it }
+          .onEach { if (it.state == OrderState.LIVE) open[it.id] = it else open -= it.id }
           .map { "${it.id.substringAfter("::")} ${it.state} ${it.sizeTraded.toPlainString()}" }
     }
-
-    // The matching engine speaks of the order before the algo service has said anything.
-    assertThat(told(futuresUpdate)).containsExactly("8886774 LIVE 0.001")
-    assertThat(told(algoUpdate("TRIGGERED", """"ai":"8886774","ap":"56000","aq":"0"""")))
-        .containsExactly("algo-2148719 LIVE 0")
     val filled =
         futuresUpdate
             .replace("PARTIALLY_FILLED", "FILLED")
             .replace(""""z":"0.001"""", """"z":"0.004"""")
-    assertThat(told(filled)).containsExactly("algo-2148719 FILLED 0.004", "8886774 FILLED 0.004")
+    val finished = algoUpdate("FINISHED", """"ai":"8886774","ap":"56000","aq":"0.004"""")
+
+    assertThat(told(algoUpdate("NEW", """"ai":"""""))).containsExactly("algo-2148719 LIVE 0")
+    // The matching engine speaks of the order before the algo service says anything of it.
+    assertThat(told(futuresUpdate)).containsExactly("8886774 LIVE 0.001")
+    assertThat(told(algoUpdate("TRIGGERED", """"ai":"8886774","ap":"56000","aq":"0.001"""")))
+        .containsExactly("algo-2148719 CANCELLED 0")
+    assertThat(told(filled)).containsExactly("8886774 FILLED 0.004")
+    assertThat(told(finished)).isEmpty()
+  }
+
+  @Test
+  fun `a first report of an order is held against the algo orders that could have become it`() {
+    val asked = mutableListOf<Long>()
+    val fired = BinanceFiredOrders()
+    val merger =
+        BinanceOrderMerger(
+            markets,
+            fired,
+            algoOrder = { _, algoId, _ ->
+              asked += algoId
+              algoRow(algoId, became = 8886774)
+            })
+    merger.waitsFor(BinanceProduct.usdm, algoRow(1))
+    merger.waitsFor(BinanceProduct.usdm, algoRow(2).copy(side = "BUY"))
+    merger.waitsFor(BinanceProduct.usdm, algoRow(3).copy(symbol = "ETHUSDT"))
+    merger.waitsFor(BinanceProduct.usdm, algoRow(4).copy(quantity = BigDecimal("0.001")))
+    val push = runBlocking {
+      BinanceFuturesUserStream(BinanceProduct.usdm).received(futuresUpdate, sender).single()
+    }
+
+    val told = runBlocking {
+      merger.merge((push as NativeFeedSignal.Message).native) { null }.map { it.order.id }
+    }
+
+    assertThat(told).containsExactly("BTC-USDT-PERP::algo-1")
+    assertThat(asked).containsExactly(1L)
   }
 
   @Test
@@ -269,6 +303,17 @@ class BinanceOrderStreamTest {
     assertThat(behind.sizeTraded).isNumber("0.001")
     assertThat(behind.averagePrice).isNumber("56000")
   }
+
+  private fun algoRow(id: Long, became: Long? = null) =
+      BinanceAlgoOrder(
+          algoId = id,
+          orderType = "STOP_MARKET",
+          symbol = "BTCUSDT",
+          side = "SELL",
+          quantity = BigDecimal("0.004"),
+          algoStatus = if (became == null) "NEW" else "TRIGGERED",
+          createTime = 1_568_879_000_000,
+          actualOrderId = became?.toString())
 
   /** `ALGO_UPDATE` with the fields Binance's page gives it, of a stop sold at market. */
   private fun algoUpdate(status: String, more: String) =

@@ -8,6 +8,7 @@ import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import io.plurex.sdk.execution.AssetValue
+import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.LimitOrderTif
@@ -300,15 +301,46 @@ class BinanceOrderTransformsTest {
   }
 
   @Test
+  fun `an algo order whose trigger was not reached has traded nothing, whatever Binance's example says`() {
+    // The example whole: it was cancelled as it waited, and has an actual size.
+    val cancelled = algo("").toOrder(perp.instrument)
+    assertThat(cancelled.state).isEqualTo(OrderState.CANCELLED)
+    assertThat(cancelled.sizeTraded).isNumber("0")
+    assertThat(cancelled.averagePrice).isNull()
+
+    val waits = algo(""""algoStatus":"NEW"""").toOrder(perp.instrument)
+    assertThat(waits.state).isEqualTo(OrderState.LIVE)
+    assertThat(waits.sizeTraded).isNumber("0")
+  }
+
+  @Test
+  fun `an algo order that finished claims no trade that Binance does not show`() {
+    val finished = """"algoStatus":"FINISHED","actualOrderId":"77""""
+
+    val untraded = algo(finished).toOrder(perp.instrument)
+    assertThat(untraded.state).isEqualTo(OrderState.CANCELLED)
+    assertThat(untraded.sizeTraded).isNumber("0")
+
+    // It has a price it traded at, and nothing says how much did.
+    val traded = runCatching {
+      algo("""$finished,"actualPrice":"74990"""").toOrder(perp.instrument)
+    }
+    assertThat((traded.exceptionOrNull() as ExecutionHostException).error.code)
+        .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+  }
+
+  @Test
   fun `every status of an algo order is a state, and one Binance does not document is not guessed`() {
-    fun state(status: String, traded: String = "") =
-        algo(""""algoStatus":"$status","actualQty":"$traded"""").toOrder(perp.instrument).state
+    fun state(status: String, became: String = "", traded: String? = null) =
+        algo(""""algoStatus":"$status","actualOrderId":"$became"""")
+            .toOrder(perp.instrument, traded = traded?.toBigDecimal())
+            .state
 
     assertThat(state("NEW")).isEqualTo(OrderState.LIVE)
     assertThat(state("TRIGGERING")).isEqualTo(OrderState.LIVE)
-    assertThat(state("TRIGGERED")).isEqualTo(OrderState.LIVE)
-    assertThat(state("FINISHED", "0.01")).isEqualTo(OrderState.FILLED)
-    assertThat(state("FINISHED", "0.004")).isEqualTo(OrderState.CANCELLED)
+    assertThat(state("TRIGGERED", "77")).isEqualTo(OrderState.LIVE)
+    assertThat(state("FINISHED", "77", "0.01")).isEqualTo(OrderState.FILLED)
+    assertThat(state("FINISHED", "77", "0.004")).isEqualTo(OrderState.CANCELLED)
     assertThat(state("CANCELED")).isEqualTo(OrderState.CANCELLED)
     assertThat(state("EXPIRED")).isEqualTo(OrderState.CANCELLED)
     assertThat(state("REJECTED")).isEqualTo(OrderState.REJECTED)
@@ -347,16 +379,19 @@ class BinanceOrderTransformsTest {
     assertThat(Instrument.PerpInv("BTC", "USD").productOrNull()).isEqualTo(BinanceProduct.coinm)
   }
 
-  /** An algo order with the fields of `GET /fapi/v1/algoOrder`, but for what [but] changes. */
+  /** `GET /fapi/v1/algoOrder` as Binance's own example has it, but for what [but] changes. */
   private fun algo(but: String): BinanceAlgoOrder {
     val order =
         BINANCE_JSON.parseToJsonElement(
-            """{"algoId":2146760,"clientAlgoId":"plx-1","algoType":"CONDITIONAL",
-              "orderType":"TAKE_PROFIT","symbol":"BTCUSDT","side":"SELL","positionSide":"BOTH",
-              "timeInForce":"GTC","quantity":"0.01","actualOrderId":"","actualPrice":"0.00000",
-              "triggerPrice":"75000","price":"75000","workingType":"CONTRACT_PRICE",
-              "closePosition":false,"reduceOnly":false,"createTime":1750485492076,
-              "updateTime":1750485492076,"triggerTime":0,"goodTillDate":0}""")
+            """{"algoId":2146760,"clientAlgoId":"6B2I9XVcJpCjqPAJ4YoFX7","algoType":"CONDITIONAL",
+              "orderType":"TAKE_PROFIT","symbol":"BNBUSDT","side":"SELL","positionSide":"BOTH",
+              "timeInForce":"GTC","quantity":"0.01","algoStatus":"CANCELED","actualOrderId":"",
+              "actualPrice":"0.00000","actualType":"LIMIT","actualQty":"0.01",
+              "triggerPrice":"750.000","price":"750.000","icebergQuantity":"null",
+              "tpOrderType":"","selfTradePreventionMode":"EXPIRE_MAKER",
+              "workingType":"CONTRACT_PRICE","priceMatch":"NONE","closePosition":false,
+              "priceProtect":false,"reduceOnly":false,"createTime":1750485492076,
+              "updateTime":1750514545091,"triggerTime":0,"goodTillDate":0}""")
     val changes = BINANCE_JSON.parseToJsonElement("{$but}")
     return BINANCE_JSON.decodeFromJsonElement(JsonObject(order.jsonObject + changes.jsonObject))
   }

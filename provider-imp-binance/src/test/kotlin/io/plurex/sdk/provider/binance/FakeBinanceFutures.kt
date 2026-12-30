@@ -55,6 +55,18 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
   /** Puts [amount] of [asset] in the wallet, as a transfer from the spot account does. */
   fun transfer(asset: String, amount: BigDecimal) = post("TRANSFER", asset, amount, null)
 
+  /**
+   * The most an order finds to trade with as it is placed, or null for as much as it wants. What is
+   * left of a market order, or of one that is immediate or cancel, expires, and of any other rests.
+   */
+  var depth: BigDecimal? = null
+
+  /** Trades [size] of a resting [order], at its own price. */
+  fun trade(order: FakeBinanceOrder, size: BigDecimal) {
+    fill(listed.getValue(order.symbol), order, order.price, size)
+    finishWhatBecame(order)
+  }
+
   /** Fires each algo order whose trigger the prices have reached. */
   fun fireReached() =
       algoOrders.filter { it.waits && it.reachedAt(workingPrice(it)) }.forEach { fire(it) }
@@ -89,8 +101,9 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
         JsonObject(
             read(algo) +
                 json(
-                    "actualType" to algo.became?.type.orEmpty(),
-                    "actualQty" to algo.became?.executed?.toPlainString().orEmpty()))
+                    "actualType" to algo.asks.type,
+                    // Binance's own example has the size of an order that never fired here.
+                    "actualQty" to algo.asks.quantity.toPlainString()))
       }
       "DELETE v1/algoOrder" -> {
         val algo = request.algoOrder()?.takeIf { it.waits } ?: refuse(-2011, "Unknown order sent.")
@@ -204,7 +217,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
       orders
           .filter { it.open && listed.getValue(it.symbol).marginAsset == asset && !reduces(it) }
           .fold(BigDecimal.ZERO) { sum, order ->
-            sum + margin(listed.getValue(order.symbol), order.quantity, order.price)
+            sum + margin(listed.getValue(order.symbol), order.remaining, order.price)
           }
 
   private fun margin(symbol: BinanceSymbol, size: BigDecimal, price: BigDecimal): BigDecimal =
@@ -370,7 +383,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
 
     // USDⓈ-M refuses an order that cannot do what it says, and keeps nothing of it. COIN-M
     // documents no such refusal: there the order expires.
-    val fails = if (timeInForce == "GTX") takes else timeInForce == "FOK" && !takes
+    val finds = depth?.min(order.quantity) ?: order.quantity
+    val fails =
+        if (timeInForce == "GTX") takes
+        else timeInForce == "FOK" && (!takes || finds < order.quantity)
     if (fails && !inverse) {
       if (timeInForce == "GTX")
           refuse(
@@ -388,7 +404,13 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     if (fails || (timeInForce == "IOC" && !takes)) {
       order.status = "EXPIRED"
       report(order, "EXPIRED")
-    } else if (takes) fill(symbol, order, touch)
+    } else if (takes) {
+      fill(symbol, order, touch, finds)
+      if (order.open && (!limited || timeInForce == "IOC")) {
+        order.status = "EXPIRED"
+        report(order, "EXPIRED")
+      }
+    }
   }
 
   private fun placeAlgo(request: Asked): JsonObject {
@@ -442,8 +464,11 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
       algo.updated = now()
       reportAlgo(algo)
     }
-    algo.triggered = now()
-    become("TRIGGERING")
+    if (algo.waits) {
+      algo.triggered = now()
+      become("TRIGGERING")
+      if (exchange.holdsFiring) return
+    }
     val id = nextOrderId()
     val order =
         FakeBinanceOrder(
@@ -473,6 +498,9 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     if (!order.open) become("FINISHED")
   }
 
+  /** Places the order of each algo order whose trigger is reached and that has become none. */
+  fun placeFiring() = algoOrders.filter { it.status == "TRIGGERING" }.forEach { fire(it) }
+
   private fun cancelAlgo(algo: FakeBinanceAlgoOrder) {
     algo.status = "CANCELED"
     algo.updated = now()
@@ -493,7 +521,8 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
   private fun Asked.openAlgoOrders(): List<FakeBinanceAlgoOrder> {
     val symbol = if ("symbol" in parameters) symbol().symbol else null
     return algoOrders.filter {
-      (it.waits || (exchange.listsFiredAsOpen && it.became?.open == true)) &&
+      (it.waits ||
+          (exchange.listsFiredAsOpen && (it.status == "TRIGGERING" || it.became?.open == true))) &&
           (symbol == null || it.asks.symbol == symbol)
     }
   }
@@ -601,34 +630,38 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
         refuse(-2019, "Margin is insufficient.")
   }
 
-  /** The order trades whole at [price], for a fee of a twentieth of a percent of its value. */
-  private fun fill(symbol: BinanceSymbol, order: FakeBinanceOrder, price: BigDecimal) {
+  /** [size] of the order trades at [price], for a fee of a twentieth of a percent of its value. */
+  private fun fill(
+      symbol: BinanceSymbol,
+      order: FakeBinanceOrder,
+      price: BigDecimal,
+      size: BigDecimal,
+  ) {
     val asset = symbol.marginAsset!!
     val position =
         positions.getOrPut(order.symbol to order.positionSide) {
           Position(BigDecimal.ZERO, BigDecimal.ZERO)
         }
-    val change = if (order.buys) order.quantity else order.quantity.negate()
+    val change = if (order.buys) size else size.negate()
     val before = position.size
     var realized = BigDecimal.ZERO
     if (before.signum() == 0 || before.signum() == change.signum()) {
-      position.entry = averageEntry(symbol, before.abs(), position.entry, order.quantity, price)
+      position.entry = averageEntry(symbol, before.abs(), position.entry, size, price)
     } else {
-      val closed = before.abs().min(order.quantity) * BigDecimal(before.signum())
+      val closed = before.abs().min(size) * BigDecimal(before.signum())
       realized = profit(symbol, closed, position.entry, price).setScale(8, RoundingMode.HALF_UP)
-      if (order.quantity > before.abs()) position.entry = price
+      if (size > before.abs()) position.entry = price
     }
     position.size = before + change
-    val value = worth(symbol, order.quantity, price)
+    val value = worth(symbol, size, price)
     val fee = value.multiply(FEE).setScale(8, RoundingMode.DOWN)
-    order.executed = order.quantity
-    order.other = value
-    order.averagePrice = price
-    order.status = "FILLED"
+    order.averagePrice = averageEntry(symbol, order.executed, order.averagePrice, size, price)
+    order.executed += size
+    order.other += value
+    order.status = if (order.remaining.signum() == 0) "FILLED" else "PARTIALLY_FILLED"
     order.updated = now()
     val trade =
-        FakeBinanceTrade(
-            nextTradeId(), order, price, order.quantity, value, fee, asset, realized, now())
+        FakeBinanceTrade(nextTradeId(), order, price, size, value, fee, asset, realized, now())
     trades += trade
     post("COMMISSION", asset, fee.negate(), trade)
     if (realized.signum() != 0) post("REALIZED_PNL", asset, realized, trade)
@@ -662,14 +695,17 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     order.status = "CANCELED"
     order.updated = now()
     report(order, "CANCELED")
-    algoOrders
-        .find { it.became === order }
-        ?.let {
-          it.status = "FINISHED"
-          it.updated = now()
-          reportAlgo(it)
-        }
+    finishWhatBecame(order)
     return answered(order)
+  }
+
+  /** The algo service follows the order it made until that order closes. */
+  private fun finishWhatBecame(order: FakeBinanceOrder) {
+    if (order.open) return
+    val algo = algoOrders.find { it.became === order } ?: return
+    algo.status = "FINISHED"
+    algo.updated = now()
+    reportAlgo(algo)
   }
 
   /** An order as it is answered when it is placed or cancelled: not when, nor what it traded at. */

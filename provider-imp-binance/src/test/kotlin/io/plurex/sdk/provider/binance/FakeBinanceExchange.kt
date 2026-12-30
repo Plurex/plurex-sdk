@@ -25,8 +25,9 @@ import kotlinx.serialization.json.jsonPrimitive
  * change. It takes the key and the secret of [account] and refuses any other.
  *
  * The books of [market] are deep and do not come to an order, so an order trades whole as it is
- * placed, at the best price, or rests until it is cancelled. A futures order that waits for a
- * trigger is held by the algo service until [tick] moves a price to it.
+ * placed, at the best price, or rests until it is cancelled. A futures account can be told
+ * otherwise: that there is less to trade with, or that a resting order trades. A futures order that
+ * waits for a trigger is held by the algo service until [tick] moves a price to it.
  */
 internal class FakeBinanceExchange(
     val market: FakeBinanceMarketData,
@@ -58,6 +59,15 @@ internal class FakeBinanceExchange(
    */
   var listsFiredAsOpen = false
 
+  /**
+   * Whether an algo order stays on its way to the matching engine, as `TRIGGERING`, from when its
+   * trigger is reached until [placeFiring].
+   */
+  var holdsFiring = false
+
+  /** Called as each request arrives, before it is answered, for what happens meanwhile. */
+  var onAsked: (Asked) -> Unit = {}
+
   private val feeds = CopyOnWriteArrayList<Pair<BinanceProduct, Channel<String>>>()
 
   /** How many of the account's streams are open now. */
@@ -69,6 +79,9 @@ internal class FakeBinanceExchange(
     market.tick()
     futures.forEach { it.fireReached() }
   }
+
+  /** The matching engine is given the order of each algo order that is on its way to it. */
+  @Synchronized fun placeFiring() = futures.forEach { it.placeFiring() }
 
   /** Tells every stream open on [product]'s account of [event]. */
   fun push(product: BinanceProduct, event: JsonObject) {
@@ -163,6 +176,7 @@ internal class FakeBinanceExchange(
             path.joinToString("/"),
             parameters.mapNotNull { (name, value) -> value?.let { name to it } }.toMap())
     asked += request
+    onAsked(request)
     requireKey(credential)
     if (credential.secret != account.secret)
         refuse(-1022, "Signature for this request is not valid.")

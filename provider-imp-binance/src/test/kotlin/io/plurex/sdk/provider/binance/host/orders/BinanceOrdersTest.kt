@@ -348,7 +348,11 @@ class BinanceOrdersTest {
 
     assertThat(page.items.map { it.id }).containsExactly("BTC-USDT-PERP::2", "BTC-USDT-SPOT::1")
     assertThat(page.nextCursor).isNull()
-    assertThat(binance.asked.any { "symbol" in it.parameters }).isFalse()
+    assertThat(
+            binance.asked
+                .filter { it.path != "v1/allAlgoOrders" }
+                .any { "symbol" in it.parameters })
+        .isFalse()
   }
 
   @Test
@@ -627,7 +631,9 @@ class BinanceOrdersTest {
         .containsExactly(
             "v3/openOrders {symbol=BTCUSDT}",
             "v1/algoOpenOrders {symbol=BTCUSDT}",
-            "v1/allOpenOrders {symbol=BTCUSDT}")
+            "v1/allOpenOrders {symbol=BTCUSDT}",
+            // Any that is on its way from the one to the other.
+            "v1/openAlgoOrders {algoType=CONDITIONAL, symbol=BTCUSDT}")
   }
 
   @Test

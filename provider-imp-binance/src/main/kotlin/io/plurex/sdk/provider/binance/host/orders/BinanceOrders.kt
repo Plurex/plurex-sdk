@@ -36,6 +36,7 @@ import io.plurex.sdk.execution.words
 import io.plurex.sdk.provider.binance.client.BINANCE_JSON
 import io.plurex.sdk.provider.binance.client.BinanceAccountTrade
 import io.plurex.sdk.provider.binance.client.BinanceAlgoOrder
+import io.plurex.sdk.provider.binance.client.BinanceAlgoStatus
 import io.plurex.sdk.provider.binance.client.BinanceClientApi
 import io.plurex.sdk.provider.binance.client.BinanceOrder
 import io.plurex.sdk.provider.binance.client.BinanceOrderType
@@ -53,7 +54,10 @@ import io.plurex.sdk.provider.binance.host.pageOfWindows
 import io.plurex.sdk.provider.binance.host.rowsBetween
 import java.math.BigDecimal
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlinx.coroutines.delay
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -61,6 +65,16 @@ import kotlinx.serialization.json.decodeFromJsonElement
 /** The most orders and trades spot and USDⓈ-M list in one answer; COIN-M lists fewer orders. */
 private const val HISTORY_PAGE = 1000
 private const val COINM_ORDERS_PAGE = 100
+
+/**
+ * How often, and how far apart, an algo order whose trigger is reached is read until Binance says
+ * what it became.
+ */
+private const val SETTLING_READS = 5
+private val SETTLING_PAUSE = 200.milliseconds
+
+/** How long after an order is made Binance is taken to have said what it was before. */
+private val NAMED_WITHIN = 1.minutes
 
 /** How many pages of one order's trades are followed: more than any order's trades fill. */
 private const val MOST_PAGES_OF_ONE_ORDER = 20
@@ -144,6 +158,7 @@ class BinanceOrders(
             .signedSend(BinanceSend.POST, credential, product, product.path("order"), parameters)
             .read<BinanceOrder>()
     if (spot) return placed.toOrder(market.instrument)
+    fired.learnOrdinary(product, market.symbol, placed.orderId)
     // A futures API answers with the time it took the order, as the time of its last change. That
     // is when the order was made, and the clock stands in for that alone where Binance gives none.
     val taken = placed.updateTime?.let { Instant.fromEpochMilliseconds(it) }
@@ -194,10 +209,8 @@ class BinanceOrders(
           is OrdersScope.ByInstrument -> {
             val market = markets.named(scope.instrument)
             val product = scope.instrument.product()
-            val orders = openIn(credential, product, market.symbol)
-            openAs(credential, product, orders, openAlgoIn(credential, product, market.symbol)) {
-              market
-            }
+            val algo = openAlgoIn(credential, product, market.symbol)
+            openAs(credential, product, algo, openIn(credential, product, market.symbol)) { market }
           }
         }
     return Page(open.filterNot { it.state.isClosed() }.sortedByDescending { it.createdAt })
@@ -234,18 +247,8 @@ class BinanceOrders(
     val after = (query.bound as? TimeBound.After)?.after?.toEpochMilliseconds()
     val newest = minOf(before ?: now, now).toEpochMilliseconds()
     val scope = "${instrument.name()} ${query.bound.words()}"
-    suspend fun rows(listing: String, from: Long?, to: Long?, limit: Int) =
-        client.signedGet(
-            credential,
-            product,
-            product.path(listing),
-            listOf(
-                "symbol" to market.symbol,
-                "startTime" to from?.toString(),
-                "endTime" to to?.toString(),
-                "limit" to limit.toString()))
     suspend fun orders(from: Long?, to: Long?, limit: Int): List<BinanceOrder> =
-        rows("allOrders", from, to, limit).read()
+        rows(credential, product, "allOrders", market.symbol, from, to, limit).read()
     fun List<Order>.closed() =
         filter { it.state.isClosed() }
             .sortedWith(compareByDescending<Order> { it.createdAt }.thenByDescending { it.id })
@@ -267,7 +270,7 @@ class BinanceOrders(
       return Page(
           within.map { it.toOrder(instrument) }.closed(), next.takeIf { within.size == rows.size })
     }
-    val limit = if (product == BinanceProduct.coinm) COINM_ORDERS_PAGE else HISTORY_PAGE
+    val limit = product.ordersPage()
     val kept = (now - BINANCE_FUTURES_RETENTION).toEpochMilliseconds()
     return pageOfWindows(
         CLOSED_ORDER_CURSORS, scope, cursor, newest, oldest = maxOf(after ?: kept, kept)) { from, to
@@ -278,13 +281,9 @@ class BinanceOrders(
                   }
                   .map { it.row }
           val algo =
-              rowsBetween(from, to, limit) { start, end ->
-                    rows("allAlgoOrders", start, end, limit).read<List<BinanceAlgoOrder>>().map {
-                      Dated(it, it.createTime ?: 0, it.algoId.toString())
-                    }
-                  }
-                  .map { it.row }
-                  .filter { (it.createTime ?: 0) in from..to }
+              algoMade(credential, product, market.symbol, from, to).filter {
+                (it.createTime ?: 0) in from..to
+              }
           val became = algo.mapNotNull { row -> row.becameOrderId?.let { it to row } }.toMap()
           val unfired = algo.filter { it.becameOrderId == null }.map { it.toOrder(instrument) }
           (made.map { became[it.orderId]?.toOrder(instrument, it) ?: it.toOrder(instrument) } +
@@ -426,7 +425,9 @@ class BinanceOrders(
    * never told that an order does not exist when the host could not find out.
    *
    * An order the algo service holds is cancelled there, and once it has become an order in the
-   * matching engine, that order is cancelled. A client's ID is the matching engine's order first.
+   * matching engine, that order is cancelled. A client's ID is the matching engine's order first,
+   * and the algo service's where the matching engine has no open order of that ID, as it is when an
+   * order is read.
    */
   suspend fun cancel(credential: Credential.ApiKey, order: OrderIdentifier) {
     val located = located(order) ?: throw ExecutionHostException(orderNotFound(order.words()))
@@ -490,12 +491,14 @@ class BinanceOrders(
             } catch (e: ExecutionHostException) {
               Result.failure(e)
             }
+        // The algo service is read first, so that an order is in one listing or the other even
+        // when its trigger is reached between the two.
         val listings =
             products.flatMap { product ->
               listOfNotNull(
-                  product to listing { openIn(credential, product).map { it.symbol } },
                   (product to listing { openAlgoIn(credential, product).map { it.symbol } })
-                      .takeIf { product != BinanceProduct.spot })
+                      .takeIf { product != BinanceProduct.spot },
+                  product to listing { openIn(credential, product).map { it.symbol } })
             }
         if (listings.all { (_, symbols) -> symbols.isFailure })
             listings.firstOrNull()?.second?.getOrThrow()
@@ -516,27 +519,54 @@ class BinanceOrders(
 
   /**
    * Every open order of the account, on each of the host's APIs, but those the host leaves out. An
-   * order that waits for a trigger is among them, and so is what it became.
+   * order that waits for a trigger is among them, and so is what it became. [waiting] is given each
+   * order the algo services hold.
    */
-  internal suspend fun openOrders(credential: Credential.ApiKey): List<Order> =
+  internal suspend fun openOrders(
+      credential: Credential.ApiKey,
+      waiting: (BinanceProduct, BinanceAlgoOrder) -> Unit = { _, _ -> },
+  ): List<Order> =
       BinanceProduct.entries
           .filter { it in products }
           .flatMap { product ->
-            val orders = openIn(credential, product)
-            openAs(credential, product, orders, openAlgoIn(credential, product)) { symbol ->
+            val algo = openAlgoIn(credential, product)
+            algo.forEach { waiting(product, it) }
+            openAs(credential, product, algo, openIn(credential, product)) { symbol ->
               markets.named(product, symbol)
             }
           }
 
   /**
-   * The order of [product]'s algo service numbered [algoId], as the service has it now, or null
-   * when it has none.
+   * The order of [product]'s algo service numbered [algoId], or null when it has none. One whose
+   * trigger is reached is read until Binance says what it became, for a second at most. [isFired]
+   * says that the trigger is known to be reached, whether or not the service says so yet.
    */
-  internal suspend fun algoOrder(
+  internal suspend fun settled(
       credential: Credential.ApiKey,
       product: BinanceProduct,
       algoId: Long,
-  ): BinanceAlgoOrder? = algoOrder(credential, product, "algoId" to algoId.toString())
+      isFired: Boolean = false,
+  ): BinanceAlgoOrder? {
+    var algo = algoOrder(credential, product, "algoId" to algoId.toString())
+    repeat(SETTLING_READS) {
+      val now = algo ?: return null
+      val settling =
+          now.algoStatus == BinanceAlgoStatus.TRIGGERING ||
+              (isFired && now.algoStatus == BinanceAlgoStatus.NEW)
+      if (now.becameOrderId != null || !settling) return now
+      delay(SETTLING_PAUSE)
+      algo = algoOrder(credential, product, "algoId" to algoId.toString())
+    }
+    return algo
+  }
+
+  /** The order of [product]'s matching engine numbered [orderId], or null when it has none. */
+  internal suspend fun engineOrder(
+      credential: Credential.ApiKey,
+      product: BinanceProduct,
+      symbol: String,
+      orderId: Long,
+  ): BinanceOrder? = matched(credential, product, symbol, "orderId" to orderId.toString())
 
   /**
    * Places a futures order that waits for a trigger, through the algo service. The service answers
@@ -582,6 +612,7 @@ class BinanceOrders(
     return client
         .signedSend(BinanceSend.POST, credential, product, product.path("algoOrder"), parameters)
         .read<BinanceAlgoOrder>()
+        .let { fired.learn(product, it) }
         .toOrder(market.instrument)
   }
 
@@ -602,8 +633,9 @@ class BinanceOrders(
   /**
    * Cancels an order of the algo service, or the order it became. The service finds an order by its
    * number alone, so the order is read first, to hold it to the market its ID names and to tell
-   * which of the two there is to cancel. Its trigger can be reached between the read and the
-   * cancel, so a cancel the service refuses is followed by one more read.
+   * which of the two there is to cancel. Its trigger can be reached before the cancel, which the
+   * service then refuses, so the order is followed until Binance says what it became. When Binance
+   * does not say so in time the cancel fails, and says that the order stands.
    */
   private suspend fun cancelAlgo(
       credential: Credential.ApiKey,
@@ -611,9 +643,7 @@ class BinanceOrders(
       parameter: Pair<String, String>,
   ) {
     val product = market.instrument.product()
-    suspend fun held() =
-        algoOrder(credential, market, parameter)
-            ?: throw ExecutionHostException(orderNotFound("order ${parameter.second}"))
+    val missing = { ExecutionHostException(orderNotFound("order ${parameter.second}")) }
     suspend fun cancelBecame(orderId: Long, algo: BinanceAlgoOrder) {
       try {
         cancelMatched(credential, market, "orderId" to orderId.toString())
@@ -623,57 +653,101 @@ class BinanceOrders(
       }
     }
 
-    val algo = held()
+    var algo = algoOrder(credential, market, parameter) ?: throw missing()
+    val name = "order ${algo.algoId.toAlgoOrderId(market.instrument)}"
+    var refusal: ExecutionHostException? = null
+    if (algo.algoStatus == BinanceAlgoStatus.NEW) {
+      try {
+        client.signedSend(
+            BinanceSend.DELETE,
+            credential,
+            product,
+            product.path("algoOrder"),
+            listOf("algoId" to algo.algoId.toString()))
+        return
+      } catch (e: ExecutionHostException) {
+        if (e.error.code !in REFUSALS) throw e
+        refusal = e
+      }
+    }
+    if (algo.becameOrderId == null)
+        algo = settled(credential, product, algo.algoId) ?: throw missing()
     algo.becameOrderId?.let {
       return cancelBecame(it, algo)
     }
-    val state = algo.toOrder(market.instrument).state
-    if (state.isClosed())
-        throw ExecutionHostException(
-            orderAlreadyClosed("order ${algo.algoId.toAlgoOrderId(market.instrument)}", state))
-    try {
-      client.signedSend(
-          BinanceSend.DELETE,
-          credential,
-          product,
-          product.path("algoOrder"),
-          listOf("algoId" to algo.algoId.toString()))
-    } catch (e: ExecutionHostException) {
-      if (e.error.code !in REFUSALS) throw e
-      val since = held()
-      since.becameOrderId?.let {
-        return cancelBecame(it, since)
-      }
-      throw closedOr(e, since.toOrder(market.instrument))
-    }
+    val held = algo.toOrder(market.instrument)
+    if (refusal != null) throw closedOr(refusal, held)
+    if (held.state.isClosed()) throw ExecutionHostException(orderAlreadyClosed(name, held.state))
+    throw binanceError(ErrorCodes.UNAVAILABLE, stands(name))
   }
 
-  /** What a cancel that Binance refused with [refusal] failed for, once the order is read. */
-  private fun closedOr(refusal: ExecutionHostException, held: Order?): ExecutionHostException =
-      if (held == null || !held.state.isClosed()) refusal
-      else
-          ExecutionHostException(
-              orderAlreadyClosed("order ${held.id}", held.state)
-                  .copy(
-                      nativeCode = refusal.error.nativeCode,
-                      nativeDescription = refusal.error.nativeDescription),
-              refusal)
+  /**
+   * What a cancel that Binance refused with [refusal] failed for, once the order is read. An order
+   * that is still open is not said to be missing, whatever the refusal says.
+   */
+  private fun closedOr(refusal: ExecutionHostException, held: Order?): ExecutionHostException {
+    val error =
+        when {
+          held == null -> return refusal
+          held.state.isClosed() -> orderAlreadyClosed("order ${held.id}", held.state)
+          refusal.error.code != ErrorCodes.ORDER_NOT_FOUND -> return refusal
+          else -> ExecutionError(ErrorCodes.UNAVAILABLE, stands("order ${held.id}"))
+        }
+    return ExecutionHostException(
+        error.copy(
+            nativeCode = refusal.error.nativeCode,
+            nativeDescription = refusal.error.nativeDescription),
+        refusal)
+  }
+
+  private fun stands(order: String) =
+      "Binance did not cancel $order, which is still open. Cancel it again"
 
   /**
    * What cancels every open order of a symbol. The orders that wait for a trigger are cancelled
    * before those in the matching engine, so one whose trigger is reached meanwhile is cancelled
-   * there.
+   * there. One that is on its way from the one to the other as they are cancelled is followed.
    */
   private fun cancelsIn(
       credential: Credential.ApiKey,
       product: BinanceProduct,
       symbol: String,
   ): List<suspend () -> Unit> {
-    val listings =
-        if (product == BinanceProduct.spot) listOf("openOrders")
-        else listOf("algoOpenOrders", "allOpenOrders")
-    return listings.map { listing ->
-      suspend { cancelListing(credential, product, listing, symbol) }
+    if (product == BinanceProduct.spot)
+        return listOf(suspend { cancelListing(credential, product, "openOrders", symbol) })
+    return listOf(
+        suspend { cancelListing(credential, product, "algoOpenOrders", symbol) },
+        suspend {
+          cancelListing(credential, product, "allOpenOrders", symbol)
+          cancelFiring(credential, product, symbol)
+        })
+  }
+
+  /** Cancels what each algo order of a symbol whose trigger has been reached becomes. */
+  private suspend fun cancelFiring(
+      credential: Credential.ApiKey,
+      product: BinanceProduct,
+      symbol: String,
+  ) {
+    for (listed in openAlgoIn(credential, product, symbol)) {
+      if (listed.algoStatus == BinanceAlgoStatus.NEW) continue
+      val algo = settled(credential, product, listed.algoId) ?: continue
+      val became = algo.becameOrderId
+      if (became == null) {
+        if (algo.algoStatus == BinanceAlgoStatus.TRIGGERING)
+            throw binanceError(ErrorCodes.UNAVAILABLE, stands("algo order ${algo.algoId}"))
+        continue
+      }
+      try {
+        client.signedSend(
+            BinanceSend.DELETE,
+            credential,
+            product,
+            product.path("order"),
+            listOf("symbol" to symbol, "orderId" to became.toString()))
+      } catch (e: ExecutionHostException) {
+        if (e.error.code != ErrorCodes.ORDER_NOT_FOUND) throw e
+      }
     }
   }
 
@@ -723,31 +797,128 @@ class BinanceOrders(
 
   /**
    * The open orders of an API as the host's, each once: an order that was an algo order is given
-   * under the ID it was placed with, whether the algo service still lists it or the host was told
-   * before what it became. One the service lists as fired, and the matching engine did not list, is
-   * read, since it may have been made between the two listings.
+   * under the ID it was placed with. [algo] was read before [orders], so an order whose trigger was
+   * reached between the two can be in both, and is never in neither. What an order in the matching
+   * engine was is looked up where the host does not know it, and an algo order that turns out to
+   * have become one of [orders] is that one.
    */
   private suspend fun openAs(
       credential: Credential.ApiKey,
       product: BinanceProduct,
-      orders: List<BinanceOrder>,
       algo: List<BinanceAlgoOrder>,
+      orders: List<BinanceOrder>,
       named: suspend (symbol: String) -> NamedSymbol?,
   ): List<Order> {
     algo.forEach { fired.learn(product, it) }
-    val inEngine = orders.map { it.symbol to it.orderId }.toSet()
+    val latest = algo.associateBy { it.symbol to it.algoId }.toMutableMap()
+    if (product != BinanceProduct.spot)
+        orders
+            .filter { fired.isUnknown(product, it.symbol, it.orderId) && named(it.symbol) != null }
+            .groupBy { it.symbol }
+            .forEach { (symbol, unknown) ->
+              lookUp(credential, product, symbol, unknown, algo.filter { it.symbol == symbol })
+                  .forEach { row ->
+                    val key = row.symbol to row.algoId
+                    if (key in latest) latest[key] = row
+                  }
+            }
+    val listed = mutableSetOf<Pair<String, Long>>()
     val matched =
         orders.mapNotNull { order ->
           val market = named(order.symbol) ?: return@mapNotNull null
-          val was = fired.of(product, order.symbol, order.orderId)
+          val was = firedAs(credential, product, order)
+          if (was != null) listed += was.symbol to was.algoId
           was?.toOrder(market.instrument, order) ?: order.toOrder(market.instrument)
         }
     val held =
-        algo
-            .filterNot { row -> row.becameOrderId?.let { row.symbol to it } in inEngine }
+        latest
+            .filterKeys { it !in listed }
+            .values
             .mapNotNull { row -> named(row.symbol)?.let { became(credential, it, row) } }
     return matched + held
   }
+
+  /**
+   * Finds what each of [unknown], orders of [symbol] in the matching engine, was, and answers with
+   * the algo orders read for it. Those made in the last seven days are listed at once; of older
+   * ones, and of those on their way to the matching engine, only the ones in [waiting] can be
+   * found. An order that none became is remembered as that, once it is old enough for Binance to
+   * have said.
+   */
+  private suspend fun lookUp(
+      credential: Credential.ApiKey,
+      product: BinanceProduct,
+      symbol: String,
+      unknown: List<BinanceOrder>,
+      waiting: List<BinanceAlgoOrder>,
+  ): List<BinanceAlgoOrder> {
+    val now = clock.now().toEpochMilliseconds()
+    val from = now - BINANCE_FUTURES_WINDOW.inWholeMilliseconds + 1
+    val read = algoMade(credential, product, symbol, from, now).toMutableList()
+    val settledSince = read.filter { it.algoStatus != BinanceAlgoStatus.TRIGGERING }
+    val seen = settledSince.map { it.algoId }.toSet()
+    val unread = (waiting + read).distinctBy { it.algoId }.filter { it.algoId !in seen }
+    for (order in unknown) {
+      if (!fired.isUnknown(product, symbol, order.orderId)) continue
+      for (algo in unread.filter { it.couldBecome(order) }) {
+        settled(credential, product, algo.algoId)?.let { read += it }
+      }
+      val old = now - (order.time ?: now) > NAMED_WITHIN.inWholeMilliseconds
+      if (old && fired.isUnknown(product, symbol, order.orderId))
+          fired.learnOrdinary(product, symbol, order.orderId)
+    }
+    return read
+  }
+
+  /**
+   * The algo order that [order] was, with the time it was placed, or null when the host knows of
+   * none.
+   */
+  private suspend fun firedAs(
+      credential: Credential.ApiKey,
+      product: BinanceProduct,
+      order: BinanceOrder,
+  ): BinanceAlgoOrder? {
+    val was = fired.of(product, order.symbol, order.orderId) ?: return null
+    if (was.createTime != null) return was
+    return algoOrder(credential, product, "algoId" to was.algoId.toString()) ?: was
+  }
+
+  /** The algo orders of [symbol] made from [from] to [to], which are at most a window apart. */
+  private suspend fun algoMade(
+      credential: Credential.ApiKey,
+      product: BinanceProduct,
+      symbol: String,
+      from: Long,
+      to: Long,
+  ): List<BinanceAlgoOrder> {
+    val limit = product.ordersPage()
+    return rowsBetween(from, to, limit) { start, end ->
+          rows(credential, product, "allAlgoOrders", symbol, start, end, limit)
+              .read<List<BinanceAlgoOrder>>()
+              .map { Dated(it, it.createTime ?: 0, it.algoId.toString()) }
+        }
+        .map { fired.learn(product, it.row) }
+  }
+
+  private suspend fun rows(
+      credential: Credential.ApiKey,
+      product: BinanceProduct,
+      listing: String,
+      symbol: String,
+      from: Long?,
+      to: Long?,
+      limit: Int,
+  ): JsonElement =
+      client.signedGet(
+          credential,
+          product,
+          product.path(listing),
+          listOf(
+              "symbol" to symbol,
+              "startTime" to from?.toString(),
+              "endTime" to to?.toString(),
+              "limit" to limit.toString()))
 
   private suspend fun find(credential: Credential.ApiKey, order: OrderIdentifier): Order? =
       located(order)?.let { read(credential, it) }
@@ -797,12 +968,34 @@ class BinanceOrders(
     if (located.algo) return algo(parameter)
     val order =
         matched(credential, market, parameter) ?: return located.clientAlgoId?.let { algo(it) }
-    // A client's ID that finds what an algo order became has found the algo order.
-    val was =
-        located.clientAlgoId?.let {
-          fired.of(market.instrument.product(), market.symbol, order.orderId)
-        }
-    return was?.toOrder(market.instrument, order) ?: order.toOrder(market.instrument)
+    val itself = order.toOrder(market.instrument)
+    val clientAlgoId = located.clientAlgoId ?: return itself
+    return byClientId(credential, market, order, itself, clientAlgoId)
+  }
+
+  /**
+   * The order a client's ID is of on a futures API, when the matching engine has [order] of that
+   * ID. It is that order while it is open. Binance lets the ID of a closed order be used again, so
+   * once it is closed, an order of the algo service's with the ID is the one if it is open, or if
+   * it is the later of the two. An order that a trigger made is the algo order it was.
+   */
+  private suspend fun byClientId(
+      credential: Credential.ApiKey,
+      market: NamedSymbol,
+      order: BinanceOrder,
+      itself: Order,
+      clientAlgoId: Pair<String, String>,
+  ): Order {
+    val product = market.instrument.product()
+    val was = firedAs(credential, product, order)
+    val found = was?.toOrder(market.instrument, order) ?: itself
+    val known = was != null || !fired.isUnknown(product, market.symbol, order.orderId)
+    if (!found.state.isClosed() && known) return found
+    val algo = algoOrder(credential, market, clientAlgoId) ?: return found
+    if (algo.becameOrderId == order.orderId) return algo.toOrder(market.instrument, order)
+    if (!found.state.isClosed()) return found
+    val other = became(credential, market, algo)
+    return if (!other.state.isClosed() || other.createdAt > found.createdAt) other else found
   }
 
   /** An order of the matching engine, or null when Binance has none. */
@@ -810,17 +1003,18 @@ class BinanceOrders(
       credential: Credential.ApiKey,
       market: NamedSymbol,
       parameter: Pair<String, String>,
-  ): BinanceOrder? {
-    val product = market.instrument.product()
-    return orNull {
-      client
-          .signedGet(
-              credential,
-              product,
-              product.path("order"),
-              listOf("symbol" to market.symbol, parameter))
-          .read()
-    }
+  ): BinanceOrder? = matched(credential, market.instrument.product(), market.symbol, parameter)
+
+  private suspend fun matched(
+      credential: Credential.ApiKey,
+      product: BinanceProduct,
+      symbol: String,
+      parameter: Pair<String, String>,
+  ): BinanceOrder? = orNull {
+    client
+        .signedGet(
+            credential, product, product.path("order"), listOf("symbol" to symbol, parameter))
+        .read()
   }
 
   /** An order of the algo service in [market]; the service is asked with no symbol. */
@@ -843,7 +1037,7 @@ class BinanceOrders(
                 .signedGet(credential, product, product.path("algoOrder"), listOf(parameter))
                 .read<BinanceAlgoOrder>()
           }
-          ?.also { fired.learn(product, it) }
+          ?.let { fired.learn(product, it) }
 
   /** An algo order as the host's, with the order it became read where it has become one. */
   private suspend fun became(
@@ -874,6 +1068,10 @@ class BinanceOrders(
         setOf(ErrorCodes.ORDER_NOT_FOUND, ErrorCodes.REJECTED, ErrorCodes.INVALID_REQUEST)
   }
 }
+
+/** The most orders a futures API lists in one answer. */
+private fun BinanceProduct.ordersPage(): Int =
+    if (this == BinanceProduct.coinm) COINM_ORDERS_PAGE else HISTORY_PAGE
 
 /** A path of [product]'s API, under its version. */
 internal fun BinanceProduct.path(vararg names: String): List<String> = listOf(version) + names
