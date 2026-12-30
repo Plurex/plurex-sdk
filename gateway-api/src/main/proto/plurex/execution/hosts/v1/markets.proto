@@ -226,6 +226,9 @@ message MarketLeverageSpec {
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
+  // No higher leverage is accepted. If the host tells a market's own maximum to an account only, this is the highest
+  // of all its markets until a call with a credential reads this market's leverage or its state, or sets its leverage.
+  // The market's own can be lower: get the market again after that call.
   string max = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.common.v1.decimal) = true

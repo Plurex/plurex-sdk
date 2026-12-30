@@ -80,6 +80,7 @@ import io.plurex.sdk.provider.binance.host.markets.BinanceMarkets
 import io.plurex.sdk.provider.binance.host.orders.BinanceOrders
 import io.plurex.sdk.provider.binance.host.orders.product
 import io.plurex.sdk.provider.binance.host.portfolio.BinancePortfolio
+import io.plurex.sdk.provider.binance.host.settings.BinanceLeverageMaximums
 import io.plurex.sdk.provider.binance.host.settings.BinanceSettings
 import io.plurex.sdk.provider.binance.venue.BinanceVenueMarkets
 import java.math.BigDecimal
@@ -114,6 +115,7 @@ class BinanceExecutionHost(
 ) : ExecutionHost {
   private val products = markets.products
   private val settings = BinanceSettings(client)
+  private val leverageMaximums = BinanceLeverageMaximums(client)
   private val portfolio = BinancePortfolio(client, markets, settings, products)
   private val orders = BinanceOrders(client, markets, products, clock)
   private val transactions = BinanceTransactions(client, markets, products, clock)
@@ -143,9 +145,12 @@ class BinanceExecutionHost(
   override suspend fun refreshMarkets(maxAge: Duration) = markets.refresh(maxAge)
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> =
-      markets.list(query, cursor)
+      markets.list(query, cursor).let { page ->
+        page.copy(items = page.items.map(leverageMaximums::declaredOn))
+      }
 
-  override suspend fun getMarket(instrument: Instrument): Market = markets.get(instrument)
+  override suspend fun getMarket(instrument: Instrument): Market =
+      leverageMaximums.declaredOn(markets.get(instrument))
 
   override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> {
     val account = apiKey(credential)
@@ -173,7 +178,9 @@ class BinanceExecutionHost(
 
   override suspend fun getMarketState(credential: Credential, instrument: Instrument): MarketState {
     val account = apiKey(credential)
-    return portfolio.marketState(account, listed(instrument))
+    val market = listed(instrument)
+    leverageMaximums.read(account, instrument.product())
+    return portfolio.marketState(account, market)
   }
 
   override suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order {
@@ -239,6 +246,7 @@ class BinanceExecutionHost(
     val account = apiKey(credential)
     val market = listed(instrument)
     capabilities.requireGetMarketLeverage(market)
+    leverageMaximums.read(account, instrument.product())
     return settings.leverage(account, market)
   }
 
@@ -290,7 +298,8 @@ class BinanceExecutionHost(
   ): MarketLeverageSetting {
     val account = apiKey(credential)
     val market = listed(instrument)
-    capabilities.requireSetMarketLeverage(market, leverage)
+    leverageMaximums.read(account, instrument.product())
+    capabilities.requireSetMarketLeverage(leverageMaximums.declaredOn(market), leverage)
     return settings.setLeverage(account, market, leverage)
   }
 

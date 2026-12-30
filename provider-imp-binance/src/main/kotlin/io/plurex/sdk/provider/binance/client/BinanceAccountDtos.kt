@@ -247,6 +247,20 @@ data class BinanceSymbolConfig(
     val leverage: BigDecimal? = null,
 )
 
+/** A futures symbol's leverage brackets: the larger the position, the lower the leverage. */
+@Serializable
+data class BinanceLeverageBrackets(
+    val symbol: String,
+    val brackets: List<BinanceLeverageBracket> = emptyList(),
+)
+
+/** One bracket, with the highest leverage a position in it can have. */
+@Serializable
+data class BinanceLeverageBracket(
+    @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
+    val initialLeverage: BigDecimal? = null,
+)
+
 /** The answer to setting a symbol's leverage. */
 @Serializable
 data class BinanceLeverage(

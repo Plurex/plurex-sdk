@@ -129,6 +129,10 @@ enum class MarketSettingEffectScope {
 /**
  * The leverage a market accepts. [setEffectScope] is null when leverage cannot be set in this
  * market.
+ *
+ * No leverage above [max] is accepted. A host that is told a market's own maximum only by an
+ * account's call declares the highest of all its markets until such a call: one that reads the
+ * market's leverage or its state, or sets its leverage. From then on it declares the market's own.
  */
 data class MarketLeverageSpec(
     val min: BigDecimal,
