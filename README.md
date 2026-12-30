@@ -257,7 +257,8 @@ Provider plugins:
 
 - Each provider plugin is built as a jar whose name ends `-plugin.jar`, which the gateway loads from its plugins
   directory.
-- The gateway gives each plugin its settings, from the gateway's environment variables named `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`.
+- The gateway gives each plugin its settings, from the gateway's environment variables named
+  `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`.
 - Binance is split into the components `spot`, `usdm` and `coinm`, each with its own account.
   `PLUREX_PROVIDER_BINANCE_COMPONENTS` names the ones the plugin uses, separated by commas. If it is not set, the
   plugin uses every component the environment has.
