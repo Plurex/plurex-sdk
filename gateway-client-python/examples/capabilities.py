@@ -70,6 +70,7 @@ can_set_leverage = (
     and market.setting_specs.HasField("leverage")
     and market.setting_specs.leverage.HasField("set_effect_scope")
 )
+lists_untraded = market.untraded_closed_orders_listed.HasField("temporarily")
 
 venue_market = gateway.venues.GetMarket(
     GetVenueMarketRequest(venue_id=market.venue_id, instrument=btc_perp)
@@ -88,6 +89,6 @@ has_mark_price = data.prices.HasField("mark") and data.prices.mark.HasField("get
 # What the gateway's first host, its BTC perpetual and that market's venue declare.
 found = find_by_client_order_id(host, btc_perp, "grid-buy-0041")
 assert found.HasField("by_client_order_id")
-assert post_only and has_market_orders and can_set_leverage
+assert post_only and has_market_orders and can_set_leverage and lists_untraded
 assert streams_top_of_book and not made_by_the_gateway and has_mark_price
 channel.close()

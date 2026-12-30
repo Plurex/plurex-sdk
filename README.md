@@ -96,7 +96,8 @@ its market data.
   an API key that you made in that environment.
 - Bybit's `demo` has no public streams, so its venue cannot open a stream there.
 - Bybit lists an order that closed with nothing traded for 24 hours, and only when it was placed in the last 7 days. After
-  that, read the order by its ID.
+  that, read the order by its ID. Each market says whether its closed orders list such an order never or
+  temporarily, in `untraded_closed_orders_listed`.
 - The venues of Binance and Bybit also give market data for the dated futures.
 - The provider plugin for Binance does not show everything in your account. It leaves out orders and positions in dated
   futures. You can see these on Binance's own site.

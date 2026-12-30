@@ -3,8 +3,11 @@ package io.plurex.sdk.conformance.checks
 import io.plurex.sdk.conformance.*
 import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
+import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeSource
+import kotlinx.coroutines.delay
 
 /** A resting order, as it was submitted and as the host accepted it. */
 class Rested(val submitted: NewOrder, val order: Order) {
@@ -139,6 +142,9 @@ internal fun ensureLastChange(order: Order, where: String, before: Order? = null
  * A limit order priced to rest is accepted as it was submitted, found by every read the host
  * declares, cancelled, and then found closed. Where the host reports when the order last changed,
  * that time is never before the order was created, and never goes back from one read to the next.
+ *
+ * The closed orders of a market that never lists an order that closed with nothing traded are for
+ * [ClosedOrdersListingCheck].
  */
 class RestingLimitOrderCheck(private val market: Market) :
     OrderPlacingCheck("A limit order rests and is cancelled in ${market.instrument}") {
@@ -177,7 +183,7 @@ class RestingLimitOrderCheck(private val market: Market) :
     ensureEchoes(rested.submitted, cancelled, "as read once cancelled")
     ensureLastChange(cancelled, "as read once cancelled", before = resting)
     context.ensureListedOpen(cancelled, listed = false)
-    if (capabilities.listClosedOrders.byInstrument.supported) {
+    if (capabilities.listClosedOrders.byInstrument.supported && !market.neverListsUntraded) {
       val query = ClosedOrdersQuery(OrdersScope.ByInstrument(instrument))
       val closed =
           context.await({ it != null }) {
@@ -205,19 +211,26 @@ class RestingLimitOrderCheck(private val market: Market) :
   }
 }
 
+private val Market.neverListsUntraded: Boolean
+  get() = untradedClosedOrdersListed == UntradedClosedOrdersListed.Never
+
 /**
  * A cancelled order is among the closed orders of every listing the host declares: across all
  * markets and in its own market, and in each listing bounded by a time, set a minute either side of
  * when the order was created. A listing that runs from a time onward is followed to its end.
+ *
+ * Where the market says that it never lists an order that closed with nothing traded, the order is
+ * in none of them, for as long as the run is patient: a history can trail the cancel by a moment.
  */
 class ClosedOrdersListingCheck(private val market: Market) :
-    OrderPlacingCheck("A cancelled order is among the closed orders of ${market.instrument}") {
+    OrderPlacingCheck(
+        if (market.neverListsUntraded)
+            "A cancelled order is not among the closed orders of ${market.instrument}"
+        else "A cancelled order is among the closed orders of ${market.instrument}") {
   override suspend fun perform(context: CheckContext): String {
-    val host = context.host
-    val listing = host.host.capabilities.listClosedOrders
-    val instrument = market.instrument
+    val listing = context.host.host.capabilities.listClosedOrders
     val global = OrdersScope.Global
-    val own = OrdersScope.ByInstrument(instrument)
+    val own = OrdersScope.ByInstrument(market.instrument)
     val declared =
         listOf(
                 Triple(listing.global, global, 0),
@@ -233,46 +246,87 @@ class ClosedOrdersListingCheck(private val market: Market) :
     val rested = with(context) { rest(market) }
     context.awaitResting(rested.id)
     val cancelled = with(context) { cancelRested(rested) }
-    for ((capability, scope, bounded) in declared) {
-      val bound =
-          when (bounded) {
-            -1 -> TimeBound.Before(cancelled.createdAt + 1.minutes)
-            1 -> TimeBound.After(cancelled.createdAt - 1.minutes)
-            else -> null
-          }
-      val query = ClosedOrdersQuery(scope, bound)
-      val what = "The closed orders of $scope${bound?.let { ", $it" }.orEmpty()}"
-      val toItsEnd = bound is TimeBound.After
-      // A listing that runs back in time has passed the order once it reaches one created well
-      // before it. Following it further would walk the account's whole history on every read,
-      // and a history that trails the cancel by a moment is only seen by reading again.
-      val newestFirst = capability.defaultOrdering == CursorResultOrdering.REVERSE_CHRONOLOGICAL
-      val passed = cancelled.createdAt - 1.minutes
+    val listings =
+        declared.map { (capability, scope, bounded) ->
+          val bound =
+              when (bounded) {
+                -1 -> TimeBound.Before(cancelled.createdAt + 1.minutes)
+                1 -> TimeBound.After(cancelled.createdAt - 1.minutes)
+                else -> null
+              }
+          Listing(
+              ClosedOrdersQuery(scope, bound),
+              newestFirst =
+                  capability.defaultOrdering == CursorResultOrdering.REVERSE_CHRONOLOGICAL)
+        }
+    if (market.neverListsUntraded) {
+      context.ensureNeverListed(cancelled, listings)
+      return "order ${rested.id} is in none of ${listings.size} listings"
+    }
+    for (each in listings) {
       val listed =
           context.await({ orders: List<Order> -> orders.any { it.id == rested.id } }) {
-            context.follow(
-                what,
-                { orders: List<Order> ->
-                  !toItsEnd &&
-                      (orders.any { it.id == rested.id } ||
-                          (newestFirst && orders.any { it.createdAt < passed }))
-                }) {
-                  host.listClosedOrders(context.credential, query, it)
-                }
+            context.read(each, cancelled)
           }
       val found =
           listed.find { it.id == rested.id }
-              ?: fail("$what do not contain order ${rested.id}, created ${cancelled.createdAt}")
+              ?: fail(
+                  "${each.what} do not contain order ${rested.id}, created ${cancelled.createdAt}")
       ensure(found.state == OrderState.CANCELLED) {
-        "$what list the order with the state ${found.state}"
+        "${each.what} list the order with the state ${found.state}"
       }
-      ensure(listed.all { it.closed }) { "$what contain an order that is not closed" }
-      if (scope is OrdersScope.ByInstrument)
-          ensure(listed.all { it.instrument == instrument }) {
-            "$what contain an order of another market"
-          }
+      ensureClosedInScope(each, listed)
     }
-    return "order ${rested.id} is in ${declared.size} listings"
+    return "order ${rested.id} is in ${listings.size} listings"
+  }
+
+  private class Listing(val query: ClosedOrdersQuery, val newestFirst: Boolean) {
+    val what = "The closed orders of ${query.scope}${query.bound?.let { ", $it" }.orEmpty()}"
+  }
+
+  /** Every listing is read a few times over the run's patience, and holds the order in none. */
+  private suspend fun CheckContext.ensureNeverListed(order: Order, listings: List<Listing>) {
+    val started = TimeSource.Monotonic.markNow()
+    while (true) {
+      val last = started.elapsedNow() > config.patience
+      for (each in listings) {
+        val listed = read(each, order)
+        ensure(listed.none { it.id == order.id }) {
+          "${market.instrument} says it never lists an order that closed with nothing traded, " +
+              "but order ${order.id} was cancelled and is there. Read: ${each.what}"
+        }
+        ensureClosedInScope(each, listed)
+      }
+      if (last) return
+      delay(config.patience / 4)
+    }
+  }
+
+  /**
+   * A listing that runs back in time has passed the order once it reaches one created well before
+   * it. Following it further would walk the account's whole history on every read, and a history
+   * that trails the cancel by a moment is only seen by reading again.
+   */
+  private suspend fun CheckContext.read(listing: Listing, order: Order): List<Order> {
+    val toItsEnd = listing.query.bound is TimeBound.After
+    val passed = order.createdAt - 1.minutes
+    return follow(
+        listing.what,
+        { orders: List<Order> ->
+          !toItsEnd &&
+              (orders.any { it.id == order.id } ||
+                  (listing.newestFirst && orders.any { it.createdAt < passed }))
+        }) {
+          host.listClosedOrders(credential, listing.query, it)
+        }
+  }
+
+  private fun ensureClosedInScope(listing: Listing, listed: List<Order>) {
+    ensure(listed.all { it.closed }) { "${listing.what} contain an order that is not closed" }
+    if (listing.query.scope is OrdersScope.ByInstrument)
+        ensure(listed.all { it.instrument == market.instrument }) {
+          "${listing.what} contain an order of another market"
+        }
   }
 }
 

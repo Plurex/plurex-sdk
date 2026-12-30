@@ -15,6 +15,7 @@ import io.plurex.sdk.common.v1.InstrumentType as InstrumentTypeP
 import io.plurex.sdk.common.v1.OptionRight as OptionRightP
 import io.plurex.sdk.common.v1.OrderSide as OrderSideP
 import io.plurex.sdk.execution.*
+import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import io.plurex.sdk.execution.hosts.v1.AssetBalance as AssetBalanceP
 import io.plurex.sdk.execution.hosts.v1.CancelAllOrdersRequest as CancelAllOrdersRequestP
 import io.plurex.sdk.execution.hosts.v1.CancelOrderRequest as CancelOrderRequestP
@@ -73,6 +74,7 @@ import io.plurex.sdk.execution.hosts.v1.TriggerMarketOrderSpec as TriggerMarketO
 import io.plurex.sdk.execution.hosts.v1.TriggerOrderSupport as TriggerOrderSupportP
 import io.plurex.sdk.execution.hosts.v1.TriggerReferencePrice as TriggerReferencePriceP
 import io.plurex.sdk.execution.hosts.v1.TriggerReferencePricePolicy as TriggerReferencePricePolicyP
+import io.plurex.sdk.execution.hosts.v1.UntradedClosedOrdersListed as UntradedClosedOrdersListedP
 import io.plurex.sdk.execution.hosts.v1.ValueConstraints as ValueConstraintsP
 import io.plurex.sdk.execution.hosts.v1.Wallet as WalletP
 import java.math.BigDecimal
@@ -415,7 +417,16 @@ fun MarketP.toModel(): Market =
         settingSpecs = settingSpecs.toModel(),
         venueId = venueId,
         status = status.toModel(),
+        untradedClosedOrdersListed = untradedClosedOrdersListed.toModel(),
     )
+
+fun UntradedClosedOrdersListedP.toModel(): UntradedClosedOrdersListed =
+    when (listedCase) {
+      UntradedClosedOrdersListedP.ListedCase.NEVER -> UntradedClosedOrdersListed.Never
+      UntradedClosedOrdersListedP.ListedCase.TEMPORARILY -> UntradedClosedOrdersListed.Temporarily
+      UntradedClosedOrdersListedP.ListedCase.LISTED_NOT_SET,
+      null -> unset("UntradedClosedOrdersListed.listed")
+    }
 
 fun ListMarketsRequestP.toModel(): MarketsQuery =
     MarketsQuery(

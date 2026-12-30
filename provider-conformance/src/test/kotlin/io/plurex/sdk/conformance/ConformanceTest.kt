@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
+import assertk.assertions.each
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
@@ -16,6 +17,7 @@ import io.plurex.sdk.conformance.checks.MarketStateCheck
 import io.plurex.sdk.conformance.checks.OpenPositionsCheck
 import io.plurex.sdk.conformance.checks.WalletsCheck
 import io.plurex.sdk.execution.*
+import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
@@ -246,6 +248,8 @@ class ConformanceTest {
           Fault.CANCELS_A_CLOSED_ORDER_AGAIN to "A limit order rests and is cancelled in $SPOT",
           Fault.BOUNDED_CLOSED_ORDERS_MISS_THE_NEWEST to
               "A cancelled order is among the closed orders of $SPOT",
+          Fault.LISTS_UNTRADED_ORDERS_IT_SAYS_IT_NEVER_DOES to
+              "A cancelled order is not among the closed orders of $SPOT",
           Fault.GET_ORDERS_FAILS_ON_AN_UNKNOWN_ORDER to "Several orders are read at once in $SPOT",
           Fault.REPORTS_ANOTHER_TRIGGER to "A trigger limit order rests and is cancelled in $PERP",
           Fault.REPORTS_ANOTHER_TRIGGER_CONDITION to
@@ -307,12 +311,35 @@ class ConformanceTest {
               "A credential the host does not accept is refused",
       )
 
+  private val neverListingUntraded =
+      FakeExecutionHost.MARKETS.map {
+        it.copy(untradedClosedOrdersListed = UntradedClosedOrdersListed.Never)
+      }
+
+  @Test
+  fun `a host that never lists an untraded order that closed is held to listing none`() {
+    val report = assess(FakeExecutionHost(markets = neverListingUntraded))
+
+    assertThat(report.conforms, name = report.format()).isTrue()
+    val listing =
+        report.records.filter {
+          it.check.name.startsWith("A cancelled order is not among the closed orders")
+        }
+    assertThat(listing).isNotEmpty()
+    assertThat(listing.map { (it.result as CheckResult.Passed).message }).each {
+      it.contains("is in none of 6 listings")
+    }
+  }
+
   @Test
   fun `each thing a host gets wrong fails the check that is there for it, and no other`() {
     assertThat(caught.keys).isEqualTo(Fault.entries.toSet())
 
     for ((fault, check) in caught) {
-      val host = FakeExecutionHost(setOf(fault))
+      val host =
+          if (fault == Fault.LISTS_UNTRADED_ORDERS_IT_SAYS_IT_NEVER_DOES)
+              FakeExecutionHost(setOf(fault), markets = neverListingUntraded)
+          else FakeExecutionHost(setOf(fault))
 
       val report = assess(host)
 
@@ -327,7 +354,8 @@ class ConformanceTest {
 
   @Test
   fun `every check has a fault that fails it alone, bar five of the first that only read`() {
-    val checks = Conformance.checks(FakeExecutionHost.MARKETS)
+    val checks =
+        Conformance.checks(FakeExecutionHost.MARKETS) + Conformance.checks(neverListingUntraded)
     val failedByAFault =
         caught.values.map { name -> checks.first { it.name == name }::class }.toSet()
 

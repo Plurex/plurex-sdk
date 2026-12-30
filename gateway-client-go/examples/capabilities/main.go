@@ -70,6 +70,7 @@ func main() {
 	leverage := market.GetSettingSpecs().GetLeverage()
 	canSetLeverage := host.GetCapabilities().GetSupportsSetMarketLeverage() &&
 		leverage != nil && leverage.SetEffectScope != nil
+	listsUntraded := market.GetUntradedClosedOrdersListed().GetTemporarily() != nil
 
 	onVenue, err := gateway.Venues.GetMarket(ctx, &venuesv1.GetMarketRequest{
 		VenueId: market.GetVenueId(), Instrument: btcPerp,
@@ -88,7 +89,7 @@ func main() {
 
 	// What the gateway's first host, its BTC perpetual and that market's venue declare.
 	check(findByClientOrderID(host, btcPerp, "grid-buy-0041").GetByClientOrderId() != nil, "the host finds the order")
-	check(postOnly && hasMarketOrders && canSetLeverage, "the market declares its rules")
+	check(postOnly && hasMarketOrders && canSetLeverage && listsUntraded, "the market declares its rules")
 	check(hasTopOfBook && !madeByTheGateway && hasMarkPrice, "the venue declares its data")
 }
 

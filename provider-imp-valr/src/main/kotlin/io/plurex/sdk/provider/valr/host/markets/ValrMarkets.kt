@@ -26,6 +26,7 @@ import io.plurex.sdk.execution.TriggerLimitOrderSpec
 import io.plurex.sdk.execution.TriggerOrderSupport
 import io.plurex.sdk.execution.TriggerReferencePrice
 import io.plurex.sdk.execution.TriggerReferencePricePolicy
+import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import io.plurex.sdk.execution.ValueConstraints
 import io.plurex.sdk.provider.valr.VALR_ID
 import io.plurex.sdk.provider.valr.client.ValrClientPublicApi
@@ -78,6 +79,8 @@ private fun ValrCurrencyPair.toMarket(instrument: Instrument, status: MarketStat
   return Market(
       instrument = instrument,
       symbol = symbol,
+      // VALR lists them, and does not say for how long.
+      untradedClosedOrdersListed = UntradedClosedOrdersListed.Temporarily,
       contractDetails =
           if (isSpot)
               ContractDetails(

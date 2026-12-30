@@ -71,7 +71,8 @@ type AccountServiceClient interface {
 	ListOpenOrders(ctx context.Context, in *ListOpenOrdersRequest, opts ...grpc.CallOption) (*ListOpenOrdersResponse, error)
 	// Lists the account's closed orders: filled, cancelled and rejected. Where the request is bounded by a time, the time
 	// compared is whichever one the host keeps for an order, and the boundary is approximate: orders near it can be
-	// missing or repeated, so remove duplicates by order ID.
+	// missing or repeated, so remove duplicates by order ID. Whether an order that closed with nothing traded is listed is
+	// for its market to say, in untraded_closed_orders_listed.
 	ListClosedOrders(ctx context.Context, in *ListClosedOrdersRequest, opts ...grpc.CallOption) (*ListClosedOrdersResponse, error)
 	// Lists the account's executions.
 	ListFills(ctx context.Context, in *ListFillsRequest, opts ...grpc.CallOption) (*ListFillsResponse, error)
@@ -370,7 +371,8 @@ type AccountServiceServer interface {
 	ListOpenOrders(context.Context, *ListOpenOrdersRequest) (*ListOpenOrdersResponse, error)
 	// Lists the account's closed orders: filled, cancelled and rejected. Where the request is bounded by a time, the time
 	// compared is whichever one the host keeps for an order, and the boundary is approximate: orders near it can be
-	// missing or repeated, so remove duplicates by order ID.
+	// missing or repeated, so remove duplicates by order ID. Whether an order that closed with nothing traded is listed is
+	// for its market to say, in untraded_closed_orders_listed.
 	ListClosedOrders(context.Context, *ListClosedOrdersRequest) (*ListClosedOrdersResponse, error)
 	// Lists the account's executions.
 	ListFills(context.Context, *ListFillsRequest) (*ListFillsResponse, error)

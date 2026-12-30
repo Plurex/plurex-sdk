@@ -15,6 +15,7 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Host
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.MarketStatus
+import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import io.plurex.sdk.execution.hosts.v1.GetMarketRequest
 import io.plurex.sdk.execution.hosts.v1.Host as HostP
 import io.plurex.sdk.execution.hosts.v1.HostCapabilities
@@ -104,8 +105,12 @@ class RemoteExecutionHostTest {
           listOf(
               FakeExecutionHost.SPOT_MARKET,
               FakeExecutionHost.PERP_MARKET.copy(
-                  venueId = "another-venue", status = MarketStatus.ClosingOnly),
-              FakeExecutionHost.INVERSE_MARKET.copy(status = MarketStatus.Other("PreLaunch")))
+                  venueId = "another-venue",
+                  status = MarketStatus.ClosingOnly,
+                  untradedClosedOrdersListed = UntradedClosedOrdersListed.Temporarily),
+              FakeExecutionHost.INVERSE_MARKET.copy(
+                  status = MarketStatus.Other("PreLaunch"),
+                  untradedClosedOrdersListed = UntradedClosedOrdersListed.Never))
       val host = RemoteExecutionHost(serving(markets = sent.map { it.toContract() }), fake.host)
 
       assertThat(host.listMarkets().items).isEqualTo(sent)
@@ -114,7 +119,7 @@ class RemoteExecutionHostTest {
   }
 
   @Test
-  fun `a market sent without its venue or its status cannot be used, and says what it lacks`() {
+  fun `a market sent without what the contract requires cannot be used, and says what it lacks`() {
     val whole = FakeExecutionHost.SPOT_MARKET.toContract()
     fun over(market: MarketP) =
         RemoteExecutionHost(serving(markets = listOf(market)), FakeExecutionHost().host)
@@ -140,6 +145,18 @@ class RemoteExecutionHostTest {
       assertThat(failure.error.message)
           .isEqualTo(
               "A market that the host fake lists cannot be used: MarketStatus.status is not set")
+    }
+
+    val noListing = over(whole.toBuilder().clearUntradedClosedOrdersListed().build())
+    for (failure in
+        listOf(
+            failureOf { noListing.listMarkets() },
+            failureOf { noListing.getMarket(FakeExecutionHost.SPOT) })) {
+      assertThat(failure.error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+      assertThat(failure.error.message)
+          .isEqualTo(
+              "A market that the host fake lists cannot be used: " +
+                  "UntradedClosedOrdersListed.listed is not set")
     }
   }
 

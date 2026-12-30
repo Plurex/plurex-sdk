@@ -194,6 +194,22 @@ sealed interface MarketStatus {
 }
 
 /**
+ * Whether the closed orders of a market list an order that closed with nothing traded: one that was
+ * cancelled, that expired, or that the venue rejected. Either way, an order missing from the closed
+ * orders may still have been placed. A host can stop finding it by its ID as well.
+ */
+sealed interface UntradedClosedOrdersListed {
+  /** Such an order is gone from the listings as soon as it closes. */
+  data object Never : UntradedClosedOrdersListed
+
+  /**
+   * Such an order is listed when it closes, and may drop off when the exchange chooses. Declare
+   * this whether or not the exchange says how long it lists them.
+   */
+  data object Temporarily : UntradedClosedOrdersListed
+}
+
+/**
  * A market a host lists, with its contract details, order rules and setting specs. It is listed
  * whether or not the host takes orders on it now; [status] says which.
  *
@@ -212,6 +228,7 @@ data class Market(
     val settingSpecs: MarketSettingSpecs,
     val venueId: String,
     val status: MarketStatus,
+    val untradedClosedOrdersListed: UntradedClosedOrdersListed,
 ) {
   init {
     require(venueId.isNotBlank()) { "The market $symbol names no venue it trades on" }

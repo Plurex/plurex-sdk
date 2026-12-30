@@ -29,6 +29,7 @@ import io.plurex.sdk.execution.TriggerMarketOrderSpec
 import io.plurex.sdk.execution.TriggerOrderSupport
 import io.plurex.sdk.execution.TriggerReferencePrice
 import io.plurex.sdk.execution.TriggerReferencePricePolicy
+import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import io.plurex.sdk.execution.ValueConstraints
 import io.plurex.sdk.provider.bybit.BYBIT_ID
 import io.plurex.sdk.provider.bybit.client.BybitContractType
@@ -136,6 +137,8 @@ private fun BybitInstrument.toMarket(productType: BybitProductType): Market {
   return Market(
       instrument = instrument,
       symbol = symbol,
+      // Bybit lists one for a day, when it was placed within the week.
+      untradedClosedOrdersListed = UntradedClosedOrdersListed.Temporarily,
       contractDetails = contractDetails(productType),
       orderTypes =
           OrderTypes(
