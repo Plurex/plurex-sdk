@@ -309,6 +309,20 @@ jobs:
             go -C "$module" vet ./...
           done
           go test -race ./...
+      # And on the newest Go. The examples run on the oldest alone.
+      - name: Set up the newest Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache-dependency-path: gateway-client-go/**/go.sum
+      - name: Test on the newest Go
+        working-directory: gateway-client-go
+        run: go version && go vet ./... && go test ./...
+      - name: Set up the oldest Go again
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: gateway-client-go/go.mod
+          cache: false
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
