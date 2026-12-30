@@ -5,6 +5,7 @@ import io.plurex.sdk.execution.venue.*
 import java.math.BigDecimal
 import java.util.TreeMap
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -120,6 +121,8 @@ class FakeExecutionVenue(
   fun streams(): Int = synchronized(lock) { subscriptions.size }
 
   // The catalogue.
+
+  override suspend fun refreshMarkets(maxAge: Duration) {}
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<VenueMarket> {
     val from = cursor?.let { MARKET_CURSORS.decode(it).single().toCursorCount() } ?: 0

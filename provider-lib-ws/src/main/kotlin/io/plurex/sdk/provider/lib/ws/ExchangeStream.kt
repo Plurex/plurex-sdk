@@ -162,9 +162,17 @@ internal suspend fun <T> FlowCollector<T>.converse(
     val pinger = launch {
       while (true) {
         delay(pingInterval)
-        val quiet = lastFrame.get().elapsedNow()
-        if (quiet > staleAfter) throw unavailable("The exchange's $called sent no frame for $quiet")
         sender.send(protocol.ping())
+      }
+    }
+    // Apart from the pings, so that a socket that went quiet between two of them is not left open
+    // until the next.
+    val watch = launch {
+      while (true) {
+        val quiet = lastFrame.get().elapsedNow()
+        if (quiet >= staleAfter)
+            throw unavailable("The exchange's $called sent no frame for $staleAfter")
+        delay(staleAfter - quiet)
       }
     }
     try {
@@ -182,6 +190,7 @@ internal suspend fun <T> FlowCollector<T>.converse(
       }
     } finally {
       pinger.cancel()
+      watch.cancel()
     }
   }
 }
@@ -211,7 +220,6 @@ private suspend fun unwritable(
 }
 
 internal val PING_INTERVAL = 20.seconds
-internal val STALE_AFTER = 30.seconds
 private val CLOSE_WAIT = 1.seconds
 
 private fun unavailable(message: String, cause: Throwable? = null) =

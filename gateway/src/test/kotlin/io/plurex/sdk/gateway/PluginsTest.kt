@@ -27,9 +27,11 @@ import io.plurex.sdk.assets.v1.findNameRequest
 import io.plurex.sdk.assets.v1.getAssetRequest
 import io.plurex.sdk.assets.v1.listAssetsRequest
 import io.plurex.sdk.execution.CredentialType
+import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHost
-import io.plurex.sdk.execution.ExecutionHostSource
+import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.HostKind
+import io.plurex.sdk.execution.ProviderFactory
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.execution.hosts.v1.listMarketsRequest
 import io.plurex.sdk.execution.venue.ExecutionVenue
@@ -39,7 +41,14 @@ import io.plurex.sdk.execution.venues.v1.listVenuesRequest
 import io.plurex.sdk.gateway.client.GatewayClient
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.ServerSocket
+import java.net.SocketAddress
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.KeyStore
@@ -53,6 +62,7 @@ import kotlin.io.path.createDirectory
 import kotlin.io.path.name
 import kotlin.io.path.outputStream
 import kotlin.io.path.writeText
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
@@ -131,7 +141,7 @@ class PluginsTest {
     val plugins = Plugin.find(directory)
     try {
       val paper = plugins.single { it.name == "paper.jar" }
-      assertThat(paper.sources.map { it::class.java.name })
+      assertThat(paper.providers.map { it::class.java.name })
           .isEqualTo(listOf("io.plurex.sdk.provider.paper.PaperProvider"))
     } finally {
       plugins.forEach { it.close() }
@@ -150,7 +160,7 @@ class PluginsTest {
     try {
       assertThat(plugins.map { it.name })
           .containsExactly(Plugin.OWN, "binance.jar", "bybit.jar", "valr.jar")
-      assertThat(plugins.first().sources).isEmpty()
+      assertThat(plugins.first().providers).isEmpty()
       assertThat(hosts.all.map { it.described.id to it.plugin })
           .containsExactly("binance" to "binance.jar", "bybit" to "bybit.jar", "valr" to "valr.jar")
       for (host in hosts.all) {
@@ -198,7 +208,7 @@ class PluginsTest {
         for (shared in
             listOf(
                 ExecutionHost::class.java.name,
-                ExecutionHostSource::class.java.name,
+                ProviderFactory::class.java.name,
                 "kotlin.Unit",
                 "kotlinx.coroutines.flow.Flow")) {
           assertThat(loader.loadClass(shared), name = shared).isSameAs(own.loadClass(shared))
@@ -231,11 +241,47 @@ class PluginsTest {
         assertThat(entries.filter { it.startsWith("kotlinx/coroutines/flow/") }, name = jar.name)
             .isEmpty()
         assertThat(entries, name = jar.name)
-            .contains("META-INF/services/io.plurex.sdk.execution.ExecutionHostSource")
+            .contains("META-INF/services/io.plurex.sdk.execution.ProviderFactory")
         // ktor finds its engine through a service file, which is merged in from the engine's jar.
         assertThat(entries, name = jar.name)
             .contains("META-INF/services/io.ktor.client.HttpClientEngineContainer")
       }
+    }
+  }
+
+  @Test
+  fun `a plugin is made by its factory, with the settings and the way out it is given`() {
+    mount("binance")
+    val asked = CopyOnWriteArrayList<URI>()
+    val nowhere =
+        object : ProxySelector() {
+          override fun select(uri: URI): List<Proxy> {
+            asked += uri
+            return listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", closedPort())))
+          }
+
+          override fun connectFailed(uri: URI, address: SocketAddress, failure: IOException) {}
+        }
+    val settings =
+        mapOf(
+            "PLUREX_PROVIDER_BINANCE_COMPONENTS" to "spot",
+            "PLUREX_PROVIDER_BINANCE_SPOT_REST_URL" to "https://exchange.invalid")
+
+    val plugins = Plugin.find(directory, variables = settings::get, proxies = nowhere)
+    try {
+      val provider = plugins.single { it.name == "binance.jar" }.providers.single()
+      assertThat(provider.target.toString()).contains("spot")
+      // It describes its host before it has called anybody.
+      val host = runBlocking { provider.hosts().single() }
+      assertThat(host.host.id).isEqualTo("binance")
+      assertThat(asked).isEmpty()
+
+      val failure = runCatching { runBlocking { host.refreshMarkets(Duration.INFINITE) } }
+      assertThat((failure.exceptionOrNull() as ExecutionHostException).error.code)
+          .isEqualTo(ErrorCodes.UNAVAILABLE)
+      assertThat(asked.map { it.host }.distinct()).containsExactly("exchange.invalid")
+    } finally {
+      plugins.forEach { it.close() }
     }
   }
 
@@ -586,8 +632,7 @@ class PluginsTest {
     val takesNoKind = StubVenue("odd", VenueCredential("odd", emptyList(), required = true))
 
     val failure = failureOf {
-      GatewaySources(
-              listOf(Plugin("odd.jar", emptyList(), listOf(FixedVenueSource(listOf(takesNoKind))))))
+      GatewaySources(listOf(Plugin("odd.jar", listOf(FixedVenueSource(listOf(takesNoKind))))))
           .gather()
     }
 
@@ -866,4 +911,6 @@ class PluginsTest {
           .isInstanceOf(GatewayStartException::class)
     }
   }
+
+  private fun closedPort(): Int = ServerSocket(0).use { it.localPort }
 }

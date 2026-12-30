@@ -12,10 +12,8 @@ import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.ProviderEnvironment
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionVenue
-import io.plurex.sdk.provider.valr.VALR_ENVIRONMENTS
 import io.plurex.sdk.provider.valr.VALR_ID
-import io.plurex.sdk.provider.valr.ValrProvider
-import io.plurex.sdk.provider.valr.client.ValrClient
+import io.plurex.sdk.provider.valr.ValrProviderFactory
 
 /*
  * VALR's conformance: the slices it is made of, and the glue from a slice to a run of the suite on
@@ -95,12 +93,10 @@ internal val VALR_CONFORMANCE =
         keys = VALR_KEYS,
         host = { setUp, run ->
           // Everything the environment says is read before VALR is called at all.
-          ProviderEnvironment.from(setUp.settings, "VALR", VALR_ENVIRONMENTS)
           val account = checkNotNull(setUp.credential)
           val bad = setUp.env.valrBadCredential(account)
           val missing = setUp.env.valrMissingOrderId()
-          val client = ValrClient()
-          val provider = ValrProvider(client, client)
+          val provider = ValrProviderFactory().create(setUp.settings, proxies = null)
           try {
             ValrTopOfBook().use { topOfBook ->
               // Every answer and stream message is held to the contract's rules as well.
@@ -110,18 +106,14 @@ internal val VALR_CONFORMANCE =
             }
           } finally {
             provider.close()
-            client.close()
           }
         },
         venue = { setUp, run ->
-          ProviderEnvironment.from(setUp.settings, "VALR", VALR_ENVIRONMENTS)
-          val client = ValrClient()
-          val provider = ValrProvider(client, client)
+          val provider = ValrProviderFactory().create(setUp.settings, proxies = null)
           try {
             val venue = ContractCheckingExecutionVenue(provider.venues().single())
             VenueConformance.assess(venue, setUp.credential, run.config(), run::select)
           } finally {
             provider.close()
-            client.close()
           }
         })

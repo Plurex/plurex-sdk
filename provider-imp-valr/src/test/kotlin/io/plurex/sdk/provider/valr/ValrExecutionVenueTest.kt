@@ -17,10 +17,10 @@ import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.MarketsQuery
 import io.plurex.sdk.execution.OrderSide
 import io.plurex.sdk.execution.Page
+import io.plurex.sdk.execution.ProviderFactory
 import io.plurex.sdk.execution.name
 import io.plurex.sdk.execution.venue.CandleInterval
 import io.plurex.sdk.execution.venue.CandlesQuery
-import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import io.plurex.sdk.execution.venue.OpenInterestUnit
 import io.plurex.sdk.execution.venue.OrderBookLevel
 import io.plurex.sdk.execution.venue.PriceKind
@@ -93,14 +93,13 @@ class ValrExecutionVenueTest {
   }
 
   @Test
-  fun `the provider offers the one venue, and is named as a source of venues`() {
+  fun `the provider offers the one venue, and names its factory`() {
     val venues = runBlocking { ValrProvider(FakeValrClient(), valr).venues() }
 
     assertThat(venues.map { it.venue.id }).containsExactly(VALR_ID)
     assertThat(venues.single()).isInstanceOf(ValrExecutionVenue::class)
-    val named =
-        ServiceLoader.load(ExecutionVenueSource::class.java).stream().map { it.type() }.toList()
-    assertThat(named.contains(ValrProvider::class.java)).isTrue()
+    val named = ServiceLoader.load(ProviderFactory::class.java).stream().map { it.type() }.toList()
+    assertThat(named.contains(ValrProviderFactory::class.java)).isTrue()
   }
 
   @Test

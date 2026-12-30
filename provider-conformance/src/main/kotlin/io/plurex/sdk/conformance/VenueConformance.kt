@@ -9,6 +9,7 @@ import io.plurex.sdk.execution.venue.Venue
 import io.plurex.sdk.execution.venue.VenueCall
 import io.plurex.sdk.execution.venue.VenueMarket
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 
@@ -102,6 +103,7 @@ object VenueConformance {
     }
     val selection =
         try {
+          venue.refreshMarkets(Duration.INFINITE)
           VenueMarketSelector.select(venue, config)
         } catch (e: CancellationException) {
           throw e

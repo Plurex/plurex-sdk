@@ -10,7 +10,6 @@ import io.plurex.sdk.execution.CredentialType
 import io.plurex.sdk.execution.CursorQueryCapability
 import io.plurex.sdk.execution.CursorResultOrdering
 import io.plurex.sdk.execution.ExecutionHost
-import io.plurex.sdk.execution.ExecutionHostSource
 import io.plurex.sdk.execution.Fill
 import io.plurex.sdk.execution.FillsQuery
 import io.plurex.sdk.execution.GetOrderCapabilities
@@ -38,10 +37,11 @@ import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.OrdersScope
 import io.plurex.sdk.execution.Page
 import io.plurex.sdk.execution.PositionMode
+import io.plurex.sdk.execution.Provider
 import io.plurex.sdk.execution.ProviderEnvironment
+import io.plurex.sdk.execution.ProviderFactory
 import io.plurex.sdk.execution.ProviderSettings
 import io.plurex.sdk.execution.ProviderTarget
-import io.plurex.sdk.execution.ProviderTargeted
 import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
@@ -66,7 +66,6 @@ import io.plurex.sdk.execution.requireSubmitOrder
 import io.plurex.sdk.execution.requireSubscribeToOrders
 import io.plurex.sdk.execution.requireSubscribeToTransactions
 import io.plurex.sdk.execution.venue.ExecutionVenue
-import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import io.plurex.sdk.execution.venue.VenueMarketCatalogue
 import io.plurex.sdk.provider.bybit.client.BybitEnv
 import io.plurex.sdk.provider.bybit.client.BybitV5Client
@@ -82,7 +81,9 @@ import io.plurex.sdk.provider.bybit.host.portfolio.BybitPortfolio
 import io.plurex.sdk.provider.bybit.host.settings.BybitSettings
 import io.plurex.sdk.provider.bybit.venue.BybitVenueMarkets
 import java.math.BigDecimal
+import java.net.ProxySelector
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -91,7 +92,7 @@ import kotlinx.coroutines.flow.Flow
  * change. Bybit has no feed of an account's transactions, so that stream is refused as not
  * supported, and the description says so.
  *
- * It reads its markets from [markets], which whoever makes it warms up and closes.
+ * It reads its markets from [markets], which whoever makes it closes.
  */
 class BybitExecutionHost(
     client: BybitV5ClientApi,
@@ -115,6 +116,8 @@ class BybitExecutionHost(
           supportedCredentialTypes = listOf(CredentialType.API_KEY),
           venueIds = listOf(BYBIT_ID),
       )
+
+  override suspend fun refreshMarkets(maxAge: Duration) = markets.refresh(maxAge)
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> =
       markets.list(query, cursor)
@@ -372,14 +375,13 @@ class BybitExecutionHost(
  * The provider plugin for Bybit: one host, the exchange itself, and one venue, its public market
  * data.
  *
- * A gateway finds it by its name in `META-INF/services`, once as a source of hosts and once as a
- * source of venues, and makes it with no argument each time: it then reads its settings from the
- * gateway's environment ([ProviderSettings]). `env` says which Bybit it trades on and reads,
- * production with nothing set. It has a client of its own that it closes when it is closed. Making
- * it calls nobody. Given clients, it leaves them to whoever made them.
+ * [BybitProviderFactory] makes it for a gateway, with its settings and its way out. `env` says
+ * which Bybit it trades on and reads, production with nothing set. It has a client of its own that
+ * it closes when it is closed. Making it calls nobody. Given clients, it leaves them to whoever
+ * made them.
  *
- * It lists its host once the host's markets are loaded, and its venue once the venue's are, and
- * from then on refreshes them in the background until it is closed.
+ * It lists its host and its venue at once, with no market loaded. The markets of each are loaded by
+ * its `refreshMarkets`, and from then on refreshed in the background until the plugin is closed.
  */
 class BybitProvider
 private constructor(
@@ -387,11 +389,12 @@ private constructor(
     marketData: BybitV5MarketDataApi,
     environment: ProviderEnvironment,
     private val owned: BybitV5Client?,
-) : ExecutionHostSource, ExecutionVenueSource, ProviderTargeted, AutoCloseable {
-  constructor() : this(ProviderSettings(BYBIT_ID))
-
+) : Provider {
   /** The plugin as [settings] say. An environment Bybit does not have is refused. */
-  constructor(settings: ProviderSettings) : this(BybitEnv.from(settings))
+  constructor(
+      settings: ProviderSettings,
+      proxies: ProxySelector? = null,
+  ) : this(BybitEnv.from(settings), proxies)
 
   constructor(
       client: BybitV5ClientApi,
@@ -399,7 +402,10 @@ private constructor(
       environment: ProviderEnvironment = ProviderEnvironment.PROD,
   ) : this(client, marketData, environment, null)
 
-  private constructor(env: BybitEnv) : this(BybitV5Client(env), env.environment)
+  private constructor(
+      env: BybitEnv,
+      proxies: ProxySelector?,
+  ) : this(BybitV5Client(env, proxies = proxies), env.environment)
 
   private constructor(
       owned: BybitV5Client,
@@ -413,19 +419,21 @@ private constructor(
   private val host = BybitExecutionHost(client, hostMarkets)
   private val venue = BybitExecutionVenue(marketData, venueMarkets)
 
-  override suspend fun hosts(): List<ExecutionHost> {
-    hostMarkets.warmUp()
-    return listOf(host)
-  }
+  override suspend fun hosts(): List<ExecutionHost> = listOf(host)
 
-  override suspend fun venues(): List<ExecutionVenue> {
-    venueMarkets.warmUp()
-    return listOf(venue)
-  }
+  override suspend fun venues(): List<ExecutionVenue> = listOf(venue)
 
   override fun close() {
     hostMarkets.close()
     venueMarkets.close()
     owned?.close()
   }
+}
+
+/** What a gateway finds the plugin for Bybit by. */
+class BybitProviderFactory : ProviderFactory {
+  override val providerId = BYBIT_ID
+
+  override fun create(settings: ProviderSettings, proxies: ProxySelector?): Provider =
+      BybitProvider(settings, proxies)
 }

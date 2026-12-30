@@ -1,6 +1,7 @@
 package io.plurex.sdk.execution
 
 import java.math.BigDecimal
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -20,6 +21,16 @@ interface ExecutionHost {
    * takes.
    */
   val host: Host
+
+  /**
+   * Loads the host's markets, unless the ones it holds were loaded no longer ago than [maxAge].
+   * [Duration.INFINITE] loads them only when none are held, and [Duration.ZERO] always. Throws when
+   * they cannot be loaded, and what is held stays as it was. A host that holds its markets in
+   * memory has none to list until this has succeeded once, and then keeps them fresh itself: it
+   * passes this to [MarketCatalogue.refresh]. A host that asks for its markets each time does
+   * nothing here.
+   */
+  suspend fun refreshMarkets(maxAge: Duration)
 
   suspend fun listMarkets(
       query: MarketsQuery = MarketsQuery(),
@@ -119,28 +130,4 @@ interface ExecutionHost {
 
   /** Follows the postings to the account's balances: first an opened message, then each posting. */
   fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage>
-}
-
-/**
- * What a provider plugin gives the gateway: the hosts it offers. An exchange's plugin offers one
- * host; the paper plugin offers each paper host Plurex Cloud reports.
- */
-interface ExecutionHostSource {
-  /**
-   * The hosts this provider plugin offers. The gateway asks for them when it starts, and does not
-   * ask again once it has an answer.
-   *
-   * Answer when each host is ready to be called. A host that holds its markets in memory loads them
-   * here first, with [MarketCatalogue.warmUp], so that no call has to wait for them.
-   *
-   * Throw an exception when the hosts cannot be listed now, for example when the provider cannot be
-   * reached. The gateway then starts without them, prints the exception's message, and asks again
-   * after one second, then after longer waits, up to one minute apart. When this answers, the
-   * gateway adds the hosts.
-   *
-   * Answer or throw quickly. A gateway that starts waits up to 15 seconds for the answer before it
-   * serves without these hosts. It ends a call to this that takes more than a minute, and asks
-   * again later. Until this answers or throws, the gateway prints nothing about this plugin.
-   */
-  suspend fun hosts(): List<ExecutionHost>
 }

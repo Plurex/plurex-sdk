@@ -1,6 +1,7 @@
 package io.plurex.sdk.provider.paper
 
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
@@ -18,6 +19,8 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Host
 import io.plurex.sdk.execution.MarketStatus
 import io.plurex.sdk.execution.PaperAccountHost
+import io.plurex.sdk.execution.Provider
+import io.plurex.sdk.execution.ProviderSettings
 import io.plurex.sdk.execution.contract.RemoteExecutionHost
 import io.plurex.sdk.execution.contract.RemotePaperExecutionHost
 import io.plurex.sdk.execution.contract.toContract
@@ -29,10 +32,20 @@ import io.plurex.sdk.execution.hosts.v1.ListHostsResponse
 import io.plurex.sdk.execution.hosts.v1.ListMarketsRequest
 import io.plurex.sdk.execution.hosts.v1.ListMarketsResponse
 import io.plurex.sdk.execution.hosts.v1.Market as MarketP
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
 import java.net.ServerSocket
+import java.net.SocketAddress
+import java.net.URI
+import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
@@ -212,7 +225,55 @@ class PaperProviderTest {
   }
 
   @Test
-  fun `made with no argument it calls nobody, and is closed`() {
-    PaperProvider().close()
+  fun `made as a gateway makes it, it calls nobody, and is closed`() {
+    made(proxies = null).close()
   }
+
+  @Test
+  fun `it leaves by the proxies it is given, and by the next when the first is not reached`() {
+    val closed = ServerSocket(0).use { it.localPort }
+    ServerSocket(0).use { proxy ->
+      val asked = CompletableDeferred<String>()
+      thread(isDaemon = true) {
+        runCatching {
+          proxy.accept().use { asked.complete(it.getInputStream().bufferedReader().readLine()) }
+        }
+      }
+      made(listing(http(closed), http(proxy.localPort))).use { provider ->
+        val refused = refusalOf(provider)
+
+        assertThat(refused.error.code).isEqualTo(ErrorCodes.UNAVAILABLE)
+        assertThat(runBlocking { withTimeout(5.seconds) { asked.await() } })
+            .isEqualTo("CONNECT app.plurex.io:443 HTTP/1.1")
+      }
+    }
+  }
+
+  @Test
+  fun `given only a way gRPC cannot use, it leaves by no other`() {
+    val socks = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1))
+
+    made(listing(socks)).use { provider ->
+      val refused = refusalOf(provider)
+
+      assertThat(refused.error.code).isEqualTo(ErrorCodes.UNAVAILABLE)
+      assertThat(generateSequence<Throwable>(refused) { it.cause }.joinToString { "${it.message}" })
+          .contains("No HTTP proxy, and no direct way, is given to app.plurex.io")
+    }
+  }
+
+  private fun made(proxies: ProxySelector?): Provider =
+      PaperProviderFactory().create(ProviderSettings("paper") { null }, proxies)
+
+  private fun refusalOf(provider: Provider) =
+      runCatching { runBlocking { provider.hosts() } }.exceptionOrNull() as ExecutionHostException
+
+  private fun http(port: Int) = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port))
+
+  private fun listing(vararg proxies: Proxy): ProxySelector =
+      object : ProxySelector() {
+        override fun select(uri: URI): List<Proxy> = proxies.toList()
+
+        override fun connectFailed(uri: URI, address: SocketAddress, failure: IOException) {}
+      }
 }

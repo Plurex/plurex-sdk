@@ -14,9 +14,8 @@ import io.plurex.sdk.execution.ProviderEnvironment
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionVenue
 import io.plurex.sdk.provider.bybit.BYBIT_ID
-import io.plurex.sdk.provider.bybit.BybitProvider
+import io.plurex.sdk.provider.bybit.BybitProviderFactory
 import io.plurex.sdk.provider.bybit.client.BybitEnv
-import io.plurex.sdk.provider.bybit.client.BybitV5Client
 
 /*
  * Bybit's conformance: the slices it is made of, and the glue from a slice to a run of the suite on
@@ -175,8 +174,7 @@ internal val BYBIT_CONFORMANCE =
           val bad = setUp.env.bybitBadCredential(account)
           val missing = setUp.env.bybitMissingOrderId()
           val bybit = BybitEnv.from(setUp.settings)
-          val client = BybitV5Client(bybit)
-          val provider = BybitProvider(client, client, bybit.environment)
+          val provider = BybitProviderFactory().create(setUp.settings, proxies = null)
           try {
             // The suite prices its orders from the tickers of the same Bybit the orders go to.
             BybitTopOfBook(bybit).use { topOfBook ->
@@ -187,18 +185,14 @@ internal val BYBIT_CONFORMANCE =
             }
           } finally {
             provider.close()
-            client.close()
           }
         },
         venue = { setUp, run ->
-          val bybit = BybitEnv.from(setUp.settings)
-          val client = BybitV5Client(bybit)
-          val provider = BybitProvider(client, client, bybit.environment)
+          val provider = BybitProviderFactory().create(setUp.settings, proxies = null)
           try {
             val venue = ContractCheckingExecutionVenue(provider.venues().single())
             VenueConformance.assess(venue, null, run.config(), run::select)
           } finally {
             provider.close()
-            client.close()
           }
         })

@@ -19,7 +19,7 @@ import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.execution.contract.RemoteExecutionHost
-import io.plurex.sdk.execution.contract.RemoteExecutionHostSource
+import io.plurex.sdk.execution.contract.RemoteProvider
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
@@ -67,7 +67,7 @@ class ConformanceThroughGatewayTest {
 
     val fake = FakeExecutionHost(slow = slow)
     InProcessGateway(fake).use { gateway ->
-      val remote = runBlocking { RemoteExecutionHostSource(gateway.channel).hosts() }.single()
+      val remote = runBlocking { RemoteProvider(gateway.channel).hosts() }.single()
       assertThat(remote).isInstanceOf(RemoteExecutionHost::class)
       assertThat(remote.host).isEqualTo(fake.host)
 

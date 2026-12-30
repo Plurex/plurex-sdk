@@ -26,8 +26,8 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.contract.CREDENTIAL_METADATA
 import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
-import io.plurex.sdk.execution.contract.RemoteExecutionHostSource
 import io.plurex.sdk.execution.contract.RemotePaperExecutionHost
+import io.plurex.sdk.execution.contract.RemoteProvider
 import io.plurex.sdk.execution.contract.toContract
 import io.plurex.sdk.execution.contract.toExecutionHostException
 import io.plurex.sdk.paper.v1.GetFeeSettingsRequest
@@ -68,9 +68,9 @@ class PaperThroughGatewayTest {
       InProcessGateway(paper).use { cloud ->
         // What the paper provider offers a gateway: the cloud's hosts, each reached over the
         // contract.
-        val offered = runBlocking { RemoteExecutionHostSource(cloud.channel).hosts() }
+        val offered = runBlocking { RemoteProvider(cloud.channel).hosts() }
         InProcessGateway(*offered.toTypedArray()).use { gateway ->
-          val remote = runBlocking { RemoteExecutionHostSource(gateway.channel).hosts() }.single()
+          val remote = runBlocking { RemoteProvider(gateway.channel).hosts() }.single()
           assertThat(remote).isInstanceOf(RemotePaperExecutionHost::class)
           assertThat(remote.host).isEqualTo(paper.host)
           runBlocking { use(remote as RemotePaperExecutionHost, gateway) }

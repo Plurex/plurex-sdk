@@ -23,8 +23,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The sources of a gateway's plugins, and the asking of them: each source is asked for its hosts or
- * its venues until it answers once, and what it answers is added to [hosts] or [venues].
+ * The sources of a gateway's plugins, and the asking of them. A provider is a source of hosts, and
+ * apart from that a source of venues. Each source is asked until it answers once, and what it
+ * answers is added to [hosts] or [venues]. It has answered when it has listed its hosts, or its
+ * venues, and each of them has loaded its markets, so that the first call to one that is listed
+ * does not wait for them.
  *
  * A source that throws is not ready, which is how a provider plugin says its provider cannot be
  * reached. It is asked again after a wait that starts at a second and doubles to a minute, each
@@ -83,12 +86,13 @@ class GatewaySources(
 
   private val hostAskers: List<Asker<OfferedHost>> =
       plugins.flatMap { plugin ->
-        plugin.sources.map { source ->
+        plugin.providers.map { provider ->
           Asker(
               plugin.name,
               "hosts",
               {
-                source.hosts().map { host ->
+                provider.hosts().map { host ->
+                  host.refreshMarkets(Duration.INFINITE)
                   val described = host.host
                   OfferedHost(host, described, described.toContract(), plugin.name)
                 }
@@ -102,12 +106,13 @@ class GatewaySources(
 
   private val venueAskers: List<Asker<OfferedVenue>> =
       plugins.flatMap { plugin ->
-        plugin.venueSources.map { source ->
+        plugin.providers.map { provider ->
           Asker(
               plugin.name,
               "venues",
               {
-                source.venues().map { venue ->
+                provider.venues().map { venue ->
+                  venue.refreshMarkets(Duration.INFINITE)
                   val described = venue.venue
                   OfferedVenue(venue, described, described.toContract(), plugin.name)
                 }

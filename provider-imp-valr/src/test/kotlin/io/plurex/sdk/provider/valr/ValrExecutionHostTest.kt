@@ -71,6 +71,7 @@ import io.plurex.sdk.provider.valr.client.ValrTransactionTypeInfo
 import io.plurex.sdk.provider.valr.client.valrError
 import java.math.BigDecimal
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -218,7 +219,7 @@ class ValrExecutionHostTest {
   }
 
   @Test
-  fun `the provider offers the one host, once it has loaded its markets`() {
+  fun `the provider offers the one host at once, which loads its markets when it is asked to`() {
     val provider = ValrProvider(client, FakeValrMarketData())
     assertThat(client.calls).isEmpty()
 
@@ -226,6 +227,8 @@ class ValrExecutionHostTest {
 
     assertThat(hosts.map { it.host.id }).containsExactly(VALR_ID)
     assertThat(hosts.single()).isInstanceOf(ValrExecutionHost::class)
+    assertThat(client.calls).isEmpty()
+    runBlocking { hosts.single().refreshMarkets(Duration.INFINITE) }
     val loaded = client.calls.toList()
     assertThat(loaded).containsExactly("currencyPairs", "orderTypes")
     assertThat(runBlocking { hosts.single().listMarkets() }.items.isEmpty()).isFalse()

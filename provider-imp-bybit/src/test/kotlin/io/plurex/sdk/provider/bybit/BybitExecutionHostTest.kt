@@ -59,6 +59,7 @@ import io.plurex.sdk.execution.contract.ContractCheckingExecutionHost
 import io.plurex.sdk.provider.bybit.client.*
 import io.plurex.sdk.provider.bybit.client.BybitEnv
 import java.math.BigDecimal
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.first
@@ -219,7 +220,7 @@ class BybitExecutionHostTest {
   }
 
   @Test
-  fun `the provider offers the one host, once it has loaded its markets`() {
+  fun `the provider offers the one host at once, which loads its markets when it is asked to`() {
     client.calls.clear()
     val provider = BybitProvider(client, FakeBybitMarketData())
     assertThat(client.calls).isEmpty()
@@ -228,6 +229,8 @@ class BybitExecutionHostTest {
 
     assertThat(hosts.map { it.host.id }).containsExactly(BYBIT_ID)
     assertThat(hosts.single()).isInstanceOf(BybitExecutionHost::class)
+    assertThat(client.calls).isEmpty()
+    runBlocking { hosts.single().refreshMarkets(Duration.INFINITE) }
     val loaded = client.calls.toList()
     assertThat(loaded).containsExactly("getInstruments", "getInstruments", "getInstruments")
     assertThat(runBlocking { hosts.single().getMarket(btcPerp) }.instrument).isEqualTo(btcPerp)

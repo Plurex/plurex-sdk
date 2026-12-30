@@ -5,6 +5,7 @@ import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -271,6 +272,8 @@ class FakeExecutionHost(
   }
 
   // The markets.
+
+  override suspend fun refreshMarkets(maxAge: Duration) {}
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> =
       page(

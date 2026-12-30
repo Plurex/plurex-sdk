@@ -158,9 +158,9 @@ class PrivateStreamTest {
   @Test
   fun `any frame is a sign of life, whatever it holds`() = runTest {
     val socket = Socket(this)
-    advanceTimeBy(35.seconds)
+    advanceTimeBy(29.seconds)
     socket.incoming.trySend(Frame.Binary(true, byteArrayOf(1)))
-    advanceTimeBy(5.seconds)
+    advanceTimeBy(29.seconds)
     runCurrent()
 
     assertThat(socket.done).isFalse()

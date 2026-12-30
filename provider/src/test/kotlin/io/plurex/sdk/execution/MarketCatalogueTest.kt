@@ -70,7 +70,8 @@ class MarketCatalogueTest {
 
   /** A catalogue of [all], warmed up. */
   private fun catalogue(pageSize: Int = 100) =
-      MarketCatalogue(pageSize = pageSize) { all.reversed() }.also { runBlocking { it.warmUp() } }
+      MarketCatalogue(pageSize = pageSize) { all.reversed() }
+          .also { runBlocking { it.refresh(Duration.INFINITE) } }
 
   private fun MarketCatalogue.listed(query: MarketsQuery) = list(query).items
 
@@ -240,22 +241,57 @@ class MarketCatalogueTest {
   }
 
   @Test
-  fun `warming up loads the markets once, whoever asks and however often`() = runTest {
+  fun `refreshing loads the markets once at any age, whoever asks and however often`() = runTest {
     val exchange = Exchange(btcSpot)
     val catalogue = catalogueOf(exchange)
 
-    List(5) { async { catalogue.warmUp() } }.awaitAll()
-    catalogue.warmUp()
+    List(5) { async { catalogue.refresh(Duration.INFINITE) } }.awaitAll()
+    catalogue.refresh(Duration.INFINITE)
 
     assertThat(catalogue.list().items).containsExactly(btcSpot)
     assertThat(exchange.asked).isEqualTo(1)
   }
 
   @Test
+  fun `a refresh loads again only what is older than it accepts, and the interval counts from it`() =
+      runTest {
+        val exchange = Exchange(btcSpot)
+        val catalogue = catalogueOf(exchange)
+        catalogue.refresh(Duration.INFINITE)
+
+        pass(30.minutes)
+        catalogue.refresh(30.minutes)
+        catalogue.refresh(Duration.INFINITE)
+        assertThat(exchange.asked).isEqualTo(1)
+        catalogue.refresh(29.minutes)
+        assertThat(exchange.asked).isEqualTo(2)
+
+        // An hour after the first load, and half an hour after the one that was asked for.
+        pass(59.minutes)
+        assertThat(exchange.asked).isEqualTo(2)
+        pass(1.minutes)
+        assertThat(exchange.asked).isEqualTo(3)
+      }
+
+  @Test
+  fun `a refresh that is asked for and fails keeps the markets, says so, and is tried again`() =
+      runTest {
+        val exchange = Exchange(btcSpot)
+        val catalogue = catalogueOf(exchange)
+        catalogue.refresh(Duration.INFINITE)
+
+        exchange.away = true
+        pass(1.minutes)
+        val failure = runCatching { catalogue.refresh(Duration.ZERO) }.exceptionOrNull()
+        assertThat(failure?.message).isEqualTo("The exchange is away")
+        assertThat(catalogue.list().items).containsExactly(btcSpot)
+      }
+
+  @Test
   fun `the markets are refreshed at each interval, with no call made, until closed`() = runTest {
     val exchange = Exchange(btcSpot)
     val catalogue = catalogueOf(exchange)
-    catalogue.warmUp()
+    catalogue.refresh(Duration.INFINITE)
 
     exchange.markets = listOf(btcSpot, btcPerp)
     pass(59.minutes)
@@ -287,7 +323,7 @@ class MarketCatalogueTest {
                     listOf(btcPerp)
                   }
                 }
-        catalogue.warmUp()
+        catalogue.refresh(Duration.INFINITE)
 
         pass(1.hours)
         assertThat(asked).isEqualTo(2)
@@ -305,7 +341,7 @@ class MarketCatalogueTest {
       runTest {
         val exchange = Exchange(btcSpot)
         val catalogue = catalogueOf(exchange)
-        catalogue.warmUp()
+        catalogue.refresh(Duration.INFINITE)
 
         exchange.away = true
         pass(1.hours)
@@ -346,7 +382,7 @@ class MarketCatalogueTest {
             else -> listOf(btcPerp)
           }
         }
-    catalogue.warmUp()
+    catalogue.refresh(Duration.INFINITE)
 
     pass(1.hours + InstrumentCatalogue.REFRESH_LIMIT)
     assertThat(asked).isEqualTo(2)
@@ -375,7 +411,7 @@ class MarketCatalogueTest {
                     if (++asked == 2) loading()
                     listOf(btcSpot)
                   }
-          catalogue.warmUp()
+          catalogue.refresh(Duration.INFINITE)
 
           pass(12.hours)
           assertThat(asked >= 12, name = "refreshed after going wrong, $asked loads").isTrue()
@@ -389,7 +425,7 @@ class MarketCatalogueTest {
       runTest {
         val exchange = Exchange(btcSpot)
         val catalogue = catalogueOf(exchange)
-        catalogue.warmUp()
+        catalogue.refresh(Duration.INFINITE)
 
         exchange.away = true
         pass(2.hours)
@@ -419,7 +455,7 @@ class MarketCatalogueTest {
   fun `markets are held for two minutes at least, however short the interval`() = runTest {
     val exchange = Exchange(btcSpot)
     val catalogue = catalogueOf(exchange, refreshInterval = 10.seconds)
-    catalogue.warmUp()
+    catalogue.refresh(Duration.INFINITE)
 
     exchange.away = true
     pass(2.minutes)
@@ -429,7 +465,7 @@ class MarketCatalogueTest {
   }
 
   @Test
-  fun `a warm-up that fails throws what the loader threw, and the next one loads again`() =
+  fun `a first load that fails throws what the loader threw, and the next one loads again`() =
       runTest {
         val refusal = ExecutionHostException(ExecutionError(ErrorCodes.UPSTREAM_FAILURE, "Away"))
         var asked = 0
@@ -439,13 +475,14 @@ class MarketCatalogueTest {
                   if (++asked == 1) throw refusal else all
                 }
 
-        assertThat(codeOf { catalogue.warmUp() }).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+        assertThat(codeOf { catalogue.refresh(Duration.INFINITE) })
+            .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
         assertThat(codeOf { catalogue.list() }).isEqualTo(ErrorCodes.UNAVAILABLE)
-        // Whoever warms it up decides when to try again: nothing is loaded meanwhile.
+        // Whoever asked for them decides when to try again: nothing is loaded meanwhile.
         pass(3.hours)
         assertThat(asked).isEqualTo(1)
 
-        catalogue.warmUp()
+        catalogue.refresh(Duration.INFINITE)
         assertThat(catalogue.list().items).isEqualTo(all)
       }
 
@@ -456,8 +493,8 @@ class MarketCatalogueTest {
         val catalogue = catalogueOf(exchange, startWith = listOf(btcPerp, btcSpot))
         assertThat(catalogue.list().items).containsExactly(btcSpot, btcPerp)
 
-        // The host can be offered with them, so the warm-up throws nothing.
-        catalogue.warmUp()
+        // It says that it could not load, and the host can be offered with them all the same.
+        assertThat(codeOf { catalogue.refresh(Duration.INFINITE) }).isNull()
         assertThat(exchange.asked).isEqualTo(1)
         assertThat(catalogue.list().items).containsExactly(btcSpot, btcPerp)
 
@@ -474,7 +511,7 @@ class MarketCatalogueTest {
         val exchange = Exchange().also { it.away = true }
         val catalogue = catalogueOf(exchange, startWith = listOf(btcSpot))
         pass(1.hours)
-        catalogue.warmUp()
+        runCatching { catalogue.refresh(Duration.INFINITE) }
 
         pass(1.hours)
         assertThat(catalogue.list().items).containsExactly(btcSpot)
@@ -483,11 +520,11 @@ class MarketCatalogueTest {
       }
 
   @Test
-  fun `markets a catalogue starts with are never taken as fresh - warming up loads`() = runTest {
+  fun `markets a catalogue starts with are never taken as fresh - a refresh loads`() = runTest {
     val exchange = Exchange(btcPerp)
     val catalogue = catalogueOf(exchange, startWith = listOf(btcSpot))
 
-    catalogue.warmUp()
+    catalogue.refresh(Duration.INFINITE)
 
     assertThat(catalogue.list().items).containsExactly(btcPerp)
     assertThat(exchange.asked).isEqualTo(1)
@@ -505,7 +542,7 @@ class MarketCatalogueTest {
                   throw IllegalStateException("The caller's store is away")
                 })
 
-        catalogue.warmUp()
+        catalogue.refresh(Duration.INFINITE)
         assertThat(told).containsExactly(listOf(btcSpot, btcPerp))
         assertThat(catalogue.list().items).containsExactly(btcSpot, btcPerp)
         pass(1.hours)
@@ -516,7 +553,7 @@ class MarketCatalogueTest {
   fun `two markets with one instrument are held as one`() {
     val relisted = btcSpot.copy(symbol = "BTCUSDT2")
     val catalogue = MarketCatalogue { listOf(btcSpot, relisted) }
-    runBlocking { catalogue.warmUp() }
+    runBlocking { catalogue.refresh(Duration.INFINITE) }
 
     assertThat(catalogue.list().items).containsExactly(relisted)
     assertThat(catalogue.get(btcSpot.instrument)).isEqualTo(relisted)

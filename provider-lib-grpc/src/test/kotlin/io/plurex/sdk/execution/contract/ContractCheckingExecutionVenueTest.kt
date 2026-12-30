@@ -36,6 +36,7 @@ import io.plurex.sdk.execution.venue.VenueMarketData
 import io.plurex.sdk.execution.venue.VenueMarketStatus
 import io.plurex.sdk.execution.venue.VenueStreamMessage
 import java.math.BigDecimal
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
@@ -65,6 +66,8 @@ class ContractCheckingExecutionVenueTest {
     var recent: List<Trade> = listOf(TRADE)
     var trades: Flow<VenueStreamMessage<List<Trade>>> =
         flowOf(VenueStreamMessage.Reset(SPOT, listOf(TRADE)))
+
+    override suspend fun refreshMarkets(maxAge: Duration) {}
 
     override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<VenueMarket> =
         Page(listOf(market))

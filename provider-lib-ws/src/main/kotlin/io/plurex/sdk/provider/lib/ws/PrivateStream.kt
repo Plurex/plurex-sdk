@@ -3,6 +3,7 @@ package io.plurex.sdk.provider.lib.ws
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
 import io.plurex.sdk.execution.ErrorCodes
+import io.plurex.sdk.execution.STREAM_SILENCE_LIMIT
 import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 
@@ -30,6 +31,6 @@ fun <T> HttpClient.privateStream(
     url: String,
     protocol: PrivateStreamProtocol<T>,
     pingInterval: Duration = PING_INTERVAL,
-    staleAfter: Duration = STALE_AFTER,
+    staleAfter: Duration = STREAM_SILENCE_LIMIT,
     request: HttpRequestBuilder.() -> Unit = {},
 ): Flow<T> = exchangeStream("private stream", url, protocol, pingInterval, staleAfter, request)

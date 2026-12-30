@@ -22,6 +22,7 @@ import io.plurex.sdk.execution.name
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import java.time.LocalDate
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
@@ -165,6 +166,8 @@ class BinanceExecutionHostTest {
     assertThat((venue as ExecutionVenue).venue.id).isEqualTo(BINANCE_ID)
     assertThat(venue.venue.supportedInstrumentTypes).containsExactly(InstrumentType.SPOT)
     assertThat(venue.venue.streamGroups.map { it.id }).containsExactly("spot")
+    assertThat(codeOf { host.listMarkets() }).isEqualTo(ErrorCodes.UNAVAILABLE)
+    runBlocking { host.refreshMarkets(Duration.INFINITE) }
     assertThat(
             runBlocking { host.listMarkets(MarketsQuery(), null) }
                 .items

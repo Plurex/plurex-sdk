@@ -11,13 +11,13 @@ import io.plurex.sdk.conformance.FakeExecutionHost
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.CredentialType
 import io.plurex.sdk.execution.ExecutionHost
-import io.plurex.sdk.execution.ExecutionHostSource
 import io.plurex.sdk.execution.Host
 import io.plurex.sdk.execution.HostKind
 import io.plurex.sdk.execution.NewOrder
 import io.plurex.sdk.execution.Order
 import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.Page
+import io.plurex.sdk.execution.Provider
 import io.plurex.sdk.execution.Wallet
 import io.plurex.sdk.execution.contract.CREDENTIAL_METADATA
 import io.plurex.sdk.execution.contract.errorDetail
@@ -25,7 +25,6 @@ import io.plurex.sdk.execution.contract.toContract
 import io.plurex.sdk.execution.hosts.v1.AccountServiceGrpcKt.AccountServiceCoroutineStub
 import io.plurex.sdk.execution.hosts.v1.HostServiceGrpcKt.HostServiceCoroutineStub
 import io.plurex.sdk.execution.venue.ExecutionVenue
-import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutineStub
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
@@ -42,12 +41,12 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /** A source of the hosts it is given. */
-class FixedSource(private val hosts: List<ExecutionHost>) : ExecutionHostSource {
+class FixedSource(private val hosts: List<ExecutionHost>) : Provider {
   override suspend fun hosts(): List<ExecutionHost> = hosts
 }
 
 /** A source of the venues it is given. */
-class FixedVenueSource(private val venues: List<ExecutionVenue>) : ExecutionVenueSource {
+class FixedVenueSource(private val venues: List<ExecutionVenue>) : Provider {
   override suspend fun venues(): List<ExecutionVenue> = venues
 }
 
@@ -55,7 +54,7 @@ class FixedVenueSource(private val venues: List<ExecutionVenue>) : ExecutionVenu
  * A source that answers as a test tells it, and counts how often it is asked. Until it is told
  * otherwise it is not ready, and throws [away].
  */
-class ScriptedSource(@Volatile var away: String = "Nobody answered") : ExecutionHostSource {
+class ScriptedSource(@Volatile var away: String = "Nobody answered") : Provider {
   /** What it answers; null while it is not ready. */
   @Volatile var answer: List<ExecutionHost>? = null
   val asked = AtomicInteger()
@@ -67,7 +66,7 @@ class ScriptedSource(@Volatile var away: String = "Nobody answered") : Execution
 }
 
 /** The same, of venues. */
-class ScriptedVenueSource(@Volatile var away: String = "Nobody answered") : ExecutionVenueSource {
+class ScriptedVenueSource(@Volatile var away: String = "Nobody answered") : Provider {
   @Volatile var answer: List<ExecutionVenue>? = null
   val asked = AtomicInteger()
 
@@ -135,9 +134,7 @@ class InProcessGateway(
   val said = CopyOnWriteArrayList<String>()
   val warned = CopyOnWriteArrayList<String>()
   private val plugins =
-      listOf(
-          Plugin("test", listOf(FixedSource(hosts.toList())), listOf(FixedVenueSource(venues)))) +
-          others
+      listOf(Plugin("test", listOf(FixedSource(hosts.toList()), FixedVenueSource(venues)))) + others
   private val sources =
       GatewaySources(
               plugins, said::add, warned::add, waits.context, waits.wait, tryLimit, startLimit) {

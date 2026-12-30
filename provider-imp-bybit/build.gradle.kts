@@ -12,7 +12,6 @@ dependencies {
 
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.ktor.client.core)
-  implementation(libs.ktor.client.okhttp.jvm)
 
   testImplementation(project(":provider-conformance"))
   testImplementation(testFixtures(project(":provider-conformance")))

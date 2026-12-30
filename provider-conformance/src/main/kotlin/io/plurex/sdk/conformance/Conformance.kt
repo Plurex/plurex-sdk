@@ -5,6 +5,7 @@ import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.Market
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
 import kotlin.time.TimeSource
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -97,6 +98,7 @@ object Conformance {
         }
     val selection =
         try {
+          host.refreshMarkets(Duration.INFINITE)
           MarketSelector.select(host, credential, topOfBook, config)
         } catch (e: CancellationException) {
           throw e

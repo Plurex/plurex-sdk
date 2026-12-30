@@ -57,6 +57,7 @@ import io.plurex.sdk.execution.venue.requireRead
 import io.plurex.sdk.execution.venue.requireStream
 import java.math.BigDecimal
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
@@ -130,6 +131,8 @@ class StubVenue(id: String = "stub", takes: VenueCredential? = null) : Execution
 
   private fun <T> resetThenUpdate(value: T): Flow<VenueStreamMessage<T>> =
       flowOf(VenueStreamMessage.Reset(PERP, value), VenueStreamMessage.Update(PERP, value))
+
+  override suspend fun refreshMarkets(maxAge: Duration) {}
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<VenueMarket> =
       Page(listOf(MARKET).filter { query.base == null || query.base == it.instrument.base })

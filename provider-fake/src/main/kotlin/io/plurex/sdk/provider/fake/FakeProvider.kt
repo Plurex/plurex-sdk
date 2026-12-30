@@ -5,10 +5,12 @@ import io.plurex.sdk.conformance.FakeExecutionVenue
 import io.plurex.sdk.conformance.FakePaperHost
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ExecutionHost
-import io.plurex.sdk.execution.ExecutionHostSource
+import io.plurex.sdk.execution.Provider
+import io.plurex.sdk.execution.ProviderFactory
+import io.plurex.sdk.execution.ProviderSettings
 import io.plurex.sdk.execution.venue.ExecutionVenue
-import io.plurex.sdk.execution.venue.ExecutionVenueSource
 import java.math.BigDecimal
+import java.net.ProxySelector
 import kotlin.concurrent.fixedRateTimer
 
 /**
@@ -27,7 +29,7 @@ import kotlin.concurrent.fixedRateTimer
  * never moves, so a limit order below it rests and a market order fills at it. The venue's markets
  * move a little every second, so a stream that is open keeps getting updates.
  */
-class FakeProvider : ExecutionHostSource, ExecutionVenueSource, AutoCloseable {
+class FakeProvider : Provider {
   private val venue = FakeExecutionVenue(id = VENUE)
 
   private val ticking =
@@ -63,4 +65,12 @@ class FakeProvider : ExecutionHostSource, ExecutionVenueSource, AutoCloseable {
     const val PAPER_KEY = "plxp_example-key"
     const val SECRET = "example-secret"
   }
+}
+
+/** What a gateway finds the plugin by. It has no setting, and calls nobody. */
+class FakeProviderFactory : ProviderFactory {
+  override val providerId = "fake"
+
+  override fun create(settings: ProviderSettings, proxies: ProxySelector?): Provider =
+      FakeProvider()
 }

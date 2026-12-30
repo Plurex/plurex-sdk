@@ -7,6 +7,7 @@ import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.host.markets.BinanceMarkets
 import io.plurex.sdk.provider.binance.venue.BinanceVenueMarkets
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.TimeSource
 import kotlinx.coroutines.runBlocking
 
@@ -16,7 +17,9 @@ fun warmMarkets(
     products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
     timeSource: TimeSource = TimeSource.Monotonic,
 ): BinanceMarkets =
-    BinanceMarkets(client, products, timeSource).also { runBlocking { it.warmUp() } }
+    BinanceMarkets(client, products, timeSource).also {
+      runBlocking { it.refresh(Duration.INFINITE) }
+    }
 
 /** Binance's venue over [client], with its market catalogue loaded as the plugin loads it. */
 fun warmVenue(client: BinanceMarketDataApi, clock: Clock = Clock.System): BinanceExecutionVenue =

@@ -14,7 +14,7 @@ import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.ExecutionHostException
-import io.plurex.sdk.execution.ExecutionHostSource
+import io.plurex.sdk.execution.Provider
 import io.plurex.sdk.execution.contract.errorDetail
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.execution.hosts.v1.listMarketsRequest
@@ -146,7 +146,7 @@ class HealingTest {
   @Test
   fun `a call for a host or a venue that is not listed names each plugin that waits, and why`() {
     val cloud =
-        object : ExecutionHostSource {
+        object : Provider {
           override suspend fun hosts(): List<ExecutionHost> =
               throw ExecutionHostException(
                   ExecutionError(ErrorCodes.UNAVAILABLE, "The cloud cannot be reached."))
@@ -156,7 +156,7 @@ class HealingTest {
         listOf(
             Plugin("cloud.jar", listOf(cloud)),
             Plugin("late.jar", listOf(late)),
-            Plugin("feed.jar", emptyList(), listOf(feed)))
+            Plugin("feed.jar", listOf(feed)))
     InProcessGateway(steady, others = plugins, waits = waits).use { gateway ->
       val noHost = failureOf { gateway.hosts.listMarkets(listMarketsRequest { hostId = "paper" }) }
       assertThat(noHost?.status?.code).isEqualTo(Status.Code.UNAVAILABLE)
@@ -204,7 +204,7 @@ class HealingTest {
     val asked = AtomicInteger()
     val healed = ScriptedHost("healed")
     val hanging =
-        object : ExecutionHostSource {
+        object : Provider {
           override suspend fun hosts(): List<ExecutionHost> {
             if (asked.incrementAndGet() > 2) return listOf(healed)
             try {
@@ -258,7 +258,7 @@ class HealingTest {
     val plugins =
         listOf(
             Plugin("steady.jar", listOf(FixedSource(listOf(steady)))),
-            Plugin("away.jar", listOf(late), listOf(ScriptedVenueSource("No venue yet"))))
+            Plugin("away.jar", listOf(late, ScriptedVenueSource("No venue yet"))))
     val said = mutableListOf<String>()
     val warned = mutableListOf<String>()
 
@@ -295,7 +295,7 @@ class HealingTest {
 
   /** A source that answers once [ready] is completed. */
   private fun answeringWhen(ready: Deferred<Unit>, host: ExecutionHost) =
-      object : ExecutionHostSource {
+      object : Provider {
         override suspend fun hosts(): List<ExecutionHost> {
           ready.await()
           return listOf(host)
@@ -305,7 +305,7 @@ class HealingTest {
   @Test
   fun `a source that runs out of memory is not ready, and the others are served`() {
     val greedy =
-        object : ExecutionHostSource {
+        object : Provider {
           override suspend fun hosts(): List<ExecutionHost> =
               throw OutOfMemoryError("Java heap space")
         }
@@ -383,7 +383,7 @@ class HealingTest {
     val settings = GatewaySettings(port = 0, plugins = Path.of("not-looked-at"))
     val left = AtomicInteger()
     val silent =
-        object : ExecutionHostSource {
+        object : Provider {
           override suspend fun hosts(): List<ExecutionHost> =
               try {
                 awaitCancellation()
@@ -473,10 +473,7 @@ class HealingTest {
   fun `a source of venues that answers late adds its venues, unless an ID is taken`() {
     val feed = ScriptedVenueSource()
     val copy = ScriptedVenueSource()
-    val plugins =
-        listOf(
-            Plugin("feed.jar", emptyList(), listOf(feed)),
-            Plugin("copy.jar", emptyList(), listOf(copy)))
+    val plugins = listOf(Plugin("feed.jar", listOf(feed)), Plugin("copy.jar", listOf(copy)))
     InProcessGateway(venues = listOf(StubVenue("open")), others = plugins, waits = waits).use {
         gateway ->
       fun listed() = runBlocking {
@@ -562,7 +559,7 @@ class HealingTest {
     InProcessGateway(
             venues = listOf(StubVenue("m"), StubVenue("z")),
             venuesPageSize = 1,
-            others = listOf(Plugin("feed.jar", emptyList(), listOf(feed))),
+            others = listOf(Plugin("feed.jar", listOf(feed))),
             waits = waits)
         .use { gateway ->
           runBlocking {
@@ -583,7 +580,7 @@ class HealingTest {
   fun `a source that fails at start no longer stops a gateway, and its plugin is closed with it`() {
     val closed = mutableListOf<String>()
     val closing =
-        object : ExecutionHostSource, AutoCloseable {
+        object : Provider {
           override suspend fun hosts(): List<ExecutionHost> = error("Nobody answered")
 
           override fun close() {
