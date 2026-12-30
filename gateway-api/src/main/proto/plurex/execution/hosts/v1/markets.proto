@@ -327,6 +327,32 @@ message MarketStatus {
   }
 }
 
+// Whether the closed orders of a market list an order that closed with nothing traded: one that was cancelled, that
+// expired, or that the venue rejected. An order that traded, in part or in full, is not what this is about.
+//
+// Unless it is always, an order missing from the closed orders may still have been placed. Read the order by its ID, or
+// follow the order stream, to learn what became of it.
+message UntradedClosedOrdersListed {
+  oneof listed {
+    option (buf.validate.oneof).required = true;
+
+    Never never = 1;
+    Temporarily temporarily = 2;
+    Always always = 3;
+  }
+
+  // Such an order is gone from the listings as soon as it closes.
+  message Never {}
+
+  // Such an order is listed at first, and drops off later. When it does is the exchange's to choose: it can depend on
+  // when the order was placed, so one that rested for long can be gone soon after it closes. A host whose exchange does
+  // not say how long it lists them says this.
+  message Temporarily {}
+
+  // Such an order is listed for as long as one that traded.
+  message Always {}
+}
+
 // A market a host lists, with its contract details, order rules and account settings. A market is listed whether or not
 // the host takes orders on it now; its status says which.
 message Market {
@@ -345,4 +371,6 @@ message Market {
   // the venue reports.
   string venue_id = 6 [(buf.validate.field).required = true];
   MarketStatus status = 7 [(buf.validate.field).required = true];
+  // Whether ListClosedOrders lists this market's orders that closed with nothing traded.
+  UntradedClosedOrdersListed untraded_closed_orders_listed = 8 [(buf.validate.field).required = true];
 }

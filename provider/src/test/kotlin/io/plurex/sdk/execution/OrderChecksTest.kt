@@ -61,6 +61,7 @@ class OrderChecksTest {
               ),
           settingSpecs = MarketSettingSpecs(),
           venueId = "an-exchange",
+          untradedClosedOrdersListed = UntradedClosedOrdersListed.Always,
           status = MarketStatus.Open,
       )
 

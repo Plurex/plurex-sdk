@@ -76,6 +76,7 @@ const hasMarketOrders = types?.market !== undefined;
 const canSetLeverage =
   host?.capabilities?.supportsSetMarketLeverage &&
   market?.settingSpecs?.leverage?.setEffectScope !== undefined;
+const alwaysListsUntraded = market?.untradedClosedOrdersListed?.listed.case === "always";
 
 const { market: venueMarket } = await gateway.venues.getMarket({
   venueId: market?.venueId,
@@ -91,5 +92,5 @@ const hasMarkPrice = data?.prices?.mark?.getSource !== undefined;
 // What the gateway's first host, its BTC perpetual and that market's venue declare.
 assert(host);
 assert.equal(findByClientOrderId(host, btcPerp, "grid-buy-0041")?.query.case, "byClientOrderId");
-assert(postOnly && hasMarketOrders && canSetLeverage);
+assert(postOnly && hasMarketOrders && canSetLeverage && alwaysListsUntraded);
 assert(topOfBook !== undefined && !madeByTheGateway && hasMarkPrice);

@@ -3,6 +3,7 @@ package io.plurex.sdk.conformance.checks
 import io.plurex.sdk.conformance.*
 import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
+import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.minutes
 
@@ -139,6 +140,8 @@ internal fun ensureLastChange(order: Order, where: String, before: Order? = null
  * A limit order priced to rest is accepted as it was submitted, found by every read the host
  * declares, cancelled, and then found closed. Where the host reports when the order last changed,
  * that time is never before the order was created, and never goes back from one read to the next.
+ *
+ * A market that never lists an order that closed with nothing traded is held to that.
  */
 class RestingLimitOrderCheck(private val market: Market) :
     OrderPlacingCheck("A limit order rests and is cancelled in ${market.instrument}") {
@@ -179,8 +182,9 @@ class RestingLimitOrderCheck(private val market: Market) :
     context.ensureListedOpen(cancelled, listed = false)
     if (capabilities.listClosedOrders.byInstrument.supported) {
       val query = ClosedOrdersQuery(OrdersScope.ByInstrument(instrument))
+      val never = market.untradedClosedOrdersListed == UntradedClosedOrdersListed.Never
       val closed =
-          context.await({ it != null }) {
+          context.await({ (it != null) != never }) {
             context
                 .follow(
                     "The closed orders of $instrument",
@@ -189,7 +193,11 @@ class RestingLimitOrderCheck(private val market: Market) :
                     }
                 .find { it.id == rested.id }
           }
-      ensure(closed?.state == OrderState.CANCELLED) {
+      ensure(!never || closed == null) {
+        "$instrument says it never lists an order that closed with nothing traded, but the " +
+            "cancelled order is among its closed orders"
+      }
+      ensure(never || closed?.state == OrderState.CANCELLED) {
         if (closed == null) "The cancelled order is not among the closed orders of $instrument"
         else
             "The cancelled order is listed among the closed orders of $instrument with the " +
@@ -229,6 +237,10 @@ class ClosedOrdersListingCheck(private val market: Market) :
             .filter { (capability, _, _) -> capability.supported }
     if (declared.isEmpty())
         skip(SkipClass.NOT_DECLARED, "The host does not declare a listing of closed orders")
+    if (market.untradedClosedOrdersListed == UntradedClosedOrdersListed.Never)
+        skip(
+            SkipClass.NOT_DECLARED,
+            "$instrument never lists an order that closed with nothing traded")
 
     val rested = with(context) { rest(market) }
     context.awaitResting(rested.id)

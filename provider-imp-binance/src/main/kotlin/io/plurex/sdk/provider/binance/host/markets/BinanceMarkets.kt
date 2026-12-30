@@ -32,6 +32,7 @@ import io.plurex.sdk.execution.TriggerMarketOrderSpec
 import io.plurex.sdk.execution.TriggerOrderSupport
 import io.plurex.sdk.execution.TriggerReferencePrice
 import io.plurex.sdk.execution.TriggerReferencePricePolicy
+import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import io.plurex.sdk.execution.ValueConstraints
 import io.plurex.sdk.execution.allAtOnce
 import io.plurex.sdk.provider.binance.BINANCE_ID
@@ -338,6 +339,8 @@ internal fun BinanceSymbol.toMarket(product: BinanceProduct): Market? {
   return Market(
       instrument = instrument,
       symbol = symbol,
+      // Futures drop one 3 days after it was placed, and spot 90 days after it closed.
+      untradedClosedOrdersListed = UntradedClosedOrdersListed.Temporarily,
       contractDetails = details,
       orderTypes =
           OrderTypes(

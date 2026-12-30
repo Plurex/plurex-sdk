@@ -96,7 +96,8 @@ its market data.
   an API key that you made in that environment.
 - Bybit's `demo` has no public streams, so its venue cannot open a stream there.
 - Bybit lists an order that closed with nothing traded for 24 hours, and only when it was placed in the last 7 days. After
-  that, read the order by its ID.
+  that, read the order by its ID. Each market says whether its closed orders list such an order never, temporarily or
+  always, in `untraded_closed_orders_listed`.
 - The venues of Binance and Bybit also give market data for the dated futures.
 - The provider plugin for Binance does not show everything in your account. It leaves out orders and positions in dated
   futures. You can see these on Binance's own site.
@@ -121,7 +122,8 @@ its market data.
 
 **Paper trading.** The provider plugin for paper trading adds the paper hosts of Plurex Cloud to a gateway. A paper
 host behaves as a real exchange does: `bybit-paper` is modelled on `bybit`. Its markets trade on the venue of that
-exchange, so their market data is the exchange's own. A paper account needs a paper API key, which you make at
+exchange, so their market data is the exchange's own. Where the exchange lists a closed order that never traded for a
+time only, its paper host always lists it. A paper account needs a paper API key, which you make at
 [app.plurex.io](https://app.plurex.io). A paper API key starts with `plxp_`. A program can also call Plurex Cloud
 directly, at `app.plurex.io:443`, with no gateway.
 

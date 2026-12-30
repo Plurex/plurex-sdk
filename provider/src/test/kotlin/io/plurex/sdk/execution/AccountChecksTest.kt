@@ -43,6 +43,7 @@ class AccountChecksTest {
                           LimitOrderOptionSupport(false, listOf(LimitOrderTif.GTC), false, false))),
           settingSpecs = specs,
           venueId = "an-exchange",
+          untradedClosedOrdersListed = UntradedClosedOrdersListed.Always,
           status = MarketStatus.Open,
       )
 

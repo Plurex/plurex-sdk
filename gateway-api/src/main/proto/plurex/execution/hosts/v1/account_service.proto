@@ -40,7 +40,8 @@ service AccountService {
   rpc ListOpenOrders(ListOpenOrdersRequest) returns (ListOpenOrdersResponse);
   // Lists the account's closed orders: filled, cancelled and rejected. Where the request is bounded by a time, the time
   // compared is whichever one the host keeps for an order, and the boundary is approximate: orders near it can be
-  // missing or repeated, so remove duplicates by order ID.
+  // missing or repeated, so remove duplicates by order ID. Whether an order that closed with nothing traded is listed is
+  // for its market to say, in untraded_closed_orders_listed.
   rpc ListClosedOrders(ListClosedOrdersRequest) returns (ListClosedOrdersResponse);
   // Lists the account's executions.
   rpc ListFills(ListFillsRequest) returns (ListFillsResponse);

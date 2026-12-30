@@ -14,6 +14,7 @@ import io.plurex.sdk.common.v1.InstrumentType as InstrumentTypeP
 import io.plurex.sdk.common.v1.OptionRight as OptionRightP
 import io.plurex.sdk.common.v1.OrderSide as OrderSideP
 import io.plurex.sdk.execution.*
+import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import io.plurex.sdk.execution.hosts.v1.AssetBalance as AssetBalanceP
 import io.plurex.sdk.execution.hosts.v1.CancelAllOrdersCapabilities as CancelAllOrdersCapabilitiesP
 import io.plurex.sdk.execution.hosts.v1.CancelAllOrdersRequest as CancelAllOrdersRequestP
@@ -83,6 +84,7 @@ import io.plurex.sdk.execution.hosts.v1.TriggerMarketOrderSpec as TriggerMarketO
 import io.plurex.sdk.execution.hosts.v1.TriggerOrderSupport as TriggerOrderSupportP
 import io.plurex.sdk.execution.hosts.v1.TriggerReferencePrice as TriggerReferencePriceP
 import io.plurex.sdk.execution.hosts.v1.TriggerReferencePricePolicy as TriggerReferencePricePolicyP
+import io.plurex.sdk.execution.hosts.v1.UntradedClosedOrdersListed as UntradedClosedOrdersListedP
 import io.plurex.sdk.execution.hosts.v1.ValueConstraints as ValueConstraintsP
 import io.plurex.sdk.execution.hosts.v1.Wallet as WalletP
 import java.math.BigDecimal
@@ -455,7 +457,21 @@ fun Market.toContract(): MarketP =
         .setSettingSpecs(settingSpecs.toContract())
         .setVenueId(venueId)
         .setStatus(status.toContract())
+        .setUntradedClosedOrdersListed(untradedClosedOrdersListed.toContract())
         .build()
+
+fun UntradedClosedOrdersListed.toContract(): UntradedClosedOrdersListedP {
+  val b = UntradedClosedOrdersListedP.newBuilder()
+  when (this) {
+    UntradedClosedOrdersListed.Never ->
+        b.setNever(UntradedClosedOrdersListedP.Never.getDefaultInstance())
+    UntradedClosedOrdersListed.Temporarily ->
+        b.setTemporarily(UntradedClosedOrdersListedP.Temporarily.getDefaultInstance())
+    UntradedClosedOrdersListed.Always ->
+        b.setAlways(UntradedClosedOrdersListedP.Always.getDefaultInstance())
+  }
+  return b.build()
+}
 
 fun MarketsQuery.toListMarketsRequest(hostId: String, cursor: String?): ListMarketsRequestP =
     ListMarketsRequestP.newBuilder()

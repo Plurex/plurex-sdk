@@ -14,7 +14,9 @@ use std::error::Error;
 
 use plurex::GatewayClient;
 use plurex::common::v1::{Instrument, instrument};
-use plurex::execution::hosts::v1::{GetOrderRequest, Host, ListHostsRequest, get_order_request};
+use plurex::execution::hosts::v1::{
+    GetOrderRequest, Host, ListHostsRequest, get_order_request, untraded_closed_orders_listed,
+};
 use plurex::execution::venues::v1::DataSource;
 use plurex::execution::{hosts, venues};
 
@@ -73,6 +75,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let leverage = market.setting_specs.and_then(|settings| settings.leverage);
     let can_set_leverage =
         can.supports_set_market_leverage && leverage.is_some_and(|spec| spec.set_effect_scope.is_some());
+    let untraded = market.untraded_closed_orders_listed.and_then(|spec| spec.listed);
+    let always_lists_untraded = matches!(untraded, Some(untraded_closed_orders_listed::Listed::Always(_)));
 
     let request = venues::v1::GetMarketRequest { venue_id: market.venue_id, instrument: Some(btc_perp.clone()) };
     let venue_market = gateway.venues().get_market(request).await?.into_inner().market.unwrap_or_default();
@@ -87,7 +91,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // What the gateway's first host, its BTC perpetual and that market's venue declare.
     let found = find_by_client_order_id(&host, btc_perp, "grid-buy-0041".into()).and_then(|request| request.query);
     assert!(matches!(found, Some(get_order_request::Query::ByClientOrderId(_))));
-    assert!(post_only && has_market_orders && can_set_leverage);
+    assert!(post_only && has_market_orders && can_set_leverage && always_lists_untraded);
     assert!(top_of_book.is_some() && !made_by_the_gateway && has_mark_price);
     Ok(())
 }

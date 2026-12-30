@@ -1,6 +1,7 @@
 package io.plurex.sdk.conformance
 
 import io.plurex.sdk.execution.*
+import io.plurex.sdk.execution.UntradedClosedOrdersListed
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
@@ -46,6 +47,7 @@ enum class Fault {
   KEEPS_A_CANCELLED_ORDER_OPEN,
   CANCELS_A_CLOSED_ORDER_AGAIN,
   BOUNDED_CLOSED_ORDERS_MISS_THE_NEWEST,
+  LISTS_UNTRADED_ORDERS_IT_SAYS_IT_NEVER_DOES,
   GET_ORDERS_FAILS_ON_AN_UNKNOWN_ORDER,
   REPORTS_ANOTHER_TRIGGER,
   REPORTS_ANOTHER_TRIGGER_CONDITION,
@@ -522,6 +524,12 @@ class FakeExecutionHost(
         orders.values
             .mapNotNull { shown(it, advance = false) }
             .filter { it.state in CLOSED && inScope(it, query.scope) }
+            .filter {
+              it.sizeTraded.signum() > 0 ||
+                  the(it.instrument).untradedClosedOrdersListed !=
+                      UntradedClosedOrdersListed.Never ||
+                  has(Fault.LISTS_UNTRADED_ORDERS_IT_SAYS_IT_NEVER_DOES, it.instrument)
+            }
             .filter {
               when (val bound = query.bound) {
                 null -> true
@@ -1164,6 +1172,7 @@ class FakeExecutionHost(
             settingSpecs = MarketSettingSpecs(),
             venueId = VENUE_ID,
             status = MarketStatus.Open,
+            untradedClosedOrdersListed = UntradedClosedOrdersListed.Always,
         )
 
     /**
@@ -1226,6 +1235,7 @@ class FakeExecutionHost(
                             setEffectScope = MarketSettingEffectScope.MARKET)),
             venueId = VENUE_ID,
             status = MarketStatus.Open,
+            untradedClosedOrdersListed = UntradedClosedOrdersListed.Always,
         )
 
     /**
@@ -1262,6 +1272,7 @@ class FakeExecutionHost(
                             setEffectScope = MarketSettingEffectScope.MARKET)),
             venueId = VENUE_ID,
             status = MarketStatus.Open,
+            untradedClosedOrdersListed = UntradedClosedOrdersListed.Always,
         )
 
     val MARKETS = listOf(SPOT_MARKET, PERP_MARKET, INVERSE_MARKET)
