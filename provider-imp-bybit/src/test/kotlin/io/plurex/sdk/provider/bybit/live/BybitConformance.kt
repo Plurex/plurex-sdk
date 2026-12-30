@@ -173,7 +173,7 @@ internal val BYBIT_KEYS =
                     "account you keep for testing.",
             choose = CHOOSE,
             funds =
-                "Funds: a small amount, in the unified trading account. Spot: at least 5 " +
+                "Funds: a small amount, in the unified trading account. Spot: at least 6 " +
                     "USDT or USDC. A linear perpetual: at least 5 of its settlement asset, and " +
                     "enough collateral for the smallest order with a fifth to spare. An inverse " +
                     "perpetual: enough of its coin to do the same."),
