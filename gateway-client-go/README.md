@@ -22,8 +22,8 @@ go get github.com/plurex/plurex-sdk/gateway-client-go
 Start a gateway first. The [Plurex SDK](https://github.com/Plurex/plurex-sdk#starting-a-gateway) explains how. Your
 program connects to the gateway at `localhost:7070`.
 
-A host is an exchange or a broker. It holds accounts and executes their orders. A venue is where a market trades, and
-you read market data from it. You do not need an API key to list the hosts of a gateway:
+A host is an exchange or a broker. It holds accounts and executes their orders. A venue is where a market trades. You
+read market data from it. You do not need an API key to list the hosts of a gateway:
 
 ```go
 package main
@@ -58,7 +58,8 @@ func main() {
 }
 ```
 
-You make the connection and you close it. Make one connection and keep it. Each client that you make over it shares it.
+You make the connection and you close it. Make one connection and keep it. Every client that you make from it uses
+the same connection.
 
 `GatewayClient` gives you the services of the API:
 
@@ -74,14 +75,15 @@ You make the connection and you close it. Make one connection and keep it. Each 
 The requests and responses are in the packages `execution/hosts/v1`, `execution/venues/v1`, `paper/v1` and `assets/v1`
 of this module. The types that these share, such as `Instrument` and `ErrorDetail`, are in `common/v1`.
 
-- An optional field that holds text, a number or a bool is a pointer. It is `nil` when it is not set. `proto.String` and
-  `proto.Bool` make one from a value.
-- Every field has a method that reads it, such as `order.GetAveragePrice()`. It is safe to call on `nil`, and gives the
+- A field that is optional, and holds text, a number or a bool, is a pointer. It is `nil` when it is not set.
+  `proto.String` and `proto.Bool` make a pointer from a value.
+- Every field has a method that reads it, such as `order.GetAveragePrice()`. It is safe to call on `nil`. It gives the
   zero value when the field is not set.
-- A field that holds one of several variants has a type for each variant. Use a type switch to see which one it holds.
+- A field that holds one of several variants has a type for each variant. Use a type switch to see which variant the
+  field holds.
 - Prices, sizes and amounts are strings. Read them with a decimal package such as
   [shopspring/decimal](https://pkg.go.dev/github.com/shopspring/decimal). A `float64` cannot hold every decimal exactly.
-- You read a call that streams with `Recv`. The stream closes when its context is cancelled.
+- To read a call that streams, use `Recv`. The stream closes when its context is cancelled.
 
 ## The credential
 
@@ -115,7 +117,7 @@ for _, wallet := range wallets.GetItems() {
 
 ## Reading an error
 
-`ErrorDetail` reads the error that the gateway put in the failure of a call. The error has a code and a message. Your
+`ErrorDetail` reads the error that the gateway put in a failed call. The error has a code and a message. Your
 program acts on the code. A person reads the message.
 
 ```go
@@ -132,7 +134,7 @@ if refusal := plurex.ErrorDetail(err); refusal.GetCode() == plurex.CodeNotFound 
 - The constants whose names start with `Code` are the codes. A later version of the API can add a code. When your
   program meets a code that it does not know, it should act on the gRPC status of the failure, `status.Code(err)`.
 - The gateway refuses a request that breaks a rule of the API. It uses the gRPC status `codes.InvalidArgument` and the
-  code `VALIDATION_FAILED`. `Issues` lists each field at fault and what is wrong with it.
+  code `VALIDATION_FAILED`. The error's `Issues` list each field that is wrong, and what is wrong with it.
 
 ## Licence
 

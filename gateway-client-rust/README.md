@@ -23,8 +23,8 @@ cargo add tokio --features full
 Start a gateway first. The [Plurex SDK](https://github.com/Plurex/plurex-sdk#starting-a-gateway) explains how. Your
 program connects to the gateway at `localhost:7070`.
 
-A host is an exchange or a broker. It holds accounts and executes their orders. A venue is where a market trades, and
-you read market data from it. You do not need an API key to list the hosts of a gateway:
+A host is an exchange or a broker. It holds accounts and executes their orders. A venue is where a market trades. You
+read market data from it. You do not need an API key to list the hosts of a gateway:
 
 ```rust,no_run
 use plurex::GatewayClient;
@@ -40,9 +40,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The client connects at its first call. Make one client and keep it. Everything that you make from it shares its
-connection. To set up the connection yourself, for example to trust a certificate of your own, make a `Channel` with
-`plurex::tonic` and give it to `GatewayClient::new`.
+The client connects when you make the first call. Make one client and keep it. Everything that you make from it uses
+the same connection. To set up the connection yourself, for example to trust your own certificate, make a `Channel`
+with `plurex::tonic` and give it to `GatewayClient::new`.
 
 `GatewayClient` gives you the services of the API:
 
@@ -59,17 +59,20 @@ The requests and responses are in `plurex::execution::hosts::v1`, `plurex::execu
 and `plurex::assets::v1`. The types that these share, such as `Instrument` and `ErrorDetail`, are in
 `plurex::common::v1`.
 
-- A field that holds a message is an `Option`, and so is a field that can be left out. It is `None` when it is not set.
-- A field that holds one of several variants is an `Option` of a Rust enum. Your program reads it with `match`.
-- A field that holds a value of a list, such as the side of an order, is an `i32`. Read it with the method that has the
-  name of the field, as in `order.state()`. Write it with `into()`, as in `OrderSide::Buy.into()`.
-- Prices, sizes and amounts are strings. Read them with a decimal library that also reads an exponent, such as
+- A field that holds another message, such as an order's `instrument`, is an `Option`. A field that can be left out is
+  also an `Option`. An `Option` is `None` when the field is not set.
+- A field that holds one of several variants is an `Option` of a Rust enum. Use `match` to see which variant the field
+  holds.
+- A field that holds one value from a fixed list, such as the side of an order, is an `i32`. To read it, call the
+  method that has the name of the field, as in `order.side()`. To write it, use `into()`, as in
+  `OrderSide::Buy.into()`.
+- Prices, sizes and amounts are strings. Read them with a decimal library that can read an exponent, such as
   [bigdecimal](https://crates.io/crates/bigdecimal), because a small amount can be written as `1e-8`. An `f64` cannot
   hold every decimal exactly.
 - A time is a `Timestamp`. `SystemTime::try_from` makes a `SystemTime` from it. `Timestamp::from` makes a `Timestamp`
   from a `SystemTime`.
-- You read a call that streams with `stream.message().await?`, until it returns `None`. When you drop the stream, it
-  closes.
+- To read a call that streams, call `stream.message().await?` until it returns `None`. The stream closes when you drop
+  it.
 
 ## The credential
 
@@ -126,7 +129,7 @@ async fn list_markets(gateway: &GatewayClient) {
 - `error_codes` lists the codes. A later version of the API can add a code. When your program meets a code that it does
   not know, it should act on the gRPC status of the failure, `failed.code()`.
 - The gateway refuses a request that breaks a rule of the API. It uses the gRPC status `Code::InvalidArgument` and the
-  code `VALIDATION_FAILED`. `issues` lists each field at fault and what is wrong with it.
+  code `VALIDATION_FAILED`. The error's `issues` list each field that is wrong, and what is wrong with it.
 
 ## Licence
 
