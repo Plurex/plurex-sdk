@@ -44,7 +44,7 @@ abstract class RefusedOrderCheck(name: String) : OrderPlacingCheck(name) {
 }
 
 /** An order whose size is below the market's minimum size is refused with VALIDATION_FAILED. */
-class OrderLeastSizeCheck(private val market: Market) :
+class OrderMinimumSizeCheck(private val market: Market) :
     RefusedOrderCheck("A size under the least is refused in ${market.instrument}") {
   override suspend fun perform(context: CheckContext): String {
     requireResting(market)
@@ -114,7 +114,7 @@ class OrderPriceIncrementCheck(private val market: Market) :
  * An order whose value is below the market's minimum is refused with VALIDATION_FAILED, even when
  * its size and price are each valid.
  */
-class OrderLeastValueCheck(private val market: Market) :
+class OrderMinimumValueCheck(private val market: Market) :
     RefusedOrderCheck("A value under the least is refused in ${market.instrument}") {
   override suspend fun perform(context: CheckContext): String {
     requireResting(market)

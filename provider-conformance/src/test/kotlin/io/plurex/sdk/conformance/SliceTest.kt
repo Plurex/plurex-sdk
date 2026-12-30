@@ -352,11 +352,11 @@ class SliceTest {
   fun `a skip accepted because the check does not apply leaves the check to the run to find`() {
     val named =
         careful.accepting(
-            "order-least-size",
+            "order-minimum-size",
             "the least size is the increment",
             skipClass = SkipClass.NOTHING_TO_CHECK)
-    val refusedByName = careful.accepting("order-least-size", "not looked at here")
-    val kind = HostChecks.KINDS.single { it.id == "order-least-size" }
+    val refusedByName = careful.accepting("order-minimum-size", "not looked at here")
+    val kind = HostChecks.KINDS.single { it.id == "order-minimum-size" }
 
     assertThat(named.expects(kind, InstrumentType.SPOT)).isTrue()
     assertThat(refusedByName.expects(kind, InstrumentType.SPOT)).isFalse()

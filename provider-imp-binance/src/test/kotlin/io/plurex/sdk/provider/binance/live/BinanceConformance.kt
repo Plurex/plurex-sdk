@@ -95,7 +95,7 @@ internal val BINANCE_PLAN =
             host("test-spot-host", ProviderEnvironment.TEST, listOf("spot"), SPOT)
                 // Spot's least size is one increment, so no size is under it and on the increment.
                 .accepting(
-                    "order-least-size",
+                    "order-minimum-size",
                     "on spot, the minimum order size is the size increment: no smaller size " +
                         "exists",
                     skipClass = SkipClass.NOTHING_TO_CHECK),
@@ -107,7 +107,7 @@ internal val BINANCE_PLAN =
                     trade = true,
                     markets = listOf(Instrument.Spot("BTC", "USDT")))
                 .accepting(
-                    "order-least-size",
+                    "order-minimum-size",
                     "on spot, the minimum order size is the size increment: no smaller size " +
                         "exists",
                     skipClass = SkipClass.NOTHING_TO_CHECK),
