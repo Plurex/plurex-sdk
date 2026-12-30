@@ -130,7 +130,8 @@ fun Venue.requireRead(
  * fault is a market that does not have it; with [ErrorCodes.NOT_FOUND] when every fault is a market
  * the venue does not list, as a read of one is; otherwise with [ErrorCodes.VALIDATION_FAILED]. Each
  * error names each fault by the path of its instrument in the request, and has the instruments that
- * are at fault themselves in [ExecutionError.instruments].
+ * are at fault themselves in [ExecutionError.instruments]: all of them when they cannot be on one
+ * stream together.
  */
 suspend fun Venue.requireStream(
     call: VenueCall,
@@ -168,19 +169,23 @@ suspend fun Venue.requireStream(
     if (market == null || !market.supports(call, kind, interval)) atFault += instrument
   }
   val groups = markets.map { it.streamGroup }.distinct()
-  if (groups.size > 1)
-      invalid +=
-          ExecutionError.Issue(
-              "instruments",
-              "A stream takes markets of only one stream group, but these are in the groups " +
-                  groups.joinToString())
+  if (groups.size > 1) {
+    invalid +=
+        ExecutionError.Issue(
+            "instruments",
+            "A stream takes markets of only one stream group, but these are in the groups " +
+                groups.joinToString())
+    atFault += instruments
+  }
   val most = streamGroups.firstOrNull { it.id == groups.singleOrNull() }?.maxMarketsPerStream
-  if (most != null && instruments.size > most)
-      invalid +=
-          ExecutionError.Issue(
-              "instruments",
-              "A stream on $id takes at most $most ${groups.single()} markets, but " +
-                  "${instruments.size} were named")
+  if (most != null && instruments.size > most) {
+    invalid +=
+        ExecutionError.Issue(
+            "instruments",
+            "A stream on $id takes at most $most ${groups.single()} markets, but " +
+                "${instruments.size} were named")
+    atFault += instruments
+  }
   val faults = invalid + unknown + unsupported
   if (faults.isEmpty()) return markets
   refused(

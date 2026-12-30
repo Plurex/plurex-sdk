@@ -13,6 +13,7 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.ktor.client.core)
 
+  testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(project(":provider-conformance"))
   testImplementation(testFixtures(project(":provider-conformance")))
   testImplementation(testFixtures(project(":provider-lib-grpc")))

@@ -63,6 +63,27 @@ class BinanceLeverageMaximumsTest {
   }
 
   @Test
+  fun `a read that failed is not made again for a minute, and being rate limited is thrown`() {
+    val time = TestTimeSource()
+    val maximums = BinanceLeverageMaximums(binance, time)
+    fun answer(code: Int) =
+        binance.on("GET", BinanceProduct.usdm, "v1/leverageBracket") { refuse(code, "No") }
+    fun read() = runCatching { runBlocking { maximums.read(ACCOUNT, BinanceProduct.usdm) } }
+
+    answer(-1000)
+    repeat(3) { assertThat(read().isSuccess).isEqualTo(true) }
+    assertThat(binance.asked.size).isEqualTo(1)
+
+    time += 1.minutes
+    answer(-1003)
+    repeat(2) {
+      assertThat((read().exceptionOrNull() as ExecutionHostException).error.code)
+          .isEqualTo(ErrorCodes.RATE_LIMITED)
+    }
+    assertThat(binance.asked.size).isEqualTo(3)
+  }
+
+  @Test
   fun `COIN-M is asked by symbol, and again after an hour`() {
     val time = TestTimeSource()
     val maximums = BinanceLeverageMaximums(binance, time)

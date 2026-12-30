@@ -239,7 +239,9 @@ class PaperProviderTest {
           proxy.accept().use { asked.complete(it.getInputStream().bufferedReader().readLine()) }
         }
       }
-      made(listing(http(closed), http(proxy.localPort))).use { provider ->
+      val unresolved =
+          Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("proxy.invalid", 1))
+      made(listing(unresolved, http(closed), http(proxy.localPort))).use { provider ->
         val refused = refusalOf(provider)
 
         assertThat(refused.error.code).isEqualTo(ErrorCodes.UNAVAILABLE)

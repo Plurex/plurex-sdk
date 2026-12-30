@@ -20,9 +20,10 @@ interface ProviderFactory {
    *
    * [proxies] says how each connection the plugin makes leaves, for its requests and for its
    * streams. When it lists several ways for an address, the next is tried only when the one before
-   * was not reached, so that no request is sent twice. It is null when there is nothing to say: the
-   * plugin then connects as the JVM is set up to. `exchangeHttpClient` of `provider-lib-http` makes
-   * a client that does all of this.
+   * was not reached, so that no request is sent twice. A way that was reached and then lost before
+   * it answered may be tried after the others from then on, so list only ways the plugin may leave
+   * by. It is null when there is nothing to say: the plugin then connects as the JVM is set up to.
+   * `exchangeHttpClient` of `provider-lib-http` makes a client that does all of this.
    */
   fun create(settings: ProviderSettings, proxies: ProxySelector?): Provider
 }

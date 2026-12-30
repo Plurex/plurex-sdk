@@ -31,7 +31,7 @@ enum class VenueFault {
   READS_A_TOP_UNLIKE_THE_BOOK,
   READS_TRADES_NEWEST_FIRST,
   LISTS_THE_FORMING_CANDLE,
-  SETTLES_FUNDING_AT_AN_UNNAMED_PRICE,
+  NAMES_A_KIND_OF_NO_SETTLEMENT_PRICE,
   REFUSES_A_STREAM_IN_WORDS_ONLY,
 
   // The streams.
@@ -266,11 +266,11 @@ class FakeExecutionVenue(
                   fundingTime = last - length * ago,
                   rate = BigDecimal("0.0001") + BigDecimal("0.00001") * ago.toBigDecimal(),
                   interval = length,
-                  settlementPrice = state.mid,
-                  settlementPriceKind =
-                      PriceKind.MARK.takeIf {
-                        VenueFault.SETTLES_FUNDING_AT_AN_UNNAMED_PRICE !in faults
-                      })
+                  settlementPrice =
+                      state.mid.takeIf {
+                        VenueFault.NAMES_A_KIND_OF_NO_SETTLEMENT_PRICE !in faults
+                      },
+                  settlementPriceKind = PriceKind.MARK)
             }
         page(periods, FUNDING_CURSORS, cursor, size = 5) { it.fundingTime.toEpochMilliseconds() }
       }

@@ -90,6 +90,21 @@ class ExchangeHttpClientTest {
   }
 
   @Test
+  fun `a request is not sent again when the answer says to try again at once`() {
+    val busy =
+        "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 0\r\nContent-Length: 0\r\n" +
+            "Connection: close\r\n\r\n"
+    StandInProxy(busy).use { proxy ->
+      exchangeHttpClient(by(proxy.port)).use { client ->
+        val answer = runBlocking { client.post("http://exchange.invalid/order") }
+
+        assertThat(answer.status.value).isEqualTo(503)
+        assertThat(proxy.asked.size).isEqualTo(1)
+      }
+    }
+  }
+
+  @Test
   fun `a stream leaves by the same ways, and the next is tried in the same case`() {
     StandInProxy("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n").use { proxy ->
       exchangeHttpClient(by(closed, proxy.port)).use { client ->

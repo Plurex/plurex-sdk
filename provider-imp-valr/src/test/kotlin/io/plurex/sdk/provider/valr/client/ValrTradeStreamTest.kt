@@ -191,6 +191,8 @@ class ValrTradeStreamTest {
 
     assertThat(error?.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     assertThat(error?.nativeDescription).isEqualTo("Something went wrong")
+    // It names no pair, so it may be of any the stream was opened for.
+    assertThat(error?.instruments).isEqualTo(listOf(btcZar, btcPerp))
   }
 
   @Test

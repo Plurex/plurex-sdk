@@ -13,12 +13,13 @@ import java.net.Proxy
 import java.net.ProxySelector
 import java.net.SocketAddress
 import java.net.URI
+import java.net.UnknownHostException
 import java.util.concurrent.Executor
 
 /**
  * The addresses of [host] for a channel that leaves by [proxies]: one for each way listed, in their
  * order. The channel connects to the first it can reach, so the next is tried only when the one
- * before was not reached.
+ * before was not reached. A way whose name does not resolve is one that is not reached.
  *
  * gRPC goes through an HTTP proxy or through none. A SOCKS proxy is left out, and when nothing else
  * is listed the channel fails and says so: it never leaves by a way that was not given.
@@ -66,15 +67,23 @@ internal class ProxiedAddresses(
 
   private fun addresses(): List<EquivalentAddressGroup> {
     val listed = proxies.select(URI("https", null, host, port, null, null, null))
+    var unresolved: UnknownHostException? = null
     val usable =
         listed.mapNotNull { proxy ->
-          when (proxy.type()) {
-            Proxy.Type.DIRECT -> InetAddress.getAllByName(host).map { InetSocketAddress(it, port) }
-            Proxy.Type.HTTP -> listOf(through(proxy.address() as InetSocketAddress))
-            else -> null
+          try {
+            when (proxy.type()) {
+              Proxy.Type.DIRECT ->
+                  InetAddress.getAllByName(host).map { InetSocketAddress(it, port) }
+              Proxy.Type.HTTP -> listOf(through(proxy.address() as InetSocketAddress))
+              else -> null
+            }
+          } catch (e: UnknownHostException) {
+            unresolved = e
+            null
           }
         }
-    if (usable.isEmpty()) throw IOException("No HTTP proxy, and no direct way, is given to $host")
+    if (usable.isEmpty())
+        throw unresolved ?: IOException("No HTTP proxy, and no direct way, is given to $host")
     return usable.flatten().map { EquivalentAddressGroup(it) }
   }
 

@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A host's markets, held in memory, for a host that serves [ExecutionHost.listMarkets] and
@@ -129,6 +131,9 @@ internal constructor(
   private val scope = CoroutineScope(context + job)
   private var refreshing: Job? = null
 
+  /** Told when a load that was asked for fails, so that it is tried again before the interval. */
+  private val failedWhenAsked = Channel<Unit>(Channel.CONFLATED)
+
   /**
    * Loads the markets, unless the ones held were loaded no longer ago than [maxAge], and keeps them
    * fresh from then on. [Duration.INFINITE] accepts any that were loaded and can still be listed;
@@ -147,7 +152,7 @@ internal constructor(
               null
           else {
             loadOnce(REFRESH_LIMIT)
-            failure
+            failure?.also { failedWhenAsked.trySend(Unit) }
           }
       if (refreshing == null && held != null) refreshing = scope.launch { keepFresh() }
       // A load that ran out of time is a failure of it, and not the end of whoever called.
@@ -213,7 +218,10 @@ internal constructor(
       val before = held
       if (failure == null) {
         retry = FIRST_RETRY
-        delay(due)
+        if (withTimeoutOrNull(due) { failedWhenAsked.receive() } != null) {
+          due = refreshInterval - (held?.heldSince?.elapsedNow() ?: Duration.ZERO)
+          continue
+        }
       } else {
         delay(minOf(retry, refreshInterval))
         retry = minOf(retry * 2, LONGEST_RETRY)

@@ -237,10 +237,7 @@ class ValrClientErrorsTest {
       var attempts = 0
       val engine = MockEngine {
         attempts++
-        respond(
-            """{"code":-9,"message":"Too many requests"}""",
-            HttpStatusCode.TooManyRequests,
-            headersOf(HttpHeaders.RetryAfter, "30"))
+        respond("""{"code":-9,"message":"Too many requests"}""", HttpStatusCode.TooManyRequests)
       }
       HttpClient(engine).use { http ->
         val error = errorOf {
@@ -248,9 +245,28 @@ class ValrClientErrorsTest {
         }
         assertThat(error.code).isEqualTo(ErrorCodes.RATE_LIMITED)
         assertThat(error.nativeCode).isEqualTo("-9")
-        assertThat(error.retryAfter).isEqualTo(30.seconds)
+        assertThat(error.retryAfter).isEqualTo(null)
       }
       assertThat(attempts).isEqualTo(4)
+    }
+  }
+
+  @Test
+  fun `a request is not sent again when VALR asks for a longer wait than the back-off`() {
+    runBlocking {
+      var attempts = 0
+      val engine = MockEngine {
+        attempts++
+        respond("", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "30"))
+      }
+      HttpClient(engine).use { http ->
+        val error = errorOf {
+          ValrClient(rateLimitBackoffMillis = 1, httpClient = http).openOrders(credential)
+        }
+        assertThat(error.code).isEqualTo(ErrorCodes.RATE_LIMITED)
+        assertThat(error.retryAfter).isEqualTo(30.seconds)
+      }
+      assertThat(attempts).isEqualTo(1)
     }
   }
 

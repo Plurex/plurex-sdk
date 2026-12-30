@@ -10,6 +10,7 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Provider
 import io.plurex.sdk.execution.ProviderFactory
 import io.plurex.sdk.execution.ProviderSettings
+import io.plurex.sdk.execution.STREAM_SILENCE_LIMIT
 import io.plurex.sdk.execution.contract.RemoteProvider
 import io.plurex.sdk.execution.contract.errorDetail
 import java.net.ProxySelector
@@ -86,17 +87,21 @@ private constructor(
   private companion object {
     // The gateway asks again, so a try that fails costs little, and a short one is said sooner.
     val PATIENCE = 10.seconds
+    val PING_INTERVAL = 20.seconds
 
     /**
      * A channel to Plurex Cloud. It connects when it is first called. It tells Plurex Cloud it is
-     * there every half a minute, so that an account's stream on which nothing has happened is not
-     * taken for an idle connection by whatever stands between.
+     * there every 20 seconds, so that an account's stream on which nothing has happened is not
+     * taken for an idle connection by whatever stands between, and gives it up when it has not
+     * answered within [STREAM_SILENCE_LIMIT] of what it last said.
      */
     fun cloud(proxies: ProxySelector?): ManagedChannel =
         (if (proxies == null) ManagedChannelBuilder.forAddress(PLUREX_CLOUD_HOST, PLUREX_CLOUD_PORT)
             else through(proxies))
             .useTransportSecurity()
-            .keepAliveTime(30, TimeUnit.SECONDS)
+            .keepAliveTime(PING_INTERVAL.inWholeSeconds, TimeUnit.SECONDS)
+            .keepAliveTimeout(
+                (STREAM_SILENCE_LIMIT - PING_INTERVAL).inWholeSeconds, TimeUnit.SECONDS)
             .build()
 
     // The factory that replaces this one is registered for the whole process, and this one is for

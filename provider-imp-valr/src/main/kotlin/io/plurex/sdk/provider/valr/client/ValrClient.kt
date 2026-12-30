@@ -12,6 +12,7 @@ import io.plurex.sdk.execution.NativeFeedSignal
 import io.plurex.sdk.provider.lib.http.HMAC_SHA512
 import io.plurex.sdk.provider.lib.http.exchangeHttpClient
 import io.plurex.sdk.provider.lib.http.hmacHex
+import io.plurex.sdk.provider.lib.http.retryAfter
 import io.plurex.sdk.provider.lib.http.upstream
 import io.plurex.sdk.provider.lib.ws.privateStream
 import io.plurex.sdk.provider.lib.ws.publicStream
@@ -478,7 +479,8 @@ class ValrClient(
   /**
    * Sends one request, signed when [credential] is given. A GET, POST or PUT that VALR rate limits
    * (429, so not acted on) is sent again, signed afresh, after a back-off that doubles, up to
-   * [RATE_LIMIT_RETRIES] times; a DELETE is not.
+   * [RATE_LIMIT_RETRIES] times; a DELETE is not. When VALR asks for a longer wait than the
+   * back-off, its answer is returned at once.
    */
   private suspend fun send(
       method: HttpMethod,
@@ -515,7 +517,9 @@ class ValrClient(
           Random.nextLong(
               (0.95 * rateLimitBackoffMillis).toLong(),
               (1.05 * rateLimitBackoffMillis).toLong() + 1)
-      delay(jittered shl retries)
+      val wait = (jittered shl retries).milliseconds
+      if ((response.retryAfter() ?: wait) > wait) return response
+      delay(wait)
       retries++
     }
   }

@@ -48,7 +48,8 @@ internal fun requireTopicsFit(topic: String, markets: List<VenueMarket>) {
         ExecutionError(
             ErrorCodes.VALIDATION_FAILED,
             message,
-            issues = listOf(ExecutionError.Issue("instruments", message))))
+            issues = listOf(ExecutionError.Issue("instruments", message)),
+            instruments = markets.map { it.instrument }))
   }
 }
 

@@ -312,8 +312,8 @@ class FundingPeriodsListingCheck(private val market: VenueMarket) :
       periods.any { it.interval?.isPositive() == false } -> "a period's length is not above zero"
       periods.any { period -> period.settlementPrice?.let { it.signum() <= 0 } == true } ->
           "a settlement price is not above zero"
-      periods.any { (it.settlementPrice == null) != (it.settlementPriceKind == null) } ->
-          "a period does not say which kind of price its settlement price is, or says so of none"
+      periods.any { it.settlementPrice == null && it.settlementPriceKind != null } ->
+          "a period says which kind of price it was settled at, and has no settlement price"
       else -> null
     }
   }

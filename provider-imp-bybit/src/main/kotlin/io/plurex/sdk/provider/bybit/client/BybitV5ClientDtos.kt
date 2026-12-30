@@ -759,12 +759,13 @@ internal suspend inline fun <reified T> HttpResponse.bybitV5ResponseBody(): Bybi
 
 /**
  * How long until the limit a request ran into resets: Bybit gives the time it does in a header, and
- * [answeredAt], its own time, in the answer. Null when it gives neither.
+ * [answeredAt], its own time, in the answer. Null when it does not give both, or when the limit in
+ * the header has reset already: the header is of the account's limit alone, and not of the others.
  */
 @PublishedApi
 internal fun HttpResponse.limitResetsIn(answeredAt: Long?): Duration? {
   val resetsAt = headers["X-Bapi-Limit-Reset-Timestamp"]?.toLongOrNull() ?: return null
-  return answeredAt?.let { (resetsAt - it).coerceAtLeast(0).milliseconds }
+  return answeredAt?.let { resetsAt - it }?.takeIf { it > 0 }?.milliseconds
 }
 
 /** What Bybit says to an address it has stopped answering for calling too often. */

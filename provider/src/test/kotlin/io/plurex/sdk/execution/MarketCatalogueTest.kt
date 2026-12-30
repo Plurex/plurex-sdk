@@ -285,6 +285,17 @@ class MarketCatalogueTest {
         val failure = runCatching { catalogue.refresh(Duration.ZERO) }.exceptionOrNull()
         assertThat(failure?.message).isEqualTo("The exchange is away")
         assertThat(catalogue.list().items).containsExactly(btcSpot)
+
+        exchange.away = false
+        exchange.markets = listOf(btcPerp)
+        pass(1.seconds)
+        assertThat(exchange.asked).isEqualTo(3)
+        assertThat(catalogue.list().items).containsExactly(btcPerp)
+        // The interval counts from that load.
+        pass(59.minutes)
+        assertThat(exchange.asked).isEqualTo(3)
+        pass(1.minutes)
+        assertThat(exchange.asked).isEqualTo(4)
       }
 
   @Test

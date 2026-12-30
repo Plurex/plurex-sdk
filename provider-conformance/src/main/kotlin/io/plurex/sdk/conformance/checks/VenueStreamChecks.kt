@@ -86,7 +86,8 @@ internal constructor(private val kind: VenueStreamKind<*>, private val markets: 
  * opened. One that names no market, the same market twice, markets of two stream groups, or one
  * market more than its stream group's maximum is refused with VALIDATION_FAILED; the last two are
  * tried only where the venue has enough markets to try them. One that names a market the venue does
- * not list is refused with NOT_FOUND.
+ * not list is refused with NOT_FOUND. Each refusal has the markets at fault in its instruments,
+ * which are all of them where they cannot be on one stream together.
  */
 class VenueStreamRequestCheck
 internal constructor(private val kind: VenueStreamKind<*>, private val market: VenueMarket) :
@@ -112,9 +113,9 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
           refusedWithIssues(code, stream, named) {
             context.outcomeOf { kind.open(context.venue, instruments, context.credential) }
           }
-      ensure(!named || error.instruments == instruments.distinct()) {
+      ensure(error.instruments == instruments.distinct()) {
         "$stream: refused, but the error's instruments are ${error.instruments}, and not the " +
-            "market at fault"
+            "markets at fault"
       }
       asked += what
     }
