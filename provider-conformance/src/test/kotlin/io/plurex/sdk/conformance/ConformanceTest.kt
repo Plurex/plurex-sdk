@@ -682,7 +682,7 @@ class ConformanceTest {
             FakeExecutionHost(
                 markets =
                     listOf(FakeExecutionHost.SPOT_MARKET, FakeExecutionHost.PERP_MARKET, lowered)),
-            config = config.copy(markets = listOf(FakeExecutionHost.PERP_MARKET)))
+            config = config.copy(markets = listOf(FakeExecutionHost.PERP_MARKET, lowered)))
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
   }
 

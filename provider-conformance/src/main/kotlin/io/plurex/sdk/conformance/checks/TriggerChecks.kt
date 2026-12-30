@@ -35,7 +35,8 @@ class TriggerMarketOrderCheck(market: Market) :
             market.orderTypes.triggerMarket
                 ?: skip(
                     SkipClass.NOT_DECLARED, "$instrument does not declare trigger market orders")
-        val side = fundedSide(market)
+        // What it may cost is told by its trigger, which can be a tenth above the market.
+        val side = fundedSide(market, book(market).ask?.multiply(BigDecimal("1.1")))
         val condition =
             spec.trigger.conditions(side).firstOrNull()
                 ?: skip(
@@ -86,9 +87,9 @@ class TriggerMarketOrderCheck(market: Market) :
 
 /**
  * A trigger order fires, and trades under the ID it was placed with: it is reported as it was
- * submitted, closes filled, is among the closed orders, and moves the account's position by what it
- * traded. It is then traded back. The checks of fills and of the order stream hold the host to it
- * as they do to every order that traded.
+ * submitted, closes with what it traded, is among the closed orders, and moves the account's
+ * position by what it traded. It is then traded back. The checks of fills and of the order stream
+ * hold the host to it as they do to every order that traded.
  *
  * The trigger is at the touch, so the next trade there fires it. The price can move away first, so
  * an order that has not fired in a while is cancelled and placed at the touch as it is then. A host
@@ -194,8 +195,9 @@ abstract class TriggerFiresCheck(name: String, market: Market) : TradingCheck(na
       side: OrderSide,
       before: Sides?,
   ): String {
-    ensure(fired.state == OrderState.FILLED && fired.sizeTraded.signum() > 0) {
-      "Order ${fired.id} closed as ${fired.state} with ${fired.sizeTraded} traded, and not filled"
+    // It may find less than its size in the book, as any order that trades may.
+    ensure(fired.state != OrderState.REJECTED && fired.sizeTraded.signum() > 0) {
+      "Order ${fired.id} closed as ${fired.state} with ${fired.sizeTraded} traded"
     }
     ledger.record(fired.id, fired.instrument, OrderEvent.CREATED, OrderEvent.TRADED)
     ensure(fired.keepsItsType()) { "An order of $kind is reported, once fired, as ${fired.type}" }
@@ -236,7 +238,8 @@ class TriggerMarketOrderFiresCheck(market: Market) :
             spec.asMarket(),
             side,
             trigger.price,
-            market.smallestLimitSize(trigger.price),
+            market.withRoomForAFee(
+                market.smallestLimitSize(trigger.price), market.orderTypes.limit.size.increment),
             preferNotional = !market.instrument.isDerivative(),
             exactly = false),
         spec.options.immediate(),
@@ -258,11 +261,7 @@ class TriggerLimitOrderFiresCheck(market: Market) :
     val price = market.crossingLimitPrice(trigger.price, side)
     val least = market.smallestSize(spec.size, spec.value, price)
     return NewOrder.TriggerLimit(
-        // On spot a fee can be taken from what is bought: a twentieth more keeps what is left
-        // above the least size.
-        size =
-            if (market.instrument.isDerivative()) least
-            else least.multiply(BigDecimal("1.05")).roundTo(spec.size.increment, RoundingMode.UP),
+        size = market.withRoomForAFee(least, spec.size.increment),
         price = price,
         timeInForce =
             LimitOrderTif.GTC.takeIf { it in spec.options.supportedTimeInForce }
@@ -271,6 +270,14 @@ class TriggerLimitOrderFiresCheck(market: Market) :
         trigger = trigger)
   }
 }
+
+/**
+ * [least] with a twentieth more on spot, where a fee can be taken from what is bought, so that what
+ * is left can be sold back.
+ */
+private fun Market.withRoomForAFee(least: BigDecimal, increment: BigDecimal): BigDecimal =
+    if (instrument.isDerivative()) least
+    else least.multiply(BigDecimal("1.05")).roundTo(increment, RoundingMode.UP)
 
 /** The price a trigger watches: the last trade where the market offers it. */
 private fun TriggerOrderSupport.reference(): TriggerReferencePrice? =

@@ -304,6 +304,37 @@ class BinanceOrderStreamTest {
   }
 
   @Test
+  fun `an order that fills before Binance shows the order it was is read again and told as placed`() {
+    var asked = 0
+    val merger =
+        BinanceOrderMerger(
+            markets,
+            algoOrder = { _, algoId, _ ->
+              if (++asked == 2) refuse(-1003, "Too many requests.", 429)
+              algoRow(algoId).takeIf { asked > 2 }
+            })
+    val open = mutableMapOf<String, Order>()
+    fun told(frame: String) = runBlocking {
+      val signal = BinanceFuturesUserStream(BinanceProduct.usdm).received(frame, sender).single()
+      merger
+          .merge((signal as NativeFeedSignal.Message).native) { open[it] }
+          .map { it.order }
+          .onEach { if (it.state == OrderState.LIVE) open[it.id] = it else open -= it.id }
+          .map { "${it.id.substringAfter("::")} ${it.state} ${it.sizeTraded.toPlainString()}" }
+    }
+    val partly = futuresUpdate.replace(""""rp":"0"""", """"rp":"0","si":2148719,"ss":-1""")
+    val filled =
+        partly.replace("PARTIALLY_FILLED", "FILLED").replace(""""z":"0.001"""", """"z":"0.004"""")
+
+    assertThat(told(partly)).containsExactly("algo-2148719 LIVE 0.001")
+    // What the service says late takes nothing back.
+    assertThat(told(algoUpdate("NEW", """"ai":"""""))).containsExactly("algo-2148719 LIVE 0.001")
+    assertThat(told(filled)).containsExactly("algo-2148719 FILLED 0.004")
+    assertThat(told(algoUpdate("TRIGGERED", """"ai":"8886774","ap":"0","aq":"0""""))).isEmpty()
+    assertThat(asked).isEqualTo(3)
+  }
+
+  @Test
   fun `a first report of an order is held against the algo orders that could have become it`() {
     val asked = mutableListOf<Long>()
     val fired = BinanceFiredOrders()

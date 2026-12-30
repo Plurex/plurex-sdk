@@ -30,6 +30,7 @@ import io.plurex.sdk.provider.binance.host.orders.toOrderId
 import java.math.BigDecimal
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -266,14 +267,24 @@ internal class BinanceOrderMerger(
             nativeType = algo.algoStatus))
   }
 
-  /** The algo order that [message] says its order was, or null when it names none. */
+  /**
+   * The algo order that [message] says its order was, or null when it names none. The trigger can
+   * be reached before the service has reported the algo order, or can find it, so one that is not
+   * found is read again, for a second at most.
+   */
   private suspend fun named(message: BinanceOrderPush): BinanceAlgoOrder? {
     val algoId = message.algoId ?: return null
     val key = message.product to algoId
-    val algo = waiting[key] ?: orNull { algoOrder(message.product, algoId, false) }
-    if (algo?.symbol != message.order.symbol) return null
+    var algo = waiting[key]
+    repeat(NAMED_READS) { read ->
+      if (algo == null) {
+        if (read > 0) delay(NAMED_PAUSE)
+        algo = orNull { algoOrder(message.product, algoId, false) }
+      }
+    }
+    val was = algo?.takeIf { it.symbol == message.order.symbol } ?: return null
     waiting -= key
-    return fired.learn(message.product, algo.copy(actualOrderId = message.order.orderId.toString()))
+    return fired.learn(message.product, was.copy(actualOrderId = message.order.orderId.toString()))
   }
 
   /** The algo order that became the order of [message], among those that could have. */
@@ -325,6 +336,10 @@ internal class BinanceOrderMerger(
 
   private companion object {
     const val MOST_TOLD = 10_000
+
+    /** How often, and how far apart, the algo order that a report names is read. */
+    const val NAMED_READS = 6
+    val NAMED_PAUSE = 200.milliseconds
 
     /** How many algo orders are read to find what one order was. */
     const val MOST_READ = 10

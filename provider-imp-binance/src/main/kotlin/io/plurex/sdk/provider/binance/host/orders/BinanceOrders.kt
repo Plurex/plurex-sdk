@@ -443,11 +443,15 @@ class BinanceOrders(
         if (open) return cancelAlgo(credential, market, "algoId" to waiting.algoId.toString())
       }
       val held = read(credential, located)
-      if (held == null && located.clientAlgoId != null) {
-        val placed = shown { algoOrder(credential, market, located.clientAlgoId) }
-        if (placed != null)
-            return cancelAlgo(credential, market, "algoId" to placed.algoId.toString())
-      }
+      // Binance may not have shown the algo order until now, or may not show it yet.
+      val algoId =
+          if (held != null)
+              held.takeIf { !it.state.isClosed() }?.let { parseOrderId(it.id)?.algoId() }
+          else
+              located.clientAlgoId?.let { byClient ->
+                shown { algoOrder(credential, market, byClient) }?.algoId
+              }
+      if (algoId != null) return cancelAlgo(credential, market, "algoId" to algoId.toString())
       throw closedOr(e, held)
     }
   }

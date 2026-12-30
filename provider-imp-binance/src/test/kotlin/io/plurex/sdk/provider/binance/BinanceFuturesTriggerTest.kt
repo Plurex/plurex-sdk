@@ -614,14 +614,15 @@ class BinanceFuturesTriggerTest {
 
   @Test
   fun `an order that Binance does not show yet is cancelled, by either ID`() = onEach {
-    for (byClientId in listOf(false, true)) {
+    for (byClientId in listOf(false, true)) for (misses in 1..5) {
       val order = host.submitOrder(ACCOUNT, stop())
-      binance.algoReadsThatMiss = 3
+      binance.algoReadsThatMiss = misses
       host.cancelOrder(
           ACCOUNT,
           if (byClientId) OrderIdentifier.ByClientOrderIdForInstrument(instrument, "plx-stop")
           else OrderIdentifier.ById(order.id))
       assertThat(futures.algoOrders.last().status).isEqualTo("CANCELED")
+      binance.algoReadsThatMiss = 0
     }
   }
 
