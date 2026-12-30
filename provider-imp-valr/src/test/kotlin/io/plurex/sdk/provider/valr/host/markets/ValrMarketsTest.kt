@@ -203,6 +203,16 @@ class ValrMarketsTest {
   }
 
   @Test
+  fun `a perpetual that is not active has no leverage to read or set`() {
+    client.pairs = client.pairs.map { it.copy(active = false) }
+
+    val perp = runBlocking { testObj.load() }.single { it.instrument is Instrument.Perp }
+
+    assertThat(perp.status).isEqualTo(MarketStatus.Closed)
+    assertThat(perp.settingSpecs.leverage).isNull()
+  }
+
+  @Test
   fun `leverage tops out at the whole multiple the margin fraction allows, and never under one`() {
     client.marketOrderTypes = null
     client.pairs = listOf(ltcPerp.copy(initialMarginFraction = 0.3))

@@ -82,6 +82,8 @@ enum class Fault {
   STREAM_SAYS_NOTHING_OF_A_TRIGGER_ORDER,
   TRANSACTION_STREAM_DOES_NOT_SAY_IT_IS_OPEN,
   STREAMS_A_POSTING_NOT_LISTED,
+  STREAM_MISSES_A_FEE,
+  STREAM_MISSES_A_TRADE_LEG,
 
   // The transactions.
   LISTS_A_TRANSACTION_TWICE,
@@ -895,7 +897,10 @@ class FakeExecutionHost(
               positionId = positionId,
               groupId = fillId)
       transactions += posting
-      if (streamed) {
+      val missed =
+          (Fault.STREAM_MISSES_A_FEE in faults && type == TransactionType.TRADING_FEE) ||
+              (Fault.STREAM_MISSES_A_TRADE_LEG in faults && type == TransactionType.TRADE)
+      if (streamed && !missed) {
         val sent =
             if (Fault.STREAMS_A_POSTING_NOT_LISTED in faults) posting.copy(id = "s-${posting.id}")
             else posting

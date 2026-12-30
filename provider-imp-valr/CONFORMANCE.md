@@ -4,27 +4,18 @@ The provider plugin for VALR. Its provider, host and venue all have the ID `valr
 
 ## Conformance status
 
-**Gaps**
+**Fully covered**
 
-- **not run: `prod-venue`:** 90 checks wait on this slice. It needs a production key, as PLUREX_CONFORMANCE_VALR_KEY and
-  _SECRET in conformance.prod.env, on an account kept for testing; View access is enough
-  - venue: DESCRIPTION 6, ORDER_BOOKS 4, TRADES 2, OBSERVATIONS 12, CANDLES 12, FUNDING 2, STREAMS 49, CREDENTIALS 3
-- **not run: `prod-host`, `prod-host-trade`:** 71 checks wait on these slices. They need a production key, as
-  PLUREX_CONFORMANCE_VALR_KEY and _SECRET in conformance.prod.env, on an account kept for testing
-  - host: DESCRIPTION 3, PORTFOLIO 8, SETTINGS 8, ORDERS 42, STREAMS 4, TRANSACTIONS 2, CREDENTIALS 4
-
-- The list above is the plan's own output. Every gap is a slice with no recorded run.
-- The plugin was built and verified against production, with a production key. No report was kept. The venue last passed
-  at release 0.3.0, with 60 checks passed and 1 skipped, before slices recorded their results.
-- The counts in the list above and in the tables below are of the suite at release 0.10.0, which has more checks.
-- A production key would close every gap, because VALR has no other environment. No key is kept in this
-  repository: to run these slices, use a key of your own.
+- The line above is the plan's own output: every check that applies has passed, and no slice's last run failed.
+- The venue and the host passed on PROD on 2026-12-30, on a real account, in `BTC-USDT-SPOT` and `BTC-USDT-PERP`: the
+  host first with trading off, and then with orders that traded at the smallest sizes.
+- No key is kept in this repository: to run these slices, use a key of your own.
 
 ## Environments
 
 | ENV | VALR's name for it | Conformance status |
 |---|---|---|
-| PROD | VALR | **Not run** on record |
+| PROD | VALR | **Verified**: the venue and the host, 2026-12-30 |
 
 - **PROD:** real funds.
 - **DEMO:** pretend funds, with production's prices, books and rules.
@@ -69,18 +60,18 @@ Coverage, with a check on a market counted once for each kind of instrument:
 
 | Surface | Slices that cover it | Checks | Passed | Failed | Not run | Not covered | Does not apply |
 |---|---|---|---|---|---|---|---|
-| venue, not tied to one market | `prod-venue` | 34 | 0 | 0 | 34 | 0 | 0 |
-| venue, in each kind of market | `prod-venue` | 56 | 0 | 0 | 56 | 0 | 0 |
-| host, not tied to one market | `prod-host`, `prod-host-trade` | 25 | 0 | 0 | 25 | 0 | 0 |
-| host, in each kind of market | `prod-host`, `prod-host-trade` | 46 | 0 | 0 | 46 | 0 | 0 |
+| venue, not tied to one market | `prod-venue` | 34 | 23 | 0 | 0 | 0 | 11 |
+| venue, in each kind of market | `prod-venue` | 56 | 37 | 0 | 0 | 0 | 19 |
+| host, not tied to one market | `prod-host`, `prod-host-trade` | 25 | 25 | 0 | 0 | 0 | 0 |
+| host, in each kind of market | `prod-host`, `prod-host-trade` | 46 | 34 | 0 | 0 | 0 | 12 |
 
 The slices, in the order to run them:
 
 | Slice | Target | ENV | Components | Trading | Role | Last result |
 |---|---|---|---|---|---|---|
-| `prod-venue` | venue | PROD | - | - | coverage: VALR has no other environment | Not run |
-| `prod-host` | host | PROD | - | off | coverage: VALR has no other environment | Not run |
-| `prod-host-trade` | host | PROD | - | on | coverage: VALR has no other environment | Not run |
+| `prod-venue` | venue | PROD | - | - | coverage: VALR has no other environment | Passed: 60 passed, 0 failed, 1 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
+| `prod-host` | host | PROD | - | off | coverage: VALR has no other environment | Passed: 53 passed, 0 failed, 18 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
+| `prod-host-trade` | host | PROD | - | on | coverage: VALR has no other environment | Passed: 59 passed, 0 failed, 12 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
 
 ### The steps
 
@@ -90,21 +81,21 @@ The slices, in the order to run them:
    - Needs `PLUREX_CONFORMANCE_VALR_KEY` and `_SECRET` in `conformance.prod.env`. [Get the PROD key](#get-the-prod-key)
      View access is enough.
    - Command: `./gradlew :provider-imp-valr:conformance -Pslice=prod-venue`
-   - Last result: Not run
+   - Last result: Passed: 60 passed, 0 failed, 1 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
 
 2. **`prod-host`**: the host, with trading off.
    - Environment: PROD.
    - Needs `PLUREX_CONFORMANCE_VALR_KEY` and `_SECRET` in `conformance.prod.env`. [Get the PROD key](#get-the-prod-key)
      View access and Trade.
    - Command: `./gradlew :provider-imp-valr:conformance -Pslice=prod-host`
-   - Last result: Not run
+   - Last result: Passed: 53 passed, 0 failed, 18 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
 
 3. **`prod-host-trade`**: the host, with trading on.
    - Environment: PROD.
    - Needs `PLUREX_CONFORMANCE_VALR_KEY` and `_SECRET` in `conformance.prod.env`. [Get the PROD key](#get-the-prod-key)
      View access and Trade.
    - Command: `./gradlew :provider-imp-valr:conformance -Pslice=prod-host-trade`
-   - Last result: Not run
+   - Last result: Passed: 59 passed, 0 failed, 12 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
 
 
 - `./gradlew :provider-imp-valr:conformance -Penv=prod` runs every slice whose key is present, and says which
@@ -115,9 +106,13 @@ The slices, in the order to run them:
 
 - **The host and the venue:** PROD only. Each slice gives this as its reason for running on production.
 
-### What is open
+### What the runs showed
 
-- Run every slice on production, with its result recorded: [issue 30](https://github.com/Plurex/plurex-sdk/issues/30).
+- VALR lists an order that was cancelled with nothing traded among the closed orders. How long it goes on listing one
+  is not known.
+- A posting for a fee or a profit in a perpetual names no market, order or position. One for a spot trade names its
+  market and its order. Both kinds are on the account stream.
+- VALR gives the leverage of a perpetual only while it is active, so the plugin declares none for the others.
 
 ## Every host run
 
