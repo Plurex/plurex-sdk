@@ -665,7 +665,7 @@ class ValrExecutionHostTest {
           "A position mode $market does not offer is refused",
           "Neither the host nor $market declares that its position mode can be set")
       put(
-          "Limit orders open both sides of a hedged $market",
+          "Limit orders to open a long and a short rest in a hedged $market",
           "$market does not declare a position effect on limit orders")
     }
     for (market in perps) {
@@ -674,8 +674,8 @@ class ValrExecutionHostTest {
           "$market does not declare trigger limit orders")
     }
     put(
-        "A size under the least is refused in $btcPerp",
-        "The least size of $btcPerp is its size increment: nothing is under it")
+        "A size below the minimum size is refused in $btcPerp",
+        "The minimum size of $btcPerp is its size increment, so no size is below it")
   }
 
   @Test
@@ -683,7 +683,8 @@ class ValrExecutionHostTest {
     // VALR accepts each order it then fails, and the order reads failed.
     val (report, exchange) = assess(allowOrdersToTrade = false, refusesInResponse = false)
 
-    val tradingOff = "The run may not let an order trade (config.allowOrdersToTrade is off)"
+    val tradingOff =
+        "The run is not allowed to let an order trade (config.allowOrdersToTrade is off)"
     assertThat(report.skippedWithReasons(), name = report.format())
         .isEqualTo(
             skippedForWhatValrHasNot +
@@ -694,7 +695,7 @@ class ValrExecutionHostTest {
                           "A market order trades and is traded back in $market",
                           "A limit order priced to trade fills in $market",
                           "A hedged $market holds a long and a short at once",
-                          "The fills of what traded in $market are listed")
+                          "The fills of the orders that traded in $market are listed")
                     }
                     .associateWith { tradingOff })
     // Nothing is left working, nothing traded, and the account is as it was.

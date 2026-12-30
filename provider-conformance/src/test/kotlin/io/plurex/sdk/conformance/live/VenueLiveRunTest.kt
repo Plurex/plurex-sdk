@@ -112,7 +112,7 @@ class VenueLiveRunTest {
     val file = report.publish(dir)
 
     assertThat(report.failed.map { it.check.name })
-        .containsExactly("The order book of BTC-USDT-SPOT reads whole")
+        .containsExactly("The order book of BTC-USDT-SPOT is read in full")
     assertThat(messageOf { report.requireConforms(file) })
         .isNotNull()
         .contains("fake-venue does not conform. Failed checks (1): The order book of BTC-USDT-SPOT")

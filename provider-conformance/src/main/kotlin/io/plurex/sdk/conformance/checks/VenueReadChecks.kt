@@ -25,17 +25,18 @@ private fun VenueCheckContext.following(market: VenueMarket) =
  */
 class OrderBookL2ReadCheck(private val market: VenueMarket) :
     VenueCheck(
-        "The order book of ${market.instrument.name()} reads whole", VenueCheckScope.ORDER_BOOKS) {
+        "The order book of ${market.instrument.name()} is read in full",
+        VenueCheckScope.ORDER_BOOKS) {
   override suspend fun perform(context: VenueCheckContext): String {
     val of = context.following(market)
     val book = context.venue.getOrderBookL2(market.instrument, context.credential)
     val fault =
         bookFault(market, book, market.data.orderBookL2?.getDepth)
             ?: of.timeFault(book.observedAt, book.receivedAt, context.config.clock.now())
-    fault?.let { fail("The book of ${market.instrument.name()}: $it") }
+    fault?.let { fail("The order book of ${market.instrument.name()}: $it") }
     ensure(!market.trading || (book.bids.isNotEmpty() && book.asks.isNotEmpty())) {
-      "${market.instrument.name()} is trading, and its book has ${book.bids.size} bids and " +
-          "${book.asks.size} asks"
+      "${market.instrument.name()} is trading, and its order book has " +
+          "${book.bids.size} bids and ${book.asks.size} asks"
     }
     return "${book.bids.size} bids and ${book.asks.size} asks, around " +
         "${book.bids.firstOrNull()?.price} and ${book.asks.firstOrNull()?.price}"
@@ -48,7 +49,8 @@ class OrderBookL2ReadCheck(private val market: VenueMarket) :
  */
 class OrderBookL1ReadCheck(private val market: VenueMarket) :
     VenueCheck(
-        "The best bid and ask of ${market.instrument.name()} read as the top of its book",
+        "The best bid and ask of ${market.instrument.name()} are read, and match its order " +
+            "book if it has one",
         VenueCheckScope.ORDER_BOOKS) {
   override suspend fun perform(context: VenueCheckContext): String {
     val venue = context.venue
@@ -61,12 +63,13 @@ class OrderBookL1ReadCheck(private val market: VenueMarket) :
     val emulated = market.data.orderBookL1?.getSource == DataSource.EMULATED
     val beside =
         if (context.described.offers(market, VenueCall.GET_ORDER_BOOK_L2)) {
-          context.agree("The best bid and ask read and the top of the book read") {
+          context.agree("The best bid and ask as read, and the top of the order book as read") {
             val read = venue.getOrderBookL1(market.instrument, context.credential)
             val book = venue.getOrderBookL2(market.instrument, context.credential)
             topsApart(read.top(), book.top(), context.config.tolerance)
           }
-          if (emulated) ", as the top of the book it is made from" else ", as the top of the book"
+          if (emulated) ", as the top of the order book it is made from"
+          else ", as the top of the order book"
         } else ""
     return "${top.bid?.price} and ${top.ask?.price}$beside"
   }
@@ -79,7 +82,7 @@ class OrderBookL1ReadCheck(private val market: VenueMarket) :
  */
 class RecentTradesReadCheck(private val market: VenueMarket) :
     VenueCheck(
-        "The recent trades of ${market.instrument.name()} read oldest first, as declared",
+        "The recent trades of ${market.instrument.name()} are read oldest first, as declared",
         VenueCheckScope.TRADES) {
   override suspend fun perform(context: VenueCheckContext): String {
     val of = context.following(market)
@@ -89,7 +92,8 @@ class RecentTradesReadCheck(private val market: VenueMarket) :
         tradesFault(market, trades, now, context.config.clockSkew)
             ?: trades.firstNotNullOfOrNull { of.timeFault(it.observedAt, it.receivedAt, now) }
     fault?.let { fail("The recent trades of ${market.instrument.name()}: $it") }
-    return if (trades.isEmpty()) "no trade, so nothing to hold to what the market declares"
+    return if (trades.isEmpty())
+        "no trades, so there is nothing to check against what the market declares"
     else "${trades.size} trades, the last at ${trades.last().price}"
   }
 }
@@ -97,7 +101,8 @@ class RecentTradesReadCheck(private val market: VenueMarket) :
 /** A market's price of one kind reads as a price of that kind. */
 class PriceReadCheck(private val market: VenueMarket, private val kind: PriceKind) :
     VenueCheck(
-        "The ${kind.name.lowercase()} price of ${market.instrument.name()} reads as that kind",
+        "The ${kind.name.lowercase()} price of ${market.instrument.name()} is reported " +
+            "as that kind of price",
         VenueCheckScope.OBSERVATIONS) {
   override val id: String
     get() = "price-read-${kind.name.lowercase()}"
@@ -118,7 +123,7 @@ class PriceReadCheck(private val market: VenueMarket, private val kind: PriceKin
  */
 class MarketStatisticsReadCheck(private val market: VenueMarket) :
     VenueCheck(
-        "The statistics of ${market.instrument.name()} read as declared",
+        "The statistics of ${market.instrument.name()} are read as declared",
         VenueCheckScope.OBSERVATIONS) {
   override suspend fun perform(context: VenueCheckContext): String {
     val of = context.following(market)
@@ -129,7 +134,7 @@ class MarketStatisticsReadCheck(private val market: VenueMarket) :
     val declared = market.data.statistics?.supportedFields.orEmpty()
     val absent = declared.filter { statistics.field(it) == null }
     return "over ${statistics.window}, ${declared.size - absent.size} of ${declared.size} fields" +
-        if (absent.isEmpty()) "" else "; $absent are declared and absent now"
+        if (absent.isEmpty()) "" else "; $absent are declared but absent now"
   }
 }
 
@@ -139,7 +144,7 @@ class MarketStatisticsReadCheck(private val market: VenueMarket) :
  */
 class IndicativeFundingReadCheck(private val market: VenueMarket) :
     VenueCheck(
-        "The indicative funding of ${market.instrument.name()} reads well formed",
+        "The indicative funding of ${market.instrument.name()} is read and is well formed",
         VenueCheckScope.OBSERVATIONS) {
   override suspend fun perform(context: VenueCheckContext): String {
     val of = context.following(market)
@@ -154,7 +159,7 @@ class IndicativeFundingReadCheck(private val market: VenueMarket) :
 /** A market's open interest reads in the unit the market declares. */
 class OpenInterestReadCheck(private val market: VenueMarket) :
     VenueCheck(
-        "The open interest of ${market.instrument.name()} reads in its declared unit",
+        "The open interest of ${market.instrument.name()} is read in its declared unit",
         VenueCheckScope.OBSERVATIONS) {
   override suspend fun perform(context: VenueCheckContext): String {
     val of = context.following(market)
@@ -178,7 +183,8 @@ private fun sampled(intervals: List<CandleInterval>): List<CandleInterval> =
  */
 class CandlesListingCheck(private val market: VenueMarket, private val kind: PriceKind) :
     VenueCheck(
-        "The ${kind.name.lowercase()} candles of ${market.instrument.name()} list as declared",
+        "The ${kind.name.lowercase()} candles of ${market.instrument.name()} are " +
+            "listed as declared",
         VenueCheckScope.CANDLES) {
   override val id: String
     get() = "candles-listing-${kind.name.lowercase()}"
@@ -200,12 +206,14 @@ class CandlesListingCheck(private val market: VenueMarket, private val kind: Pri
               candlesFault(market, candles, kind, interval, ordering)
                   ?: candles
                       .firstOrNull { it.endAt > now + context.config.clockSkew }
-                      ?.let { "the candle to ${it.endAt} is listed, and has not ended" }
+                      ?.let {
+                        "the candle that ends at ${it.endAt} is listed, but it has not ended"
+                      }
           fault?.let { fail("$what: $it") }
           ensure(candles.isNotEmpty() || !market.trading) {
-            "$what: none is listed, and the market is trading"
+            "$what: none is listed, but the market is trading"
           }
-          "${candles.size} of $interval"
+          "${candles.size} candles of $interval"
         }
     return found.joinToString()
   }
@@ -217,7 +225,8 @@ class CandlesListingCheck(private val market: VenueMarket, private val kind: Pri
  */
 class CandlesBeforeListingCheck(private val market: VenueMarket, private val kind: PriceKind) :
     VenueCheck(
-        "The ${kind.name.lowercase()} candles of ${market.instrument.name()} list before a time",
+        "The ${kind.name.lowercase()} candles of ${market.instrument.name()} are " +
+            "listed before a given time",
         VenueCheckScope.CANDLES) {
   override val id: String
     get() = "candles-before-listing-${kind.name.lowercase()}"
@@ -240,13 +249,13 @@ class CandlesBeforeListingCheck(private val market: VenueMarket, private val kin
           candlesFault(market, candles, kind, interval, ordering)
               ?: candles
                   .firstOrNull { it.endAt > time }
-                  ?.let { "the candle to ${it.endAt} is listed, and had not ended" }
+                  ?.let { "the candle that ends at ${it.endAt} is listed, but it had not ended" }
       fault?.let { fail("$what before $time: $it") }
       return candles
     }
     val first = before(context.config.clock.now())
     ensure(first.isNotEmpty() || !market.trading) {
-      "$what: none is listed before now, and the market is trading"
+      "$what: none is listed before now, but the market is trading"
     }
     val second = first.minOfOrNull { it.startAt }?.let { before(it) }.orEmpty()
     val ancient = before(DISTANT_PAST)
@@ -266,7 +275,7 @@ class CandlesBeforeListingCheck(private val market: VenueMarket, private val kin
  */
 class FundingPeriodsListingCheck(private val market: VenueMarket) :
     VenueCheck(
-        "The funding periods of ${market.instrument.name()} list as declared",
+        "The funding periods of ${market.instrument.name()} are listed as declared",
         VenueCheckScope.FUNDING) {
   override suspend fun perform(context: VenueCheckContext): String {
     val ordering = market.data.fundingPeriods?.listByInstrument?.defaultOrdering
@@ -280,7 +289,7 @@ class FundingPeriodsListingCheck(private val market: VenueMarket) :
       fail("$what: $it")
     }
     return "${periods.size} periods over $pages pages" +
-        if (periods.isEmpty()) ", so nothing to hold to the order declared" else ""
+        if (periods.isEmpty()) ", so there is nothing to check against the declared order" else ""
   }
 
   private fun fault(
@@ -293,11 +302,12 @@ class FundingPeriodsListingCheck(private val market: VenueMarket) :
     val descending = times.zipWithNext().all { (a, b) -> a > b }
     return when {
       times.toSet().size != times.size -> "one funding time is listed twice"
-      ordering == CursorResultOrdering.CHRONOLOGICAL && !ascending -> "they are not oldest first"
+      ordering == CursorResultOrdering.CHRONOLOGICAL && !ascending ->
+          "they are not ordered oldest first"
       ordering == CursorResultOrdering.REVERSE_CHRONOLOGICAL && !descending ->
-          "they are not newest first"
-      !ascending && !descending -> "they are in no order"
-      times.any { it > now } -> "a funding that has not fallen is listed, at ${times.max()}"
+          "they are not ordered newest first"
+      !ascending && !descending -> "they are in neither oldest-first nor newest-first order"
+      times.any { it > now } -> "a funding that has not yet fallen due is listed, at ${times.max()}"
       periods.any { it.interval?.isPositive() == false } -> "a period's length is not above zero"
       periods.any { period -> period.settlementPrice?.let { it.signum() <= 0 } == true } ->
           "a settlement price is not above zero"
@@ -313,14 +323,15 @@ class FundingPeriodsListingCheck(private val market: VenueMarket) :
  * before a time, where a market does not list candles so.
  */
 class UnsupportedVenueReadsCheck :
-    VenueCheck("A read that is not supported is refused as such", VenueCheckScope.DESCRIPTION) {
+    VenueCheck(
+        "A read that is not supported is refused with NOT_SUPPORTED", VenueCheckScope.DESCRIPTION) {
   override suspend fun perform(context: VenueCheckContext): String {
     val venue = context.venue
     val described = context.described
     val credential = context.credential
     val markets = context.markets + context.catalogue
     if (markets.isEmpty())
-        skip(SkipClass.NOTHING_TO_CHECK, "The venue lists no market to ask it of")
+        skip(SkipClass.NOTHING_TO_CHECK, "The venue lists no market to make the read on")
     val reads = mutableListOf<Pair<String, suspend () -> Any?>>()
     fun lacking(
         call: VenueCall,

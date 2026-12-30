@@ -36,7 +36,9 @@ class OpenPositionsCheck : Check("The open positions are listed", CheckScope.POR
       wrong(position)?.let { fail(it) }
     }
     val ids = positions.flatMap { listOfNotNull(it.longSide?.id, it.shortSide?.id) }
-    ensure(ids.toSet().size == ids.size) { "Two sides of the open positions have one ID: $ids" }
+    ensure(ids.toSet().size == ids.size) {
+      "Two sides of the open positions have the same ID: $ids"
+    }
     return "${positions.size} open positions"
   }
 }
@@ -57,7 +59,7 @@ class MarginStatesCheck : Check("The margin states are listed", CheckScope.PORTF
               "The host does not support the account's margin mode: ${e.error.message}")
         }
     ensure(states.map { it.marginGroupId }.toSet().size == states.size) {
-      "Two margin groups have one ID"
+      "Two margin groups have the same ID"
     }
     for (state in states) {
       ensure(state.marginGroupId.isNotBlank()) { "A margin group has no ID: $state" }
@@ -85,10 +87,10 @@ internal suspend fun CheckContext.checkedMarketState(market: Market): MarketStat
   val instrument = market.instrument
   val state = host.getMarketState(credential, instrument)
   ensure(state.instrument == instrument) {
-    "Asked for $instrument and answered for ${state.instrument}"
+    "The host was asked for $instrument and answered for ${state.instrument}"
   }
   ensure((state is MarketState.Derivative) == instrument.isDerivative()) {
-    "$instrument is answered with the state of another kind of market: $state"
+    "$instrument was answered with the state of another kind of market: $state"
   }
   val leverage =
       when (state) {
@@ -100,10 +102,11 @@ internal suspend fun CheckContext.checkedMarketState(market: Market): MarketStat
         }
         is MarketState.SpotMargin -> {
           ensure(market.settingSpecs.leverage != null) {
-            "A spot market with no leverage is answered with a leveraged state: $state"
+            "A spot market has no leverage, but the host answered with a state that " +
+                "has leverage: $state"
           }
           ensure(state.collateral.available <= state.collateral.total.max(BigDecimal.ZERO)) {
-            "More collateral is available than there is: $state"
+            "The available collateral is more than the total: $state"
           }
           state.leverageSetting
         }
@@ -112,13 +115,14 @@ internal suspend fun CheckContext.checkedMarketState(market: Market): MarketStat
             "The position is in ${state.position.instrument}"
           }
           ensure((state.leverageSetting != null) == (market.settingSpecs.leverage != null)) {
-            "A leverage setting is reported exactly when the market has leverage: $state"
+            "The market has leverage but no leverage setting is reported, or the other " +
+                "way round: $state"
           }
           ensure(state.collateral.available.signum() >= 0) {
             "The collateral available in $instrument is negative: $state"
           }
           ensure(state.collateral.available <= state.collateral.total.max(BigDecimal.ZERO)) {
-            "More collateral is available than there is: $state"
+            "The available collateral is more than the total: $state"
           }
           wrong(state.position)?.let { fail(it) }
           state.leverageSetting
@@ -127,13 +131,14 @@ internal suspend fun CheckContext.checkedMarketState(market: Market): MarketStat
   val spec = market.settingSpecs.leverage
   if (leverage is MarketLeverageSetting.Enabled && spec != null) {
     ensure(leverage.leverage >= spec.min && leverage.leverage <= spec.max) {
-      "The leverage of $instrument, ${leverage.leverage}, is outside ${spec.min} to ${spec.max}"
+      "The leverage of $instrument, ${leverage.leverage}, is outside the range " +
+          "${spec.min} to ${spec.max}"
     }
   }
   if (leverage != null && host.host.readsLeverage(market)) {
     val read = host.getMarketLeverage(credential, instrument)
     ensure(sameLeverage(read, leverage)) {
-      "The leverage of $instrument reads $read, and its state says $leverage"
+      "The leverage of $instrument is reported as $read, but its state says $leverage"
     }
   }
   return state
@@ -151,7 +156,8 @@ internal fun sameLeverage(one: MarketLeverageSetting, other: MarketLeverageSetti
 class BalanceConsistencyCheck :
     Check("The balances of the wallets and of the markets agree", CheckScope.PORTFOLIO) {
   override suspend fun perform(context: CheckContext): String {
-    if (context.markets.isEmpty()) skip(SkipClass.NOTHING_TO_CHECK, "No market is checked")
+    if (context.markets.isEmpty())
+        skip(SkipClass.NOTHING_TO_CHECK, "The run has no market to check")
     var compared = 0
     for (market in context.markets) {
       val instrument = market.instrument
@@ -170,11 +176,11 @@ class BalanceConsistencyCheck :
             when {
               state !is MarketState.Spot -> null
               state.base.available > held(instrument.base) ->
-                  "$instrument has ${state.base.available} ${instrument.base} available, and " +
-                      "the wallets ${held(instrument.base)}"
+                  "$instrument has ${state.base.available} ${instrument.base} " +
+                      "available, but the wallets have only ${held(instrument.base)}"
               state.quote.available > held(instrument.quote) ->
-                  "$instrument has ${state.quote.available} ${instrument.quote} available, and " +
-                      "the wallets ${held(instrument.quote)}"
+                  "$instrument has ${state.quote.available} ${instrument.quote} " +
+                      "available, but the wallets have only ${held(instrument.quote)}"
               else -> null
             }
           }
@@ -196,7 +202,7 @@ class UnknownInstrumentCheck :
         context.host.host.unknownInstrument()
             ?: skip(
                 SkipClass.NOTHING_TO_CHECK,
-                "The host lists no kind of instrument the check has an unknown one of")
+                "The check knows no made-up market of any kind of instrument the host lists")
     expectError(ErrorCodes.NOT_FOUND, "Reading the market $unknown") {
       context.host.getMarket(unknown)
     }
@@ -226,7 +232,7 @@ class LeverageAcrossMarketsCheck :
     if (markets.isEmpty()) skip(SkipClass.NOT_DECLARED, "The host lists no derivative markets")
     for (market in markets) {
       ensure(market.instrument.type in types) {
-        "Asked for markets of $types and answered with ${market.instrument}"
+        "The host was asked for markets of $types and answered with ${market.instrument}"
       }
       context.checkedMarketState(market)
     }
@@ -249,12 +255,12 @@ internal fun wrong(position: MarketPosition): String? {
       return "A netting position has both sides: $position"
   val long = position.longSide
   val short = position.shortSide
-  if (long?.id != null && long.id == short?.id) return "Both sides have one ID: $position"
+  if (long?.id != null && long.id == short?.id) return "Both sides have the same ID: $position"
   val longAgainstMark = long?.liquidationAgainstMark()
   val shortAgainstMark = short?.liquidationAgainstMark()
   if ((longAgainstMark != null && longAgainstMark >= 0) ||
       (shortAgainstMark != null && shortAgainstMark <= 0))
-      return "A liquidation price is not on the losing side of the mark: $position"
+      return "A liquidation price is not on the losing side of the mark price: $position"
   return null
 }
 

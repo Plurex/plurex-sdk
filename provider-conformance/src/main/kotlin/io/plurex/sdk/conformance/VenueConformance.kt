@@ -95,7 +95,7 @@ object VenueConformance {
     val taken = described.credential
     if (taken?.required == true && credential == null) {
       val outcome =
-          "${described.id} requires a credential of ${taken.providerId}, and none was given"
+          "${described.id} requires a credential for ${taken.providerId}, and none was given"
       val failed =
           FixtureRecord("The venue's credential", outcome, IllegalArgumentException(outcome))
       return VenueConformanceReport(described.id, emptyList(), listOf(failed))
@@ -106,7 +106,7 @@ object VenueConformance {
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {
-          val failed = FixtureRecord("The markets to check in", "${e.message}", e)
+          val failed = FixtureRecord("The markets the checks run in", "${e.message}", e)
           return VenueConformanceReport(described.id, emptyList(), listOf(failed))
         }
     val context =
@@ -194,7 +194,7 @@ object VenueConformance {
       throw e
     } catch (e: Exception) {
       CheckResult.Failed(
-          "Threw ${e::class.simpleName} after ${started.elapsedNow()}: ${e.message}", e)
+          "The check threw ${e::class.simpleName} after ${started.elapsedNow()}: ${e.message}", e)
     }
   }
 }

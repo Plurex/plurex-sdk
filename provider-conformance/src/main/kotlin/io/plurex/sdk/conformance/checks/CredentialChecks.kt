@@ -11,10 +11,14 @@ import kotlinx.coroutines.flow.Flow
  * listing alike.
  */
 class BadCredentialCheck :
-    Check("A credential no account holds is rejected", CheckScope.CREDENTIALS) {
+    Check("A credential that belongs to no account is rejected", CheckScope.CREDENTIALS) {
   override suspend fun perform(context: CheckContext): String {
     val bad =
-        context.config.badCredential ?: skip(SkipClass.NOT_GIVEN, "No bad credential was given")
+        context.config.badCredential
+            ?: skip(
+                SkipClass.NOT_GIVEN,
+                "The run was given no credential that belongs to no account " +
+                    "(config.badCredential)")
     val host = context.host
     expectError(ErrorCodes.CREDENTIAL_REJECTED, "Listing wallets") { host.listWallets(bad) }
     val instrument = context.markets.firstOrNull()?.instrument
@@ -46,12 +50,16 @@ class BadCredentialCheck :
  * host wrongly takes it, there is only an order to cancel.
  */
 class BadCredentialCommandCheck(private val market: Market) :
-    Check("A credential no account holds places no order", CheckScope.CREDENTIALS) {
+    Check("A credential that belongs to no account cannot place an order", CheckScope.CREDENTIALS) {
   private var taken: String? = null
 
   override suspend fun perform(context: CheckContext): String {
     val bad =
-        context.config.badCredential ?: skip(SkipClass.NOT_GIVEN, "No bad credential was given")
+        context.config.badCredential
+            ?: skip(
+                SkipClass.NOT_GIVEN,
+                "The run was given no credential that belongs to no account " +
+                    "(config.badCredential)")
     if (LimitOrderTif.GTC !in market.orderTypes.limit.options.supportedTimeInForce)
         skip(
             SkipClass.NOT_DECLARED,
@@ -82,7 +90,10 @@ class BadCredentialCommandCheck(private val market: Market) :
         listOf(context.credential, bad).any { credential ->
           runCatching { context.host.cancelOrder(credential, byId) }.isSuccess
         }
-    check(cancelled) { "Order $orderId, taken on a credential no account holds, was not cancelled" }
+    check(cancelled) {
+      "Order $orderId, accepted with a credential that belongs to no account, was not " +
+          "cancelled"
+    }
   }
 }
 
@@ -92,10 +103,15 @@ class BadCredentialCommandCheck(private val market: Market) :
  * no error, or stays open, would be taken for an outage and reopened for ever.
  */
 class BadCredentialStreamCheck :
-    Check("A credential no account holds follows no stream", CheckScope.CREDENTIALS) {
+    Check(
+        "A credential that belongs to no account cannot follow a stream", CheckScope.CREDENTIALS) {
   override suspend fun perform(context: CheckContext): String {
     val bad =
-        context.config.badCredential ?: skip(SkipClass.NOT_GIVEN, "No bad credential was given")
+        context.config.badCredential
+            ?: skip(
+                SkipClass.NOT_GIVEN,
+                "The run was given no credential that belongs to no account " +
+                    "(config.badCredential)")
     val host = context.host
     val capabilities = host.host.capabilities
     val streams =
@@ -135,7 +151,7 @@ class BadCredentialStreamCheck :
  * host does not take, and one for another provider.
  */
 class WrongCredentialCheck :
-    Check("A credential the host does not take is refused", CheckScope.CREDENTIALS) {
+    Check("A credential the host does not accept is refused", CheckScope.CREDENTIALS) {
   override suspend fun perform(context: CheckContext): String {
     val host = context.host
     val taken = host.host.supportedCredentialTypes

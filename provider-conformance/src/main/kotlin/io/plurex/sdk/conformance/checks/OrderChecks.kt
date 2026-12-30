@@ -56,12 +56,15 @@ abstract class OrderPlacingCheck(name: String, scope: CheckScope = CheckScope.OR
                     market.smallestLimitSize(price), price, LimitOrderTif.GTC, postOnly = false),
         )
     val accepted = submit(submitted)
-    ensure(!accepted.closed) { "An order priced to rest was accepted ${accepted.state}" }
+    ensure(!accepted.closed) {
+      "An order priced to rest was accepted in the state ${accepted.state}"
+    }
     ensure(accepted.state != OrderState.PENDING || accepted.sizeTraded.signum() == 0) {
-      "A pending order reports ${accepted.sizeTraded} traded"
+      "A pending order is reported as having traded ${accepted.sizeTraded}"
     }
     ensure(accepted.instrument == instrument && accepted.side == onSide) {
-      "Submitted to $onSide in $instrument, accepted to ${accepted.side} in ${accepted.instrument}"
+      "Submitted to $onSide in $instrument, but the host reported it as " +
+          "${accepted.side} in ${accepted.instrument}"
     }
     return Rested(submitted, accepted)
   }
@@ -106,10 +109,10 @@ internal suspend fun CheckContext.ensureListedOpen(order: Order, listed: Boolean
       if (listed) "Order ${order.id} is open and is not among the open orders of $scope"
       else "Order ${order.id} is closed and is still among the open orders of $scope"
     }
-    ensure(open.none { it.closed }) { "The open orders of $scope hold a closed order" }
+    ensure(open.none { it.closed }) { "The open orders of $scope contain a closed order" }
     if (scope is OrdersScope.ByInstrument)
         ensure(open.all { it.instrument == scope.instrument }) {
-          "The open orders of $scope hold an order of another market"
+          "The open orders of $scope contain an order of another market"
         }
   }
 }
@@ -122,13 +125,13 @@ internal suspend fun CheckContext.ensureListedOpen(order: Order, listed: Boolean
 internal fun ensureLastChange(order: Order, where: String, before: Order? = null) {
   val updatedAt = order.updatedAt ?: return
   ensure(updatedAt >= order.createdAt) {
-    "Order ${order.id}, $where: last changed at $updatedAt, before it was created at " +
-        "${order.createdAt}"
+    "Order ${order.id}, $where: its last change, at $updatedAt, is before it was " +
+        "created, at ${order.createdAt}"
   }
   val earlier = before?.updatedAt ?: return
   ensure(updatedAt >= earlier) {
-    "Order ${order.id}, $where: last changed at $updatedAt, which is before $earlier, where its " +
-        "last change was before that"
+    "Order ${order.id}, $where: its last change is reported at $updatedAt, which is " +
+        "before $earlier, the time reported for its last change at an earlier stage"
   }
 }
 
@@ -155,14 +158,16 @@ class RestingLimitOrderCheck(private val market: Market) :
     val clientId = rested.clientOrderId
     if (clientId != null && capabilities.getOrder.supportsByClientOrderId) {
       val found = host.getOrder(credential, OrderIdentifier.ByClientOrderId(clientId))
-      ensure(found.id == rested.id) { "By client order ID the host found ${found.id}" }
+      ensure(found.id == rested.id) {
+        "When asked for the order by client order ID, the host returned ${found.id}"
+      }
     }
     if (clientId != null && capabilities.getOrder.supportsByClientOrderIdForInstrument) {
       val found =
           host.getOrder(
               credential, OrderIdentifier.ByClientOrderIdForInstrument(instrument, clientId))
       ensure(found.id == rested.id) {
-        "By client order ID in $instrument the host found ${found.id}"
+        "When asked for the order by client order ID in $instrument, the host returned ${found.id}"
       }
     }
     context.ensureListedOpen(resting, listed = true)
@@ -185,7 +190,8 @@ class RestingLimitOrderCheck(private val market: Market) :
                 .find { it.id == rested.id }
           }
       ensure(closed?.state == OrderState.CANCELLED) {
-        "The cancelled order is among the closed orders of $instrument as ${closed?.state}"
+        "The cancelled order is listed among the closed orders of $instrument with the " +
+            "state ${closed?.state}"
       }
     }
     expectError(ErrorCodes.ORDER_ALREADY_CLOSED, "Cancelling a cancelled order") {
@@ -254,15 +260,17 @@ class ClosedOrdersListingCheck(private val market: Market) :
           }
       val found =
           listed.find { it.id == rested.id }
-              ?: fail("$what do not hold order ${rested.id}, created ${cancelled.createdAt}")
-      ensure(found.state == OrderState.CANCELLED) { "$what hold the order as ${found.state}" }
-      ensure(listed.all { it.closed }) { "$what hold an order that is not closed" }
+              ?: fail("$what do not contain order ${rested.id}, created ${cancelled.createdAt}")
+      ensure(found.state == OrderState.CANCELLED) {
+        "$what list the order with the state ${found.state}"
+      }
+      ensure(listed.all { it.closed }) { "$what contain an order that is not closed" }
       if (scope is OrdersScope.ByInstrument)
           ensure(listed.all { it.instrument == instrument }) {
-            "$what hold an order of another market"
+            "$what contain an order of another market"
           }
     }
-    return "order ${rested.id} in ${declared.size} listings"
+    return "order ${rested.id} is in ${declared.size} listings"
   }
 }
 
@@ -304,7 +312,8 @@ class GetOrdersCheck(private val market: Market) :
     if (ways.isEmpty())
         skip(
             SkipClass.NOTHING_TO_CHECK,
-            "The host reads several orders by client order ID and takes none")
+            "The host declares reading several orders by client order ID, but no " +
+                "client order ID on an order")
 
     suspend fun read(state: OrderState) {
       for ((way, identifiers) in ways) {
@@ -315,10 +324,10 @@ class GetOrdersCheck(private val market: Market) :
               host.getOrders(context.credential, identifiers)
             }
         ensure(read.map { it.id }.sorted() == ids.sorted()) {
-          "Asked $way for $ids, and answered with ${read.map { it.id }}"
+          "The host was asked $way for $ids and answered with ${read.map { it.id }}"
         }
         ensure(read.all { it.state == state }) {
-          "Read $way, the orders are ${read.map { it.state }} and not $state"
+          "When read $way, the orders are in the states ${read.map { it.state }}, not $state"
         }
       }
     }
@@ -357,7 +366,8 @@ class TriggerLimitOrderCheck(private val market: Market) :
     val book = context.book(market)
     val current =
         (if (side == OrderSide.BUY) book.ask ?: book.bid else book.bid ?: book.ask)
-            ?: skip(SkipClass.CIRCUMSTANCE, "The top of book for $instrument has no price")
+            ?: skip(
+                SkipClass.CIRCUMSTANCE, "The top of the order book for $instrument has no price")
     val rising = condition == TriggerCondition.REF_PRICE_GTE
     val triggerPrice =
         current
@@ -389,7 +399,7 @@ class TriggerLimitOrderCheck(private val market: Market) :
         )
     val accepted = with(context) { submit(submitted) }
     ensure(!accepted.closed) {
-      "A trigger order away from the market was accepted ${accepted.state}"
+      "A trigger order set away from the market price was accepted in the state ${accepted.state}"
     }
     ensureEchoes(submitted, accepted, "as accepted")
 
@@ -398,7 +408,9 @@ class TriggerLimitOrderCheck(private val market: Market) :
     val clientId = submitted.clientOrderId
     if (clientId != null && host.host.capabilities.getOrder.supportsByClientOrderId) {
       val found = host.getOrder(context.credential, OrderIdentifier.ByClientOrderId(clientId))
-      ensure(found.id == accepted.id) { "By client order ID the host found ${found.id}" }
+      ensure(found.id == accepted.id) {
+        "When asked for the order by client order ID, the host returned ${found.id}"
+      }
     }
     context.ensureListedOpen(waiting, listed = true)
 
@@ -420,13 +432,15 @@ internal suspend fun CheckContext.enterHedging(market: Market): PositionMode? {
   if (!host.host.readsPositionMode(market))
       skip(
           SkipClass.CIRCUMSTANCE,
-          "The position mode of $instrument cannot be read, so the check could not put it back")
+          "The position mode of $instrument cannot be read, so the check cannot change " +
+              "it and then restore it")
   val mode = host.getMarketPositionMode(credential, instrument)
   if (mode == PositionMode.HEDGING) return null
   if (!host.host.setsPositionMode(market))
       skip(
           SkipClass.CIRCUMSTANCE,
-          "The position mode of $instrument is $mode, and $instrument declares no setting it")
+          "The position mode of $instrument is $mode, and $instrument does not declare " +
+              "a way to set it")
   host.setMarketPositionMode(credential, instrument, PositionMode.HEDGING)
   return mode
 }
@@ -436,7 +450,8 @@ internal suspend fun CheckContext.enterHedging(market: Market): PositionMode? {
  * rest, are reported with the position effect they were submitted with, and are cancelled.
  */
 class HedgeModeLimitOrderCheck(private val market: Market) :
-    OrderPlacingCheck("Limit orders open both sides of a hedged ${market.instrument}") {
+    OrderPlacingCheck(
+        "Limit orders to open a long and a short rest in a hedged ${market.instrument}") {
   private var original: PositionMode? = null
 
   override suspend fun perform(context: CheckContext): String {
@@ -511,19 +526,22 @@ class CancelOrdersCheck(private val market: Market, private val by: By) :
         }
     val results = host.cancelOrders(context.credential, identifiers)
     ensure(results.map { it.identifier }.sorted() == (own + listOfNotNull(missing)).sorted()) {
-      "Asked to cancel ${own + listOfNotNull(missing)}, and answered for " +
+      "The host was asked to cancel ${own + listOfNotNull(missing)} and answered for " +
           "${results.map { it.identifier }}"
     }
     for (result in results) {
       if (result.identifier == missing) {
         val failed =
             result as? CancelResult.Failed
-                ?: fail("The cancel of $missing, which the host does not know, was accepted")
+                ?: fail(
+                    "The cancellation of $missing, an order the host does not know, was " +
+                        "accepted")
         ensure(failed.error.code == ErrorCodes.ORDER_NOT_FOUND) {
-          "The cancel of $missing failed with ${failed.error.code}, not ORDER_NOT_FOUND"
+          "The cancellation of $missing failed with ${failed.error.code}, where " +
+              "ORDER_NOT_FOUND was expected"
         }
       } else if (result is CancelResult.Failed) {
-        fail("The cancel of ${result.identifier} failed with ${result.error.code}")
+        fail("The cancellation of ${result.identifier} failed with ${result.error.code}")
       }
     }
     with(context) { rested.forEach { cancelled(it) } }
@@ -546,7 +564,7 @@ class CancelAllOrdersInMarketCheck(private val market: Market) :
     if (!context.config.exclusiveAccount)
         skip(
             SkipClass.SHARED_ACCOUNT,
-            "The account is not the run's alone (config.exclusiveAccount is off)")
+            "The run does not have the account to itself (config.exclusiveAccount is off)")
     val rested = with(context) { listOf(rest(market), rest(market)) }
     val elsewhere =
         context.markets
@@ -560,12 +578,12 @@ class CancelAllOrdersInMarketCheck(private val market: Market) :
       val other = context.awaitSettled(elsewhere.id)
       ensure(other.state == OrderState.LIVE) {
         "Cancelling every order in ${market.instrument} left an order in " +
-            "${elsewhere.order.instrument} ${other.state}"
+            "${elsewhere.order.instrument} in the state ${other.state}"
       }
       with(context) { cancelRested(elsewhere) }
     }
     return "${rested.size} orders cancelled" +
-        elsewhere?.let { ", one in ${it.order.instrument} left working" }.orEmpty()
+        elsewhere?.let { ", one in ${it.order.instrument} was left working" }.orEmpty()
   }
 }
 
@@ -580,14 +598,16 @@ class CancelAllOrdersCheck : OrderPlacingCheck("Every open order is cancelled at
     if (!context.config.exclusiveAccount)
         skip(
             SkipClass.SHARED_ACCOUNT,
-            "The account is not the run's alone (config.exclusiveAccount is off)")
-    if (context.markets.isEmpty()) skip(SkipClass.NOTHING_TO_CHECK, "No market is checked")
+            "The run does not have the account to itself (config.exclusiveAccount is off)")
+    if (context.markets.isEmpty())
+        skip(SkipClass.NOTHING_TO_CHECK, "The run has no market to check")
     val rested = with(context) { markets.map { rest(it) } }
     rested.forEach { context.awaitResting(it.id) }
 
     host.cancelAllOrders(context.credential, OrdersScope.Global)
     with(context) { rested.forEach { cancelled(it) } }
-    return "${rested.size} orders cancelled, in ${rested.map { it.order.instrument.name() }}"
+    return "${rested.size} orders cancelled, in the markets " +
+        "${rested.map { it.order.instrument.name() }}"
   }
 }
 
@@ -631,7 +651,11 @@ class CancelByClientOrderIdCheck(private val market: Market) :
 class MissingOrderCheck : Check("An order that does not exist is not found", CheckScope.ORDERS) {
   override suspend fun perform(context: CheckContext): String {
     val missing =
-        context.config.missingOrderId ?: skip(SkipClass.NOT_GIVEN, "No missing order ID was given")
+        context.config.missingOrderId
+            ?: skip(
+                SkipClass.NOT_GIVEN,
+                "The run was given no ID of an order that does not exist " +
+                    "(config.missingOrderId)")
     val byId = OrderIdentifier.ById(missing)
     expectError(ErrorCodes.ORDER_NOT_FOUND, "Reading order $missing") {
       context.host.getOrder(context.credential, byId)

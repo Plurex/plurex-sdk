@@ -32,30 +32,33 @@ class LeverageSettingCheck(private val market: Market) :
     val initial = host.getMarketLeverage(context.credential, instrument)
     if (initial is MarketLeverageSetting.Enabled) {
       ensure(initial.leverage >= spec.min && initial.leverage <= spec.max) {
-        "The leverage reads ${initial.leverage}, outside ${spec.min} to ${spec.max}"
+        "The leverage is reported as ${initial.leverage}, which is outside ${spec.min} " +
+            "to ${spec.max}"
       }
     }
-    if (!host.host.setsLeverage(market)) return "reads $initial; $instrument declares no setting it"
+    if (!host.host.setsLeverage(market))
+        return "the leverage is $initial; $instrument declares no way to set it"
     val from =
         (initial as? MarketLeverageSetting.Enabled)?.leverage
-            ?: return "reads $initial, which the check could not put back, so it is not set"
+            ?: return "the leverage is $initial, which the check could not put back, so it is " +
+                "not set"
     val target =
         when {
           from + spec.step <= spec.max && spec.accepts(from + spec.step) -> from + spec.step
           spec.min.compareTo(from) != 0 -> spec.min
-          else -> return "reads $initial, the one leverage $instrument accepts"
+          else -> return "the leverage is $initial, the only one $instrument accepts"
         }
 
     original = from
     val answered = host.setMarketLeverage(context.credential, instrument, target)
     ensure(sameLeverage(answered, MarketLeverageSetting.Enabled(target))) {
-      "Set to $target and answered with $answered"
+      "Set to $target and the host answered with $answered"
     }
     val read =
         context.await({ sameLeverage(it, answered) }) {
           host.getMarketLeverage(context.credential, instrument)
         }
-    ensure(sameLeverage(read, answered)) { "Set to $target and it reads $read" }
+    ensure(sameLeverage(read, answered)) { "Set to $target and it is then reported as $read" }
     val state =
         context.await({ it != null && sameLeverage(it, answered) }) {
           host.getMarketState(context.credential, instrument).leverage()
@@ -99,13 +102,13 @@ class LeverageOutOfRangeCheck(private val market: Market) :
     val under = spec.min.divide(BigDecimal(2))
     if (under.signum() > 0) {
       expectValidationFailure(
-          "Setting a leverage of $under, under ${spec.min}", inOneField = true) {
+          "Setting a leverage of $under, below ${spec.min}", inOneField = true) {
             host.setMarketLeverage(context.credential, instrument, under)
           }
     }
     val after = host.getMarketState(context.credential, instrument).leverage()
     ensure(before == null || (after != null && sameLeverage(after, before))) {
-      "The leverage was $before, and after the sets that were refused it is $after"
+      "The leverage was $before, and after the refused attempts to set it, it is $after"
     }
     original = null
     return "$beyond and $under refused"
@@ -135,22 +138,22 @@ class PositionModeSettingCheck(private val market: Market) :
     val spec = market.settingSpecs.positionMode!!
     val initial = host.getMarketPositionMode(context.credential, instrument)
     ensure(initial in spec.supportedModes) {
-      "The position mode reads $initial, and $instrument offers ${spec.supportedModes}"
+      "The position mode is reported as $initial, and $instrument offers ${spec.supportedModes}"
     }
     if (!host.host.setsPositionMode(market))
-        return "reads $initial; $instrument declares no setting it"
+        return "the position mode is $initial; $instrument declares no way to set it"
     val others = spec.supportedModes.filter { it != initial }
-    if (others.isEmpty()) return "reads $initial, the one mode $instrument offers"
+    if (others.isEmpty()) return "the position mode is $initial, the only one $instrument offers"
 
     original = initial
     for (mode in others) {
       val answered = host.setMarketPositionMode(context.credential, instrument, mode)
-      ensure(answered == mode) { "Set to $mode and answered with $answered" }
+      ensure(answered == mode) { "Set to $mode and the host answered with $answered" }
       val read =
           context.await({ it == mode }) {
             host.getMarketPositionMode(context.credential, instrument)
           }
-      ensure(read == mode) { "Set to $mode and it reads $read" }
+      ensure(read == mode) { "Set to $mode and it is then reported as $read" }
     }
     return "from $initial to ${others.joinToString()} and back"
   }
@@ -176,7 +179,9 @@ class UnofferedPositionModeCheck(private val market: Market) :
     val offered = market.settingSpecs.positionMode!!.supportedModes
     val unoffered =
         PositionMode.entries.firstOrNull { it !in offered }
-            ?: skip(SkipClass.NOTHING_TO_CHECK, "$instrument offers every position mode")
+            ?: skip(
+                SkipClass.NOTHING_TO_CHECK,
+                "$instrument offers every position mode, so there is none to refuse")
     // What to put back, should the host take what it says it does not.
     if (host.host.readsPositionMode(market))
         original = host.getMarketPositionMode(context.credential, instrument)

@@ -16,7 +16,7 @@ import io.plurex.sdk.execution.venue.VenueMarketStatus
  * What a venue says about itself is consistent, and the run's credential is one the venue takes.
  */
 class VenueDescriptionCheck :
-    VenueCheck("The venue's description is coherent", VenueCheckScope.DESCRIPTION) {
+    VenueCheck("The venue's description is consistent", VenueCheckScope.DESCRIPTION) {
   override suspend fun perform(context: VenueCheckContext): String {
     val venue = context.described
     ensure(venue.id.isNotBlank()) { "The venue has no ID" }
@@ -31,20 +31,21 @@ class VenueDescriptionCheck :
         ?.let { fail("A stream of ${it.id} takes at most ${it.maxMarketsPerStream} markets") }
     val streams = VenueCall.entries.filter { it.name.startsWith("SUBSCRIBE") }
     ensure(groups.isNotEmpty() || streams.none { venue.capabilities.has(it) }) {
-      "The venue has streams and lists no stream group"
+      "The venue has streams but lists no stream group"
     }
     val taken = venue.credential
     if (taken != null) {
       ensure(taken.providerId.isNotBlank()) { "The venue's credential names no provider" }
       ensure(taken.supportedCredentialTypes.isNotEmpty()) {
-        "The venue takes a credential, and of no kind"
+        "The venue accepts a credential but names no kind for it"
       }
       context.credential?.let { given ->
         ensure(given.providerId == taken.providerId) {
-          "The credential is of ${given.providerId} and the venue takes one of ${taken.providerId}"
+          "The credential is for ${given.providerId}, but the venue accepts one for " +
+              "${taken.providerId}"
         }
         ensure(given.type in taken.supportedCredentialTypes) {
-          "The venue does not take a ${given.type}, the kind this run was given"
+          "The venue does not accept a ${given.type}, the kind of credential this run was given"
         }
       }
     }
@@ -54,7 +55,7 @@ class VenueDescriptionCheck :
           taken.required -> "a credential of ${taken.providerId}"
           else -> "a credential of ${taken.providerId} or none"
         }
-    return "${venue.id} takes $credential, lists $types and has the stream groups " +
+    return "${venue.id} accepts $credential, lists $types and has the stream groups " +
         groups.map { it.id }
   }
 }
@@ -83,11 +84,13 @@ class VenueMarketsListingCheck :
           venue.listMarkets(MarketsQuery(types = listOf(type)), it)
         }
     ensure(ofType.all { it.instrument.type == type }) {
-      "A listing of $type markets gives ${ofType.first { it.instrument.type != type }.instrument}"
+      "A listing of $type markets includes " +
+          "${ofType.first { it.instrument.type != type }.instrument}, which is of another " +
+          "type"
     }
     ensure(ofType.size == markets.count { it.instrument.type == type }) {
-      "A listing of $type markets gives ${ofType.size}, and the whole listing has " +
-          "${markets.count { it.instrument.type == type }} of them"
+      "A listing of $type markets contains ${ofType.size}, but the whole listing " +
+          "contains ${markets.count { it.instrument.type == type }} of them"
     }
     return "${markets.size} markets, ${ofType.size} of them $type"
   }
@@ -99,10 +102,11 @@ class VenueMarketsListingCheck :
     val terms = market.fundingTerms
     val streams = VenueCall.entries.filter { it.name.startsWith("SUBSCRIBE") }
     if (market.instrument.type !in venue.supportedInstrumentTypes)
-        return "it is of a kind the venue does not say it lists"
+        return "it is of a kind of instrument the venue does not declare"
     if (market.symbol.isBlank()) return "it has no symbol"
     if (status is VenueMarketStatus.Other && status.nativeDescription.isBlank())
-        return "its status is none the contract names, and the venue's own word for it is blank"
+        return "its status is not one the contract names, and the venue's own word for the " +
+            "status is blank"
     if (market.increments.price.signum() <= 0) return "the price increment is not above zero"
     if (market.increments.size.signum() <= 0) return "the size increment is not above zero"
     if (market.contractDetails.contractSize.signum() <= 0)
@@ -112,11 +116,11 @@ class VenueMarketsListingCheck :
         return "a spot market has a settlement asset"
     if (market.streamGroup.isBlank()) return "it names no stream group"
     if (streams.any { market.has(it) } && venue.streamGroups.none { it.id == market.streamGroup })
-        return "its stream group ${market.streamGroup} is none the venue lists"
+        return "its stream group ${market.streamGroup} is not one the venue lists"
     if (!market.perpetual) {
-      if (terms != null) return "it has funding terms and is not a perpetual"
+      if (terms != null) return "it has funding terms but is not a perpetual"
       if (data.indicativeFunding != null || data.fundingPeriods != null)
-          return "it has funding and is not a perpetual"
+          return "it has funding but is not a perpetual"
     }
     if (terms != null) {
       if (terms.interval?.isPositive() == false) return "its funding interval is not above zero"
@@ -125,21 +129,23 @@ class VenueMarketsListingCheck :
     }
     data.orderBookL2?.let { book ->
       if (listOfNotNull(book.getDepth, book.subscribeDepth).any { it < 1 })
-          return "its book has a depth under one level"
+          return "its order book has a depth below one level"
     }
     data.statistics?.let { statistics ->
       val fields = statistics.supportedFields
       if (fields.toSet().size != fields.size) return "its statistics list a field twice"
       val made = statistics.getSource != null || statistics.subscribeSource != null
-      if (made && fields.isEmpty()) return "its statistics are given and have no field"
+      if (made && fields.isEmpty()) return "its statistics are declared but contain no field"
     }
     for (kind in PriceKind.entries) {
       val series = data.candles.of(kind) ?: continue
       val listed = series.listByInstrument.supported || series.listByInstrumentBefore.supported
       if (listed != series.supportedListIntervals.isNotEmpty())
-          return "its $kind candles are listed exactly when they have an interval to list"
+          return "its $kind candles can be listed but declare no interval to list, or the " +
+              "other way round"
       if ((series.subscribeSource != null) != series.supportedSubscribeIntervals.isNotEmpty())
-          return "its $kind candles are followed exactly when they have an interval to follow"
+          return "its $kind candles can be streamed but declare no interval to stream, or the " +
+              "other way round"
       if (listOf(series.supportedListIntervals, series.supportedSubscribeIntervals).any {
         it.toSet().size != it.size
       })
@@ -147,7 +153,7 @@ class VenueMarketsListingCheck :
     }
     return VenueCall.entries
         .firstOrNull { market.has(it) && !venue.capabilities.has(it) }
-        ?.let { "it supports ${it.described}, and the venue says it has no such call" }
+        ?.let { "it supports ${it.described}, but the venue does not declare that call" }
   }
 }
 
@@ -156,30 +162,34 @@ class VenueMarketsListingCheck :
  * markets are listed, no market has a call the venue says it lacks.
  */
 class VenueCapabilitiesCheck :
-    VenueCheck("Each call the venue has is on one of its markets", VenueCheckScope.DESCRIPTION) {
+    VenueCheck(
+        "Each call the venue declares is supported by at least one of its markets",
+        VenueCheckScope.DESCRIPTION) {
   override suspend fun perform(context: VenueCheckContext): String {
     val capabilities = context.described.capabilities
     val has = VenueCall.entries.filter { capabilities.has(it) }
     val unbacked = has.filter { call -> context.catalogue.none { it.has(call) } }
     ensure(unbacked.isEmpty()) {
-      "The venue says it supports ${unbacked.joinToString { it.described }}, and none of its " +
-          "${context.catalogue.size} markets does"
+      "The venue declares that it supports ${unbacked.joinToString { it.described }}, " +
+          "but none of its ${context.catalogue.size} markets does"
     }
-    return "${has.size} calls, each on a market"
+    return "${has.size} calls, each supported by a market"
   }
 }
 
 /** A market read on its own matches its entry in the listing. */
 class VenueMarketsReadBackCheck :
-    VenueCheck("A market reads back as it is listed", VenueCheckScope.DESCRIPTION) {
+    VenueCheck(
+        "A market read by itself matches its entry in the listing", VenueCheckScope.DESCRIPTION) {
   override suspend fun perform(context: VenueCheckContext): String {
-    if (context.markets.isEmpty())
-        skip(SkipClass.NOTHING_TO_CHECK, "No market was picked to check in")
+    if (context.markets.isEmpty()) skip(SkipClass.NOTHING_TO_CHECK, "No market was picked to check")
     for (market in context.markets) {
       val read = context.venue.getMarket(market.instrument)
-      ensure(read == market) { "${market.instrument.name()} is not read back as it is listed" }
+      ensure(read == market) {
+        "${market.instrument.name()} read by itself does not match its entry in the " + "listing"
+      }
     }
-    return "${context.markets.size} read back"
+    return "${context.markets.size} matched their entries in the listing"
   }
 }
 

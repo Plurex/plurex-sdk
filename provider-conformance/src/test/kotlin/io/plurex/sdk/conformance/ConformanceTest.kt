@@ -67,11 +67,11 @@ class ConformanceTest {
           "A position mode $SPOT does not offer is refused",
           "A position mode $PERP does not offer is refused",
           "A trigger limit order rests and is cancelled in $SPOT",
-          "Limit orders open both sides of a hedged $SPOT",
+          "Limit orders to open a long and a short rest in a hedged $SPOT",
           "A hedged $SPOT holds a long and a short at once",
           "A trigger limit order rests and is cancelled in $INVERSE",
-          "Limit orders open both sides of a hedged $INVERSE",
-          "A size under the least is refused in $INVERSE",
+          "Limit orders to open a long and a short rest in a hedged $INVERSE",
+          "A size below the minimum size is refused in $INVERSE",
           "A market order trades and is traded back in $INVERSE",
           "A hedged $INVERSE holds a long and a short at once",
       )
@@ -183,7 +183,7 @@ class ConformanceTest {
     assertThat(report.markets.map { "${it.instrument}" }).containsExactly(SPOT, PERP)
     assertThat(report.notes)
         .containsExactly(
-            "PERP_INV: no market is checked, as the host takes orders on none of them now")
+            "PERP_INV: no market is checked, because the host accepts orders in none of them now")
     val notOpen = setOf(closed, preMarket, closingOnly).map { it.instrument }
     assertThat(host.submitted.filter { it.instrument in notOpen }).isEmpty()
     val listing = report.records.single { it.check.name == "The markets are listed and read back" }
@@ -201,7 +201,7 @@ class ConformanceTest {
     val report = runBlocking { Conformance.assess(host, fake.account, book, config) }
 
     assertThat(namesOf(report.failed), name = report.format())
-        .containsExactly("The host's description is coherent")
+        .containsExactly("The host's description is consistent")
   }
 
   @Test
@@ -228,7 +228,8 @@ class ConformanceTest {
           Fault.LISTS_AN_UNDECLARED_INSTRUMENT_TYPE to "The markets are listed and read back",
           Fault.LISTS_A_MARKET_ON_AN_UNDECLARED_VENUE to "The markets are listed and read back",
           Fault.LISTS_A_STATUS_WITH_NO_WORD to "The markets are listed and read back",
-          Fault.ANSWERS_AN_UNSUPPORTED_READ to "A read that is not supported is refused as such",
+          Fault.ANSWERS_AN_UNSUPPORTED_READ to
+              "A read that is not supported is refused with NOT_SUPPORTED",
           Fault.OVERSTATES_A_MARKET_BALANCE to
               "The balances of the wallets and of the markets agree",
           Fault.ANSWERS_FOR_AN_UNKNOWN_MARKET to "A market that does not exist is not found",
@@ -249,7 +250,8 @@ class ConformanceTest {
           Fault.REPORTS_ANOTHER_TRIGGER to "A trigger limit order rests and is cancelled in $PERP",
           Fault.REPORTS_ANOTHER_TRIGGER_CONDITION to
               "A trigger limit order rests and is cancelled in $PERP",
-          Fault.REPORTS_ANOTHER_POSITION_EFFECT to "Limit orders open both sides of a hedged $PERP",
+          Fault.REPORTS_ANOTHER_POSITION_EFFECT to
+              "Limit orders to open a long and a short rest in a hedged $PERP",
           Fault.ACCEPTS_THE_CANCEL_OF_AN_UNKNOWN_ORDER to
               "Several orders are cancelled by ID in $SPOT",
           Fault.ECHOES_ORDER_IDS_FOR_CLIENT_ORDER_IDS to
@@ -262,14 +264,18 @@ class ConformanceTest {
               "Every open order in $SPOT is cancelled at once",
           Fault.CANCEL_ALL_LEAVES_A_MARKET to "Every open order is cancelled at once",
           Fault.REJECTS_A_MISSING_ORDER to "An order that does not exist is not found",
-          Fault.TAKES_A_SIZE_UNDER_THE_LEAST to "A size under the least is refused in $SPOT",
-          Fault.TAKES_ANY_SIZE to "A size off the increment is refused in $SPOT",
-          Fault.TAKES_ANY_PRICE to "A price off the increment is refused in $SPOT",
-          Fault.TAKES_A_VALUE_UNDER_THE_LEAST to "A value under the least is refused in $SPOT",
+          Fault.TAKES_A_SIZE_UNDER_THE_LEAST to "A size below the minimum size is refused in $SPOT",
+          Fault.TAKES_ANY_SIZE to
+              "A size that is not a multiple of the size increment is refused in $SPOT",
+          Fault.TAKES_ANY_PRICE to
+              "A price that is not a multiple of the price increment is refused in $SPOT",
+          Fault.TAKES_A_VALUE_UNDER_THE_LEAST to
+              "A value below the minimum value is refused in $SPOT",
           Fault.TAKES_A_POSITION_EFFECT_IT_DOES_NOT_DECLARE to
-              "A position effect or reduce only the market does not take is refused in $SPOT",
+              "A position effect or reduce only setting that the market does not declare " +
+                  "is refused in $SPOT",
           Fault.FUNDS_ANY_ORDER to "An order the account cannot fund is refused in $SPOT",
-          Fault.TAKES_A_CLIENT_ORDER_ID_TWICE to "A client order ID is taken once in $SPOT",
+          Fault.TAKES_A_CLIENT_ORDER_ID_TWICE to "A client order ID can be used only once in $SPOT",
           Fault.REJECTS_AN_ORDER_IN_AN_UNKNOWN_MARKET to
               "An order in a market that does not exist is refused",
           Fault.REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_MARKET_ORDER to
@@ -277,7 +283,7 @@ class ConformanceTest {
           Fault.FILLS_A_LIMIT_ORDER_BEYOND_ITS_PRICE to
               "A limit order priced to trade fills in $SPOT",
           Fault.NETS_A_HEDGED_POSITION to "A hedged $PERP holds a long and a short at once",
-          Fault.LISTS_HALF_A_FILL to "The fills of what traded in $SPOT are listed",
+          Fault.LISTS_HALF_A_FILL to "The fills of the orders that traded in $SPOT are listed",
           Fault.RESET_MISSES_AN_OPEN_ORDER to
               "The order stream resets, then reports an order opened and cancelled in $SPOT",
           Fault.STREAM_SAYS_NOTHING_OF_A_TRIGGER_ORDER to
@@ -285,15 +291,19 @@ class ConformanceTest {
           Fault.TRANSACTION_STREAM_DOES_NOT_SAY_IT_IS_OPEN to "The transaction stream opens",
           Fault.STREAMS_A_POSTING_NOT_LISTED to
               "The transaction stream reported the postings of the run",
-          Fault.LISTS_A_TRANSACTION_TWICE to "The transactions are listed to their end",
-          Fault.LISTS_AN_UNDECLARED_TRANSACTION_TYPE to "The transactions are listed to their end",
-          Fault.POSTS_ANOTHER_POSITION to "The transactions are listed to their end",
-          Fault.TRANSACTIONS_STOP_AT_A_DAY to "The histories reach an order older than a week",
-          Fault.TAKES_ANY_CREDENTIAL to "A credential no account holds is rejected",
-          Fault.TAKES_ANY_CREDENTIAL_ON_AN_ORDER to "A credential no account holds places no order",
-          Fault.ENDS_THE_STREAM_OF_NO_ACCOUNT to "A credential no account holds follows no stream",
+          Fault.LISTS_A_TRANSACTION_TWICE to "The transactions can be listed to their end",
+          Fault.LISTS_AN_UNDECLARED_TRANSACTION_TYPE to
+              "The transactions can be listed to their end",
+          Fault.POSTS_ANOTHER_POSITION to "The transactions can be listed to their end",
+          Fault.TRANSACTIONS_STOP_AT_A_DAY to
+              "The histories reach back to an order older than a week",
+          Fault.TAKES_ANY_CREDENTIAL to "A credential that belongs to no account is rejected",
+          Fault.TAKES_ANY_CREDENTIAL_ON_AN_ORDER to
+              "A credential that belongs to no account cannot place an order",
+          Fault.ENDS_THE_STREAM_OF_NO_ACCOUNT to
+              "A credential that belongs to no account cannot follow a stream",
           Fault.REJECTS_A_CREDENTIAL_IT_CANNOT_TAKE to
-              "A credential the host does not take is refused",
+              "A credential the host does not accept is refused",
       )
 
   @Test
@@ -344,9 +354,9 @@ class ConformanceTest {
     // What every host has is still held to: orders rest, are read and cancelled by ID, and trade.
     assertThat(namesOf(report.records.filter { it.passed }))
         .containsExactlyInAnyOrder(
-            "The host's description is coherent",
+            "The host's description is consistent",
             "The markets are listed and read back",
-            "A read that is not supported is refused as such",
+            "A read that is not supported is refused with NOT_SUPPORTED",
             "The wallets are listed",
             "The open positions are listed",
             "The margin states are listed",
@@ -354,18 +364,19 @@ class ConformanceTest {
             "The balances of the wallets and of the markets agree",
             "A market that does not exist is not found",
             "A limit order rests and is cancelled in $SPOT",
-            "A size under the least is refused in $SPOT",
-            "A size off the increment is refused in $SPOT",
-            "A price off the increment is refused in $SPOT",
-            "A value under the least is refused in $SPOT",
-            "A position effect or reduce only the market does not take is refused in $SPOT",
+            "A size below the minimum size is refused in $SPOT",
+            "A size that is not a multiple of the size increment is refused in $SPOT",
+            "A price that is not a multiple of the price increment is refused in $SPOT",
+            "A value below the minimum value is refused in $SPOT",
+            "A position effect or reduce only setting that the market does not declare is " +
+                "refused in $SPOT",
             "An order the account cannot fund is refused in $SPOT",
             "A limit order priced to trade fills in $SPOT",
             "An order in a market that does not exist is refused",
             "An order that does not exist is not found",
-            "A credential no account holds is rejected",
-            "A credential no account holds places no order",
-            "A credential the host does not take is refused",
+            "A credential that belongs to no account is rejected",
+            "A credential that belongs to no account cannot place an order",
+            "A credential the host does not accept is refused",
         )
     // Each skip names what the host, or the market, does not declare.
     val reasons = reasons(report)
@@ -377,9 +388,9 @@ class ConformanceTest {
         .isEqualTo("The host does not declare cancelling every order of the account")
     assertThat(reasons.getValue("The order stream reported the orders of the run"))
         .isEqualTo("The host does not declare an order stream (supportsSubscribeToOrders)")
-    assertThat(reasons.getValue("The transactions are listed to their end"))
+    assertThat(reasons.getValue("The transactions can be listed to their end"))
         .isEqualTo("The host does not declare a listing of transactions (listTransactions)")
-    assertThat(reasons.getValue("A client order ID is taken once in $SPOT"))
+    assertThat(reasons.getValue("A client order ID can be used only once in $SPOT"))
         .isEqualTo("The host does not declare a client order ID on an order")
     // Every read it does not declare was tried, and refused as not supported.
     val unsupported = report.records.first { it.check.name.startsWith("A read that is not") }
@@ -411,7 +422,7 @@ class ConformanceTest {
           else price!! > BigDecimal("60001")
       assertThat(rests, name = "$order rests").isTrue()
     }
-    val off = "The run may not let an order trade (config.allowOrdersToTrade is off)"
+    val off = "The run is not allowed to let an order trade (config.allowOrdersToTrade is off)"
     val skippedForTrading = reasons(report).filterValues { it == off }.keys
     assertThat(skippedForTrading)
         .containsExactlyInAnyOrder(
@@ -421,7 +432,7 @@ class ConformanceTest {
                       "A market order trades and is traded back in $it",
                       "A limit order priced to trade fills in $it",
                       "A hedged $it holds a long and a short at once",
-                      "The fills of what traded in $it are listed")
+                      "The fills of the orders that traded in $it are listed")
                 }
                 .toTypedArray())
     assertNothingLeft(host)
@@ -437,7 +448,7 @@ class ConformanceTest {
     assertThat(report.conforms).isTrue()
     assertThat(host.accepted()).isEmpty()
     assertThat(reasons(report).getValue("A limit order rests and is cancelled in $SPOT"))
-        .isEqualTo("The top of book for $SPOT has no price")
+        .isEqualTo("The top of the order book for $SPOT has no price")
   }
 
   @Test
@@ -449,9 +460,9 @@ class ConformanceTest {
     assertThat(report.markets).isEmpty()
     assertThat(report.notes)
         .containsExactly(
-            "SPOT: no market is checked, as the account has no balance available",
-            "PERP: no market is checked, as the account has no balance available",
-            "PERP_INV: no market is checked, as the account has no balance available")
+            "SPOT: no market is checked, because the account has no balance available",
+            "PERP: no market is checked, because the account has no balance available",
+            "PERP_INV: no market is checked, because the account has no balance available")
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
     assertThat(host.submitted.map { it.instrument })
         .containsExactly(Instrument.Spot("NONEXISTENT", "UNKNOWN"))
@@ -481,7 +492,7 @@ class ConformanceTest {
     assertThat(report.records.map { it.check.scope }.toSet()).isEqualTo(setOf(CheckScope.SETTINGS))
     assertThat(report.records.size).isEqualTo(12)
     assertThat(report.fixtures.map { it.name })
-        .containsExactly("A clean account", "Leverage that funds the least order")
+        .containsExactly("A clean account", "Leverage that funds the minimum order")
     assertThat(report.conforms).isTrue()
     assertNothingLeft(host)
   }
@@ -534,7 +545,7 @@ class ConformanceTest {
     assertThat(host.leverageSets.first()).isEqualTo(FakeExecutionHost.PERP to BigDecimal(19))
     assertThat(host.leverageSets.last()).isEqualTo(FakeExecutionHost.PERP to BigDecimal.TEN)
     assertThat(host.leverageOf(FakeExecutionHost.PERP_MARKET)).isEqualTo(BigDecimal.TEN)
-    val fixture = report.fixtures.first { it.name == "Leverage that funds the least order" }
+    val fixture = report.fixtures.first { it.name == "Leverage that funds the minimum order" }
     assertThat(fixture.failed).isFalse()
     assertThat(fixture.outcome).isEqualTo("$PERP at 19; put back $PERP to 10")
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
@@ -582,8 +593,8 @@ class ConformanceTest {
     assertThat(report.fixtures.map { it.failed to it.outcome })
         .containsExactly(
             true to
-                "The account holds positions in [$PERP]: the run starts on one only when " +
-                    "allowOpenPositions is set")
+                "The account holds positions in [$PERP]. The run starts on such an account " +
+                    "only when allowOpenPositions is set")
     assertThat(refused.accepted().size).isEqualTo(1)
 
     val allowed = FakeExecutionHost().also { it.place(market, buyTwo) }
@@ -612,7 +623,7 @@ class ConformanceTest {
     assertThat(alone.accepted().first { it.id == found.id }.state).isEqualTo(OrderState.CANCELLED)
     assertThat(cleared.fixtures.first().outcome)
         .isEqualTo(
-            "1 open orders were cancelled; 0 orders were left to cancel, and the positions are " +
+            "1 open orders were cancelled; 0 orders left open were cancelled, and the positions are " +
                 "as they were")
 
     val shared = FakeExecutionHost()
@@ -623,7 +634,7 @@ class ConformanceTest {
     assertThat(namesOf(left.failed), name = left.format()).isEmpty()
     assertThat(left.conforms).isTrue()
     assertThat(shared.working().map { it.id }).containsExactly(anothers.id)
-    val notAlone = "The account is not the run's alone (config.exclusiveAccount is off)"
+    val notAlone = "The run does not have the account to itself (config.exclusiveAccount is off)"
     assertThat(reasons(left).filterValues { it == notAlone }.keys)
         .containsExactlyInAnyOrder(
             "Every open order in $SPOT is cancelled at once",
@@ -678,7 +689,8 @@ class ConformanceTest {
     val never = runCatching { runBlocking { context.awaitSettled("999") } }.exceptionOrNull()
     assertThat(never is CheckFailed).isTrue()
     assertThat(never!!.message)
-        .isEqualTo("Order 999 did not leave PENDING within 300ms: it reads ORDER_NOT_FOUND")
+        .isEqualTo(
+            "Order 999 did not leave PENDING within 300ms: it is reported as ORDER_NOT_FOUND")
   }
 
   @Test
@@ -689,10 +701,10 @@ class ConformanceTest {
     assertThat(conforming).contains("markets: $SPOT, $PERP, $INVERSE\n")
     assertThat(conforming)
         .contains(
-            "[FIXTURE] passed   A clean account: 0 open orders were cancelled; 0 orders were " +
-                "left to cancel, and the positions are as they were\n")
+            "[FIXTURE] passed   A clean account: 0 open orders were cancelled; 0 orders left " +
+                "open were cancelled, and the positions are as they were\n")
     assertThat(conforming)
-        .contains("[ORDERS] skipped  An order that does not exist is not found: No missing order")
+        .contains("[ORDERS] skipped  An order that does not exist is not found: The run was given")
     assertThat(conforming).contains("[PORTFOLIO] passed   The wallets are listed: 2 wallets\n")
 
     val failing = assess(FakeExecutionHost(setOf(Fault.TAKES_ANY_SIZE))).format()
@@ -700,9 +712,9 @@ class ConformanceTest {
     assertThat(failing).contains(", 1 failed, ")
     assertThat(failing)
         .contains(
-            "[ORDERS] FAILED   A size off the increment is refused in $SPOT: A limit order of " +
-                "0.00105, off an increment of 0.0001: expected VALIDATION_FAILED and the host " +
-                "answered with order ")
+            "[ORDERS] FAILED   A size that is not a multiple of the size increment is refused in " +
+                "$SPOT: A limit order of 0.00105, which is not a multiple of the size increment " +
+                "0.0001: expected VALIDATION_FAILED, but the host answered with order ")
 
     val unprepared =
         assess(

@@ -39,8 +39,8 @@ class CleanAccountFixture : Fixture {
         context.host.listEvery { context.host.listOpenPositions(context.credential, it) }
     if (positions.isNotEmpty() && !context.config.allowOpenPositions)
         error(
-            "The account holds positions in ${positions.map { it.instrument }}: " +
-                "the run starts on one only when allowOpenPositions is set")
+            "The account holds positions in ${positions.map { it.instrument }}. The " +
+                "run starts on such an account only when allowOpenPositions is set")
     positionsBefore = sizes(positions)
     if (!context.config.exclusiveAccount) return "a shared account, whose orders are left alone"
     return "${cancelOpenOrders(context)} open orders were cancelled"
@@ -52,7 +52,7 @@ class CleanAccountFixture : Fixture {
           val cancelled = cancelOpenOrders(context)
           val left = context.await<List<Order>?>({ it.isNullOrEmpty() }) { openOrders(context) }
           if (!left.isNullOrEmpty()) error("Orders are left open: ${left.map { it.id }}")
-          "$cancelled orders were left to cancel"
+          "$cancelled orders left open were cancelled"
         } else "each check cancelled its own orders"
     val after =
         context.await({ it == positionsBefore }) {
@@ -112,7 +112,7 @@ class CleanAccountFixture : Fixture {
  * puts back the leverage the account had.
  */
 class TradingLeverageFixture(private val leverage: Map<Instrument, BigDecimal>) : Fixture {
-  override val name = "Leverage that funds the least order"
+  override val name = "Leverage that funds the minimum order"
 
   private val originals = linkedMapOf<Instrument, BigDecimal>()
 
@@ -150,14 +150,15 @@ class TradingLeverageFixture(private val leverage: Map<Instrument, BigDecimal>) 
           is MarketState.Spot -> null
         }
     return (setting as? MarketLeverageSetting.Enabled)?.leverage
-        ?: error("The leverage of $instrument reads $setting")
+        ?: error("The leverage of $instrument is reported as $setting")
   }
 
   private suspend fun set(context: CheckContext, instrument: Instrument, leverage: BigDecimal) {
     context.host.setMarketLeverage(context.credential, instrument, leverage)
     val shown = context.await({ it.compareTo(leverage) == 0 }) { read(context, instrument) }
     check(shown.compareTo(leverage) == 0) {
-      "The leverage of $instrument was set to ${leverage.toPlainString()} and reads $shown"
+      "The leverage of $instrument was set to ${leverage.toPlainString()} and is then " +
+          "reported as $shown"
     }
   }
 }

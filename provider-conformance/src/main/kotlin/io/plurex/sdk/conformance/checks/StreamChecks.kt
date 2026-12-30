@@ -20,7 +20,7 @@ private fun OrderStreamMessage.describe(): String =
 private fun StreamObserver<*>.stoppedBecause(): String? =
     when {
       failure != null -> "the stream failed: ${failure?.message}"
-      ended -> "the stream ended, which a stream does only with an error"
+      ended -> "the stream ended without an error, and a stream ends only with one"
       else -> null
     }
 
@@ -42,7 +42,8 @@ private fun termsOf(order: Order): List<Any?> =
 private suspend fun CheckContext.streamedFault(streamed: Order): String? {
   val read =
       await({ it != null && it.state == streamed.state }) { readOrder(streamed.id) }
-          ?: return "order ${streamed.id} is on the stream and is not found when read"
+          ?: return "order ${streamed.id} was sent on the stream, but the host does not find it " +
+              "when it is read"
   fun fees(order: Order) =
       order.totalFees
           .groupBy { it.asset }
@@ -97,8 +98,9 @@ class OrderStreamCheck(private val market: Market) :
         stream.await(within) { sent -> sent.updatesOf(orderId).any { it.change == change } }
         return stream.messages.updatesOf(orderId).firstOrNull { it.change == change }
             ?: fail(
-                "No ${change::class.simpleName} for order $orderId within $within" +
-                    "${stream.stoppedBecause()?.let { ": $it" }.orEmpty()}; the stream sent " +
+                "No ${change::class.simpleName} for order $orderId arrived within " +
+                    "$within${stream.stoppedBecause()?.let { ": $it" }.orEmpty()}; the " +
+                    "stream sent " +
                     stream.messages.map { it.describe() })
       }
 
@@ -109,9 +111,10 @@ class OrderStreamCheck(private val market: Market) :
       val reset =
           first as? OrderStreamMessage.Reset
               ?: fail("The order stream opened with ${first.describe()}, not with a reset")
-      ensure(reset.orders.none { it.closed }) { "The reset holds a closed order" }
+      ensure(reset.orders.none { it.closed }) { "The reset contains a closed order" }
       ensure(reset.orders.any { it.id == before.id }) {
-        "The reset of ${reset.orders.size} orders is missing ${before.id}, open before the stream"
+        "The reset of ${reset.orders.size} orders does not include ${before.id}, which " +
+            "was open before the stream started"
       }
       context.streamedFault(reset.orders.first { it.id == before.id })?.let {
         fail("In the reset, $it")
@@ -127,7 +130,7 @@ class OrderStreamCheck(private val market: Market) :
                   .sorted()
           val listed = context.openOrders(scope).map { it.id }.sorted()
           ensure(inScope == listed) {
-            "The reset holds $inScope of $scope, and the open orders listed are $listed"
+            "The reset contains $inScope of $scope, but the open orders listed are $listed"
           }
         }
       }
@@ -139,14 +142,14 @@ class OrderStreamCheck(private val market: Market) :
             "${stream.messages.updatesOf(during.id).first().describe()}, not as opened"
       }
       ensure(opened.order.state == OrderState.LIVE) {
-        "A resting order is reported opened as ${opened.order.state}"
+        "A resting order is reported as opened, with the state ${opened.order.state}"
       }
       context.streamedFault(opened.order)?.let { fail("Reported opened, $it") }
 
       host.cancelOrder(context.credential, OrderIdentifier.ById(during.id))
       val cancelled = awaitChange(during.id, OrderChange.Cancelled)
       ensure(cancelled.order.state == OrderState.CANCELLED) {
-        "An order is reported cancelled as ${cancelled.order.state}"
+        "An order is reported as cancelled, with the state ${cancelled.order.state}"
       }
       with(context) { cancelled(during) }
       context.streamedFault(cancelled.order)?.let { fail("Reported cancelled, $it") }
@@ -154,12 +157,12 @@ class OrderStreamCheck(private val market: Market) :
       host.cancelOrder(context.credential, OrderIdentifier.ById(before.id))
       val cancelledBefore = awaitChange(before.id, OrderChange.Cancelled)
       ensure(cancelledBefore.order.state == OrderState.CANCELLED) {
-        "An order is reported cancelled as ${cancelledBefore.order.state}"
+        "An order is reported as cancelled, with the state ${cancelledBefore.order.state}"
       }
       with(context) { cancelled(before) }
       val sent = stream.messages
       ensure(sent.updatesOf(before.id).none { it.change == OrderChange.Opened }) {
-        "Order ${before.id} was in the reset and is reported opened"
+        "Order ${before.id} was in the reset and is also reported as opened"
       }
       ensure(sent.updatesOf(during.id).count { it.change == OrderChange.Opened } == 1) {
         "Order ${during.id} is reported opened more than once"
@@ -167,7 +170,7 @@ class OrderStreamCheck(private val market: Market) :
       ensure(sent.count { it is OrderStreamMessage.Reset } == 1) {
         "The order stream sent more than one reset"
       }
-      "a reset of ${reset.orders.size}, then ${sent.size - 1} updates"
+      "a reset of ${reset.orders.size} orders, then ${sent.size - 1} updates"
     } finally {
       stream.stop()
     }
@@ -192,10 +195,10 @@ class TransactionStreamCheck : Check("The transaction stream opens", CheckScope.
               ?: fail(
                   "The transaction stream sent nothing within $within: ${stream.stoppedBecause()}")
       ensure(first is TransactionStreamMessage.Opened) {
-        "The transaction stream opened with $first, not by saying it is open"
+        "The transaction stream opened with $first, not with a message saying that it is open"
       }
       ensure(stream.messages.count { it is TransactionStreamMessage.Opened } == 1) {
-        "The transaction stream said it is open more than once"
+        "The transaction stream reported that it is open more than once"
       }
       "opened"
     } finally {
@@ -239,7 +242,7 @@ class OrdersReportedByStreamCheck :
     }
     if (problems.isNotEmpty())
         fail("${problems.joinToString("; ")}. The stream sent ${sent.map { it.describe() }}")
-    return "a reset, then ${sent.size - 1} updates, of ${expected.size} orders of the run"
+    return "a reset, then ${sent.size - 1} updates, covering ${expected.size} orders of the run"
   }
 
   /** What the stream should have sent of the orders of the run and did not. */
@@ -274,7 +277,7 @@ class OrdersReportedByStreamCheck :
       if (known != null &&
           known.state != OrderState.PENDING &&
           updates.any { it.change == OrderChange.Opened })
-          add("$orderId was in the reset past pending and was opened")
+          add("$orderId was in the reset in a state beyond pending and was then reported as opened")
       val firstChange = updates.first().change
       if (known == null &&
           firstChange != OrderChange.Opened &&
@@ -291,18 +294,23 @@ class OrdersReportedByStreamCheck :
           current = order
         }
         val traded = previous?.sizeTraded ?: BigDecimal.ZERO
-        if (previous?.closed == true) add("$orderId reported after it was ${previous.state}")
-        if (order.sizeTraded < traded) add("$orderId traded less, ${order.sizeTraded}, than before")
+        if (previous?.closed == true)
+            add("$orderId was reported again after it was ${previous.state}")
+        if (order.sizeTraded < traded)
+            add("$orderId was reported as having traded ${order.sizeTraded}, less than before")
         when (update.change) {
           OrderChange.Opened ->
-              if (order.state == OrderState.PENDING) add("$orderId opened while pending")
+              if (order.state == OrderState.PENDING)
+                  add("$orderId was reported as opened while still pending")
           OrderChange.Filled ->
               if (order.sizeTraded <= traded && order.state != OrderState.FILLED)
-                  add("$orderId filled with no more traded")
+                  add("$orderId was reported as filled, with no more traded")
           OrderChange.Cancelled ->
-              if (order.state != OrderState.CANCELLED) add("$orderId cancelled as ${order.state}")
+              if (order.state != OrderState.CANCELLED)
+                  add("$orderId was reported as cancelled with the state ${order.state}")
           is OrderChange.Rejected ->
-              if (order.state != OrderState.REJECTED) add("$orderId rejected as ${order.state}")
+              if (order.state != OrderState.REJECTED)
+                  add("$orderId was reported as rejected with the state ${order.state}")
           is OrderChange.Other -> Unit
         }
       }
@@ -352,7 +360,7 @@ class TransactionsReportedByStreamCheck :
     val sent = stream.messages
     stream.stoppedBecause()?.let { fail("After ${sent.size} messages, $it") }
     ensure(unposted().isEmpty()) {
-      "Orders ${unposted()} traded and were charged a fee, and the stream sent no posting of theirs"
+      "Orders ${unposted()} traded and were charged a fee, and the stream sent no posting for them"
     }
     val postings = posted()
     val undeclared = postings.filter { it.type !in capabilities.supportedTransactionTypes }
@@ -377,9 +385,13 @@ class TransactionsReportedByStreamCheck :
               .associateBy { it.id }
       for (posting in postings) {
         val inListing =
-            listed[posting.id] ?: fail("Posting ${posting.id} of the stream is not in the listing")
+            listed[posting.id]
+                ?: fail(
+                    "Posting ${posting.id}, sent on the stream, is not in the transaction " +
+                        "listing")
         ensure(sameTransaction(posting, inListing)) {
-          "A posting differs between the stream and the listing: $posting and $inListing"
+          "A posting differs between the stream and the listing: $posting on the " +
+              "stream and $inListing in the listing"
         }
       }
     }

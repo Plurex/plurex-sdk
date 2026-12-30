@@ -544,8 +544,9 @@ class BybitExecutionHostTest {
           "The position mode of $spot is read and set" to
               "Neither the host nor $spot declares that its position mode can be read",
           "A position mode $usdtPerp does not offer is refused" to
-              "$usdtPerp offers every position mode",
-          "A value under the least is refused in $inverse" to "$inverse publishes no least value",
+              "$usdtPerp offers every position mode, so there is none to refuse",
+          "A value below the minimum value is refused in $inverse" to
+              "$inverse does not publish a minimum value",
           "The transaction stream opens" to NO_TRANSACTION_STREAM,
           "The transaction stream reported the postings of the run" to NO_TRANSACTION_STREAM,
       ) +
@@ -553,12 +554,12 @@ class BybitExecutionHostTest {
             listOf(
                 "A position mode $it does not offer is refused" to
                     "Neither the host nor $it declares that its position mode can be set",
-                "Limit orders open both sides of a hedged $it" to
+                "Limit orders to open a long and a short rest in a hedged $it" to
                     "$it does not declare a position effect on limit orders")
           } +
           contracts.map {
-            "A size under the least is refused in $it" to
-                "The least size of $it is its size increment: nothing is under it"
+            "A size below the minimum size is refused in $it" to
+                "The minimum size of $it is its size increment, so no size is below it"
           }
 
   @Test
@@ -575,7 +576,7 @@ class BybitExecutionHostTest {
                       "A market order trades and is traded back in $it" to TRADING_OFF,
                       "A limit order priced to trade fills in $it" to TRADING_OFF,
                       "A hedged $it holds a long and a short at once" to TRADING_OFF,
-                      "The fills of what traded in $it are listed" to TRADING_OFF)
+                      "The fills of the orders that traded in $it are listed" to TRADING_OFF)
                 })
     assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(32 to 85)
     // No order of the run traded: each was cancelled, and the account holds what it held.
@@ -620,7 +621,8 @@ class BybitExecutionHostTest {
   }
 
   private companion object {
-    const val TRADING_OFF = "The run may not let an order trade (config.allowOrdersToTrade is off)"
+    const val TRADING_OFF =
+        "The run is not allowed to let an order trade (config.allowOrdersToTrade is off)"
     const val NO_TRANSACTION_STREAM =
         "The host does not declare a transaction stream (supportsSubscribeToTransactions)"
   }

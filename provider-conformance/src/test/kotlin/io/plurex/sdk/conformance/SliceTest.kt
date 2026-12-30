@@ -316,7 +316,8 @@ class SliceTest {
     assertThat(plan.gaps(results)).isEmpty()
     assertThat(plan.markdown(results))
         .contains(
-            "| `prod-host` | host | PROD | - | off | optional confirmation: it repeats the test host | Not run |")
+            "| `prod-host` | host | PROD | - | off | optional confirmation: it repeats the " +
+                "test host | Not run |")
   }
 
   @Test
@@ -327,8 +328,8 @@ class SliceTest {
 
     assertThat(refused.exceptionOrNull()?.message)
         .isEqualTo(
-            "prod-host runs on production but does not say why: run conformance off production " +
-                "wherever you can")
+            "prod-host runs on production but does not say why: run conformance outside " +
+                "production wherever you can")
   }
 
   @Test
@@ -392,7 +393,7 @@ class SliceTest {
 
     val table = plan.markdown()
 
-    assertThat(table).contains("| host, of no one market | `test-host`, `test-host-trade` | ")
+    assertThat(table).contains("| host, not tied to one market | `test-host`, `test-host-trade` | ")
     assertThat(table).contains("| host, spot | `test-host`, `test-host-trade` | ")
     assertThat(table).contains("| host, futures | `test-host`, `test-host-trade` | ")
     assertThat(
