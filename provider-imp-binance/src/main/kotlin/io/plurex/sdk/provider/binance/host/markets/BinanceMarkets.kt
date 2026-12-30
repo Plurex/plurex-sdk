@@ -251,7 +251,7 @@ private val LEVERAGE =
         setEffectScope = MarketSettingEffectScope.MARKET,
     )
 
-/** One setting for the whole futures account: every symbol is hedged, or none is. */
+/** One setting for USDⓈ-M and COIN-M together: every symbol of both is hedged, or none is. */
 private val POSITION_MODE =
     MarketPositionModeSpec(
         supportedModes = listOf(PositionMode.NETTING, PositionMode.HEDGING),

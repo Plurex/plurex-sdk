@@ -23,8 +23,8 @@ private const val NO_NEED_TO_CHANGE_POSITION_SIDE = "-4059"
 
 /**
  * An account's leverage in a futures market of Binance's, and the position mode of its futures
- * account, which is one for every market of an API. Whether a market has the setting, and what it
- * accepts for it, is for whoever calls to have checked against the market: nothing here asks.
+ * account, which is one for USDⓈ-M and COIN-M together. Whether a market has the setting, and what
+ * it accepts for it, is for whoever calls to have checked against the market: nothing here asks.
  */
 class BinanceSettings(private val client: BinanceClientApi) {
 
@@ -91,8 +91,10 @@ class BinanceSettings(private val client: BinanceClientApi) {
   }
 
   /**
-   * Sets the mode of every market of the API [market] trades on. Binance refuses a change to the
-   * mode the account is already in, which is the mode asked for, and so is no failure.
+   * Sets the mode of every futures market, USDⓈ-M and COIN-M, through the API [market] trades on.
+   * Binance refuses a change to the mode the account is already in, which is the mode asked for,
+   * and so is no failure. It refuses one while the account has a position or an open order on
+   * either API.
    */
   suspend fun setPositionMode(
       credential: Credential.ApiKey,
