@@ -251,8 +251,6 @@ The slices, in the order to run them:
 
 - The host on usdm and coinm, on Demo Trading: [issue 19](https://github.com/Plurex/plurex-sdk/issues/19).
 - Trigger orders on futures, through the algo order service: [issue 20](https://github.com/Plurex/plurex-sdk/issues/20).
-- An in-memory exchange, so that CI can run the suite on this plugin:
-  [issue 28](https://github.com/Plurex/plurex-sdk/issues/28).
 - The host on PROD is not open: it is an optional confirmation, in step 8.
 
 ## Every host run
