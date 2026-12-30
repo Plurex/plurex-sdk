@@ -255,8 +255,8 @@ Binance's documents do not say these things of the futures. Demo Trading showed 
 ### What is open
 
 - The maximum leverage of a futures market is known only once a call with a credential has read a futures market's
-  leverage or its state, or has set its leverage. Until then the host declares 150, the highest of any market, because Binance
-  tells each market's own maximum to a signed request only.
+  leverage or its state, or has set its leverage. Until then the host declares 150, the highest of any market, because
+  Binance tells each market's own maximum to a signed request only.
 - The host on PROD is not open: it is an optional confirmation, in step 8.
 
 ## Every host run
