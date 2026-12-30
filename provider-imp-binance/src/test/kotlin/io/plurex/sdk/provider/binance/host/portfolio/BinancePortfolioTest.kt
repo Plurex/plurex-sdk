@@ -113,6 +113,24 @@ class BinancePortfolioTest {
   }
 
   @Test
+  fun `a hedged COIN-M position is hedged wherever Binance lists its empty row for both sides`() {
+    binance.on("GET", BinanceProduct.usdm, "v3/positionRisk") { "[]" }
+    val sides =
+        listOf("LONG" to "2", "SHORT" to "-1", "BOTH" to "0").map { (side, size) ->
+          """{"symbol":"BTCUSD_PERP","positionSide":"$side","positionAmt":"$size",
+            "entryPrice":"55000","leverage":"20"}"""
+        }
+
+    for (rows in listOf(sides, sides.reversed())) {
+      binance.on("GET", BinanceProduct.coinm, "v1/positionRisk") { rows.toString() }
+      val position = runBlocking { testObj.openPositions(account) }.single()
+      assertThat(position.mode).isEqualTo(PositionMode.HEDGING)
+      assertThat(position.longSide?.size).isNumber("2")
+      assertThat(position.shortSide?.size).isNumber("1")
+    }
+  }
+
+  @Test
   fun `a position in a coin named in Chinese is given`() {
     exchangeInfo.lists(BinanceProduct.usdm, "币安人生")
     val testObj = BinancePortfolio(binance, warmMarkets(exchangeInfo), settings)
