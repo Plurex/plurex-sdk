@@ -90,8 +90,8 @@ Components: **UNIFORM**. Spot and the perpetuals share one API (V5), one key and
   where neither opens, only production covers the host.
 - **REST:** `api.bybit.com`
 - **Streams:** `stream.bybit.com`
-- **Closed orders:** Bybit's order history leaves out an order that closed with nothing traded, unless it is asked for by
-  its status. It then lists it for 24 hours, and refuses a start time more than 7 days ago
+- **Closed orders:** Bybit's order history leaves out an order that closed with nothing traded, unless it is asked for
+  by its status. It then lists it for 24 hours, and refuses a start time more than 7 days ago
   ([Get Order History](https://bybit-exchange.github.io/docs/v5/order/order-list)). The plugin asks for both and merges
   them. An order is found by its ID or its client order ID as before.
 
