@@ -83,6 +83,12 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
   fun best(product: BinanceProduct, symbol: String): Pair<BigDecimal, BigDecimal> =
       market(product, symbol).let { it.bids.first() to it.asks.first() }
 
+  /** The price [symbol] last traded at. */
+  fun last(product: BinanceProduct, symbol: String): BigDecimal = market(product, symbol).last
+
+  /** The mark price of [symbol]. */
+  fun mark(product: BinanceProduct, symbol: String): BigDecimal = market(product, symbol).mark
+
   override suspend fun getExchangeInfo(product: BinanceProduct): BinanceExchangeInfo =
       BinanceExchangeInfo(markets.getValue(product).values.map { it.listed })
 
