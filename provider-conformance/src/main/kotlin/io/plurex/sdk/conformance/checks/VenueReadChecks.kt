@@ -271,7 +271,8 @@ class CandlesBeforeListingCheck(private val market: VenueMarket, private val kin
 
 /**
  * A perpetual's finalized funding rates list in the order the market declares, each at a time that
- * has passed, with no time twice, and the next page carries on from the first.
+ * has passed, with no time twice, and the next page carries on from the first. A period that says
+ * what price it was settled at says which kind of price that is.
  */
 class FundingPeriodsListingCheck(private val market: VenueMarket) :
     VenueCheck(
@@ -311,6 +312,8 @@ class FundingPeriodsListingCheck(private val market: VenueMarket) :
       periods.any { it.interval?.isPositive() == false } -> "a period's length is not above zero"
       periods.any { period -> period.settlementPrice?.let { it.signum() <= 0 } == true } ->
           "a settlement price is not above zero"
+      periods.any { (it.settlementPrice == null) != (it.settlementPriceKind == null) } ->
+          "a period does not say which kind of price its settlement price is, or says so of none"
       else -> null
     }
   }

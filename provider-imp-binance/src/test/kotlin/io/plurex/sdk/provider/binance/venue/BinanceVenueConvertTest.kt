@@ -190,5 +190,6 @@ class BinanceVenueConvertTest {
     assertThat(periods.first().fundingTime).isEqualTo(Instant.fromEpochMilliseconds(1796227200000))
     assertThat(periods.first().rate).isNumber("0.00007782")
     assertThat(periods.first().settlementPrice).isNumber("59673.59607246")
+    assertThat(periods.first().settlementPriceKind).isEqualTo(PriceKind.MARK)
   }
 }

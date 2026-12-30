@@ -109,6 +109,9 @@ except grpc.RpcError as failed:
   know, act on the gRPC status of the failure, `failed.code()`.
 - The gateway refuses a request that breaks a rule of the API, with the gRPC status `INVALID_ARGUMENT` and the code
   `VALIDATION_FAILED`. `error.issues` lists each field at fault and what is wrong with it.
+- When the code is `RATE_LIMITED`, `error.retry_after` says how long the host asks you to wait before you call it again.
+  It is there only when the host says so: check `error.HasField("retry_after")`.
+- When a venue refuses a stream, `error.instruments` lists the instruments it was refused for.
 
 ## Licence
 

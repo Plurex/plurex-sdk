@@ -6,15 +6,22 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNotEqualTo
 import assertk.assertions.isNull
+import com.google.protobuf.Any
+import com.google.protobuf.duration
 import io.grpc.ManagedChannel
 import io.grpc.Metadata
 import io.grpc.Server
 import io.grpc.ServerCall
 import io.grpc.ServerCallHandler
 import io.grpc.ServerInterceptor
+import io.grpc.Status
 import io.grpc.inprocess.InProcessChannelBuilder
 import io.grpc.inprocess.InProcessServerBuilder
+import io.grpc.protobuf.StatusProto
 import io.plurex.sdk.common.v1.Credential
+import io.plurex.sdk.common.v1.InstrumentKt.perp
+import io.plurex.sdk.common.v1.errorDetail
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.AccountServiceGrpcKt.AccountServiceCoroutineImplBase
 import io.plurex.sdk.execution.hosts.v1.HostServiceGrpcKt.HostServiceCoroutineImplBase
 import io.plurex.sdk.execution.hosts.v1.ListHostsRequest
@@ -26,6 +33,12 @@ import io.plurex.sdk.execution.hosts.v1.listHostsResponse
 import io.plurex.sdk.execution.hosts.v1.listWalletsRequest
 import io.plurex.sdk.execution.hosts.v1.listWalletsResponse
 import io.plurex.sdk.execution.hosts.v1.wallet
+import io.plurex.sdk.execution.venues.v1.ListFundingPeriodsRequest
+import io.plurex.sdk.execution.venues.v1.ListFundingPeriodsResponse
+import io.plurex.sdk.execution.venues.v1.PriceKind
+import io.plurex.sdk.execution.venues.v1.fundingPeriod
+import io.plurex.sdk.execution.venues.v1.listFundingPeriodsRequest
+import io.plurex.sdk.execution.venues.v1.listFundingPeriodsResponse
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
@@ -219,6 +232,38 @@ class GatewayClientTest {
     assertThat(paper.hashCode()).isNotEqualTo(same.hashCode())
   }
 
+  @Test
+  fun `the error of a failed call is read from its status, with how long to wait and what it is of`() {
+    val refusal = errorDetail {
+      code = ErrorCodes.RATE_LIMITED
+      message = "Too many requests"
+      retryAfter = duration { seconds = 9 }
+      instruments += instrument {
+        base = "BTC"
+        quote = "USDT"
+        perp = perp {}
+      }
+    }
+    val status =
+        com.google.rpc.Status.newBuilder()
+            .setCode(Status.Code.RESOURCE_EXHAUSTED.value())
+            .addDetails(Any.pack(refusal))
+            .build()
+
+    val read = StatusProto.toStatusException(status).errorDetail
+
+    assertThat(read).isEqualTo(refusal)
+    assertThat(read!!.retryAfter.seconds).isEqualTo(9)
+    assertThat(read.instrumentsList.single().hasPerp()).isEqualTo(true)
+  }
+
+  @Test
+  fun `a funding period says which kind of price it was settled at`() = runBlocking {
+    val listed = client.venues.listFundingPeriods(listFundingPeriodsRequest { venueId = "bybit" })
+
+    assertThat(listed.itemsList.single().settlementPriceKind).isEqualTo(PriceKind.PRICE_KIND_MARK)
+  }
+
   private class Accounts : AccountServiceCoroutineImplBase() {
     override suspend fun listWallets(request: ListWalletsRequest): ListWalletsResponse =
         listWalletsResponse {
@@ -236,6 +281,16 @@ class GatewayClientTest {
         request: io.plurex.sdk.execution.venues.v1.ListVenuesRequest
     ): io.plurex.sdk.execution.venues.v1.ListVenuesResponse =
         io.plurex.sdk.execution.venues.v1.listVenuesResponse {}
+
+    override suspend fun listFundingPeriods(
+        request: ListFundingPeriodsRequest
+    ): ListFundingPeriodsResponse = listFundingPeriodsResponse {
+      items += fundingPeriod {
+        rate = "0.0001"
+        settlementPrice = "50010"
+        settlementPriceKind = PriceKind.PRICE_KIND_MARK
+      }
+    }
 
     override fun subscribeToPrices(
         request: io.plurex.sdk.execution.venues.v1.SubscribeToPricesRequest

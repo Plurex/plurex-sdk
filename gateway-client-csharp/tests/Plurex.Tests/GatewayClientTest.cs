@@ -34,12 +34,7 @@ public sealed class GatewayClientTest : IAsyncLifetime
         },
     };
 
-    private static readonly Instrument BtcPerp = new()
-    {
-        Base = "BTC",
-        Quote = "USDT",
-        Perp = new Instrument.Types.Perp(),
-    };
+    private static readonly Instrument BtcPerp = FakeGateway.BtcPerp;
 
     private static readonly SubscribeToPricesRequest MarkPrices = new()
     {
@@ -238,6 +233,19 @@ public sealed class GatewayClientTest : IAsyncLifetime
         var error = failed.GetErrorDetail()!;
         Assert.Equal(ErrorCodes.NotFound, error.Code);
         Assert.Equal("No host nowhere", error.Message);
+        Assert.Equal(TimeSpan.FromSeconds(9), error.RetryAfter.ToTimeSpan());
+        Assert.Equal(BtcPerp, Assert.Single(error.Instruments));
+    }
+
+    [Fact]
+    public async Task A_funding_period_says_which_kind_of_price_it_was_settled_at()
+    {
+        var request = new ListFundingPeriodsRequest { VenueId = "bybit" };
+        var listed = await _client.Venues.ListFundingPeriodsAsync(request, cancellationToken: Stop);
+
+        var period = Assert.Single(listed.Items);
+        Assert.Equal("50010", period.SettlementPrice);
+        Assert.Equal(PriceKind.Mark, period.SettlementPriceKind);
     }
 
     [Fact]

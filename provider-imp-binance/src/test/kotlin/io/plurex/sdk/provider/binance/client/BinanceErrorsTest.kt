@@ -3,7 +3,9 @@ package io.plurex.sdk.provider.binance.client
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
 import io.plurex.sdk.execution.ErrorCodes
+import kotlin.time.Duration.Companion.seconds
 import org.junit.jupiter.api.Test
 
 /**
@@ -79,14 +81,18 @@ class BinanceErrorsTest {
 
   @Test
   fun `too many requests is rate limited, with how long to wait and whether the address is banned`() {
-    val limited = binanceRefusal(429, -1003, "Too many requests.", retryAfter = "7").error
+    val limited = binanceRefusal(429, -1003, "Too many requests.", retryAfter = 7.seconds).error
     assertThat(limited.code).isEqualTo(ErrorCodes.RATE_LIMITED)
     assertThat(limited.message).contains("try again in 7 seconds")
     assertThat(limited.nativeCode).isEqualTo("-1003")
 
-    val banned = binanceRefusal(418, -1003, "Way too many requests; IP banned.", "120").error
+    val banned = binanceRefusal(418, -1003, "Way too many requests; IP banned.", 120.seconds).error
     assertThat(banned.code).isEqualTo(ErrorCodes.RATE_LIMITED)
     assertThat(banned.message).contains("banned")
+    assertThat(limited.retryAfter).isEqualTo(7.seconds)
+    assertThat(banned.retryAfter).isEqualTo(120.seconds)
+    assertThat(binanceRefusal(418, -1003, "Banned.").error.retryAfter).isNull()
+    assertThat(binanceRefusal(503, null, null, 7.seconds).error.retryAfter).isNull()
     assertThat(code(400, -1015, "Too many new orders.")).isEqualTo(ErrorCodes.RATE_LIMITED)
   }
 

@@ -10,6 +10,7 @@ import (
 	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -51,7 +52,8 @@ const (
 //	                                                account's current state does not allow it.
 //	CANCEL_ALL_FAILED          ABORTED              At least one cancel failed: reconcile with ListOpenOrders.
 //	RATE_LIMITED               RESOURCE_EXHAUSTED   The host rate limited the request, or will open no more
-//	                                                streams.
+//	                                                streams. retry_after says how long to wait, where the host
+//	                                                says so.
 //	SLOW_CONSUMER              RESOURCE_EXHAUSTED   A venue's stream ended because your program read it too
 //	                                                slowly. Nothing was dropped before it ended, and the
 //	                                                last messages can be old.
@@ -75,7 +77,13 @@ type ErrorDetail struct {
 	// The host's own words, when the host refused and gave them.
 	NativeDescription *string `protobuf:"bytes,4,opt,name=native_description,json=nativeDescription,proto3,oneof" json:"native_description,omitempty"`
 	// What is wrong, one entry per fault, for codes that list faults (such as VALIDATION_FAILED); empty otherwise.
-	Issues        []*ErrorDetail_Issue `protobuf:"bytes,5,rep,name=issues,proto3" json:"issues,omitempty"`
+	Issues []*ErrorDetail_Issue `protobuf:"bytes,5,rep,name=issues,proto3" json:"issues,omitempty"`
+	// How long the host asks you to wait before you call it again, for RATE_LIMITED. A host can ban an address that goes
+	// on calling, so make no call to this host in that time. Absent when the host does not say.
+	RetryAfter *durationpb.Duration `protobuf:"bytes,6,opt,name=retry_after,json=retryAfter,proto3,oneof" json:"retry_after,omitempty"`
+	// The instruments a venue's stream was refused for. When the venue refused several together and did not say which is
+	// at fault, this lists all of them. Empty for any other failure.
+	Instruments   []*Instrument `protobuf:"bytes,7,rep,name=instruments,proto3" json:"instruments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -145,6 +153,20 @@ func (x *ErrorDetail) GetIssues() []*ErrorDetail_Issue {
 	return nil
 }
 
+func (x *ErrorDetail) GetRetryAfter() *durationpb.Duration {
+	if x != nil {
+		return x.RetryAfter
+	}
+	return nil
+}
+
+func (x *ErrorDetail) GetInstruments() []*Instrument {
+	if x != nil {
+		return x.Instruments
+	}
+	return nil
+}
+
 type ErrorDetail_Issue struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The field at fault, such as "order.limit.price"; absent when the fault is not in one field.
@@ -202,20 +224,24 @@ var File_plurex_common_v1_errors_proto protoreflect.FileDescriptor
 
 const file_plurex_common_v1_errors_proto_rawDesc = "" +
 	"\n" +
-	"\x1dplurex/common/v1/errors.proto\x12\x10plurex.common.v1\x1a\x1bbuf/validate/validate.proto\"\x86\x03\n" +
+	"\x1dplurex/common/v1/errors.proto\x12\x10plurex.common.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1dplurex/common/v1/common.proto\"\xa1\x04\n" +
 	"\vErrorDetail\x12/\n" +
 	"\x04code\x18\x01 \x01(\tB\x1b\xbaH\x18\xc8\x01\x01r\x132\x11^[A-Z][A-Z0-9_]*$R\x04code\x12 \n" +
 	"\amessage\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\amessage\x12-\n" +
 	"\vnative_code\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x00R\n" +
 	"nativeCode\x88\x01\x01\x12;\n" +
 	"\x12native_description\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x01R\x11nativeDescription\x88\x01\x01\x12;\n" +
-	"\x06issues\x18\x05 \x03(\v2#.plurex.common.v1.ErrorDetail.IssueR\x06issues\x1aT\n" +
+	"\x06issues\x18\x05 \x03(\v2#.plurex.common.v1.ErrorDetail.IssueR\x06issues\x12I\n" +
+	"\vretry_after\x18\x06 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x022\x00H\x02R\n" +
+	"retryAfter\x88\x01\x01\x12>\n" +
+	"\vinstruments\x18\a \x03(\v2\x1c.plurex.common.v1.InstrumentR\vinstruments\x1aT\n" +
 	"\x05Issue\x12 \n" +
 	"\x04path\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x00R\x04path\x88\x01\x01\x12 \n" +
 	"\amessage\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\amessageB\a\n" +
 	"\x05_pathB\x0e\n" +
 	"\f_native_codeB\x15\n" +
-	"\x13_native_descriptionB\xc8\x01\n" +
+	"\x13_native_descriptionB\x0e\n" +
+	"\f_retry_afterB\xc8\x01\n" +
 	"\x14com.plurex.common.v1B\vErrorsProtoP\x01ZAgithub.com/plurex/plurex-sdk/gateway-client-go/common/v1;commonv1\xa2\x02\x03PCX\xaa\x02\x10Plurex.Common.V1\xca\x02\x10Plurex\\Common\\V1\xe2\x02\x1cPlurex\\Common\\V1\\GPBMetadata\xea\x02\x12Plurex::Common::V1b\x06proto3"
 
 var (
@@ -232,16 +258,20 @@ func file_plurex_common_v1_errors_proto_rawDescGZIP() []byte {
 
 var file_plurex_common_v1_errors_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_plurex_common_v1_errors_proto_goTypes = []any{
-	(*ErrorDetail)(nil),       // 0: plurex.common.v1.ErrorDetail
-	(*ErrorDetail_Issue)(nil), // 1: plurex.common.v1.ErrorDetail.Issue
+	(*ErrorDetail)(nil),         // 0: plurex.common.v1.ErrorDetail
+	(*ErrorDetail_Issue)(nil),   // 1: plurex.common.v1.ErrorDetail.Issue
+	(*durationpb.Duration)(nil), // 2: google.protobuf.Duration
+	(*Instrument)(nil),          // 3: plurex.common.v1.Instrument
 }
 var file_plurex_common_v1_errors_proto_depIdxs = []int32{
 	1, // 0: plurex.common.v1.ErrorDetail.issues:type_name -> plurex.common.v1.ErrorDetail.Issue
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	2, // 1: plurex.common.v1.ErrorDetail.retry_after:type_name -> google.protobuf.Duration
+	3, // 2: plurex.common.v1.ErrorDetail.instruments:type_name -> plurex.common.v1.Instrument
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_plurex_common_v1_errors_proto_init() }
@@ -249,6 +279,7 @@ func file_plurex_common_v1_errors_proto_init() {
 	if File_plurex_common_v1_errors_proto != nil {
 		return
 	}
+	file_plurex_common_v1_common_proto_init()
 	file_plurex_common_v1_errors_proto_msgTypes[0].OneofWrappers = []any{}
 	file_plurex_common_v1_errors_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}

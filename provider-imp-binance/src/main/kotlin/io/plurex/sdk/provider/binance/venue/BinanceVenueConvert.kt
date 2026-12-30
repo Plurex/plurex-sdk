@@ -207,12 +207,15 @@ internal fun BinanceKline.toCandle(
 }
 
 /**
- * The rate a perpetual was funded at, and the mark price the funding was charged on. Binance's
- * funding history does not say how long the period was.
+ * The rate a perpetual was funded at, and the price the funding was charged on, which is the mark.
+ * Binance's funding history does not say how long the period was.
  */
-internal fun BinanceFundingRate.toFundingPeriod(): FundingPeriod =
-    FundingPeriod(
-        fundingTime = Instant.fromEpochMilliseconds(fundingTime),
-        rate = fundingRate,
-        settlementPrice = markPrice?.takeIf { it.signum() > 0 },
-    )
+internal fun BinanceFundingRate.toFundingPeriod(): FundingPeriod {
+  val mark = markPrice?.takeIf { it.signum() > 0 }
+  return FundingPeriod(
+      fundingTime = Instant.fromEpochMilliseconds(fundingTime),
+      rate = fundingRate,
+      settlementPrice = mark,
+      settlementPriceKind = mark?.let { PriceKind.MARK },
+  )
+}

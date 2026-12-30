@@ -111,6 +111,9 @@ catch (RpcException failed) when (failed.GetErrorDetail()?.Code == ErrorCodes.No
   know, act on the gRPC status of the failure, `failed.StatusCode`.
 - The gateway refuses a request that breaks a rule of the API, with the gRPC status `InvalidArgument` and the code
   `VALIDATION_FAILED`. `Issues` lists each field at fault and what is wrong with it.
+- When the code is `RATE_LIMITED`, `RetryAfter` says how long the host asks you to wait before you call it again. It is
+  `null` when the host does not say.
+- When a venue refuses a stream, `Instruments` lists the instruments it was refused for.
 
 ## Licence
 

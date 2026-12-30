@@ -202,7 +202,9 @@ fun ExecutionError.toContract(): ErrorDetailP =
         .also { b ->
           nativeCode?.let { b.setNativeCode(it) }
           nativeDescription?.let { b.setNativeDescription(it) }
+          retryAfter?.let { b.setRetryAfter(it.toContract()) }
         }
+        .addAllInstruments(instruments.map { it.toContract() })
         .build()
 
 fun HostCapabilities.toContract(): HostCapabilitiesP =

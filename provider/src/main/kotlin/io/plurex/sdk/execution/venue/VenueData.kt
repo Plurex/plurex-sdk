@@ -163,12 +163,15 @@ data class Candle(
 /**
  * The funding rate a venue finalized for a perpetual at [fundingTime], the end of the period.
  * [interval] and [settlementPrice] are null where the venue does not report them with the period.
+ * [settlementPriceKind] says which kind of price [settlementPrice] is, and is null where the venue
+ * does not say, or where there is no price for it to be of.
  */
 data class FundingPeriod(
     val fundingTime: Instant,
     val rate: BigDecimal,
     val interval: Duration? = null,
     val settlementPrice: BigDecimal? = null,
+    val settlementPriceKind: PriceKind? = null,
 )
 
 /** Which candles of a market to list. */

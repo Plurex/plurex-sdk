@@ -1189,8 +1189,10 @@ type FundingPeriod struct {
 	Interval *durationpb.Duration `protobuf:"bytes,3,opt,name=interval,proto3,oneof" json:"interval,omitempty"`
 	// The price the funding was settled at; absent where the venue does not report it with the period.
 	SettlementPrice *string `protobuf:"bytes,4,opt,name=settlement_price,json=settlementPrice,proto3,oneof" json:"settlement_price,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Which kind of price settlement_price is; absent where there is no settlement_price, or where the venue does not say.
+	SettlementPriceKind *PriceKind `protobuf:"varint,5,opt,name=settlement_price_kind,json=settlementPriceKind,proto3,enum=plurex.execution.venues.v1.PriceKind,oneof" json:"settlement_price_kind,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *FundingPeriod) Reset() {
@@ -1249,6 +1251,13 @@ func (x *FundingPeriod) GetSettlementPrice() string {
 		return *x.SettlementPrice
 	}
 	return ""
+}
+
+func (x *FundingPeriod) GetSettlementPriceKind() PriceKind {
+	if x != nil && x.SettlementPriceKind != nil {
+		return *x.SettlementPriceKind
+	}
+	return PriceKind_PRICE_KIND_UNSPECIFIED
 }
 
 // A period of this length, ending now.
@@ -1451,14 +1460,18 @@ const file_plurex_execution_venues_v1_data_proto_rawDesc = "" +
 	"\a_volumeB\v\n" +
 	"\t_turnover\"G\n" +
 	"\aCandles\x12<\n" +
-	"\acandles\x18\x01 \x03(\v2\".plurex.execution.venues.v1.CandleR\acandles\"\x91\x02\n" +
+	"\acandles\x18\x01 \x03(\v2\".plurex.execution.venues.v1.CandleR\acandles\"\xc7\x04\n" +
 	"\rFundingPeriod\x12E\n" +
 	"\ffunding_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\vfundingTime\x12 \n" +
 	"\x04rate\x18\x02 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x04ȷ,\x01R\x04rate\x12:\n" +
 	"\binterval\x18\x03 \x01(\v2\x19.google.protobuf.DurationH\x00R\binterval\x88\x01\x01\x129\n" +
-	"\x10settlement_price\x18\x04 \x01(\tB\t\xbaH\x06r\x04ȷ,\x01H\x01R\x0fsettlementPrice\x88\x01\x01B\v\n" +
+	"\x10settlement_price\x18\x04 \x01(\tB\t\xbaH\x06r\x04ȷ,\x01H\x01R\x0fsettlementPrice\x88\x01\x01\x12j\n" +
+	"\x15settlement_price_kind\x18\x05 \x01(\x0e2%.plurex.execution.venues.v1.PriceKindB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00H\x02R\x13settlementPriceKind\x88\x01\x01:\xad\x01\xbaH\xa9\x01\x1a\xa6\x01\n" +
+	"$funding_period.settlement_price_kind\x12>settlement_price_kind is present only when settlement_price is\x1a>!has(this.settlement_price_kind) || has(this.settlement_price)B\v\n" +
 	"\t_intervalB\x13\n" +
-	"\x11_settlement_price*i\n" +
+	"\x11_settlement_priceB\x18\n" +
+	"\x16_settlement_price_kind*i\n" +
 	"\tPriceKind\x12\x1a\n" +
 	"\x16PRICE_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11PRICE_KIND_TRADED\x10\x01\x12\x13\n" +
@@ -1566,12 +1579,13 @@ var file_plurex_execution_venues_v1_data_proto_depIdxs = []int32{
 	14, // 30: plurex.execution.venues.v1.Candles.candles:type_name -> plurex.execution.venues.v1.Candle
 	19, // 31: plurex.execution.venues.v1.FundingPeriod.funding_time:type_name -> google.protobuf.Timestamp
 	22, // 32: plurex.execution.venues.v1.FundingPeriod.interval:type_name -> google.protobuf.Duration
-	22, // 33: plurex.execution.venues.v1.StatisticsWindow.Rolling.length:type_name -> google.protobuf.Duration
-	34, // [34:34] is the sub-list for method output_type
-	34, // [34:34] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	0,  // 33: plurex.execution.venues.v1.FundingPeriod.settlement_price_kind:type_name -> plurex.execution.venues.v1.PriceKind
+	22, // 34: plurex.execution.venues.v1.StatisticsWindow.Rolling.length:type_name -> google.protobuf.Duration
+	35, // [35:35] is the sub-list for method output_type
+	35, // [35:35] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_plurex_execution_venues_v1_data_proto_init() }

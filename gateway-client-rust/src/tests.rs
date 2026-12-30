@@ -68,7 +68,13 @@ impl HostService for Asked {
         request: Request<hosts::ListMarketsRequest>,
     ) -> Result<Response<hosts::ListMarketsResponse>, Status> {
         let message = format!("No host {}", request.into_inner().host_id);
-        let detail = ErrorDetail { code: "NOT_FOUND".into(), message: message.clone(), ..Default::default() };
+        let detail = ErrorDetail {
+            code: "NOT_FOUND".into(),
+            message: message.clone(),
+            retry_after: Some(prost_types::Duration { seconds: 9, nanos: 0 }),
+            instruments: vec![btc_perp()],
+            ..Default::default()
+        };
         let details = StatusDetails {
             code: Code::NotFound as i32,
             message: message.clone(),
@@ -113,6 +119,19 @@ impl VenueService for Asked {
         Ok(Response::new(Default::default()))
     }
 
+    async fn list_funding_periods(
+        &self,
+        _: Request<venues::ListFundingPeriodsRequest>,
+    ) -> Result<Response<venues::ListFundingPeriodsResponse>, Status> {
+        let period = venues::FundingPeriod {
+            rate: "0.0001".into(),
+            settlement_price: Some("50010".into()),
+            settlement_price_kind: Some(venues::PriceKind::Mark as i32),
+            ..Default::default()
+        };
+        Ok(Response::new(venues::ListFundingPeriodsResponse { items: vec![period], ..Default::default() }))
+    }
+
     async fn subscribe_to_prices(
         &self,
         request: Request<venues::SubscribeToPricesRequest>,
@@ -155,6 +174,10 @@ async fn start() -> (GatewayClient, Asked) {
         .add_service(PaperAccountServiceServer::new(asked.clone()));
     tokio::spawn(server.serve_with_incoming(TcpListenerStream::new(listener)));
     (GatewayClient::at(format!("http://{address}")).unwrap(), asked)
+}
+
+fn btc_perp() -> Instrument {
+    Instrument { base: "BTC".into(), quote: "USDT".into(), r#type: Some(instrument::Type::Perp(instrument::Perp {})) }
 }
 
 fn live() -> ApiKeyCredential {
@@ -298,6 +321,19 @@ async fn the_error_of_a_failed_call_is_read_from_its_status() {
     assert_eq!(failed.code(), Code::NotFound);
     let detail = error_detail(&failed).unwrap();
     assert_eq!((detail.code.as_str(), detail.message.as_str()), (error_codes::NOT_FOUND, "No host nowhere"));
+    assert_eq!(detail.retry_after, Some(prost_types::Duration { seconds: 9, nanos: 0 }));
+    assert_eq!(detail.instruments, vec![btc_perp()]);
+}
+
+#[tokio::test]
+async fn a_funding_period_says_which_kind_of_price_it_was_settled_at() {
+    let (gateway, _) = start().await;
+
+    let request = venues::ListFundingPeriodsRequest { venue_id: "bybit".into(), ..Default::default() };
+    let listed = gateway.venues().list_funding_periods(request).await.unwrap().into_inner();
+
+    assert_eq!(listed.items[0].settlement_price(), "50010");
+    assert_eq!(listed.items[0].settlement_price_kind(), venues::PriceKind::Mark);
 }
 
 #[tokio::test]

@@ -315,6 +315,7 @@ class StubVenue(id: String = "stub", takes: VenueCredential? = null) : Execution
             close = BigDecimal("50100"),
             volume = AssetValue("BTC", BigDecimal("12.5")),
         )
-    val PERIOD = FundingPeriod(AT, BigDecimal("0.0001"), 8.hours, BigDecimal("50010"))
+    val PERIOD =
+        FundingPeriod(AT, BigDecimal("0.0001"), 8.hours, BigDecimal("50010"), PriceKind.MARK)
   }
 }

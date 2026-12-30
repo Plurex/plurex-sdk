@@ -31,6 +31,8 @@ enum class VenueFault {
   READS_A_TOP_UNLIKE_THE_BOOK,
   READS_TRADES_NEWEST_FIRST,
   LISTS_THE_FORMING_CANDLE,
+  SETTLES_FUNDING_AT_AN_UNNAMED_PRICE,
+  REFUSES_A_STREAM_IN_WORDS_ONLY,
 
   // The streams.
   UPDATES_BEFORE_A_RESET,
@@ -264,7 +266,11 @@ class FakeExecutionVenue(
                   fundingTime = last - length * ago,
                   rate = BigDecimal("0.0001") + BigDecimal("0.00001") * ago.toBigDecimal(),
                   interval = length,
-                  settlementPrice = state.mid)
+                  settlementPrice = state.mid,
+                  settlementPriceKind =
+                      PriceKind.MARK.takeIf {
+                        VenueFault.SETTLES_FUNDING_AT_AN_UNNAMED_PRICE !in faults
+                      })
             }
         page(periods, FUNDING_CURSORS, cursor, size = 5) { it.fundingTime.toEpochMilliseconds() }
       }
@@ -383,7 +389,13 @@ class FakeExecutionVenue(
     val admitted =
         if (books && VenueFault.ANSWERS_AN_UNSUPPORTED_STREAM in faults && lacking != null)
             listOf(lacking)
-        else venue.requireStream(call, asked, kind, interval) { marketOf(it) }
+        else
+            try {
+              venue.requireStream(call, asked, kind, interval) { marketOf(it) }
+            } catch (e: ExecutionHostException) {
+              if (!books || VenueFault.REFUSES_A_STREAM_IN_WORDS_ONLY !in faults) throw e
+              throw ExecutionHostException(e.error.copy(instruments = emptyList()))
+            }
     val channel = Channel<VenueStreamMessage<Any?>>(Channel.UNLIMITED)
     val subscription =
         Subscription(call, kind, interval, admitted.map { it.instrument }.toSet(), channel)

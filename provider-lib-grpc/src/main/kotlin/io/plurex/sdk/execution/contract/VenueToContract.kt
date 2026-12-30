@@ -415,6 +415,7 @@ fun FundingPeriod.toContract(): FundingPeriodP =
         .also { b ->
           interval?.let { b.setInterval(it.toContract()) }
           settlementPrice?.let { b.setSettlementPrice(it.text()) }
+          settlementPriceKind?.let { b.setSettlementPriceKind(it.toContract()) }
         }
         .build()
 

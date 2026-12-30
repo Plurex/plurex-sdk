@@ -73,7 +73,12 @@ before(async () => {
           },
           listMarkets({ hostId }) {
             // A refusal as a gateway makes one: the error in the details of the status.
-            const value = { code: "NOT_FOUND", message: `No host ${hostId}` };
+            const value = {
+              code: "NOT_FOUND",
+              message: `No host ${hostId}`,
+              retryAfter: { seconds: 9n },
+              instruments: [BTC_PERP],
+            };
             throw new ConnectError(value.message, Code.NotFound, undefined, [
               { desc: ErrorDetailSchema, value },
             ]);
@@ -93,6 +98,10 @@ before(async () => {
           listVenues(_, context) {
             note(context);
             return {};
+          },
+          listFundingPeriods() {
+            const settlementPriceKind = PriceKind.MARK;
+            return { items: [{ rate: "0.0001", settlementPrice: "50010", settlementPriceKind }] };
           },
           async *subscribeToPrices(request, context) {
             note(context);
@@ -234,8 +243,17 @@ test("the error of a failed call is read from its status", async () => {
     assert.equal(ConnectError.from(failed).code, Code.NotFound);
     assert.equal(errorDetail(failed)?.code, ErrorCodes.NOT_FOUND);
     assert.equal(errorDetail(failed)?.message, "No host nowhere");
+    assert.equal(errorDetail(failed)?.retryAfter?.seconds, 9n);
+    assert.deepEqual(errorDetail(failed)?.instruments, [BTC_PERP]);
     return true;
   });
+});
+
+test("a funding period says which kind of price it was settled at", async () => {
+  const listed = await client.venues.listFundingPeriods({ venueId: "bybit" });
+
+  assert.equal(listed.items[0]?.settlementPrice, "50010");
+  assert.equal(listed.items[0]?.settlementPriceKind, PriceKind.MARK);
 });
 
 test("a failure whose status carries no error has none", async () => {

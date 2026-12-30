@@ -1,5 +1,7 @@
 package io.plurex.sdk.execution
 
+import kotlin.time.Duration
+
 /**
  * Why a call was refused or failed. [code] is one of [ErrorCodes], and is what a program should act
  * on; [message] is for a person to read and can change.
@@ -13,6 +15,16 @@ data class ExecutionError(
     val nativeDescription: String? = null,
     /** What is wrong, one entry per fault, when the code is one that lists faults. */
     val issues: List<Issue> = emptyList(),
+    /**
+     * How long the host asks for before it is called again, for [ErrorCodes.RATE_LIMITED]; null
+     * when it does not say. A host can ban an address that goes on calling.
+     */
+    val retryAfter: Duration? = null,
+    /**
+     * The instruments a venue's stream was refused for. When the venue refused several together and
+     * did not say which is at fault, all of them. Empty for any other failure.
+     */
+    val instruments: List<Instrument> = emptyList(),
 ) {
   /** One fault. [path] is the field at fault, or null when the fault is not in a single field. */
   data class Issue(val path: String?, val message: String)

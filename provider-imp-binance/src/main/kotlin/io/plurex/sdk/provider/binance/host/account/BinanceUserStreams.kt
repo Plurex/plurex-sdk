@@ -21,6 +21,8 @@ import io.plurex.sdk.provider.binance.venue.string
 import io.plurex.sdk.provider.lib.ws.PrivateStreamProtocol
 import io.plurex.sdk.provider.lib.ws.TextSender
 import java.math.BigDecimal
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -101,7 +103,8 @@ internal class BinanceSpotUserStream(
       val status = frame.long("status")?.toInt() ?: 0
       if (status == 200) return listOf(NativeFeedSignal.Live)
       val error = frame["error"].asObject()
-      throw binanceRefusal(status, error?.long("code")?.toInt(), error?.string("msg"))
+      throw binanceRefusal(
+          status, error?.long("code")?.toInt(), error?.string("msg"), error?.retryAfter())
     }
     val event = frame["event"].asObject() ?: return emptyList()
     return when (event.string("e")) {
@@ -212,3 +215,13 @@ private fun unreadable(cause: Exception?) =
         ErrorCodes.UPSTREAM_FAILURE,
         "An order update that Binance pushed cannot be read",
         cause = cause)
+
+/**
+ * How long Binance asks for before it is called again: a refusal on its WebSocket API gives the
+ * time it may be, and the time it was sent.
+ */
+private fun JsonObject.retryAfter(): Duration? {
+  val data = this["data"].asObject() ?: return null
+  val sent = data.long("serverTime") ?: return null
+  return data.long("retryAfter")?.let { (it - sent).coerceAtLeast(0).milliseconds }
+}

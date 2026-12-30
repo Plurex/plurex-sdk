@@ -121,6 +121,9 @@ try {
 - The gateway refuses a request that breaks a rule of the API. It uses the gRPC status `Code.InvalidArgument` and the
   code `VALIDATION_FAILED`. The error's `issues` list each field that is wrong, and what is
   wrong with it.
+- When the code is `RATE_LIMITED`, `retryAfter` says how long the host asks you to wait before you call it again. It is
+  `undefined` when the host does not say.
+- When a venue refuses a stream, `instruments` lists the instruments it was refused for.
 
 ## Licence
 

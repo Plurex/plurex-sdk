@@ -125,7 +125,8 @@ internal class ValrTradeStream(
         valrError(
             ErrorCodes.VENUE_CLOSED_STREAM,
             "VALR refused to stream ${event.name} for ${pairs[refused]?.name() ?: refused}",
-            nativeDescription = description)
+            nativeDescription = description,
+            instruments = listOfNotNull(pairs[refused]))
     else
         valrError(
             ErrorCodes.UPSTREAM_FAILURE,

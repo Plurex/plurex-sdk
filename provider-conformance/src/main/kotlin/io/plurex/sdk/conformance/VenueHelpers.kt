@@ -144,19 +144,23 @@ internal suspend fun refused(code: String, what: String, call: suspend () -> Any
   fail("$what: expected $code, but the venue answered with ${brief(answer)}")
 }
 
-/** Holds [call] to being refused with VALIDATION_FAILED and to naming what is wrong. */
+/**
+ * Holds [call] to being refused with VALIDATION_FAILED and to naming what is wrong, and returns the
+ * error it was refused with.
+ */
 internal suspend fun refusedWithIssues(
     code: String,
     what: String,
     named: Boolean,
     call: suspend () -> Any?,
-) {
+): ExecutionError {
   val error = refused(code, what, call)
   ensure(error.issues.isNotEmpty()) { "$what: the venue refused it as $code but named no issue" }
   ensure(!named || error.issues.any { !it.path.isNullOrBlank() }) {
     "$what: the fault is in one market of the request, but no issue names the path of " +
         "that market: ${error.issues}"
   }
+  return error
 }
 
 /**

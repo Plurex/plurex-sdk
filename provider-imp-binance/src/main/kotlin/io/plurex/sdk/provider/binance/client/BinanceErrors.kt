@@ -3,6 +3,8 @@ package io.plurex.sdk.provider.binance.client
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
+import io.plurex.sdk.execution.Instrument
+import kotlin.time.Duration
 import kotlinx.serialization.Serializable
 
 /** What Binance answers a request it refuses with, on every product. */
@@ -18,13 +20,17 @@ internal fun binanceError(
     code: Int? = null,
     msg: String? = null,
     cause: Throwable? = null,
+    retryAfter: Duration? = null,
+    instruments: List<Instrument> = emptyList(),
 ): ExecutionHostException =
     ExecutionHostException(
         ExecutionError(
             code = errorCode,
             message = message,
             nativeCode = code?.toString(),
-            nativeDescription = msg),
+            nativeDescription = msg,
+            retryAfter = retryAfter,
+            instruments = instruments),
         cause)
 
 /**
@@ -33,26 +39,31 @@ internal fun binanceError(
  * which number the same faults alike.
  *
  * Binance answers 429 when an address has used its request weight, and 418 when it has gone on
- * asking and is banned for a while; both are [ErrorCodes.RATE_LIMITED], and [retryAfter] is the
- * seconds its `Retry-After` header gave to wait.
+ * asking and is banned for a while; both are [ErrorCodes.RATE_LIMITED], and [retryAfter] is how
+ * long Binance said to wait.
  */
 internal fun binanceRefusal(
     status: Int,
     code: Int?,
     msg: String?,
-    retryAfter: String? = null,
+    retryAfter: Duration? = null,
 ): ExecutionHostException {
   val words = msg?.takeIf { it.isNotBlank() }
   fun error(errorCode: String) =
-      binanceError(errorCode, words ?: "Binance answered with status $status", code, words)
+      binanceError(
+          errorCode,
+          words ?: "Binance answered with status $status",
+          code,
+          words,
+          retryAfter = retryAfter.takeIf { errorCode == ErrorCodes.RATE_LIMITED })
   if (status == 429 || status == 418) {
     val banned =
         if (status == 418) "Binance has banned this IP address for sending too many requests"
         else null
-    val wait = retryAfter?.takeIf { it.isNotBlank() }?.let { "try again in $it seconds" }
+    val wait = retryAfter?.let { "try again in ${it.inWholeSeconds} seconds" }
     val message =
         listOfNotNull(banned, words, wait).joinToString(": ").ifEmpty { "Too many requests" }
-    return binanceError(ErrorCodes.RATE_LIMITED, message, code, words)
+    return binanceError(ErrorCodes.RATE_LIMITED, message, code, words, retryAfter = retryAfter)
   }
   return when (code) {
     null ->

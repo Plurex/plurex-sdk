@@ -107,8 +107,14 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
         instruments: List<Instrument>,
         code: String = ErrorCodes.VALIDATION_FAILED,
     ) {
-      refusedWithIssues(code, "The ${kind.name} stream of $what", named) {
-        context.outcomeOf { kind.open(context.venue, instruments, context.credential) }
+      val stream = "The ${kind.name} stream of $what"
+      val error =
+          refusedWithIssues(code, stream, named) {
+            context.outcomeOf { kind.open(context.venue, instruments, context.credential) }
+          }
+      ensure(!named || error.instruments == instruments.distinct()) {
+        "$stream: refused, but the error's instruments are ${error.instruments}, and not the " +
+            "market at fault"
       }
       asked += what
     }
@@ -141,7 +147,7 @@ internal constructor(private val kind: VenueStreamKind<*>, private val market: V
  * A stream the venue or a market does not support is refused with NOT_SUPPORTED before anything is
  * opened: each kind of stream, asked for on a market that lacks it (one of the markets checked in
  * if there is one, otherwise any the venue lists). Where the venue has the stream but the market
- * does not, the refusal names the market.
+ * does not, the refusal names the market, in its issues and in its instruments.
  */
 class UnsupportedVenueStreamsCheck :
     VenueCheck(
@@ -164,6 +170,10 @@ class UnsupportedVenueStreamsCheck :
       ensure(!venue.capabilities.has(kind.call) || error.issues.isNotEmpty()) {
         "$what: refused as NOT_SUPPORTED, but the error does not name the market. It " +
             "must, because the venue declares this kind of call"
+      }
+      ensure(!venue.capabilities.has(kind.call) || error.instruments == listOf(market.instrument)) {
+        "$what: refused as NOT_SUPPORTED, but the error's instruments are ${error.instruments}, " +
+            "and not the market it was refused for"
       }
     }
     return "${lacked.size} unsupported streams refused"

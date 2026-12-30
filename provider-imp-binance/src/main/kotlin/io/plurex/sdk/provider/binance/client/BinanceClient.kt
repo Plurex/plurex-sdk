@@ -13,6 +13,7 @@ import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.provider.lib.http.HMAC_SHA256
 import io.plurex.sdk.provider.lib.http.exchangeHttpClient
 import io.plurex.sdk.provider.lib.http.hmacHex
+import io.plurex.sdk.provider.lib.http.retryAfter
 import io.plurex.sdk.provider.lib.http.upstream
 import io.plurex.sdk.provider.lib.ws.StreamProtocol
 import io.plurex.sdk.provider.lib.ws.privateStream
@@ -330,7 +331,7 @@ class BinanceClient(
           } catch (e: SerializationException) {
             null
           }
-      throw binanceRefusal(status.value, refusal?.code, refusal?.msg, headers["Retry-After"])
+      throw binanceRefusal(status.value, refusal?.code, refusal?.msg, retryAfter())
     }
     return try {
       json.decodeFromString<T>(text)
