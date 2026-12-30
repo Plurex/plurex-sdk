@@ -10,8 +10,8 @@ The API is a gRPC API, defined in `.proto` files that we call the contract. It i
 - **Plurex Cloud**, which we run at `app.plurex.io`, for paper trading on models of real exchanges.
 
 This repository is the Plurex SDK: the contract, the gateway, the provider plugins for Binance, Bybit, VALR and paper
-trading, clients for Python, TypeScript, C# and Kotlin, and the conformance suite that every plugin is checked against.
-It is for people who write their own trading programs.
+trading, clients for Python, TypeScript, C#, Go and Kotlin, and the conformance suite that every plugin is checked
+against. It is for people who write their own trading programs.
 
 - **Your keys stay with you.** Each call carries its own credential: an API key, its secret and the ID of the provider
   the key is held with, such as `bybit`. The gateway keeps none, and your exchange keys are never sent to Plurex Cloud.
@@ -127,12 +127,14 @@ error that the call carries. The gateway checks each request.
 | Python | `plurex`, installed with `pip install plurex` | [`gateway-client-python`](gateway-client-python/README.md) |
 | TypeScript | `@plurex/sdk`, installed with `npm install @plurex/sdk` | [`gateway-client-typescript`](gateway-client-typescript/README.md) |
 | C# | `Plurex`, installed with `dotnet add package Plurex` | [`gateway-client-csharp`](gateway-client-csharp/README.md) |
+| Go | `github.com/plurex/plurex-sdk/gateway-client-go`, added with `go get` | [`gateway-client-go`](gateway-client-go/README.md) |
 | Kotlin | `io.plurex.sdk:gateway-client-kotlin` | [`gateway-client-kotlin`](gateway-client-kotlin), and [Clients](https://docs.plurex.io/gateway/clients#the-kotlin-client) in the documentation |
 
 Each client has examples: programs that read markets, place orders, read an account and follow streams. They are in
 [`gateway-client-python/examples`](gateway-client-python/examples),
 [`gateway-client-typescript/examples`](gateway-client-typescript/examples),
-[`gateway-client-csharp/examples`](gateway-client-csharp/examples) and
+[`gateway-client-csharp/examples`](gateway-client-csharp/examples),
+[`gateway-client-go/examples`](gateway-client-go/examples) and
 [`gateway-client-kotlin/examples`](gateway-client-kotlin/examples), the same programs in each. The documentation's
 examples are copied from them.
 
@@ -197,6 +199,7 @@ The gateway:
 | [`gateway-extension`](gateway-extension) | what a plugin that adds its own calls to a gateway's API is written against. Such a plugin is not a provider plugin |
 | [`gateway-extension-assets`](gateway-extension-assets) | the asset catalogue's plugin, which adds `AssetService` to a gateway's API, and the service itself, `AssetServer`, for anything else that offers hosts by the contract |
 | [`gateway-client-csharp`](gateway-client-csharp) | the C# client, the package `Plurex` |
+| [`gateway-client-go`](gateway-client-go) | the Go client, a module of that name |
 | [`gateway-client-kotlin`](gateway-client-kotlin) | the Kotlin client |
 | [`gateway-client-python`](gateway-client-python) | the Python client, the package `plurex` |
 | [`gateway-client-typescript`](gateway-client-typescript) | the TypeScript client, the package `@plurex/sdk` |
@@ -366,8 +369,17 @@ node examples/first-calls.ts   # one example, with the client in this directory
 
 The code of these three clients is generated from the API when the package is built, and is not committed.
 
-To run every example of every client, with the Python client installed and the TypeScript client built as above, and the
-.NET 10 SDK:
+The Go client is in [`gateway-client-go`](gateway-client-go). Go reads a module from the repository, so its generated
+code is committed. When the API changes, generate it again with [buf](https://buf.build) and commit it:
+
+```
+go generate .                      # generate from the API
+go vet ./... && go test ./...      # lint and test
+go -C examples run ./first_calls   # one example, with the client in this directory
+```
+
+To run every example of every client, with the Python client installed and the TypeScript client built as
+above, the .NET 10 SDK and Go:
 
 ```
 .github/scripts/run-examples.sh
@@ -396,6 +408,8 @@ Every release publishes these:
 - The C# client, as the package `Plurex.<version>.nupkg` with its SHA-256 checksum, attached to the GitHub release.
 - The TypeScript client, as the package `plurex-sdk-<version>.tgz` with its SHA-256 checksum, attached to the GitHub
   release.
+- The Go client, as the module `github.com/plurex/plurex-sdk/gateway-client-go`. A second tag on the same commit,
+  `gateway-client-go/v<version>`, publishes it. Go can read it once this repository is public.
 - The jars again, as one archive laid out as a Maven repository, `plurex-sdk-maven-<version>.zip`, with its SHA-256
   checksum, attached to the GitHub release.
 

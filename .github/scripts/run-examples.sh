@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs every example of the Python, the Kotlin, the C# and the TypeScript client against a gateway, as it is written.
+# Runs every example of the Python, the Kotlin, the C#, the TypeScript and the Go client against a gateway, as it is
+# written.
 #
 #   .github/scripts/run-examples.sh            every example
 #   .github/scripts/run-examples.sh orders     the examples whose path holds "orders"
@@ -20,7 +21,7 @@
 # gateway-client-python` or from a built wheel does, and the .NET 10 SDK, which builds each C# example with the
 # client in gateway-client-csharp, or with the package in gateway-client-csharp/dist whose version PlurexPackage says.
 # It also needs the Node.js that gateway-client-typescript/.nvmrc names, and that client installed and built, as
-# `npm ci && npm run build` does there.
+# `npm ci && npm run build` does there, and Go at the version that gateway-client-go/go.mod names, or later.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -131,6 +132,14 @@ done
 # by its name is the one built there.
 for file in gateway-client-typescript/examples/*.ts; do
   if asked "$file"; then run "$file" "$file" node "$file"; fi
+done
+
+# The Go examples are a module of their own, which reads the client from the directory above it.
+for file in gateway-client-go/examples/*/main.go; do
+  asked "$file" || continue
+  name="$(basename "$(dirname "$file")")"
+  go -C gateway-client-go/examples build -o "$work/go/$name" "./$name"
+  run "$file" "$file" "$work/go/$name"
 done
 
 echo "$ran examples, $failed failed"

@@ -2,7 +2,9 @@
 # the gateway's two images, every module's jars, the Python package `plurex`, the C# package `Plurex` and the
 # TypeScript package `@plurex/sdk` at the next version, publishes them, pushes the tag and creates the GitHub
 # release, with the jars, the C# package, the TypeScript package and their checksums attached. The tag is the
-# record of a release, not its trigger: pushing a tag by hand publishes nothing.
+# record of a release, not its trigger: pushing a tag by hand publishes nothing. A second tag at the same commit,
+# `gateway-client-go/v<version>`, is the Go module's release: Go reads a module from the repository, at a tag that
+# names its directory.
 #
 # Every release goes to Artifact Registry, the images and the jars, and to the GitHub release. Each public
 # place has a switch, a variable of the environment `release`, and a release goes there only when the
@@ -325,6 +327,8 @@ jobs:
           if [ -n "$PREVIOUS_RELEASE" ]; then as+=(--notes-start-tag "$PREVIOUS_RELEASE"); fi
           if [ "$PRERELEASE" = "true" ]; then as+=(--prerelease --latest=false); fi
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" --silent
+          # Go reads the module in gateway-client-go at the tag that names its directory.
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/gateway-client-go/v$VERSION" -f "sha=$GITHUB_SHA" --silent
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" "${as[@]}" \
             "${files[@]}" "${files[@]/%/.sha256}"
           echo "- the GitHub release \`$VERSION\`, with the jars, the plugin jars, the C# package and the TypeScript package" >> "$GITHUB_STEP_SUMMARY"
