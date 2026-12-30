@@ -401,6 +401,7 @@ class FakeValrClient : ValrClientApi {
       request: ValrOrderRequest,
   ): ValrStatusOrder {
     called("orderStatus", credential, request)
+    request.orderId?.let { exchange?.fireAtTouch(it) }
     return orders.firstOrNull { it.pair == request.pair && it.id == request.orderId }?.toStatus()
         ?: throw noSuchOrder()
   }

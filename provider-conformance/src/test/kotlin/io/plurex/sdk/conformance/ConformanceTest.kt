@@ -80,11 +80,17 @@ class ConformanceTest {
           "A trigger limit order rests and is cancelled in $SPOT",
           "A limit order to open a long and one to open a short both rest in a hedged $SPOT",
           "A hedged $SPOT holds a long and a short at once",
+          "A trigger market order rests and is cancelled in $SPOT",
+          "A trigger market order fires and trades in $SPOT",
+          "A trigger limit order fires and trades in $SPOT",
           "A trigger limit order rests and is cancelled in $INVERSE",
           "A limit order to open a long and one to open a short both rest in a hedged $INVERSE",
           "A size below the minimum size is refused in $INVERSE",
           "A market order trades and is traded back in $INVERSE",
           "A hedged $INVERSE holds a long and a short at once",
+          "A trigger market order rests and is cancelled in $INVERSE",
+          "A trigger market order fires and trades in $INVERSE",
+          "A trigger limit order fires and trades in $INVERSE",
       )
 
   @Test
@@ -105,7 +111,7 @@ class ConformanceTest {
     assertThat(report.records.map { it.check.scope }.toSet()).isEqualTo(CheckScope.entries.toSet())
     assertNothingLeft(host)
     // Orders traded, and what they traded was traded back, for the fees alone.
-    assertThat(host.accepted().count { it.sizeTraded.signum() > 0 }).isEqualTo(14)
+    assertThat(host.accepted().count { it.sizeTraded.signum() > 0 }).isEqualTo(18)
     assertThat(host.balanceOf("BTC").setScale(4, java.math.RoundingMode.HALF_UP))
         .isEqualTo(BigDecimal("0.0100"))
   }
@@ -133,18 +139,20 @@ class ConformanceTest {
     assertThat(report.conforms).isTrue()
     assertThat(namesOf(report.skipped))
         .containsExactlyInAnyOrder(*skippedOfEverything.toTypedArray())
-    // The trigger order was placed with a condition, and read back with none.
+    // Each trigger order was placed with a condition, and read back with none.
     val triggers = { type: Any? ->
       when (type) {
         is NewOrder.TriggerLimit -> type.trigger
+        is NewOrder.TriggerMarket -> type.trigger
         is Order.TriggerLimit -> type.trigger
+        is Order.TriggerMarket -> type.trigger
         else -> null
       }
     }
     assertThat(host.submitted.mapNotNull { triggers(it.type) }.map { it.condition != null })
-        .containsExactly(true)
+        .containsExactly(true, true, true, true)
     assertThat(host.accepted().mapNotNull { triggers(it.type) }.map { it.condition })
-        .containsExactly(null)
+        .containsExactly(null, null, null, null)
     assertNothingLeft(host)
   }
 
@@ -263,6 +271,12 @@ class ConformanceTest {
           Fault.REPORTS_ANOTHER_TRIGGER to "A trigger limit order rests and is cancelled in $PERP",
           Fault.REPORTS_ANOTHER_TRIGGER_CONDITION to
               "A trigger limit order rests and is cancelled in $PERP",
+          Fault.REPORTS_ANOTHER_TRIGGER_OF_A_MARKET_ORDER to
+              "A trigger market order rests and is cancelled in $PERP",
+          Fault.CANCELS_A_TRIGGER_MARKET_ORDER_THAT_FIRES to
+              "A trigger market order fires and trades in $PERP",
+          Fault.FORGETS_THE_TRIGGER_OF_A_LIMIT_ORDER_THAT_FIRED to
+              "A trigger limit order fires and trades in $PERP",
           Fault.REPORTS_ANOTHER_POSITION_EFFECT to
               "A limit order to open a long and one to open a short both rest in a hedged $PERP",
           Fault.ACCEPTS_THE_CANCEL_OF_AN_UNKNOWN_ORDER to
@@ -523,9 +537,29 @@ class ConformanceTest {
                       "A market order trades and is traded back in $it",
                       "A limit order priced to trade fills in $it",
                       "A hedged $it holds a long and a short at once",
+                      "A trigger market order rests and is cancelled in $it",
+                      "A trigger market order fires and trades in $it",
+                      "A trigger limit order fires and trades in $it",
                       "The fills of the orders that traded in $it are listed")
                 }
                 .toTypedArray())
+    assertNothingLeft(host)
+  }
+
+  @Test
+  fun `a trigger the price never comes to is skipped, not passed, and leaves nothing working`() {
+    val host = FakeExecutionHost(quiet = true)
+
+    val report = assess(host, config = config.copy(triggerPatience = 200.milliseconds))
+
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    for (kind in listOf("market", "limit")) {
+      val fires =
+          report.records.single {
+            it.check.name.startsWith("A trigger $kind order fires") && it.check.name.endsWith(PERP)
+          }
+      assertThat((fires.result as CheckResult.Skipped).why).isEqualTo(SkipClass.CIRCUMSTANCE)
+    }
     assertNothingLeft(host)
   }
 
@@ -870,7 +904,7 @@ class ConformanceTest {
   fun `the report says each outcome, of the fixtures and of the checks`() {
     val conforming = assess(FakeExecutionHost(), config = ConformanceConfig()).format()
 
-    assertThat(conforming).contains("fake: 68 passed, 0 failed, 26 skipped\n")
+    assertThat(conforming).contains("fake: 68 passed, 0 failed, 35 skipped\n")
     assertThat(conforming).contains("markets: $SPOT, $PERP, $INVERSE\n")
     assertThat(conforming)
         .contains(

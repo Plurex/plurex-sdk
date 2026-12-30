@@ -699,6 +699,9 @@ class ValrExecutionHostTest {
                           "A market order trades and is traded back in $market",
                           "A limit order priced to trade fills in $market",
                           "A hedged $market holds a long and a short at once",
+                          "A trigger market order rests and is cancelled in $market",
+                          "A trigger market order fires and trades in $market",
+                          "A trigger limit order fires and trades in $market",
                           "The fills of the orders that traded in $market are listed")
                     }
                     .associateWith { tradingOff })
@@ -725,6 +728,17 @@ class ValrExecutionHostTest {
                 listOf(btcPerp, Instrument.Perp("ETH", "USDT")).associate {
                   "A hedged $it holds a long and a short at once" to
                       "$it does not declare a position effect on an order that trades"
+                } +
+                (listOf(btcUsdt, btcZar) + listOf(btcPerp, Instrument.Perp("ETH", "USDT")))
+                    .flatMap {
+                      val why = "$it does not declare trigger market orders"
+                      listOf(
+                          "A trigger market order rests and is cancelled in $it" to why,
+                          "A trigger market order fires and trades in $it" to why)
+                    } +
+                listOf(btcPerp, Instrument.Perp("ETH", "USDT")).associate {
+                  "A trigger limit order fires and trades in $it" to
+                      "$it does not declare trigger limit orders"
                 })
     // Nothing is left working, no position is held, and the leverage is as it was.
     assertThat(client.working()).isEmpty()
@@ -732,10 +746,11 @@ class ValrExecutionHostTest {
     assertThat(client.balances().map { it.reserved.signum() }.distinct()).containsExactly(0)
     assertThat(report.markets.map { exchange.leverageOf(it.symbol) }.distinct()).containsExactly(5)
 
-    // A market order and a limit order traded in each market, and each was traded back.
+    // A market order and a limit order traded in each market, and a trigger order on spot, and each
+    // was traded back.
     val traded = client.trades.filterNot { it.orderId == "aged" || it.orderId.startsWith("recent") }
     assertThat(traded.groupingBy { it.currencyPair }.eachCount())
-        .isEqualTo(tops.keys.associateWith { 4 })
+        .isEqualTo(tops.keys.associateWith { if (it.endsWith("PERP")) 4 else 6 })
     // What was bought was sold, so the account holds what it started with but for what the trades
     // cost it: their fees, and the spread it crossed each way. USDC was never traded.
     val funds = exchange.funds()

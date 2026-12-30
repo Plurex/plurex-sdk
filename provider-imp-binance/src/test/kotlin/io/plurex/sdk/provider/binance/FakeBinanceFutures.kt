@@ -483,10 +483,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
       if (algo.workingType == "MARK_PRICE") exchange.market.mark(product, algo.asks.symbol)
       else exchange.market.last(product, algo.asks.symbol)
 
-  /**
-   * The new order's client ID is Binance's own here: its documents do not say that it is the algo
-   * order's.
-   */
+  /** The new order has the algo order's client ID, as it does on Demo Trading. */
   private fun fire(algo: FakeBinanceAlgoOrder) {
     fun become(status: String) {
       algo.status = status
@@ -502,7 +499,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     val order =
         FakeBinanceOrder(
             id = id,
-            clientId = "fired-$id",
+            clientId = algo.clientId,
             symbol = algo.asks.symbol,
             side = algo.asks.side,
             type = algo.asks.type,

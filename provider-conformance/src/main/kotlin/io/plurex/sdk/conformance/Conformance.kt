@@ -211,6 +211,9 @@ object Conformance {
       add(MarketOrderTradesCheck(market).of(market))
       add(LimitOrderFillsCheck(market).of(market))
       add(HedgeModePositionCheck(market).of(market))
+      add(TriggerMarketOrderCheck(market).of(market))
+      add(TriggerMarketOrderFiresCheck(market).of(market))
+      add(TriggerLimitOrderFiresCheck(market).of(market))
       add(FillsCheck(market).of(market))
     }
     markets.firstOrNull()?.let { market ->

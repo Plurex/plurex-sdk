@@ -140,6 +140,20 @@ internal class FakeBinanceSpot(exchange: FakeBinanceExchange) :
     return answered(order)
   }
 
+  /** Fills each order whose trigger the last price has reached, and that then takes. */
+  fun fireReached() {
+    for (order in locks.keys.filter { it.open && it.stopPrice.signum() > 0 }) {
+      val last = exchange.market.last(product, order.symbol)
+      if (!triggered(order.type, order.side, order.stopPrice, last)) continue
+      val (bid, ask) = best(order.symbol)
+      val takes =
+          order.price.signum() == 0 || if (order.buys) order.price >= ask else order.price <= bid
+      if (!takes) continue
+      locks -= order
+      fill(listed.getValue(order.symbol), order, if (order.buys) ask else bid)
+    }
+  }
+
   /** Whether the last price has already come to a trigger, which Binance does not take. */
   private fun triggered(type: String, side: String, stop: BigDecimal, last: BigDecimal): Boolean =
       if ((side == "BUY") == type.startsWith("STOP_LOSS")) last >= stop else last <= stop

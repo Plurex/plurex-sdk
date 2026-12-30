@@ -81,6 +81,7 @@ internal class FakeBinanceExchange(
   fun tick() {
     market.tick()
     futures.forEach { it.fireReached() }
+    spot.fireReached()
   }
 
   /** The matching engine is given the order of each algo order that is on its way to it. */

@@ -290,6 +290,23 @@ class FakeValrExchange(
     return ValrOrderCreatedResponse(id = order.id)
   }
 
+  private val readBefore = mutableSetOf<String>()
+
+  /**
+   * Fires the order if its stop price is at the touch, from the second read of it on, as if a trade
+   * had come there. Its limit is taken to be through the touch.
+   */
+  fun fireAtTouch(orderId: String) {
+    val order = client.orders.find { it.id == orderId } ?: return
+    val stop = order.stopPrice ?: return
+    val top = book(order.pair)
+    val bid = top.bid ?: return
+    val ask = top.ask ?: return
+    if (!order.isOpen() || stop !in bid..ask || readBefore.add(orderId)) return
+    fill(order, pair(order.pair), if (order.side == ValrMarketSide.BUY) ask else bid)
+    pushOpenOrders()
+  }
+
   /**
    * Whether the account can fund the order: a spot buy from its quote balance and a spot sell from
    * its base balance, less what its open orders reserve, and an order in a perpetual from the

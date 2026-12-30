@@ -426,6 +426,7 @@ class FillsCheck(private val market: Market) :
             .distinct()
     if (traded.isEmpty()) skip(SkipClass.CIRCUMSTANCE, "No order of the run traded in $instrument")
     val orders = traded.map { context.awaitClosed(it) }
+    val fired = FiredOrders(context, orders)
 
     fun List<Fill>.of(order: Order) = filter { it.orderId == order.id }
     val listings = buildList {
@@ -447,7 +448,9 @@ class FillsCheck(private val market: Market) :
           context.await({ it.enough() }) {
             context.follow(
                 what, { fills: List<Fill> -> query !is FillsQuery.ByOrderId && fills.enough() }) {
-                  host.listFills(context.credential, query, it)
+                  val page = host.listFills(context.credential, query, it)
+                  if (query is FillsQuery.ByOrderId) page
+                  else page.copy(items = page.items.map { fill -> fired.named(fill) })
                 }
           }
       val ids = fills.mapNotNull { it.id }
@@ -478,5 +481,36 @@ class FillsCheck(private val market: Market) :
       }
     }
     return "${orders.size} orders, in ${listings.size} listings"
+  }
+}
+
+/**
+ * The trigger orders among [traded], by every ID the host gives them. An exchange can make a second
+ * order of a trigger order that fires. The host reads the first by both, but a listing of a
+ * market's fills can name the second: it is then the order of the same client order ID.
+ */
+private class FiredOrders(private val context: CheckContext, private val traded: List<Order>) {
+  private val fired =
+      traded
+          .filter { it.type is Order.TriggerLimit || it.type is Order.TriggerMarket }
+          .filter { it.clientOrderId != null }
+  private val since = traded.minOf { it.createdAt }
+  private val names = traded.associate { it.id to it.id }.toMutableMap()
+
+  /** [fill] of the order as it was placed, where the fill names the order that it became. */
+  suspend fun named(fill: Fill): Fill {
+    if (fired.isEmpty() || fill.executedAt < since) return fill
+    val name =
+        names.getOrPut(fill.orderId) {
+          val became = context.readOrder(fill.orderId)
+          fired
+              .find {
+                it.clientOrderId == became?.clientOrderId &&
+                    it.instrument == became?.instrument &&
+                    it.side == became.side
+              }
+              ?.id ?: fill.orderId
+        }
+    return fill.copy(orderId = name)
   }
 }
