@@ -23,11 +23,12 @@
 # `0.6.0rc1`. Its GitHub release is marked a pre-release and is never the latest.
 #
 # The order is by what can be taken back. Everything is built first, and Maven Central checks the jars before
-# anything is pushed. Artifact Registry is next, then ghcr.io, then the tag and the GitHub release. PyPI,
+# anything is pushed. The tag is next, then Artifact Registry, ghcr.io and the GitHub release. PyPI,
 # NuGet, npm, crates.io and Maven Central keep a version for good, so they are last: the first four, which check
 # nothing beforehand, and then Maven Central, whose upload is dropped if anything before it fails. A run that
-# fails after Artifact Registry has spent its version, and the next run makes the next one. maven.plurex.io is made from the GitHub releases, so
-# it is a job of its own after them, and can be run again by itself.
+# fails after the tag has spent its version: the tag stays, with no GitHub release, and the next run makes the next
+# version. maven.plurex.io is made from the GitHub releases, so it is a job of its own after them, and can be run again
+# by itself.
 #
 # The job signs in to Google, to PyPI, to NuGet, to npm and to crates.io with GitHub's OIDC token, and to ghcr.io with the
 # token GitHub gives the run, so the only stored credentials are Maven Central's: its user token and the signing
@@ -109,11 +110,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/passed.sh check.yml
 
-      # The tag is pushed only when the registries hold the release, so a run that fails before publishing
-      # tags nothing and can be run again. The builds are told the version, as PLUREX_SDK_VERSION: a commit
-      # can carry more than one tag, a pre-release's and then the release's, and git does not say which.
+      # Every tag counts, also one whose run failed before its GitHub release: the registries may hold that version.
+      # The notes and the refusal to release a commit twice go by the GitHub releases. The builds are told the
+      # version, as PLUREX_SDK_VERSION: a commit can carry more than one tag, a pre-release's and then the
+      # release's, and git does not say which.
       - name: Name the next version
         env:
+          GH_TOKEN: ${{ github.token }}
           BUMP: ${{ inputs.bump }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
@@ -124,25 +127,28 @@ jobs:
             minor) next="$major.$((minor + 1)).0" ;;
             patch) next="$major.$minor.$((patch + 1))" ;;
           esac
+          releases=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1000 \
+            --json tagName --jq '.[].tagName')
+          previous=$(grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$releases" | sort -V | tail -n 1 || true)
           if [ "$PRERELEASE" = "true" ]; then
             last=$(git tag --list "$next-rc.*" | sed -nE 's/^.*-rc\.([0-9]+)$/\1/p' | sort -n | tail -n 1)
             version="$next-rc.$((${last:-0} + 1))"
             python_version="${next}rc$((${last:-0} + 1))"
           else
-            if git tag --points-at HEAD | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-              released=$(git tag --points-at HEAD | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+            released=$(git tag --points-at HEAD | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | grep -Fx "$releases" | head -n 1 || true)
+            if [ -n "$released" ]; then
               echo "::error::$(git rev-parse --short HEAD) is already released as $released"
               exit 1
             fi
             version="$next"
             python_version="$next"
           fi
-          echo "Releasing $version (previous release: ${latest:-none})"
+          echo "Releasing $version (previous release: ${previous:-none})"
           {
             echo "VERSION=$version"
             echo "PYTHON_VERSION=$python_version"
             echo "PLUREX_SDK_VERSION=$version"
-            echo "PREVIOUS_RELEASE=$latest"
+            echo "PREVIOUS_RELEASE=$previous"
           } >> "$GITHUB_ENV"
 
       # What this run publishes where, said before anything is built. A switch that is on and cannot work
@@ -294,6 +300,13 @@ jobs:
           echo "CENTRAL_DEPLOYMENT=$deployment" >> "$GITHUB_ENV"
           .github/scripts/central.sh wait "$deployment" VALIDATED 20
 
+      # Before the first registry, since each holds a version once: whatever fails from here, no later run computes this
+      # version again.
+      - name: Push the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" --silent
+
       # The jars first: an image is what a user runs, and it is not offered before what it loads is there.
       - name: Publish the jars to Artifact Registry
         env:
@@ -331,7 +344,7 @@ jobs:
       # The jars' archive, each plugin jar, the C# package and the TypeScript package go with their checksums, each
       # in a file named for it, as sha256sum writes it and `sha256sum -c` reads it. It is made here, from the file
       # that is uploaded. The notes are of what changed since the release before, whatever pre-releases came between.
-      - name: Push the tag and create the GitHub release
+      - name: Create the GitHub release
         id: github
         env:
           GH_TOKEN: ${{ github.token }}
@@ -349,7 +362,6 @@ jobs:
           as=(--verify-tag --generate-notes --title "$VERSION")
           if [ -n "$PREVIOUS_RELEASE" ]; then as+=(--notes-start-tag "$PREVIOUS_RELEASE"); fi
           if [ "$PRERELEASE" = "true" ]; then as+=(--prerelease --latest=false); fi
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" --silent
           # Go reads the module in gateway-client-go at the tag that names its directory.
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/gateway-client-go/v$VERSION" -f "sha=$GITHUB_SHA" --silent
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" "${as[@]}" \

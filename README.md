@@ -452,7 +452,8 @@ checks that the clients have the same examples and mark the same parts.
 ## Releasing
 
 To make a release, run the Release workflow by hand on `main`, and choose patch, minor or major. The workflow builds
-everything at the next version and publishes it. It then pushes the tag and creates the GitHub release.
+everything at the next version, pushes the tag, publishes to each place and creates the GitHub release. If a run fails
+after it pushed the tag, that version is used up: run the workflow again and it makes the next one.
 
 Every release publishes these:
 
