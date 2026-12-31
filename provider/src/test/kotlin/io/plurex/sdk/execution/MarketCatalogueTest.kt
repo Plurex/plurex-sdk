@@ -242,7 +242,7 @@ class MarketCatalogueTest {
   }
 
   @Test
-  fun `refreshing loads the markets once at any age, whoever asks and however often`() = runTest {
+  fun `refreshing loads the markets once at any age, however many callers ask`() = runTest {
     val exchange = Exchange(btcSpot)
     val catalogue = catalogueOf(exchange)
 

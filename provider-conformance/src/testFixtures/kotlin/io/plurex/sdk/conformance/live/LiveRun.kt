@@ -160,11 +160,11 @@ fun Environment.badCredential(
     secretVariable: String,
     key: String,
     secret: String,
-    account: Credential,
+    account: Credential.ApiKey,
 ): Credential.ApiKey {
   val bad = Credential.ApiKey(providerId, text(keyVariable) ?: key, text(secretVariable) ?: secret)
   require(bad.key != account.key) {
-    "$keyVariable is the key of the account under test: it must be a key that no " + "account has"
+    "$keyVariable is the key of the account under test: it must be a key that no account has"
   }
   return bad
 }

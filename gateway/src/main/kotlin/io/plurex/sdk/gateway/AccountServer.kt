@@ -393,12 +393,12 @@ internal class AccountServer(
 }
 
 /**
- * This error with the credential's secret and passphrase removed from its text. A host must not put
- * either in an error. If one does, this stops them from leaving the gateway.
+ * This error with the credential's secrets removed from its text. A host must not put one in an
+ * error. If a host does, this stops it from leaving the gateway.
  */
 internal fun ExecutionHostException.without(credential: Credential): ExecutionHostException {
-  val secrets = listOfNotNull(credential.secret, (credential as? Credential.ApiKey)?.passphrase)
-  fun String.struck(): String = secrets.fold(this) { text, secret -> text.replace(secret, "***") }
+  fun String.struck(): String =
+      credential.secrets.fold(this) { text, secret -> text.replace(secret, "***") }
   val struck =
       ExecutionError(
           code = error.code,

@@ -25,7 +25,7 @@ internal const val BINANCE_MISSING_ORDER_ID = "PLUREX_BINANCE_MISSING_ORDER_ID"
 private const val KEY_LENGTH = 64
 
 /** A key and secret in Binance's format that belong to no account. */
-internal fun Environment.binanceBadCredential(account: Credential): Credential.ApiKey =
+internal fun Environment.binanceBadCredential(account: Credential.ApiKey): Credential.ApiKey =
     badCredential(
         BINANCE_ID,
         BINANCE_BAD_KEY,

@@ -49,7 +49,7 @@ private const val SECRET_LENGTH = 36
 private const val MISSING_ORDER_ID = "BTC-USDT-SPOT::1000000000000000000"
 
 /** A key and secret in Bybit's format that belong to no account. */
-internal fun Environment.bybitBadCredential(account: Credential): Credential.ApiKey =
+internal fun Environment.bybitBadCredential(account: Credential.ApiKey): Credential.ApiKey =
     badCredential(
         BYBIT_ID,
         BYBIT_BAD_KEY,

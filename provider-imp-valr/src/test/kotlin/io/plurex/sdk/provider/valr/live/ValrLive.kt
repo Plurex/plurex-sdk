@@ -42,7 +42,7 @@ private const val MISSING_ORDER_ID = "BTC-USDT-SPOT::00000000-0000-4000-8000-000
 private const val HOST = "api.valr.com"
 
 /** A key and secret in VALR's format that belong to no account. */
-internal fun Environment.valrBadCredential(account: Credential): Credential.ApiKey =
+internal fun Environment.valrBadCredential(account: Credential.ApiKey): Credential.ApiKey =
     badCredential(
         VALR_ID,
         VALR_BAD_KEY,

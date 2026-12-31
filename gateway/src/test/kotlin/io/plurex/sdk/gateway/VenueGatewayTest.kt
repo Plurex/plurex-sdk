@@ -506,7 +506,7 @@ class VenueGatewayTest {
   }
 
   @Test
-  fun `when whoever follows a stream stops, the venue's stream is stopped`() {
+  fun `when a client stops following a stream, the venue's stream is stopped`() {
     val stopped = CompletableDeferred<Unit>()
     open.books = flow {
       emit(numbered(0))

@@ -20,8 +20,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
  * The suite also needs values that Binance does not know. These variables can replace the defaults:
  * - `PLUREX_BINANCE_BAD_KEY`, `PLUREX_BINANCE_BAD_SECRET`: a credential that belongs to no account.
  *   The default key and secret have the same length as Binance's, and repeat a single letter.
- * - `PLUREX_BINANCE_MISSING_ORDER_ID`: an order ID in this host's format, for an order the
- *   account never had. The default is `BTC-USDT-SPOT::1`, or a perpetual ID without spot.
+ * - `PLUREX_BINANCE_MISSING_ORDER_ID`: an order ID in this host's format, for an order the account
+ *   never had. The default is `BTC-USDT-SPOT::1`, or a perpetual ID without spot.
  */
 @EnabledIfEnvironmentVariable(named = SliceRuns.RUN, matches = ".+")
 class BinanceLiveConformanceTest {

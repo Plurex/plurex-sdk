@@ -503,10 +503,10 @@ class GatewayTest {
   fun `what nobody expected is an internal error that says nothing of what was thrown`() {
     exchange.onCall = { credential ->
       throw IllegalStateException(
-          "The pool at db.internal:5432 refused ${credential.secret}",
+          "The pool at db.internal:5432 refused ${credential.secrets.first()}",
           RuntimeException("because of $PASSPHRASE"))
     }
-    exchange.orders = { error("The feed of ${it.secret} broke") }
+    exchange.orders = { error("The feed of ${it.secrets.first()} broke") }
 
     for ((what, call) in calls(gateway.account(live))) {
       val failure = failureOf(call)!!
@@ -543,7 +543,8 @@ class GatewayTest {
     exchange.orders = { credential ->
       flow {
         throw ExecutionHostException(
-            ExecutionError(ErrorCodes.CREDENTIAL_REJECTED, "No stream for ${credential.secret}"))
+            ExecutionError(
+                ErrorCodes.CREDENTIAL_REJECTED, "No stream for ${credential.secrets.first()}"))
       }
     }
 
@@ -635,7 +636,7 @@ class GatewayTest {
   }
 
   @Test
-  fun `when whoever follows a stream stops, the host's stream is stopped`() {
+  fun `when a client stops following a stream, the host's stream is stopped`() {
     val following = CompletableDeferred<Unit>()
     val stopped = CompletableDeferred<Unit>()
     exchange.orders = {
