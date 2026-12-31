@@ -11,9 +11,10 @@
 using Grpc.Core;
 using Grpc.Net.Client;
 using Plurex;
+using Plurex.Common.V1;
 using Plurex.Execution.Hosts.V1;
 using Plurex.Execution.Venues.V1;
-using ListMarketsRequest = Plurex.Execution.Hosts.V1.ListMarketsRequest;
+using GetMarketRequest = Plurex.Execution.Hosts.V1.GetMarketRequest;
 
 var address = Environment.GetEnvironmentVariable("PLUREX_GATEWAY") ?? "localhost:7070";
 
@@ -52,7 +53,18 @@ foreach (var venue in (await gateway.Venues.ListVenuesAsync(new ListVenuesReques
 // program can act on and a message for a person to read.
 try
 {
-    await gateway.Hosts.ListMarketsAsync(new ListMarketsRequest { HostId = "no-such-host" });
+    await gateway.Hosts.GetMarketAsync(
+        new GetMarketRequest
+        {
+            HostId = "bybit",
+            Instrument = new Instrument
+            {
+                Base = "NOSUCHCOIN",
+                Quote = "USDT",
+                Spot = new Instrument.Types.Spot(),
+            },
+        }
+    );
 }
 catch (RpcException failed)
 {
@@ -60,7 +72,7 @@ catch (RpcException failed)
     if (error is null)
         // No error came with the failure, for example because the gateway is not running.
         throw;
-    Console.WriteLine($"Listing the markets of no-such-host failed: {error.Code}: {error.Message}");
+    Console.WriteLine($"Reading NOSUCHCOIN-USDT on bybit failed: {error.Code}: {error.Message}");
     if (error.Code == ErrorCodes.NotFound)
-        Console.WriteLine("This gateway has no host with that ID.");
+        Console.WriteLine("The host has no such market.");
 }

@@ -49,7 +49,18 @@ string? found = null;
 // region read-error
 try
 {
-    await gateway.Hosts.ListMarketsAsync(new ListMarketsRequest { HostId = "no-such-host" });
+    await gateway.Hosts.GetMarketAsync(
+        new GetMarketRequest
+        {
+            HostId = "bybit",
+            Instrument = new Instrument
+            {
+                Base = "NOSUCHCOIN",
+                Quote = "USDT",
+                Spot = new Instrument.Types.Spot(),
+            },
+        }
+    );
 }
 catch (RpcException failed)
 {

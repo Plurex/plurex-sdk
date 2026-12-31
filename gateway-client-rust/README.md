@@ -114,12 +114,18 @@ A call that fails returns a `Status`. `error_detail` reads the error that the ga
 and a message. Your program acts on the code. A person reads the message.
 
 ```rust,no_run
-use plurex::execution::hosts::v1::ListMarketsRequest;
+use plurex::common::v1::{Instrument, instrument};
+use plurex::execution::hosts::v1::GetMarketRequest;
 use plurex::{GatewayClient, error_codes, error_detail};
 
-async fn list_markets(gateway: &GatewayClient) {
-    let request = ListMarketsRequest { host_id: "no-such-host".into(), ..Default::default() };
-    if let Err(failed) = gateway.hosts().list_markets(request).await {
+async fn read_market(gateway: &GatewayClient) {
+    let instrument = Instrument {
+        base: "NOSUCHCOIN".into(),
+        quote: "USDT".into(),
+        r#type: Some(instrument::Type::Spot(instrument::Spot {})),
+    };
+    let request = GetMarketRequest { host_id: "bybit".into(), instrument: Some(instrument) };
+    if let Err(failed) = gateway.hosts().get_market(request).await {
         match error_detail(&failed) {
             Some(error) if error.code == error_codes::NOT_FOUND => println!("{}", error.message),
             _ => println!("the call failed: {failed}"),

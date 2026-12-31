@@ -8,10 +8,12 @@ package io.plurex.sdk.examples.firstcalls
 
 import io.grpc.ManagedChannelBuilder
 import io.grpc.StatusException
+import io.plurex.sdk.common.v1.InstrumentKt
+import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.Host
 import io.plurex.sdk.execution.hosts.v1.copy
+import io.plurex.sdk.execution.hosts.v1.getMarketRequest
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
-import io.plurex.sdk.execution.hosts.v1.listMarketsRequest
 import io.plurex.sdk.execution.venues.v1.listVenuesRequest
 import io.plurex.sdk.gateway.client.ErrorCodes
 import io.plurex.sdk.gateway.client.GatewayClient
@@ -53,13 +55,21 @@ suspend fun main() {
     // A call that fails throws StatusException. The gateway puts an error in it, with a code your
     // program can act on and a message for a person to read.
     try {
-      gateway.hosts.listMarkets(listMarketsRequest { hostId = "no-such-host" })
+      gateway.hosts.getMarket(
+          getMarketRequest {
+            hostId = "bybit"
+            instrument = instrument {
+              base = "NOSUCHCOIN"
+              quote = "USDT"
+              spot = InstrumentKt.spot {}
+            }
+          })
     } catch (failed: StatusException) {
       // No error came with the failure, for example because the gateway is not running.
       val error = failed.errorDetail ?: throw failed
-      println("Listing the markets of no-such-host failed: ${error.code}: ${error.message}")
+      println("Reading NOSUCHCOIN-USDT on bybit failed: ${error.code}: ${error.message}")
       if (error.code == ErrorCodes.NOT_FOUND) {
-        println("This gateway has no host with that ID.")
+        println("The host has no such market.")
       }
     }
   } finally {

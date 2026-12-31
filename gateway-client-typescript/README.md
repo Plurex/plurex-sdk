@@ -110,7 +110,10 @@ and a message. Your program acts on the code. A person reads the message.
 import { ErrorCodes, errorDetail } from "@plurex/sdk";
 
 try {
-  await gateway.hosts.listMarkets({ hostId: "no-such-host" });
+  await gateway.hosts.getMarket({
+    hostId: "bybit",
+    instrument: { base: "NOSUCHCOIN", quote: "USDT", type: { case: "spot", value: {} } },
+  });
 } catch (failed) {
   const error = errorDetail(failed);
   if (error?.code !== ErrorCodes.NOT_FOUND) throw failed;

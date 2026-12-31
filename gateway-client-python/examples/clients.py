@@ -25,7 +25,7 @@ from plurex.execution.hosts.v1.account_service_pb2 import (
     ListWalletsRequest,
     SubmitOrderRequest,
 )
-from plurex.execution.hosts.v1.host_service_pb2 import ListHostsRequest, ListMarketsRequest
+from plurex.execution.hosts.v1.host_service_pb2 import GetMarketRequest, ListHostsRequest
 from plurex.execution.hosts.v1.orders_pb2 import LimitOrderTif, NewOrder, OrderState
 
 channel = grpc.insecure_channel(os.environ.get("PLUREX_GATEWAY", "localhost:7070"))
@@ -53,7 +53,12 @@ for wallet in account.ListWallets(ListWalletsRequest()).items:
 found = None
 # region read-error
 try:
-    gateway.hosts.ListMarkets(ListMarketsRequest(host_id="no-such-host"))
+    gateway.hosts.GetMarket(
+        GetMarketRequest(
+            host_id="bybit",
+            instrument=Instrument(base="NOSUCHCOIN", quote="USDT", spot=Instrument.Spot()),
+        )
+    )
 except grpc.RpcError as failed:
     error = error_detail(failed)
     if error is not None and error.code == ErrorCodes.NOT_FOUND:

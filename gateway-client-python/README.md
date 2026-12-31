@@ -96,10 +96,16 @@ for your program to act on, and a message for a person to read.
 import grpc
 
 from plurex import ErrorCodes, error_detail
-from plurex.execution.hosts.v1.host_service_pb2 import ListMarketsRequest
+from plurex.common.v1.common_pb2 import Instrument
+from plurex.execution.hosts.v1.host_service_pb2 import GetMarketRequest
 
 try:
-    gateway.hosts.ListMarkets(ListMarketsRequest(host_id="no-such-host"))
+    gateway.hosts.GetMarket(
+        GetMarketRequest(
+            host_id="bybit",
+            instrument=Instrument(base="NOSUCHCOIN", quote="USDT", spot=Instrument.Spot()),
+        )
+    )
 except grpc.RpcError as failed:
     error = error_detail(failed)
     if error is not None and error.code == ErrorCodes.NOT_FOUND:

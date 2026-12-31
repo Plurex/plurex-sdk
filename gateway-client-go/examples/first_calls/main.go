@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	plurex "github.com/plurex/plurex-sdk/gateway-client-go"
+	commonv1 "github.com/plurex/plurex-sdk/gateway-client-go/common/v1"
 	hostsv1 "github.com/plurex/plurex-sdk/gateway-client-go/execution/hosts/v1"
 	venuesv1 "github.com/plurex/plurex-sdk/gateway-client-go/execution/venues/v1"
 )
@@ -68,14 +69,19 @@ func main() {
 
 	// The gateway puts an error in the failure of a call, with a code your program can act on and a message for a
 	// person to read.
-	_, err = gateway.Hosts.ListMarkets(ctx, &hostsv1.ListMarketsRequest{HostId: "no-such-host"})
+	_, err = gateway.Hosts.GetMarket(ctx, &hostsv1.GetMarketRequest{
+		HostId: "bybit",
+		Instrument: &commonv1.Instrument{
+			Base: "NOSUCHCOIN", Quote: "USDT", Type: &commonv1.Instrument_Spot_{Spot: &commonv1.Instrument_Spot{}},
+		},
+	})
 	refusal := plurex.ErrorDetail(err)
 	if refusal == nil {
 		// No error came with the failure, for example because the gateway is not running.
 		log.Fatal(err)
 	}
-	fmt.Printf("Listing the markets of no-such-host failed: %s: %s\n", refusal.GetCode(), refusal.GetMessage())
+	fmt.Printf("Reading NOSUCHCOIN-USDT on bybit failed: %s: %s\n", refusal.GetCode(), refusal.GetMessage())
 	if refusal.GetCode() == plurex.CodeNotFound {
-		fmt.Println("This gateway has no host with that ID.")
+		fmt.Println("The host has no such market.")
 	}
 }

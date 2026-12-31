@@ -52,7 +52,10 @@ for (const wallet of (await account.listWallets({})).items) {
 let found: string | undefined;
 // region read-error
 try {
-  await gateway.hosts.listMarkets({ hostId: "no-such-host" });
+  await gateway.hosts.getMarket({
+    hostId: "bybit",
+    instrument: { base: "NOSUCHCOIN", quote: "USDT", type: { case: "spot", value: {} } },
+  });
 } catch (failed) {
   const error = errorDetail(failed);
   if (error?.code !== ErrorCodes.NOT_FOUND) throw failed;

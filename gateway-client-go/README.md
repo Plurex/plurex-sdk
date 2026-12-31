@@ -125,7 +125,12 @@ for _, wallet := range wallets.GetItems() {
 program acts on the code. A person reads the message.
 
 ```go
-_, err := gateway.Hosts.ListMarkets(ctx, &hostsv1.ListMarketsRequest{HostId: "no-such-host"})
+_, err := gateway.Hosts.GetMarket(ctx, &hostsv1.GetMarketRequest{
+	HostId: "bybit",
+	Instrument: &commonv1.Instrument{
+		Base: "NOSUCHCOIN", Quote: "USDT", Type: &commonv1.Instrument_Spot_{Spot: &commonv1.Instrument_Spot{}},
+	},
+})
 if refusal := plurex.ErrorDetail(err); refusal.GetCode() == plurex.CodeNotFound {
 	fmt.Println(refusal.GetMessage())
 } else if err != nil {

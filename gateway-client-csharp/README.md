@@ -99,10 +99,22 @@ for your program to act on, and a message for a person to read.
 
 ```csharp
 using Grpc.Core;
+using Plurex.Common.V1;
 
 try
 {
-    await gateway.Hosts.ListMarketsAsync(new ListMarketsRequest { HostId = "no-such-host" });
+    await gateway.Hosts.GetMarketAsync(
+        new GetMarketRequest
+        {
+            HostId = "bybit",
+            Instrument = new Instrument
+            {
+                Base = "NOSUCHCOIN",
+                Quote = "USDT",
+                Spot = new Instrument.Types.Spot(),
+            },
+        }
+    );
 }
 catch (RpcException failed) when (failed.GetErrorDetail()?.Code == ErrorCodes.NotFound)
 {

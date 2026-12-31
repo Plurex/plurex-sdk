@@ -67,8 +67,8 @@ Venues:
   binance
   bybit
   valr
-Listing the markets of no-such-host failed: NOT_FOUND: This gateway offers no host no-such-host
-This gateway has no host with that ID.
+Reading NOSUCHCOIN-USDT on bybit failed: NOT_FOUND: The host has no market NOSUCHCOIN-USDT-SPOT
+The host has no such market.
 ```
 
 - A **host** is the exchange or broker that holds an account and executes its orders.
@@ -77,7 +77,7 @@ This gateway has no host with that ID.
 - A **provider** is the company a key is held with, such as Bybit, and the ID that names it.
 - A **paper host** is a host that Plurex Cloud serves for paper trading, modelled on a real exchange. The gateway asks
   Plurex Cloud for the paper hosts when it starts. Once Plurex Cloud answers, the list of hosts also has them, such as
-  `bybit-paper`. Until it answers, the call that fails reports `UNAVAILABLE` in place of `NOT_FOUND`.
+  `bybit-paper`.
 
 The current version is 0.11.0. Until 1.0.0, a new minor version can break a program: see [Releasing](#releasing).
 

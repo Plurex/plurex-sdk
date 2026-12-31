@@ -17,7 +17,7 @@ use std::error::Error;
 
 use plurex::common::v1::{Instrument, OrderSide, instrument};
 use plurex::execution::hosts::v1::{
-    CancelOrderRequest, LimitOrderTif, ListHostsRequest, ListMarketsRequest, ListWalletsRequest, NewOrder,
+    CancelOrderRequest, GetMarketRequest, LimitOrderTif, ListHostsRequest, ListWalletsRequest, NewOrder,
     SubmitOrderRequest, cancel_order_request, new_order,
 };
 use plurex::{ApiKeyCredential, GatewayClient, PaperApiKeyCredential, error_codes, error_detail};
@@ -49,8 +49,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let mut found = String::new();
     // region read-error
-    let request = ListMarketsRequest { host_id: "no-such-host".into(), ..Default::default() };
-    if let Err(failed) = gateway.hosts().list_markets(request).await {
+    let instrument = Instrument {
+        base: "NOSUCHCOIN".into(),
+        quote: "USDT".into(),
+        r#type: Some(instrument::Type::Spot(instrument::Spot {})),
+    };
+    let request = GetMarketRequest { host_id: "bybit".into(), instrument: Some(instrument) };
+    if let Err(failed) = gateway.hosts().get_market(request).await {
         match error_detail(&failed) {
             Some(error) if error.code == error_codes::NOT_FOUND => {
                 println!("{}", error.message);
