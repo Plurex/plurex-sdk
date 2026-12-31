@@ -90,7 +90,7 @@ its market data.
 | [`bybit`](provider-imp-bybit/README.md) | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | [Fully covered](provider-imp-bybit/CONFORMANCE.md) |
 | [`valr`](provider-imp-valr/README.md) | spot and perpetuals | `prod` | [Fully covered](provider-imp-valr/CONFORMANCE.md) |
 
-- Each provider's page has its settings and what to know before you trade there.
+- Each provider's page says how to set it up, and what to know before you trade there.
 - **Environments.** `prod` is the exchange itself, with real funds. `demo` has pretend funds, with the prices, order
   books and rules of `prod`. `test` has pretend funds, on a separate exchange with its own order books.
 - A plugin uses `prod` unless you set `PLUREX_PROVIDER_<PROVIDER>_ENV`, such as `PLUREX_PROVIDER_BYBIT_ENV=demo`. Use
@@ -425,8 +425,13 @@ checks that the clients have the same examples and mark the same parts.
 ## Releasing
 
 To make a release, run the Release workflow by hand on `main`, and choose patch, minor or major. The workflow builds
-everything at the next version, pushes the tag, publishes to each place and creates the GitHub release. If a run fails
-after it pushed the tag, that version is used up: run the workflow again and it makes the next one.
+everything at the next version, pushes the tag, publishes to each place and creates the GitHub release. PyPI, NuGet, npm
+and crates.io come after that.
+
+- If a run fails after the tag and before the GitHub release, its version is used up. Run the workflow again and it makes
+  the version after it. Choose `patch` then, unless you want to skip a minor or a major version.
+- If a run fails after the GitHub release, the version is released, and the places that come later lack it. Publish it
+  there by hand, from the packages kept with the run, or make the next release.
 
 Every release publishes these:
 

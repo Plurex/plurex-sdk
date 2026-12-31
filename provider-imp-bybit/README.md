@@ -20,5 +20,5 @@ Set `PLUREX_PROVIDER_BYBIT_ENV` to choose one, and use an API key that you made 
 ## Closed orders with nothing traded
 
 Bybit lists an order that closed with nothing traded for 24 hours, and only when it was placed in the last 7 days. After
-that, read the order by its ID. Each market says whether its closed orders list such an order never or temporarily, in
+that, read the order by its ID. Each market says that its closed orders list such an order `temporarily`, in
 `untraded_closed_orders_listed`.

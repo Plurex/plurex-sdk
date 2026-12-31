@@ -11,6 +11,11 @@ for market data.
 
 VALR has one environment, `prod`, with real funds. The plugin uses it with nothing set.
 
+## Closed orders with nothing traded
+
+VALR does not say how long it lists an order that closed with nothing traded. Each market says that its closed orders
+list such an order `temporarily`, in `untraded_closed_orders_listed`.
+
 ## Transactions of a perpetual
 
 VALR does not say which order a fee or a profit in a perpetual belongs to. Such a transaction has no `order_id` and no

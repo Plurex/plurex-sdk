@@ -23,6 +23,14 @@ Binance has three parts, each with its own account: `spot`, `usdm` (USDⓈ-M fut
 The plugin calls them components. It uses every component that the environment has. If your key does not work for all of
 them, name the ones to use in `PLUREX_PROVIDER_BINANCE_COMPONENTS`, separated by commas, such as `spot,usdm`.
 
+The address of each component can be set too. [CONFORMANCE.md](CONFORMANCE.md#environments) lists those settings.
+
+## Closed orders with nothing traded
+
+Binance stops listing an order that closed with nothing traded. In spot markets this is 90 days after the order closed,
+and in futures markets 3 days after it was placed. Each market says that its closed orders list such an order
+`temporarily`, in `untraded_closed_orders_listed`.
+
 ## Dated futures
 
 - The plugin does not show your orders and positions in dated futures. You can see these on Binance's own site.

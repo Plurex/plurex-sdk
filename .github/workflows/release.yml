@@ -1,8 +1,8 @@
 # A release is made by running this workflow on main and choosing which part of the version to bump. It builds
 # the gateway's two images, every module's jars, the Python package `plurex`, the C# package `Plurex`, the
-# TypeScript package `@plurex/sdk` and the Rust crate `plurex` at the next version, publishes them, pushes the tag and
+# TypeScript package `@plurex/sdk` and the Rust crate `plurex` at the next version, pushes the tag, publishes them and
 # creates the GitHub release, with the jars, the C# package, the TypeScript package and their checksums attached. The
-# tag is the record of a release, not its trigger: pushing a tag by hand publishes nothing. A second tag at the same commit,
+# GitHub release is the record of a release. A tag triggers nothing: pushing one by hand publishes nothing. A second tag at the same commit,
 # `gateway-client-go/v<version>`, is the Go module's release: Go reads a module from the repository, at a tag that
 # names its directory.
 #
@@ -26,8 +26,9 @@
 # anything is pushed. The tag is next, then Artifact Registry, ghcr.io and the GitHub release. PyPI,
 # NuGet, npm, crates.io and Maven Central keep a version for good, so they are last: the first four, which check
 # nothing beforehand, and then Maven Central, whose upload is dropped if anything before it fails. A run that
-# fails after the tag has spent its version: the tag stays, with no GitHub release, and the next run makes the next
-# version. maven.plurex.io is made from the GitHub releases, so it is a job of its own after them, and can be run again
+# fails between the tag and the GitHub release has spent its version: the tag stays, and the next run makes the version
+# after it. A run that fails after the GitHub release is a release that some of the last places lack. They get it by
+# hand, from the packages kept with the run, or get the next release. maven.plurex.io is made from the GitHub releases, so it is a job of its own after them, and can be run again
 # by itself.
 #
 # The job signs in to Google, to PyPI, to NuGet, to npm and to crates.io with GitHub's OIDC token, and to ghcr.io with the
@@ -43,7 +44,7 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: Version part to bump from the latest release tag
+        description: Version part to bump from the latest version tag, also a failed release's
         type: choice
         options: [patch, minor, major]
         default: minor
