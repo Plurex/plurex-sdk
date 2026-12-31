@@ -1,5 +1,9 @@
 # The Plurex SDK
 
+[![Check](https://github.com/Plurex/plurex-sdk/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Plurex/plurex-sdk/actions/workflows/check.yml?query=branch%3Amain)
+[![Docs](https://img.shields.io/badge/docs-docs.plurex.io-blue)](https://docs.plurex.io)
+[![Licence](https://img.shields.io/badge/licence-Apache%202.0-blue)](LICENSE)
+
 Plurex is one trading API for many exchanges and brokers. You write your program against the API once. It then trades
 on every exchange that has a provider plugin, and you write no code for any single exchange. A provider plugin is the
 code that connects a gateway to one exchange.
