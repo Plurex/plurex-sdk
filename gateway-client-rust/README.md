@@ -54,7 +54,7 @@ with `plurex::tonic` and give it to `GatewayClient::new`.
 |---|---|
 | `gateway.hosts()` | the hosts, and the markets of each |
 | `gateway.venues()` | the venues, their markets and their market data |
-| `gateway.venues_with(&credential)` | the same as `gateway.venues()`, for a venue that takes an API key |
+| `gateway.venue(id, Some(&credential))` | one venue: its markets and its market data. The credential is optional: give `None` for none |
 | `gateway.account(&credential)` | reading and trading one account |
 | `gateway.paper_account(&credential)` | adding and removing the funds of a paper account, and choosing its fees |
 | `gateway.assets()` | the asset catalogue: which asset a host's name stands for, and what another host calls it |

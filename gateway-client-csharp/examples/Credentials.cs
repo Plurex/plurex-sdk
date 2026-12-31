@@ -51,19 +51,16 @@ var keys = new Dictionary<string, AccountCredential> { ["bybit"] = live };
 var readable = new Dictionary<string, VenueService.VenueServiceClient>();
 foreach (var venue in (await gateway.Venues.ListVenuesAsync(new ListVenuesRequest())).Items)
 {
-    if (venue.Credential is null)
-        readable[venue.Id] = gateway.Venues;
-    else if (keys.TryGetValue(venue.Credential.ProviderId, out var key))
-        readable[venue.Id] = gateway.VenuesWith(key);
-    else if (!venue.Credential.Required)
-        readable[venue.Id] = gateway.Venues;
+    var key = keys.GetValueOrDefault(venue.Credential?.ProviderId ?? "");
+    if (key is not null || venue.Credential is not { Required: true })
+        readable[venue.Id] = gateway.Venue(venue.Id, key);
     // else: a venue you hold no key for
 }
 
 // endregion
 
-var ofBybit = new ListMarketsRequest { VenueId = "bybit" };
-Debug.Assert((await readable["bybit"].ListMarketsAsync(ofBybit)).Items.Count > 0);
+var all = new ListMarketsRequest();
+Debug.Assert((await readable["bybit"].ListMarketsAsync(all)).Items.Count > 0);
 
 // A venue that takes no credential ignores one that is sent.
-Debug.Assert((await gateway.VenuesWith(live).ListMarketsAsync(ofBybit)).Items.Count > 0);
+Debug.Assert((await gateway.Venue("bybit", live).ListMarketsAsync(all)).Items.Count > 0);

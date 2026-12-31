@@ -5,6 +5,7 @@ for market data.
 
 - **Orders:** spot and perpetuals.
 - **Market data:** the same markets.
+- **API key for market data:** optional, and gives fresher data. See [below](#market-data-with-an-api-key).
 - **Conformance:** [CONFORMANCE.md](CONFORMANCE.md).
 
 ## Environments
@@ -20,8 +21,8 @@ You can read VALR's market data with no API key. If you send your VALR key with 
 | an order book, or recent trades | can be up to half a minute old | current |
 | a stream | VALR closes it after fifteen minutes | has no fifteen-minute limit |
 
-Send the key with `venues_with(credential)` in Python, or the same call in your language's client. A key that can only
-view is enough.
+Give the key when you make the venue's client, which is `gateway.venue("valr", credential)` in Python. A key that has
+only View access is enough.
 
 ## Closed orders with nothing traded
 

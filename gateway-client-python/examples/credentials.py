@@ -49,17 +49,13 @@ keys = {"bybit": live}  # your credentials, by provider
 
 readable = {}  # for each venue you can read, what you make its reads and streams on
 for venue in gateway.venues.ListVenues(ListVenuesRequest()).items:
-    if not venue.HasField("credential"):
-        readable[venue.id] = gateway.venues
-    elif venue.credential.provider_id in keys:
-        readable[venue.id] = gateway.venues_with(keys[venue.credential.provider_id])
-    elif not venue.credential.required:
-        readable[venue.id] = gateway.venues
+    key = keys.get(venue.credential.provider_id)
+    if key or not venue.credential.required:
+        readable[venue.id] = gateway.venue(venue.id, key)
     # else: a venue you hold no key for
 # endregion
 
-assert readable["bybit"].ListMarkets(ListMarketsRequest(venue_id="bybit")).items
+assert readable["bybit"].ListMarkets(ListMarketsRequest()).items
 # A venue that takes no credential ignores one that is sent.
-with_key = gateway.venues_with(live)
-assert with_key.ListMarkets(ListMarketsRequest(venue_id="bybit")).items
+assert gateway.venue("bybit", live).ListMarkets(ListMarketsRequest()).items
 channel.close()

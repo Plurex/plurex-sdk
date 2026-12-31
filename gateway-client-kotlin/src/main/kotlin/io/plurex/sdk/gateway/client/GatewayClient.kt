@@ -14,10 +14,11 @@ import io.plurex.sdk.paper.v1.PaperAccountServiceGrpcKt.PaperAccountServiceCorou
  * serves the same contract for its paper hosts.
  *
  * Reading the hosts and their markets needs no credential. You read a venue's market data through
- * [venues], with a credential only if the venue takes one. You read and trade an account through
- * [account], with its credential, which you keep: neither this client nor a gateway stores one. You
- * fund a paper account, and choose its fees, through [paperAccount]. You find which asset a host's
- * name stands for, and what another host calls that asset, through [assets].
+ * [venues], or one venue's through [venue], which takes a credential if the venue has a use for
+ * one. You read and trade an account through [account], with its credential, which you keep:
+ * neither this client nor a gateway stores one. You fund a paper account, and choose its fees,
+ * through [paperAccount]. You find which asset a host's name stands for, and what another host
+ * calls that asset, through [assets].
  *
  * A request is sent as you give it. The gateway checks it against the rules written in the
  * contract: one that breaks a rule fails with `INVALID_ARGUMENT`.
@@ -42,12 +43,17 @@ class GatewayClient(private val channel: Channel) {
   val assets: AssetServiceCoroutineStub = AssetServiceCoroutineStub(channel)
 
   /**
-   * The same, for a venue that takes a credential, with [credential] carried on every call. A venue
-   * says which provider's key it takes, and the credential names that provider. A venue that takes
-   * none ignores it.
+   * One venue: its markets and its market data. The venue's ID is put in every request, so you
+   * leave `venueId` out. A request that names another venue throws an [IllegalArgumentException]
+   * and is not sent.
+   *
+   * If you give a [credential], every call carries it. A venue says whether it takes one, whether
+   * it requires one, and which provider's key it is. A venue that takes none ignores it.
    */
-  fun venues(credential: AccountCredential): VenueServiceCoroutineStub =
-      VenueServiceCoroutineStub(channel).withInterceptors(carrying(credential))
+  fun venue(venueId: String, credential: AccountCredential? = null): VenueServiceCoroutineStub =
+      VenueServiceCoroutineStub(channel)
+          .withInterceptors(
+              *listOfNotNull(VenueCalls(venueId), credential?.let(::carrying)).toTypedArray())
 
   /**
    * The account that [credential] is the key to, on the host of the provider the credential names.

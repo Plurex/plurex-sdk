@@ -106,16 +106,33 @@ public sealed class GatewayClientTest : IAsyncLifetime
         await _client.Venues.ListVenuesAsync(new(), cancellationToken: Stop);
         Assert.Null(_gateway.Credential("ListVenues"));
 
-        await _client.VenuesWith(Live).ListVenuesAsync(new(), cancellationToken: Stop);
+        await _client.Venue("bybit").ListVenuesAsync(new(), cancellationToken: Stop);
+        Assert.Null(_gateway.Credential("ListVenues"));
+
+        await _client.Venue("bybit", Live).ListVenuesAsync(new(), cancellationToken: Stop);
         Assert.Equal(LiveAsSent, _gateway.Credential("ListVenues"));
+    }
+
+    [Fact]
+    public void A_venues_client_refuses_a_request_that_names_another_venue()
+    {
+        var request = MarkPrices.Clone();
+        request.VenueId = "valr";
+
+        var refused = Assert.Throws<ArgumentException>(() =>
+            _client.Venue("bybit").SubscribeToPrices(request, cancellationToken: Stop)
+        );
+        Assert.StartsWith("The request names the venue valr, not bybit", refused.Message);
     }
 
     [Fact]
     public async Task A_stream_carries_its_credential()
     {
+        var request = MarkPrices.Clone();
+        request.VenueId = "";
         using var stream = _client
-            .VenuesWith(Live)
-            .SubscribeToPrices(MarkPrices, cancellationToken: Stop);
+            .Venue("bybit", Live)
+            .SubscribeToPrices(request, cancellationToken: Stop);
         var prices = await stream.ResponseStream.ReadAllAsync(Stop).ToListAsync(Stop);
 
         Assert.Equal([BtcPerp], prices.Select(price => price.Instrument));

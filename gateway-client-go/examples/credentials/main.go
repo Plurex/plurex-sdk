@@ -75,19 +75,18 @@ func main() {
 	// For each venue you can read, what you make its reads and streams on.
 	readable := map[string]venuesv1.VenueServiceClient{}
 	for _, venue := range venues.GetItems() {
-		takes := venue.GetCredential() // nil where the venue takes none
-		if key, held := keys[takes.GetProviderId()]; held {
-			readable[venue.GetId()] = gateway.VenuesWith(key)
-		} else if !takes.GetRequired() {
-			readable[venue.GetId()] = gateway.Venues
+		takes := venue.GetCredential()     // nil where the venue takes none
+		key := keys[takes.GetProviderId()] // nil where you hold none
+		if key != nil || !takes.GetRequired() {
+			readable[venue.GetId()] = gateway.Venue(venue.GetId(), key)
 		}
 		// else: a venue you hold no key for
 	}
 	// endregion
 
 	// A venue that takes no credential ignores one that is sent.
-	for _, venue := range []venuesv1.VenueServiceClient{readable["bybit"], gateway.VenuesWith(live)} {
-		markets, err := venue.ListMarkets(ctx, &venuesv1.ListMarketsRequest{VenueId: "bybit"})
+	for _, venue := range []venuesv1.VenueServiceClient{readable["bybit"], gateway.Venue("bybit", live)} {
+		markets, err := venue.ListMarkets(ctx, &venuesv1.ListMarketsRequest{})
 		if err != nil {
 			log.Fatal(err)
 		}

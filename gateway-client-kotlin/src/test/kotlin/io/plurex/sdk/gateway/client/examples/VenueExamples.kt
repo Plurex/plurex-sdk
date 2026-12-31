@@ -62,11 +62,9 @@ suspend fun venues(gateway: GatewayClient): List<Venue> {
  * host with.
  */
 fun callsOf(gateway: GatewayClient, venue: Venue, keys: Map<String, ApiKeyCredential>) =
-    when {
-      !venue.hasCredential() -> gateway.venues
-      else ->
-          keys[venue.credential.providerId]?.let { gateway.venues(it) }
-              ?: if (venue.credential.required) error("${venue.id} needs a key") else gateway.venues
+    keys[venue.credential.providerId].let { key ->
+      check(key != null || !venue.credential.required) { "${venue.id} needs a key" }
+      gateway.venue(venue.id, key)
     }
 
 // ---------------------------------------------------------------------------------------------

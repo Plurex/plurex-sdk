@@ -55,7 +55,7 @@ connection.
 |---|---|
 | `gateway.Hosts` | the hosts, and the markets of each |
 | `gateway.Venues` | the venues, their markets and their market data |
-| `gateway.VenuesWith(credential)` | the same, for a venue that takes an API key |
+| `gateway.Venue(id, credential)` | one venue: its markets and its market data. The credential is optional |
 | `gateway.Account(credential)` | reading and trading one account |
 | `gateway.PaperAccount(credential)` | adding and removing the funds of a paper account, and choosing its fees |
 | `gateway.Assets` | the asset catalogue: which asset a host's name stands for, and what another host calls it |

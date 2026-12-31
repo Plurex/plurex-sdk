@@ -174,6 +174,7 @@ public sealed class FakeGateway : IAsyncLifetime
         )
         {
             gateway.Asked("SubscribeToPrices", context);
+            Assert.Equal("bybit", request.VenueId);
             await prices.WriteAsync(
                 new SubscribeToPricesResponse { Instrument = request.Instruments[0] }
             );

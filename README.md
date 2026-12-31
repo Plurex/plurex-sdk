@@ -103,11 +103,11 @@ and an account's wallets. A call with an API key that you made at the exchange i
 Each exchange's plugin adds the exchange to a gateway twice: as a host, for your account there, and as a venue, for
 its market data.
 
-| Provider | Orders on | Environments | Recorded conformance |
-|---|---|---|---|
-| [`binance`](provider-imp-binance/README.md) | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` | [Fully covered](provider-imp-binance/CONFORMANCE.md) |
-| [`bybit`](provider-imp-bybit/README.md) | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | [Fully covered](provider-imp-bybit/CONFORMANCE.md) |
-| [`valr`](provider-imp-valr/README.md) | spot and perpetuals | `prod` | [Fully covered](provider-imp-valr/CONFORMANCE.md) |
+| Provider | Orders on | Environments | API key for market data | Recorded conformance |
+|---|---|---|---|---|
+| [`binance`](provider-imp-binance/README.md) | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` | not used | [Fully covered](provider-imp-binance/CONFORMANCE.md) |
+| [`bybit`](provider-imp-bybit/README.md) | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | not used | [Fully covered](provider-imp-bybit/CONFORMANCE.md) |
+| [`valr`](provider-imp-valr/README.md) | spot and perpetuals | `prod` | [optional](provider-imp-valr/README.md#market-data-with-an-api-key), and gives fresher data | [Fully covered](provider-imp-valr/CONFORMANCE.md) |
 
 - Each provider's README, linked from its name, says how to set it up, and what to know before you trade there.
 - **Environments.** `prod` is the exchange itself, with real funds. `demo` has pretend funds, with the prices, order

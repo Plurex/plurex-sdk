@@ -160,9 +160,29 @@ class GatewayClientTest {
     client.venues.listVenues(io.plurex.sdk.execution.venues.v1.listVenuesRequest {})
     assertThat(credentials.getValue("ListVenues")).isNull()
 
-    client.venues(live).listVenues(io.plurex.sdk.execution.venues.v1.listVenuesRequest {})
+    client.venue("bybit").listVenues(io.plurex.sdk.execution.venues.v1.listVenuesRequest {})
+    assertThat(credentials.getValue("ListVenues")).isNull()
+
+    client.venue("bybit", live).listVenues(io.plurex.sdk.execution.venues.v1.listVenuesRequest {})
     assertThat(credentials.getValue("ListVenues")!!.apiKey.key).isEqualTo("live-public")
   }
+
+  @Test
+  fun `a venue's client names its venue in a request, and refuses one that names another`() =
+      runBlocking {
+        val request =
+            io.plurex.sdk.execution.venues.v1.subscribeToPricesRequest {
+              instruments += instrument { base = "BTC" }
+            }
+        val prices = client.venue("bybit", live).subscribeToPrices(request).toList()
+        assertThat(prices.single().instrument.base).isEqualTo("BTC")
+        assertThat(credentials.getValue("SubscribeToPrices")!!.apiKey.key).isEqualTo("live-public")
+
+        val another = request.toBuilder().setVenueId("valr").build()
+        val refused = runCatching { client.venue("bybit").subscribeToPrices(another).toList() }
+        assertThat(refused.exceptionOrNull()!!.message)
+            .isEqualTo("The request names the venue valr, not bybit")
+      }
 
   @Test
   fun `a coin named in another script is sent and read`() = runBlocking {
@@ -177,7 +197,7 @@ class GatewayClientTest {
         client.venues
             .subscribeToPrices(
                 io.plurex.sdk.execution.venues.v1.subscribeToPricesRequest {
-                  venueId = "binance"
+                  venueId = "bybit"
                   instruments += chinese
                 })
             .toList()
@@ -297,6 +317,7 @@ class GatewayClientTest {
     ): kotlinx.coroutines.flow.Flow<io.plurex.sdk.execution.venues.v1.SubscribeToPricesResponse> =
         kotlinx.coroutines.flow.flowOf(
             io.plurex.sdk.execution.venues.v1.subscribeToPricesResponse {
+              check(request.venueId == "bybit")
               instrument = request.getInstruments(0)
             })
   }

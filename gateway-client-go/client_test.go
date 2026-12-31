@@ -140,6 +140,9 @@ func (venues) ListFundingPeriods(
 func (venues) SubscribeToPrices(
 	r *venuesv1.SubscribeToPricesRequest, stream grpc.ServerStreamingServer[venuesv1.SubscribeToPricesResponse],
 ) error {
+	if r.GetVenueId() != "bybit" {
+		return status.Errorf(codes.NotFound, "no venue %q", r.GetVenueId())
+	}
 	return stream.Send(&venuesv1.SubscribeToPricesResponse{Instrument: r.GetInstruments()[0]})
 }
 
@@ -285,9 +288,28 @@ func TestACallThatIsNotAnAccountsCarriesNoCredential(t *testing.T) {
 func TestAVenueIsCalledWithTheCredentialItTakes(t *testing.T) {
 	client, calls := start(t)
 
-	must(client.VenuesWith(live(t)).ListVenues(t.Context(), &venuesv1.ListVenuesRequest{}))(t)
+	must(client.Venue("bybit", nil).ListVenues(t.Context(), &venuesv1.ListVenuesRequest{}))(t)
+	if sent := calls.credential(t, "ListVenues"); sent != nil {
+		t.Errorf("sent %v", sent)
+	}
+
+	must(client.Venue("bybit", live(t)).ListVenues(t.Context(), &venuesv1.ListVenuesRequest{}))(t)
 	if sent := calls.credential(t, "ListVenues"); sent.GetProviderId() != "bybit" {
 		t.Errorf("sent %v", sent)
+	}
+}
+
+func TestAVenuesClientRefusesARequestThatNamesAnotherVenue(t *testing.T) {
+	client, _ := start(t)
+	venue := client.Venue("bybit", nil)
+
+	_, read := venue.ListMarkets(t.Context(), &venuesv1.ListMarketsRequest{VenueId: "valr"})
+	_, followed := venue.SubscribeToPrices(t.Context(), &venuesv1.SubscribeToPricesRequest{VenueId: "valr"})
+	for _, err := range []error{read, followed} {
+		refused := status.Convert(err)
+		if refused.Code() != codes.InvalidArgument || refused.Message() != "The request names the venue valr, not bybit" {
+			t.Errorf("refused with %v", err)
+		}
 	}
 }
 
@@ -297,8 +319,8 @@ func TestAStreamCarriesItsCredentialAndACoinNamedInAnotherScript(t *testing.T) {
 		Base: "币安人生", Quote: "USDT", Type: &commonv1.Instrument_Spot_{Spot: &commonv1.Instrument_Spot{}},
 	}
 
-	stream := must(client.VenuesWith(live(t)).SubscribeToPrices(t.Context(), &venuesv1.SubscribeToPricesRequest{
-		VenueId: "bybit", Instruments: []*commonv1.Instrument{instrument}, Kind: venuesv1.PriceKind_PRICE_KIND_MARK,
+	stream := must(client.Venue("bybit", live(t)).SubscribeToPrices(t.Context(), &venuesv1.SubscribeToPricesRequest{
+		Instruments: []*commonv1.Instrument{instrument}, Kind: venuesv1.PriceKind_PRICE_KIND_MARK,
 	}))(t)
 	if price := must(stream.Recv())(t); !proto.Equal(price.GetInstrument(), instrument) {
 		t.Errorf("read %v", price)

@@ -29,12 +29,14 @@ mod credentials;
 mod errors;
 #[cfg(test)]
 mod tests;
+mod venue;
 
-pub use client::{AccountClient, CREDENTIAL_METADATA_KEY, Carrying, GatewayClient, PaperAccountClient, VenuesClient};
+pub use client::{AccountClient, CREDENTIAL_METADATA_KEY, Carrying, GatewayClient, PaperAccountClient};
 pub use credentials::{AccountCredential, ApiKeyCredential, MissingPart, PaperApiKeyCredential};
 pub use errors::{error_codes, error_detail};
 pub use prost_types;
 pub use tonic;
+pub use venue::VenueClient;
 
 /// The asset catalogue.
 pub mod assets {

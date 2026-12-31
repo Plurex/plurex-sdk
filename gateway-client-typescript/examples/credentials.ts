@@ -44,16 +44,14 @@ const keys = new Map([["bybit", live]]); // your credentials, by provider
 const readable = new Map<string, GatewayClient["venues"]>();
 for (const venue of (await gateway.venues.listVenues({})).items) {
   const key = venue.credential && keys.get(venue.credential.providerId);
-  if (key) {
-    readable.set(venue.id, gateway.venuesWith(key));
-  } else if (!venue.credential?.required) {
-    readable.set(venue.id, gateway.venues);
+  if (key || !venue.credential?.required) {
+    readable.set(venue.id, gateway.venue(venue.id, key));
   }
   // else: a venue you hold no key for
 }
 // endregion
 
-const markets = await readable.get("bybit")?.listMarkets({ venueId: "bybit" });
+const markets = await readable.get("bybit")?.listMarkets({});
 assert(markets && markets.items.length > 0);
 // A venue that takes no credential ignores one that is sent.
-assert((await gateway.venuesWith(live).listMarkets({ venueId: "bybit" })).items.length > 0);
+assert((await gateway.venue("bybit", live).listMarkets({})).items.length > 0);

@@ -105,6 +105,7 @@ before(async () => {
           },
           async *subscribeToPrices(request, context) {
             note(context);
+            assert.equal(request.venueId, "bybit");
             const [instrument] = request.instruments;
             yield instrument ? { instrument } : {};
           },
@@ -190,14 +191,28 @@ test("a venue is called without a credential, or with the one it takes", async (
   assert(asked.has("ListVenues"));
   assert.equal(credentialOf("ListVenues"), undefined);
 
-  await client.venuesWith(LIVE).listVenues({});
+  await client.venue("bybit").listVenues({});
+  assert.equal(credentialOf("ListVenues"), undefined);
+
+  await client.venue("bybit", LIVE).listVenues({});
   assert.equal(credentialOf("ListVenues")?.providerId, "bybit");
+});
+
+test("a venue's client refuses a request that names another venue", async () => {
+  const refused = {
+    code: Code.InvalidArgument,
+    rawMessage: "The request names the venue valr, not bybit",
+  };
+  await assert.rejects(client.venue("bybit").listMarkets({ venueId: "valr" }), refused);
+  await assert.rejects(async () => {
+    for await (const _ of client.venue("bybit").subscribeToPrices({ venueId: "valr" }));
+  }, refused);
 });
 
 test("a stream carries its credential", async () => {
   const seen = [];
-  const request = { venueId: "bybit", instruments: [BTC_PERP], kind: PriceKind.MARK };
-  for await (const price of client.venuesWith(LIVE).subscribeToPrices(request)) {
+  const request = { instruments: [BTC_PERP], kind: PriceKind.MARK };
+  for await (const price of client.venue("bybit", LIVE).subscribeToPrices(request)) {
     seen.push(price.instrument);
   }
 
@@ -211,7 +226,7 @@ test("a coin named in another script is sent and read", async () => {
     quote: "USDT",
     type: { case: "spot", value: {} },
   } as const;
-  const request = { venueId: "binance", instruments: [instrument], kind: PriceKind.TRADED };
+  const request = { venueId: "bybit", instruments: [instrument], kind: PriceKind.TRADED };
   for await (const price of client.venues.subscribeToPrices(request)) {
     assert.equal(price.instrument?.base, "币安人生");
   }

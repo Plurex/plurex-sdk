@@ -137,6 +137,7 @@ impl VenueService for Asked {
         request: Request<venues::SubscribeToPricesRequest>,
     ) -> Result<Response<Prices>, Status> {
         self.note("subscribe_to_prices", &request);
+        assert_eq!(request.get_ref().venue_id, "bybit");
         let prices = request.into_inner().instruments.into_iter().map(|instrument| {
             Ok(venues::SubscribeToPricesResponse { instrument: Some(instrument), ..Default::default() })
         });
@@ -256,12 +257,24 @@ async fn a_call_that_is_not_an_accounts_carries_no_credential() {
 }
 
 #[tokio::test]
-async fn a_venue_is_called_with_the_credential_it_takes() {
+async fn a_venue_is_called_without_a_credential() {
     let (gateway, asked) = start().await;
 
-    gateway.venues_with(&live()).list_venues(venues::ListVenuesRequest::default()).await.unwrap();
+    let request = venues::SubscribeToPricesRequest::default();
+    gateway.venue("bybit", None).subscribe_to_prices(request).await.unwrap();
 
-    assert_eq!(asked.credential("list_venues").unwrap().provider_id, "bybit");
+    assert_eq!(asked.credential("subscribe_to_prices"), None);
+}
+
+#[tokio::test]
+async fn a_venues_client_refuses_a_request_that_names_another_venue() {
+    let (gateway, _) = start().await;
+
+    let request = venues::SubscribeToPricesRequest { venue_id: "valr".into(), ..Default::default() };
+    let refused = gateway.venue("bybit", None).subscribe_to_prices(request).await.unwrap_err();
+
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert_eq!(refused.message(), "The request names the venue valr, not bybit");
 }
 
 #[tokio::test]
@@ -273,12 +286,12 @@ async fn a_stream_carries_its_credential_and_a_coin_named_in_another_script() {
         r#type: Some(instrument::Type::Spot(instrument::Spot {})),
     };
     let request = venues::SubscribeToPricesRequest {
-        venue_id: "bybit".into(),
         instruments: vec![instrument.clone()],
         kind: venues::PriceKind::Mark.into(),
+        ..Default::default()
     };
 
-    let stream = gateway.venues_with(&live()).subscribe_to_prices(request).await.unwrap().into_inner();
+    let stream = gateway.venue("bybit", Some(&live())).subscribe_to_prices(request).await.unwrap().into_inner();
     let read: Vec<_> = stream.map(|price| price.unwrap().instrument.unwrap()).collect().await;
 
     assert_eq!(read, [instrument]);

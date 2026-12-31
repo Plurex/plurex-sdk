@@ -44,19 +44,17 @@ suspend fun main() {
   val readable = mutableMapOf<String, VenueServiceCoroutineStub>()
   for (venue in gateway.venues.listVenues(listVenuesRequest {}).itemsList) {
     val key = keys[venue.credential.providerId]
-    when {
-      !venue.hasCredential() -> readable[venue.id] = gateway.venues
-      key != null -> readable[venue.id] = gateway.venues(key)
-      !venue.credential.required -> readable[venue.id] = gateway.venues
-      else -> {} // a venue you hold no key for
+    if (key != null || !venue.credential.required) {
+      readable[venue.id] = gateway.venue(venue.id, key)
     }
+    // else: a venue you hold no key for
   }
   // endregion
 
-  val markets = readable.getValue("bybit").listMarkets(listMarketsRequest { venueId = "bybit" })
+  val markets = readable.getValue("bybit").listMarkets(listMarketsRequest {})
   check(markets.itemsList.isNotEmpty())
   // A venue that takes no credential ignores one that is sent.
-  val withKey = gateway.venues(live).listMarkets(listMarketsRequest { venueId = "bybit" })
+  val withKey = gateway.venue("bybit", live).listMarkets(listMarketsRequest {})
   check(withKey.itemsList.isNotEmpty())
   channel.shutdownNow()
 }
