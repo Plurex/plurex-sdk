@@ -39,7 +39,7 @@ channel = grpc.secure_channel("app.plurex.io:443", grpc.ssl_channel_credentials(
 host_id = "bybit-paper"
 credential = Credential(
     provider_id="bybit-paper",
-    paper_api_key=Credential.PaperApiKey(
+    api_key=Credential.ApiKey(
         key=os.environ["PLUREX_PAPER_KEY"], secret=os.environ["PLUREX_PAPER_SECRET"]
     ),
 )

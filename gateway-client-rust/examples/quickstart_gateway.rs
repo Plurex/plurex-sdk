@@ -17,7 +17,7 @@ use std::error::Error;
 use plurex::common::v1::{Instrument, instrument};
 use plurex::execution::hosts::v1::{ListHostsRequest, ListWalletsRequest};
 use plurex::execution::venues::v1::{GetOrderBookL2Request, ListVenuesRequest};
-use plurex::{ApiKeyCredential, GatewayClient, PaperApiKeyCredential};
+use plurex::{ApiKeyCredential, GatewayClient};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -63,7 +63,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // endregion
 
     // region paper
-    let paper = PaperApiKeyCredential::new(
+    let paper = ApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
         &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),

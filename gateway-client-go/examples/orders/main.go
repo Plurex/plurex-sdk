@@ -48,7 +48,7 @@ func main() {
 	gateway := plurex.NewGatewayClient(conn)
 
 	// The credential names the provider and holds the key. The key decides which account a call is for.
-	credential, err := plurex.NewPaperAPIKeyCredential(
+	credential, err := plurex.NewAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	if err != nil {
 		log.Fatal(err)

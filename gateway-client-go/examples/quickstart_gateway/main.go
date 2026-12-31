@@ -96,7 +96,7 @@ func main() {
 	// endregion
 
 	// region paper
-	paper, err := plurex.NewPaperAPIKeyCredential(
+	paper, err := plurex.NewAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	if err != nil {
 		log.Fatal(err)

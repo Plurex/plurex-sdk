@@ -40,8 +40,8 @@ import io.plurex.sdk.execution.hosts.v1.marketSizing
 import io.plurex.sdk.execution.hosts.v1.newOrder
 import io.plurex.sdk.execution.hosts.v1.submitOrderRequest
 import io.plurex.sdk.execution.hosts.v1.trigger
+import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.concurrent.TimeUnit
@@ -55,7 +55,7 @@ suspend fun main() {
   // The credential names the provider and holds the key. The key decides which account a call is
   // for.
   val credential =
-      PaperApiKeyCredential(
+      ApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
   val account = gateway.account(credential)
   val btcPerp = instrument {

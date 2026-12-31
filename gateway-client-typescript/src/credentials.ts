@@ -9,9 +9,6 @@ const messages = new WeakMap<AccountCredential, Uint8Array>();
  * A key and its secret, and the provider they belong to: an exchange, or a paper host. Use it to call your account with
  * that provider, and that provider's venue if the venue takes a key. Neither the client nor a gateway stores it.
  * Printing it, or writing it as JSON, never shows its secret.
- *
- * An exchange's key and a paper account's key have separate types, {@link ApiKeyCredential} and
- * {@link PaperApiKeyCredential}, so that one is never mistaken for the other.
  */
 export abstract class AccountCredential {
   /** The provider that the key is for, such as `bybit` or `bybit-paper`. */
@@ -35,13 +32,10 @@ export abstract class AccountCredential {
   }
 }
 
-/** An exchange's API key, as made at the exchange, for a host that trades real money. */
+/** An API key: an exchange's, or a paper account's. */
 export class ApiKeyCredential extends AccountCredential {
-  /** Keeps a paper account's key from being taken for this type, and this one's for that. */
-  readonly kind = "apiKey";
-
   /**
-   * @param providerId The exchange the key was made at, such as `bybit`.
+   * @param providerId The provider that the key is for, such as `bybit` or `bybit-paper`.
    * @param key The key.
    * @param secret Its secret.
    * @param passphrase For an exchange that gives a key a passphrase as well as a secret.
@@ -59,25 +53,6 @@ export class ApiKeyCredential extends AccountCredential {
     super(
       create(CredentialSchema, { providerId, credential: { case: "apiKey", value } }),
       parts.key,
-    );
-  }
-}
-
-/** A paper account's API key, as issued by Plurex, for a paper host. Its key starts with `plxp_`. */
-export class PaperApiKeyCredential extends AccountCredential {
-  /** Keeps an exchange's key from being taken for this type, and this one's for that. */
-  readonly kind = "paperApiKey";
-
-  /**
-   * @param providerId The paper host's provider, such as `bybit-paper`.
-   * @param key The key, which starts with `plxp_`.
-   * @param secret Its secret.
-   */
-  constructor(providerId: string, key: string | undefined, secret: string | undefined) {
-    const value = present(providerId, key, secret);
-    super(
-      create(CredentialSchema, { providerId, credential: { case: "paperApiKey", value } }),
-      value.key,
     );
   }
 }

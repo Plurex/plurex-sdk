@@ -24,14 +24,14 @@ use plurex::execution::hosts::v1::{
     SubscribeToOrdersRequest, get_order_request, list_closed_orders_request, list_fills_request,
     list_open_orders_request,
 };
-use plurex::{GatewayClient, PaperApiKeyCredential};
+use plurex::{ApiKeyCredential, GatewayClient};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let address = env::var("PLUREX_GATEWAY").unwrap_or("localhost:7070".into());
     let gateway = GatewayClient::at(format!("http://{address}"))?;
 
-    let credential = PaperApiKeyCredential::new(
+    let credential = ApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
         &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),

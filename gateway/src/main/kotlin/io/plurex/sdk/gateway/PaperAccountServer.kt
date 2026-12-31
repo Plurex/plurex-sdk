@@ -23,8 +23,8 @@ import kotlin.coroutines.CoroutineContext
 /**
  * Serves `PaperAccountService`. Each call goes to the paper host of its credential's provider, with
  * that credential, as a call of `AccountService` does. Only hosts that are a [PaperAccountHost] are
- * served. A call is refused with `INVALID_CREDENTIAL`, and reaches no host, when its credential is
- * an exchange's API key or when the provider's host is not a [PaperAccountHost].
+ * served. A call is refused with `INVALID_CREDENTIAL`, and reaches no host, when the host of its
+ * credential's provider is not a [PaperAccountHost].
  */
 internal class PaperAccountServer(
     private val hosts: GatewayHosts,
@@ -46,10 +46,11 @@ internal class PaperAccountServer(
       serving(call, log) {
         rules.request(request)
         val admitted = admit(hosts, rules)
-        val host = admitted.host as? PaperAccountHost
-        if (admitted.credential !is Credential.PaperApiKey || host == null)
-            throw refusal(
-                ErrorCodes.INVALID_CREDENTIAL, "This call needs a paper account's API key")
+        val host =
+            admitted.host as? PaperAccountHost
+                ?: throw refusal(
+                    ErrorCodes.INVALID_CREDENTIAL,
+                    "This call is for a paper account, and ${admitted.host.host.id} is not a paper host")
         try {
           PaperAccount(host, admitted.credential).ask()
         } catch (e: ExecutionHostException) {

@@ -1,6 +1,7 @@
 package io.plurex.sdk.execution.contract
 
 import io.grpc.Channel
+import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.HostKind
@@ -21,8 +22,14 @@ import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutin
  * A paper host is offered as a [RemotePaperExecutionHost], with the calls that only a paper account
  * has. If the server lists a host without something that every host must have, such as the venues
  * its markets trade on, [hosts] fails with [ErrorCodes.UPSTREAM_FAILURE] and offers no host at all.
+ *
+ * [checkCredential] is called with the credential of each call on an account, before the call is
+ * sent. If it throws, nothing is sent.
  */
-class RemoteProvider(private val channel: Channel) : Provider {
+class RemoteProvider(
+    private val channel: Channel,
+    private val checkCredential: (Credential) -> Unit = {},
+) : Provider {
   override suspend fun hosts(): List<ExecutionHost> {
     val stub = HostServiceCoroutineStub(channel)
     val described = everyPage { cursor ->
@@ -36,8 +43,8 @@ class RemoteProvider(private val channel: Channel) : Provider {
           page.nextCursor.takeIf { page.hasNextCursor() })
     }
     return described.map {
-      if (it.kind is HostKind.Paper) RemotePaperExecutionHost(channel, it)
-      else RemoteExecutionHost(channel, it)
+      if (it.kind is HostKind.Paper) RemotePaperExecutionHost(channel, it, checkCredential)
+      else RemoteExecutionHost(channel, it, checkCredential)
     }
   }
 

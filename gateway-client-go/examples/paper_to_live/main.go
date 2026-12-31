@@ -43,7 +43,7 @@ func paper() {
 		log.Fatal(err)
 	}
 	hostID := "bybit-paper"
-	credential, err := plurex.NewPaperAPIKeyCredential(
+	credential, err := plurex.NewAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	// endregion
 	if err != nil {

@@ -83,7 +83,7 @@ for wallet in account.ListWallets(ListWalletsRequest()).items:
 
 - The provider of the credential chooses the host, and the key chooses the account. Each host says which provider's
   keys it takes, in `provider_id`.
-- For a paper account, set `paper_api_key=Credential.PaperApiKey(...)` in place of `api_key`. A paper API key starts
+- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which starts
   with `plxp_`.
 - Printing a `Credential` shows its secret. Do not log a credential.
 

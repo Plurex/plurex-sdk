@@ -20,7 +20,7 @@ use plurex::execution::hosts::v1::{
     CancelOrderRequest, GetMarketRequest, LimitOrderTif, ListHostsRequest, ListWalletsRequest, NewOrder,
     SubmitOrderRequest, cancel_order_request, new_order,
 };
-use plurex::{ApiKeyCredential, GatewayClient, PaperApiKeyCredential, error_codes, error_detail};
+use plurex::{ApiKeyCredential, GatewayClient, error_codes, error_detail};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -71,7 +71,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let mut placed = None;
     // region submit-order
-    let paper = PaperApiKeyCredential::new(
+    let paper = ApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
         &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),

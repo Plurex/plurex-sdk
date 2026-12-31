@@ -162,20 +162,7 @@ class WrongCredentialCheck :
     val wrong = buildList {
       if (CredentialType.API_KEY !in taken)
           add("An API key" to Credential.ApiKey(provider, "conformance", "conformance"))
-      if (CredentialType.PAPER_API_KEY !in taken)
-          add(
-              "A paper API key" to
-                  Credential.PaperApiKey(
-                      provider, "${Credential.PaperApiKey.PREFIX}conformance", "conformance"))
-      if (CredentialType.API_KEY in taken)
-          add(
-              "An API key of $elsewhere" to
-                  Credential.ApiKey(elsewhere, "conformance", "conformance"))
-      else
-          add(
-              "A paper API key of $elsewhere" to
-                  Credential.PaperApiKey(
-                      elsewhere, "${Credential.PaperApiKey.PREFIX}conformance", "conformance"))
+      add("An API key of $elsewhere" to Credential.ApiKey(elsewhere, "conformance", "conformance"))
     }
     val listsOpenOrders = host.host.capabilities.listOpenOrders.global.supported
     for ((what, credential) in wrong) {

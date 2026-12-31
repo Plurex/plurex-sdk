@@ -18,7 +18,6 @@ import {
   ApiKeyCredential,
   createGrpcTransport,
   GatewayClient,
-  PaperApiKeyCredential,
 } from "@plurex/sdk";
 
 // endregion
@@ -40,7 +39,7 @@ const throughGateway = `http://${process.env.PLUREX_GATEWAY ?? "localhost:7070"}
   // Paper
   const transport = createGrpcTransport({ baseUrl: "https://app.plurex.io" });
   const hostId = "bybit-paper";
-  const credential = new PaperApiKeyCredential(
+  const credential = new ApiKeyCredential(
     "bybit-paper",
     process.env.PLUREX_PAPER_KEY,
     process.env.PLUREX_PAPER_SECRET,

@@ -102,8 +102,8 @@ async fn list_wallets(gateway: &GatewayClient) -> Result<(), Box<dyn std::error:
 
 - The provider of the credential chooses the host. The key chooses the account. Each host says in `provider_id` which
   provider's keys it takes.
-- For a paper account, make a `PaperApiKeyCredential` instead of an `ApiKeyCredential`. A paper API key starts with
-  `plxp_`.
+- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which starts
+  with `plxp_`.
 - You cannot make a credential when its key or secret is empty. The error names the missing part.
 - When you print a credential, the secret is left out.
 

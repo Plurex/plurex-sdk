@@ -14,7 +14,7 @@
 
 import assert from "node:assert/strict";
 // region setup
-import { create, createGrpcTransport, GatewayClient, PaperApiKeyCredential } from "@plurex/sdk";
+import { ApiKeyCredential, create, createGrpcTransport, GatewayClient } from "@plurex/sdk";
 import { InstrumentSchema } from "@plurex/sdk/common/v1";
 
 const address = process.env.PLUREX_GATEWAY ?? "localhost:7070";
@@ -22,7 +22,7 @@ const gateway = new GatewayClient(createGrpcTransport({ baseUrl: `http://${addre
 
 // The credential names the paper host's provider and holds the paper API key. The key decides which account a call is
 // for.
-const credential = new PaperApiKeyCredential(
+const credential = new ApiKeyCredential(
   "bybit-paper",
   process.env.PLUREX_PAPER_KEY,
   process.env.PLUREX_PAPER_SECRET,

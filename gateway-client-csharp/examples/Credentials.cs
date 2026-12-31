@@ -23,7 +23,7 @@ var live = new ApiKeyCredential(
     Environment.GetEnvironmentVariable("BYBIT_API_KEY")!,
     Environment.GetEnvironmentVariable("BYBIT_API_SECRET")!
 );
-var paper = new PaperApiKeyCredential(
+var paper = new ApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
     Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!

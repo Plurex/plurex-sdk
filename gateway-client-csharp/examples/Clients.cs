@@ -79,7 +79,7 @@ Debug.Assert(found == ErrorCodes.NotFound);
 Order? submitted = null;
 
 // region submit-order
-var paper = new PaperApiKeyCredential(
+var paper = new ApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
     Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!

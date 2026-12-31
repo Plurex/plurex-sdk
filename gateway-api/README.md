@@ -41,11 +41,10 @@ Where it differs from the REST API, and why:
   API knows it only by its ID. `Host.provider_id` names the provider whose credentials work on that host, and a provider
   has at most one host. So no request carries a host ID or an account ID: the credential's provider picks the host, and
   its key picks the account.
-- **A paper key is a separate kind of key.** A paper host has its own ID (`bybit-paper` beside `bybit`), is its own
-  provider, and takes a `PaperApiKey` where an exchange's host takes an `ApiKey`. Both hold a key and a secret; an
-  exchange's key also has a passphrase where the exchange uses one, and a paper key starts with `plxp_`. So your program
-  moves from paper to live by changing its credential, and an exchange's key is not sent to a paper host by mistake: the
-  gateway refuses a credential of a kind its host does not take, before it sends anything anywhere.
+- **A paper account is called like any other.** A paper host has its own ID (`bybit-paper` beside `bybit`) and is its own
+  provider, and a paper account's API key starts with `plxp_`. Your program moves from paper to live by changing its
+  credential. The gateway's plugin for paper trading refuses any other key for a paper host, so an exchange's key given by
+  mistake is never sent to Plurex Cloud.
 - **No account administration.** You cannot connect, create, rename or delete accounts here. Funding a paper account is
   in a separate contract, below. `Host.supported_credential_types` says which kinds of credential a host accepts.
 - **A stream is a gRPC server stream.** It has no `Ended` message: when a stream stops, it ends with a gRPC status. It
@@ -114,7 +113,7 @@ What a paper account has that an exchange's account does not. It is a separate c
 
 | Service | Is | Credential |
 |---|---|---|
-| `PaperAccountService` | putting simulated funds into a paper account and taking them out, and the fees it is charged | that account's `PaperApiKey` |
+| `PaperAccountService` | putting simulated funds into a paper account and taking them out, and the fees it is charged | that account's API key |
 
 - **You call it the same way as `AccountService`**: with the account's credential in the call's metadata, and no host ID
   or account ID in any request. It uses the `Instrument`, `AssetValue` and error codes of `plurex.common.v1`, and the

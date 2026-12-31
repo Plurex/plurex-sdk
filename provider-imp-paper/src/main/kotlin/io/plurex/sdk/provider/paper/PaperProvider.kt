@@ -3,6 +3,7 @@ package io.plurex.sdk.provider.paper
 import io.grpc.Channel
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
+import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHost
@@ -24,6 +25,9 @@ import kotlinx.coroutines.withTimeout
 const val PLUREX_CLOUD_HOST = "app.plurex.io"
 const val PLUREX_CLOUD_PORT = 443
 
+/** How every paper account's API key starts. */
+const val PAPER_KEY_PREFIX = "plxp_"
+
 /**
  * The provider plugin for paper trading. It offers the paper hosts of Plurex Cloud. Each one
  * simulates an exchange, and takes a paper account's API key in place of the exchange's own key. A
@@ -36,6 +40,10 @@ const val PLUREX_CLOUD_PORT = 443
  * each market. If one of these is missing, the call fails with `UPSTREAM_FAILURE` and names what is
  * missing. No default is used. The functions that only a paper account has are forwarded in the
  * same way: adding and withdrawing funds, and its fees.
+ *
+ * A paper account's API key starts with [PAPER_KEY_PREFIX], and no exchange's key does. A call with
+ * any other key is refused here with [ErrorCodes.INVALID_CREDENTIAL], so that an exchange's key
+ * given by mistake is never sent to Plurex Cloud.
  *
  * [PaperProviderFactory] creates the plugin for a gateway. That plugin connects to
  * [PLUREX_CLOUD_HOST] over TLS, on its own channel, and closes the channel in [close]. A plugin
@@ -63,7 +71,7 @@ private constructor(
 
   private constructor(owned: ManagedChannel) : this(owned, owned, PATIENCE)
 
-  private val source = RemoteProvider(channel)
+  private val source = RemoteProvider(channel, ::requirePaperKey)
 
   /** The address of the channel, for the error when Plurex Cloud cannot be reached. */
   private val address: String = channel.authority()
@@ -116,6 +124,15 @@ private constructor(
         ManagedChannelBuilder.forTarget("$PLUREX_CLOUD_HOST:$PLUREX_CLOUD_PORT")
             .nameResolverFactory(ProxiedAddresses(PLUREX_CLOUD_HOST, PLUREX_CLOUD_PORT, proxies))
   }
+}
+
+private fun requirePaperKey(credential: Credential) {
+  if (credential !is Credential.ApiKey || !credential.key.startsWith(PAPER_KEY_PREFIX))
+      throw ExecutionHostException(
+          ExecutionError(
+              ErrorCodes.INVALID_CREDENTIAL,
+              "The key for ${credential.providerId} is not a paper account's: " +
+                  "a paper API key starts with $PAPER_KEY_PREFIX"))
 }
 
 /** The factory through which a gateway finds the paper plugin. It has no settings. */

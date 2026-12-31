@@ -13,15 +13,10 @@
 
 import assert from "node:assert/strict";
 // region setup
-import {
-  ApiKeyCredential,
-  createGrpcTransport,
-  GatewayClient,
-  PaperApiKeyCredential,
-} from "@plurex/sdk";
+import { ApiKeyCredential, createGrpcTransport, GatewayClient } from "@plurex/sdk";
 
 const live = new ApiKeyCredential("bybit", process.env.BYBIT_API_KEY, process.env.BYBIT_API_SECRET);
-const paper = new PaperApiKeyCredential(
+const paper = new ApiKeyCredential(
   "bybit-paper",
   process.env.PLUREX_PAPER_KEY,
   process.env.PLUREX_PAPER_SECRET,

@@ -44,7 +44,7 @@ static async Task<int> Read(GrpcChannel channel, string hostId, AccountCredentia
     // Paper
     var channel = GrpcChannel.ForAddress("https://app.plurex.io");
     var hostId = "bybit-paper";
-    var credential = new PaperApiKeyCredential(
+    var credential = new ApiKeyCredential(
         "bybit-paper",
         Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
         Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!

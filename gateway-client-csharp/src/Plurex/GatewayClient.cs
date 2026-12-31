@@ -94,10 +94,9 @@ public sealed class GatewayClient
     /// <summary>
     /// The calls only a paper account has, for the account that <paramref name="credential"/> is
     /// the key to: adding and removing its simulated funds, and choosing the fees it is charged.
-    /// The type of <paramref name="credential"/> stops an exchange's key from being sent here.
     /// </summary>
     public PaperAccountService.PaperAccountServiceClient PaperAccount(
-        PaperApiKeyCredential credential
+        AccountCredential credential
     ) => new(Carrying(credential));
 
     private CallInvoker Carrying(AccountCredential credential) =>

@@ -60,7 +60,7 @@ for wallet in account.ListWallets(ListWalletsRequest()).items:
 # region paper
 paper = Credential(
     provider_id="bybit-paper",
-    paper_api_key=Credential.PaperApiKey(
+    api_key=Credential.ApiKey(
         key=os.environ["PLUREX_PAPER_KEY"], secret=os.environ["PLUREX_PAPER_SECRET"]
     ),
 )

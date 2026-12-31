@@ -361,13 +361,12 @@ class VenueGatewayTest {
   }
 
   @Test
-  fun `a credential of another provider, or of a kind the venue does not take, is refused`() {
+  fun `a credential of another provider is refused`() {
     val invalid = Refusal(Status.Code.UNAUTHENTICATED, ErrorCodes.INVALID_CREDENTIAL)
     val elsewhere = Credential.ApiKey("another", "the-key", SECRET)
-    val paper = Credential.PaperApiKey("keyed", "plxp_key", SECRET)
 
     for (venue in listOf("either", "keyed")) {
-      for (credential in listOf(elsewhere, paper)) {
+      for (credential in listOf(elsewhere)) {
         assertThat(refusalOf { gateway.venues(credential).getOrderBookL2(book(venue)) })
             .isEqualTo(invalid)
         assertThat(

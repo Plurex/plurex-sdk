@@ -179,24 +179,19 @@ class RemoteExecutionHostTest {
 
   @Test
   fun `a credential of a kind the host does not take is refused and sent nowhere`() {
-    val paper = RemoteExecutionHost(nobody, hostTaking(CredentialType.PAPER_API_KEY))
-    val live = Credential.ApiKey("plurex-paper", "key", "secret")
+    val host = RemoteExecutionHost(nobody, hostTaking())
+    val key = Credential.ApiKey("plurex-paper", "key", "secret")
 
-    assertThat(codeOf { paper.listWallets(live) }).isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
-    assertThat(codeOf { paper.subscribeToOrders(live).first() })
-        .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
-
-    val exchange = RemoteExecutionHost(nobody, hostTaking(CredentialType.API_KEY))
-    val paperKey = Credential.PaperApiKey("plurex-paper", "plxp_key", "secret")
-    assertThat(codeOf { exchange.cancelAllOrders(paperKey) })
+    assertThat(codeOf { host.listWallets(key) }).isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
+    assertThat(codeOf { host.subscribeToOrders(key).first() })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
   }
 
   @Test
   fun `a credential of another provider is refused and sent nowhere`() {
-    val host = RemoteExecutionHost(nobody, hostTaking(CredentialType.PAPER_API_KEY))
-    val elsewhere = Credential.PaperApiKey("paper-valr", "plxp_key", "secret")
-    val namingTheHost = Credential.PaperApiKey("paper-bybit", "plxp_key", "secret")
+    val host = RemoteExecutionHost(nobody, hostTaking(CredentialType.API_KEY))
+    val elsewhere = Credential.ApiKey("paper-valr", "plxp_key", "secret")
+    val namingTheHost = Credential.ApiKey("paper-bybit", "plxp_key", "secret")
 
     assertThat(host.host.providerId).isEqualTo("plurex-paper")
     assertThat(codeOf { host.listWallets(elsewhere) }).isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
@@ -205,8 +200,8 @@ class RemoteExecutionHostTest {
 
   @Test
   fun `a server that cannot be reached is unavailable`() {
-    val host = RemoteExecutionHost(nobody, hostTaking(CredentialType.PAPER_API_KEY))
-    val account = Credential.PaperApiKey("plurex-paper", "plxp_key", "secret")
+    val host = RemoteExecutionHost(nobody, hostTaking(CredentialType.API_KEY))
+    val account = Credential.ApiKey("plurex-paper", "plxp_key", "secret")
 
     assertThat(codeOf { host.listWallets(account) }).isEqualTo(ErrorCodes.UNAVAILABLE)
     assertThat(codeOf { host.getMarket(Instrument.Spot("BTC", "USDT")) })

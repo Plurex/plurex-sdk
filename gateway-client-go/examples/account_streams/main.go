@@ -47,7 +47,7 @@ func main() {
 
 	// The credential names the provider and holds the key. The key decides which account a call is for. You give it to a
 	// stream once, when you open the stream.
-	credential, err := plurex.NewPaperAPIKeyCredential(
+	credential, err := plurex.NewAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	if err != nil {
 		log.Fatal(err)

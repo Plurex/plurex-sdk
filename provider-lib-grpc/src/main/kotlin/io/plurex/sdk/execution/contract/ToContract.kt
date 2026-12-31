@@ -188,8 +188,6 @@ fun Credential.toContract(): CredentialP {
             CredentialP.ApiKey.newBuilder().setKey(key).setSecret(secret).also { k ->
               passphrase?.let { k.setPassphrase(it) }
             })
-    is Credential.PaperApiKey ->
-        b.setPaperApiKey(CredentialP.PaperApiKey.newBuilder().setKey(key).setSecret(secret))
   }
   return b.build()
 }

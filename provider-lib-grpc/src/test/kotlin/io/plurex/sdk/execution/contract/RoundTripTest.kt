@@ -179,7 +179,6 @@ class RoundTripTest {
   private fun text(field: FieldDescriptor, index: Int): String =
       when {
         field.name == "expiry" -> "2026-12-2${5 + index}"
-        field.fullName == "$COMMON.Credential.PaperApiKey.key" -> "plxp_${field.number}"
         else -> "${field.number}${index}.5"
       }
 

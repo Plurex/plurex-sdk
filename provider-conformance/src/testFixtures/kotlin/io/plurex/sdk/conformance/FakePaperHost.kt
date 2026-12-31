@@ -23,7 +23,8 @@ import java.math.BigDecimal
  */
 class FakePaperHost(
     val fake: FakeExecutionHost =
-        FakeExecutionHost(account = Credential.PaperApiKey(ID, "plxp_key", "secret"))
+        FakeExecutionHost(
+            account = Credential.ApiKey(ID, "plxp_key", "secret"), models = FakeExecutionHost.ID)
 ) : ExecutionHost by fake, PaperAccountHost {
   val account: Credential
     get() = fake.account

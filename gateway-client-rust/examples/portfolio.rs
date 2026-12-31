@@ -25,7 +25,7 @@ use plurex::execution::hosts::v1::{
     list_closed_orders_request, list_fills_request, market_leverage_setting, market_sizing, market_state, new_order,
 };
 use plurex::tonic::Status;
-use plurex::{AccountClient, GatewayClient, PaperApiKeyCredential};
+use plurex::{AccountClient, ApiKeyCredential, GatewayClient};
 
 // endregion
 // region paging
@@ -74,7 +74,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let gateway = GatewayClient::at(format!("http://{address}"))?;
 
     // The credential names the provider and holds the key. The key decides which account a call is for.
-    let credential = PaperApiKeyCredential::new(
+    let credential = ApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
         &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),

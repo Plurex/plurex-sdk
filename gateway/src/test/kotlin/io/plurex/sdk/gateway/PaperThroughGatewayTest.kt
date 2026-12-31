@@ -48,7 +48,7 @@ class PaperThroughGatewayTest {
   private val config =
       ConformanceConfig(
           allowOrdersToTrade = true,
-          badCredential = Credential.PaperApiKey(FakePaperHost.ID, "plxp_nobody", "nothing"),
+          badCredential = Credential.ApiKey(FakePaperHost.ID, "plxp_nobody", "nothing"),
           missingOrderId = "999",
           patience = 300.milliseconds,
           streamPatience = 300.milliseconds,
@@ -126,7 +126,7 @@ class PaperThroughGatewayTest {
       assertThat(refusalOf { remote.withdraw(key, AssetValue("USDT", BigDecimal("1000000"))) })
           .isEqualTo(ErrorCodes.INSUFFICIENT_FUNDS)
 
-      val nobody = Credential.PaperApiKey(FakePaperHost.ID, "plxp_nobody", "nothing")
+      val nobody = Credential.ApiKey(FakePaperHost.ID, "plxp_nobody", "nothing")
       assertThat(refusalOf { remote.deposit(nobody, AssetValue("USDT", BigDecimal.ONE)) })
           .isEqualTo(ErrorCodes.CREDENTIAL_REJECTED)
     }
@@ -151,33 +151,30 @@ class PaperThroughGatewayTest {
   }
 
   @Test
-  fun `the paper service is for a paper host and a paper account's key, and for nothing else`() {
+  fun `the paper service is for a paper host and for nothing else`() {
     val feeSettings = GetFeeSettingsRequest.getDefaultInstance()
     val paper = FakePaperHost()
     throughGateway(paper) { _, gateway ->
-      val exchangeKey = Credential.ApiKey(FakePaperHost.ID, "an-exchange-key", "a-secret")
-      assertThat(refusalOf { gateway.paper(exchangeKey).getFeeSettings(feeSettings) })
-          .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
       assertThat(refusalOf { gateway.paper(null).getFeeSettings(feeSettings) })
           .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
-      val elsewhere = Credential.PaperApiKey("no-such-host", "plxp_key", "secret")
+      val elsewhere = Credential.ApiKey("no-such-host", "plxp_key", "secret")
       assertThat(refusalOf { gateway.paper(elsewhere).getFeeSettings(feeSettings) })
           .isEqualTo(ErrorCodes.NOT_FOUND)
     }
 
-    // An exchange's host has no paper account, whichever key is sent for it.
+    // An exchange's host has no paper account.
     val exchange = FakeExecutionHost()
     InProcessGateway(exchange).use { gateway ->
       runBlocking {
         assertThat(refusalOf { gateway.paper(exchange.account).getFeeSettings(feeSettings) })
             .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
-        val paperKey = Credential.PaperApiKey(FakeExecutionHost.ID, "plxp_key", "secret")
-        assertThat(refusalOf { gateway.paper(paperKey).getFeeSettings(feeSettings) })
-            .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
       }
     }
-    // The same is true of a host that takes a paper key but does not implement [PaperAccountHost].
-    val bare = FakeExecutionHost(account = Credential.PaperApiKey("bare", "plxp_key", "secret"))
+    // The same is true of a paper host that does not implement [PaperAccountHost].
+    val bare =
+        FakeExecutionHost(
+            account = Credential.ApiKey("bare", "plxp_key", "secret"),
+            models = FakeExecutionHost.ID)
     InProcessGateway(bare).use { gateway ->
       runBlocking {
         assertThat(refusalOf { gateway.paper(bare.account).getFeeSettings(feeSettings) })

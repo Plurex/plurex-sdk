@@ -30,7 +30,6 @@ import io.plurex.sdk.execution.hosts.v1.submitOrderRequest
 import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.ErrorCodes
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 import io.plurex.sdk.gateway.client.errorDetail
 
 suspend fun main() {
@@ -79,7 +78,7 @@ suspend fun main() {
 
   // region submit-order
   val paper =
-      PaperApiKeyCredential(
+      ApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
   val paperAccount = gateway.account(paper)
 

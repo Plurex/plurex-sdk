@@ -35,10 +35,10 @@ const (
 //
 // Every call carries the account's Credential the way a call of plurex.execution.hosts.v1.AccountService does:
 // serialized, in the call's metadata, under the key `plurex-credential-bin`, and never in a message. The credential is
-// a PaperApiKey of the paper host's provider. No request here has a host ID or an account ID.
+// the paper account's API key, and names the paper host's provider. No request here has a host ID or an account ID.
 //
-// This service is offered for paper hosts only, never for an exchange's host: a call with an exchange's API key is
-// refused with INVALID_CREDENTIAL.
+// This service is offered for paper hosts only, never for an exchange's host: a call whose credential names an exchange
+// is refused with INVALID_CREDENTIAL.
 //
 // Every key can read its account, and is made with any permissions it has beyond that. Deposit and Withdraw need a key
 // made with funding, and SetFeeTier one made with settings. A key without them is refused with ACCESS_DENIED, as a key
@@ -131,10 +131,10 @@ func (c *paperAccountServiceClient) Withdraw(ctx context.Context, in *WithdrawRe
 //
 // Every call carries the account's Credential the way a call of plurex.execution.hosts.v1.AccountService does:
 // serialized, in the call's metadata, under the key `plurex-credential-bin`, and never in a message. The credential is
-// a PaperApiKey of the paper host's provider. No request here has a host ID or an account ID.
+// the paper account's API key, and names the paper host's provider. No request here has a host ID or an account ID.
 //
-// This service is offered for paper hosts only, never for an exchange's host: a call with an exchange's API key is
-// refused with INVALID_CREDENTIAL.
+// This service is offered for paper hosts only, never for an exchange's host: a call whose credential names an exchange
+// is refused with INVALID_CREDENTIAL.
 //
 // Every key can read its account, and is made with any permissions it has beyond that. Deposit and Withdraw need a key
 // made with funding, and SetFeeTier one made with settings. A key without them is refused with ACCESS_DENIED, as a key

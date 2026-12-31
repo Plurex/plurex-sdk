@@ -65,9 +65,9 @@ class GatewayClient(private val channel: Channel) {
   /**
    * The calls only a paper account has, for the account that [credential] is the key to: adding and
    * removing its simulated funds, and choosing the fees it is charged. It is served wherever paper
-   * hosts are. The type of [credential] stops an exchange's key from being sent here.
+   * hosts are.
    */
-  fun paperAccount(credential: PaperApiKeyCredential): PaperAccountServiceCoroutineStub =
+  fun paperAccount(credential: AccountCredential): PaperAccountServiceCoroutineStub =
       PaperAccountServiceCoroutineStub(channel).withInterceptors(carrying(credential))
 
   private fun carrying(credential: AccountCredential): io.grpc.ClientInterceptor {

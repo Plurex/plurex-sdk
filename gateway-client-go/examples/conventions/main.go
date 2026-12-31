@@ -43,7 +43,7 @@ func main() {
 	defer conn.Close()
 	gateway := plurex.NewGatewayClient(conn)
 
-	credential, err := plurex.NewPaperAPIKeyCredential(
+	credential, err := plurex.NewAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	if err != nil {
 		log.Fatal(err)

@@ -17,7 +17,6 @@ import io.grpc.StatusRuntimeException
 import io.grpc.health.v1.HealthCheckRequest
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.health.v1.HealthGrpc
-import io.plurex.sdk.common.v1.Credential as CredentialP
 import io.plurex.sdk.common.v1.InstrumentKt
 import io.plurex.sdk.common.v1.OrderSide
 import io.plurex.sdk.common.v1.instrument
@@ -72,12 +71,11 @@ private const val PASSPHRASE = "passphrase-of-the-account"
 class GatewayTest {
   private val exchange = ScriptedHost("exchange", listOf(CredentialType.API_KEY))
   private val paper =
-      ScriptedHost(
-          "exchange-paper", listOf(CredentialType.PAPER_API_KEY), HostKind.Paper("exchange"))
+      ScriptedHost("exchange-paper", listOf(CredentialType.API_KEY), HostKind.Paper("exchange"))
   private val gateway = InProcessGateway(exchange, paper)
 
   private val live = Credential.ApiKey("exchange", "live-key", SECRET, PASSPHRASE)
-  private val simulated = Credential.PaperApiKey("exchange-paper", "plxp_key", SECRET)
+  private val simulated = Credential.ApiKey("exchange-paper", "plxp_key", SECRET)
 
   private val restingBid: SubmitOrderRequest = submitOrderRequest {
     order = newOrder {
@@ -155,14 +153,6 @@ class GatewayTest {
                         .setApiKey(contract.apiKey.toBuilder().setSecret("  "))
                         .build()
                         .toByteArray()),
-            "a paper key that does not start as one" to
-                gateway.sending(
-                    CredentialP.newBuilder()
-                        .setProviderId("exchange-paper")
-                        .setPaperApiKey(
-                            CredentialP.PaperApiKey.newBuilder().setKey("key").setSecret(SECRET))
-                        .build()
-                        .toByteArray()),
             "two credentials" to gateway.sending(contract.toByteArray(), contract.toByteArray()),
         )
     for ((how, account) in unreadable) {
@@ -188,33 +178,6 @@ class GatewayTest {
       assertThat(Refusal(failure.status.code, failure.errorDetail()?.code), name = what)
           .isEqualTo(Refusal(Status.Code.NOT_FOUND, ErrorCodes.NOT_FOUND))
       assertThat(said(failure), name = what).doesNotContain(SECRET)
-    }
-    assertThat(exchange.reached + paper.reached).isEmpty()
-  }
-
-  @Test
-  fun `a paper key never reaches a host that takes an exchange's key`() {
-    val paperKeyForExchange = Credential.PaperApiKey("exchange", "plxp_key", SECRET)
-
-    for ((what, call) in calls(gateway.account(paperKeyForExchange))) {
-      val failure = failureOf(call)!!
-      assertThat(Refusal(failure.status.code, failure.errorDetail()?.code), name = what)
-          .isEqualTo(Refusal(Status.Code.UNAUTHENTICATED, ErrorCodes.INVALID_CREDENTIAL))
-      assertThat(said(failure), name = what).doesNotContain(SECRET)
-    }
-    assertThat(exchange.reached + paper.reached).isEmpty()
-  }
-
-  @Test
-  fun `an exchange's key never reaches a host that takes a paper key`() {
-    val exchangeKeyForPaper = Credential.ApiKey("exchange-paper", "live-key", SECRET, PASSPHRASE)
-
-    for ((what, call) in calls(gateway.account(exchangeKeyForPaper))) {
-      val failure = failureOf(call)!!
-      assertThat(Refusal(failure.status.code, failure.errorDetail()?.code), name = what)
-          .isEqualTo(Refusal(Status.Code.UNAUTHENTICATED, ErrorCodes.INVALID_CREDENTIAL))
-      assertThat(said(failure), name = what).doesNotContain(SECRET)
-      assertThat(said(failure), name = what).doesNotContain(PASSPHRASE)
     }
     assertThat(exchange.reached + paper.reached).isEmpty()
   }

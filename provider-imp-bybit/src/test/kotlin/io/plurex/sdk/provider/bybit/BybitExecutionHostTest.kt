@@ -292,12 +292,7 @@ class BybitExecutionHostTest {
 
   @Test
   fun `a credential that is not this host's API key is refused before Bybit is called`() {
-    val refused =
-        listOf(
-            Credential.ApiKey("another-exchange", "key", "secret"),
-            Credential.PaperApiKey(BYBIT_ID, "plxp_key", "secret"),
-        )
-    for (credential in refused) {
+    for (credential in listOf(Credential.ApiKey("another-exchange", "key", "secret"))) {
       val calls =
           listOf<suspend () -> Any?>(
               { testObj.listWallets(credential) },

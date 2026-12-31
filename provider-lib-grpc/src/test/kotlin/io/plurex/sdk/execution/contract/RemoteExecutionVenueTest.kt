@@ -52,14 +52,13 @@ class RemoteExecutionVenueTest {
   }
 
   @Test
-  fun `a credential of another provider, or of a kind the venue does not take, is refused`() {
+  fun `a credential of another provider is refused`() {
     val venue = venue(VenueCredential("valr", listOf(CredentialType.API_KEY), required = false))
     val elsewhere = Credential.ApiKey("bybit", "key", "secret")
-    val paper = Credential.PaperApiKey("valr", "plxp_key", "secret")
 
     assertThat(codeOf { venue.getPrice(market, PriceKind.MARK, elsewhere) })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
-    assertThat(codeOf { venue.listFundingPeriods(market, credential = paper) })
+    assertThat(codeOf { venue.listFundingPeriods(market, credential = elsewhere) })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
     assertThat(codeOf { venue.subscribeToOrderBookL1s(listOf(market), elsewhere).first() })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)

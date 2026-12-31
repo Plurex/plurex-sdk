@@ -3,7 +3,6 @@ package io.plurex.sdk.gateway.client.examples
 import com.google.protobuf.Timestamp
 import io.grpc.ManagedChannelBuilder
 import io.grpc.StatusException
-import io.plurex.sdk.common.v1.CredentialType
 import io.plurex.sdk.common.v1.Instrument
 import io.plurex.sdk.common.v1.InstrumentKt
 import io.plurex.sdk.common.v1.InstrumentType
@@ -69,7 +68,6 @@ import io.plurex.sdk.gateway.client.AccountCredential
 import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.ErrorCodes
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 import io.plurex.sdk.gateway.client.errorDetail
 import java.math.BigDecimal
 
@@ -90,7 +88,7 @@ val live =
 
 /** The key Plurex issued for a paper account that simulates Bybit. */
 val paper =
-    PaperApiKeyCredential(
+    ApiKeyCredential(
         "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
 
 /** A strategy takes an account and does not know which kind it was given. */
@@ -124,9 +122,7 @@ fun describe(host: Host): String {
         Host.KindCase.KIND_NOT_SET,
         null -> "a kind this client does not know"
       }
-  val takesPaperKeys =
-      CredentialType.CREDENTIAL_TYPE_PAPER_API_KEY in host.supportedCredentialTypesList
-  return "${host.id} is $kind: paperKeys=$takesPaperKeys " +
+  return "${host.id} is $kind: " +
       "cancelByClientId=${can.cancelOrder.supportsByClientOrderId} " +
       "closedGlobal=${can.listClosedOrders.global.supported} " +
       "stream=${can.supportsSubscribeToOrders} leverage=${can.supportsSetMarketLeverage}"

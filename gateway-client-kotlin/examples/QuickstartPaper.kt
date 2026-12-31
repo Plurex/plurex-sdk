@@ -22,8 +22,8 @@ import io.plurex.sdk.execution.hosts.v1.getOrderRequest
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.execution.hosts.v1.newOrder
 import io.plurex.sdk.execution.hosts.v1.submitOrderRequest
+import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -77,7 +77,7 @@ suspend fun main() {
 
   // region submit
   val credential =
-      PaperApiKeyCredential(
+      ApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
   val account = client.account(credential)
 

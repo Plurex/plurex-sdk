@@ -48,7 +48,7 @@ import org.junit.jupiter.api.Test
 class GatewayClientTest {
   /** The credential each call arrived with, by method; null where a call carried none. */
   private val credentials = mutableMapOf<String, Credential?>()
-  private val paper = PaperApiKeyCredential("bybit-paper", "plxp_abc", "paper-secret")
+  private val paper = ApiKeyCredential("bybit-paper", "plxp_abc", "paper-secret")
   private val live = ApiKeyCredential("bybit", "live-public", "live-secret")
   private lateinit var server: Server
   private lateinit var channel: ManagedChannel
@@ -110,9 +110,8 @@ class GatewayClientTest {
     assertThat(wallets.itemsList.map { it.asset }).containsExactly("USDT")
     val sent = credentials.getValue("ListWallets")!!
     assertThat(sent.providerId).isEqualTo("bybit-paper")
-    assertThat(sent.hasApiKey()).isFalse()
-    assertThat(sent.paperApiKey.key).isEqualTo("plxp_abc")
-    assertThat(sent.paperApiKey.secret).isEqualTo("paper-secret")
+    assertThat(sent.apiKey.key).isEqualTo("plxp_abc")
+    assertThat(sent.apiKey.secret).isEqualTo("paper-secret")
   }
 
   @Test
@@ -130,7 +129,7 @@ class GatewayClientTest {
                 })
 
     assertThat(funded.wallet.total).isEqualTo("1000")
-    assertThat(credentials.getValue("Deposit")!!.paperApiKey.key).isEqualTo("plxp_abc")
+    assertThat(credentials.getValue("Deposit")!!.apiKey.key).isEqualTo("plxp_abc")
   }
 
   @Test
@@ -241,15 +240,6 @@ class GatewayClientTest {
     assertThat(withPassphrase)
         .isNotEqualTo(ApiKeyCredential("okx", "live-public", "live-secret", "other"))
     assertThat("$withPassphrase").isEqualTo("ApiKeyCredential(okx, live-public, ***)")
-  }
-
-  @Test
-  fun `a paper key is a kind of its own and is equal to no other kind`() {
-    val same = ApiKeyCredential("bybit-paper", "plxp_abc", "paper-secret")
-
-    assertThat("$paper").isEqualTo("PaperApiKeyCredential(bybit-paper, plxp_abc, ***)")
-    assertThat<AccountCredential>(paper).isNotEqualTo(same)
-    assertThat(paper.hashCode()).isNotEqualTo(same.hashCode())
   }
 
   @Test

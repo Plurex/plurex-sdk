@@ -23,7 +23,7 @@ var address = Environment.GetEnvironmentVariable("PLUREX_GATEWAY") ?? "localhost
 using var channel = GrpcChannel.ForAddress($"http://{address}");
 var gateway = new GatewayClient(channel);
 
-var credential = new PaperApiKeyCredential(
+var credential = new ApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
     Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!

@@ -24,7 +24,7 @@ var gateway = new GatewayClient(channel);
 
 // The credential names the provider and holds the key. The key decides which account a call is for.
 // You give it to a stream once, when you open the stream.
-var credential = new PaperApiKeyCredential(
+var credential = new ApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
     Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!

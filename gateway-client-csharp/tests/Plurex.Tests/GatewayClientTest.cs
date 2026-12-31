@@ -13,11 +13,7 @@ namespace Plurex.Tests;
 public sealed class GatewayClientTest : IAsyncLifetime
 {
     private static readonly ApiKeyCredential Live = new("bybit", "live-public", "live-secret");
-    private static readonly PaperApiKeyCredential Paper = new(
-        "bybit-paper",
-        "plxp_abc",
-        "paper-secret"
-    );
+    private static readonly ApiKeyCredential Paper = new("bybit-paper", "plxp_abc", "paper-secret");
 
     private static readonly Credential LiveAsSent = new()
     {
@@ -27,11 +23,7 @@ public sealed class GatewayClientTest : IAsyncLifetime
     private static readonly Credential PaperAsSent = new()
     {
         ProviderId = "bybit-paper",
-        PaperApiKey = new Credential.Types.PaperApiKey
-        {
-            Key = "plxp_abc",
-            Secret = "paper-secret",
-        },
+        ApiKey = new Credential.Types.ApiKey { Key = "plxp_abc", Secret = "paper-secret" },
     };
 
     private static readonly Instrument BtcPerp = FakeGateway.BtcPerp;
@@ -211,7 +203,7 @@ public sealed class GatewayClientTest : IAsyncLifetime
             new ApiKeyCredential("bybit", unset, "s")
         );
         Assert.Throws<ArgumentNullException>("secret", () =>
-            new PaperApiKeyCredential("bybit-paper", "plxp_abc", unset)
+            new ApiKeyCredential("bybit-paper", "plxp_abc", unset)
         );
     }
 
@@ -219,7 +211,7 @@ public sealed class GatewayClientTest : IAsyncLifetime
     public void A_credential_is_printed_without_its_secret()
     {
         Assert.Equal("ApiKeyCredential(bybit, live-public, ***)", $"{Live}");
-        Assert.Equal("PaperApiKeyCredential(bybit-paper, plxp_abc, ***)", $"{Paper}");
+        Assert.Equal("ApiKeyCredential(bybit-paper, plxp_abc, ***)", $"{Paper}");
     }
 
     [Fact]

@@ -181,8 +181,6 @@ fun CredentialP.toModel(): Credential =
               apiKey.secret,
               apiKey.passphrase.takeIf { apiKey.hasPassphrase() },
           )
-      CredentialP.CredentialCase.PAPER_API_KEY ->
-          Credential.PaperApiKey(providerId, paperApiKey.key, paperApiKey.secret)
       CredentialP.CredentialCase.CREDENTIAL_NOT_SET,
       null -> unset("Credential.credential")
     }

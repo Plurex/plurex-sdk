@@ -14,10 +14,10 @@
 import assert from "node:assert/strict";
 // region setup
 import {
+  ApiKeyCredential,
   create,
   createGrpcTransport,
   GatewayClient,
-  PaperApiKeyCredential,
   timestampDate,
 } from "@plurex/sdk";
 import { InstrumentSchema } from "@plurex/sdk/common/v1";
@@ -27,7 +27,7 @@ import { Decimal } from "decimal.js";
 const address = process.env.PLUREX_GATEWAY ?? "localhost:7070";
 const gateway = new GatewayClient(createGrpcTransport({ baseUrl: `http://${address}` }));
 
-const credential = new PaperApiKeyCredential(
+const credential = new ApiKeyCredential(
   "bybit-paper",
   process.env.PLUREX_PAPER_KEY,
   process.env.PLUREX_PAPER_SECRET,

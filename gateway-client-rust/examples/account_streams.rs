@@ -23,7 +23,7 @@ use plurex::execution::hosts::v1::{
     market_sizing, new_order, subscribe_to_orders_response, subscribe_to_transactions_response,
 };
 use plurex::tonic::{Code, Status};
-use plurex::{AccountClient, GatewayClient, PaperApiKeyCredential};
+use plurex::{AccountClient, ApiKeyCredential, GatewayClient};
 use tokio::time::sleep;
 
 // endregion
@@ -163,7 +163,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // The credential names the provider and holds the key. The key decides which account a call is for. You give it to
     // a stream once, when you open the stream.
-    let credential = PaperApiKeyCredential::new(
+    let credential = ApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
         &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),

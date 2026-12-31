@@ -88,8 +88,8 @@ foreach (var wallet in (await account.ListWalletsAsync(new ListWalletsRequest())
 
 - The provider of the credential chooses the host, and the key chooses the account. Each host says which provider's
   keys it takes, in `ProviderId`.
-- For a paper account, make a `PaperApiKeyCredential` in place of an `ApiKeyCredential`. A paper API key starts with
-  `plxp_`.
+- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which starts
+  with `plxp_`.
 - Printing a credential leaves out its secret.
 
 ## Reading an error

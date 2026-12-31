@@ -34,7 +34,7 @@ LIVE = Credential(
 )
 PAPER = Credential(
     provider_id="bybit-paper",
-    paper_api_key=Credential.PaperApiKey(key="plxp_abc", secret="paper-secret"),
+    api_key=Credential.ApiKey(key="plxp_abc", secret="paper-secret"),
 )
 
 

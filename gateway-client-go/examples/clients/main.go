@@ -87,7 +87,7 @@ func main() {
 	check(plurex.ErrorDetail(err).GetCode() == plurex.CodeNotFound, "the host has no such market")
 
 	// region submit-order
-	paper, err := plurex.NewPaperAPIKeyCredential(
+	paper, err := plurex.NewAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	if err != nil {
 		log.Fatal(err)

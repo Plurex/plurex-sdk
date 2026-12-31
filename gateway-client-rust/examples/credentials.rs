@@ -17,7 +17,7 @@ use std::error::Error;
 
 use plurex::execution::hosts::v1::ListWalletsRequest;
 use plurex::execution::venues::v1::{ListMarketsRequest, ListVenuesRequest};
-use plurex::{AccountCredential, ApiKeyCredential, GatewayClient, PaperApiKeyCredential};
+use plurex::{AccountCredential, ApiKeyCredential, GatewayClient};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -26,7 +26,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         &env::var("BYBIT_API_KEY").unwrap_or_default(),
         &env::var("BYBIT_API_SECRET").unwrap_or_default(),
     )?;
-    let paper = PaperApiKeyCredential::new(
+    let paper = ApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
         &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),

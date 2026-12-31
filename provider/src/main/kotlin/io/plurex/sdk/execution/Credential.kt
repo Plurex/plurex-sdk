@@ -4,7 +4,6 @@ import java.util.Objects
 
 enum class CredentialType {
   API_KEY,
-  PAPER_API_KEY,
 }
 
 /**
@@ -12,9 +11,7 @@ enum class CredentialType {
  * exchange or a paper host. Every call on an account carries one, and so does every call to a venue
  * that takes credentials. The caller keeps the credential.
  *
- * Each kind of credential is a type of its own, with the parts that kind has. An exchange's key and
- * a paper account's key have the same parts, but are separate types so that one is never mistaken
- * for the other.
+ * Each kind of credential is a type of its own, with the parts that kind has.
  */
 sealed class Credential(val providerId: String) {
   abstract val type: CredentialType
@@ -30,8 +27,8 @@ sealed class Credential(val providerId: String) {
   }
 
   /**
-   * An exchange's API key, as created at the exchange, for a host that trades real money.
-   * [passphrase] is for exchanges that issue a passphrase as well as a secret with each key.
+   * An API key: an exchange's, or a paper account's. [passphrase] is for exchanges that issue a
+   * passphrase as well as a secret with each key.
    */
   class ApiKey(
       providerId: String,
@@ -46,7 +43,8 @@ sealed class Credential(val providerId: String) {
       get() = listOfNotNull(secret, passphrase)
 
     init {
-      requireKeyAndSecret(key, secret)
+      require(key.isNotBlank()) { "An API key must have a key" }
+      require(secret.isNotBlank()) { "An API key must have a secret" }
       require(passphrase == null || passphrase.isNotBlank()) {
         "A passphrase, if given, must not be blank"
       }
@@ -64,41 +62,4 @@ sealed class Credential(val providerId: String) {
     /** Leaves out the secret and the passphrase. */
     override fun toString(): String = "ApiKey($providerId, $key, ***)"
   }
-
-  /**
-   * A paper account's API key, as issued by Plurex, for a paper host. The key starts with `plxp_`.
-   */
-  class PaperApiKey(providerId: String, val key: String, val secret: String) :
-      Credential(providerId) {
-    override val type
-      get() = CredentialType.PAPER_API_KEY
-
-    override val secrets
-      get() = listOf(secret)
-
-    init {
-      requireKeyAndSecret(key, secret)
-      require(key.startsWith(PREFIX)) { "A paper API key must start with $PREFIX" }
-    }
-
-    override fun equals(other: Any?): Boolean =
-        other is PaperApiKey &&
-            other.providerId == providerId &&
-            other.key == key &&
-            other.secret == secret
-
-    override fun hashCode(): Int = Objects.hash(providerId, key, secret)
-
-    /** Leaves out the secret. */
-    override fun toString(): String = "PaperApiKey($providerId, $key, ***)"
-
-    companion object {
-      const val PREFIX = "plxp_"
-    }
-  }
-}
-
-private fun requireKeyAndSecret(key: String, secret: String) {
-  require(key.isNotBlank()) { "An API key must have a key" }
-  require(secret.isNotBlank()) { "An API key must have a secret" }
 }

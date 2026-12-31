@@ -20,7 +20,7 @@ use plurex::execution::hosts::v1::{
     CancelOrderRequest, GetMarketRequest, GetOrderRequest, LimitOrderTif, ListHostsRequest, NewOrder, OrderState,
     SubmitOrderRequest, cancel_order_request, get_order_request, new_order,
 };
-use plurex::{GatewayClient, PaperApiKeyCredential};
+use plurex::{ApiKeyCredential, GatewayClient};
 
 // endregion
 fn plurex_cloud() -> Result<GatewayClient, Box<dyn Error>> {
@@ -65,7 +65,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // endregion
 
     // region submit
-    let credential = PaperApiKeyCredential::new(
+    let credential = ApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
         &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),

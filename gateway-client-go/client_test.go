@@ -218,9 +218,9 @@ func live(t *testing.T) *plurex.APIKeyCredential {
 	return must(plurex.NewAPIKeyCredential("bybit", "live-public", "live-secret"))(t)
 }
 
-func paper(t *testing.T) *plurex.PaperAPIKeyCredential {
+func paper(t *testing.T) *plurex.APIKeyCredential {
 	t.Helper()
-	return must(plurex.NewPaperAPIKeyCredential("bybit-paper", "plxp_abc", "paper-secret"))(t)
+	return must(plurex.NewAPIKeyCredential("bybit-paper", "plxp_abc", "paper-secret"))(t)
 }
 
 func TestAnAccountCallCarriesItsCredentialInTheMetadata(t *testing.T) {
@@ -233,8 +233,8 @@ func TestAnAccountCallCarriesItsCredentialInTheMetadata(t *testing.T) {
 
 	want := &commonv1.Credential{
 		ProviderId: "bybit-paper",
-		Credential: &commonv1.Credential_PaperApiKey_{
-			PaperApiKey: &commonv1.Credential_PaperApiKey{Key: "plxp_abc", Secret: "paper-secret"},
+		Credential: &commonv1.Credential_ApiKey_{
+			ApiKey: &commonv1.Credential_ApiKey{Key: "plxp_abc", Secret: "paper-secret"},
 		},
 	}
 	if sent := calls.credential(t, "ListWallets"); !proto.Equal(sent, want) {
@@ -247,11 +247,11 @@ func TestEachAccountIsCalledWithItsOwnCredential(t *testing.T) {
 	onPaper, onLive := client.Account(paper(t)), client.Account(live(t))
 
 	must(onLive.ListWallets(t.Context(), &hostsv1.ListWalletsRequest{}))(t)
-	if calls.credential(t, "ListWallets").GetApiKey() == nil {
+	if calls.credential(t, "ListWallets").GetProviderId() != "bybit" {
 		t.Error("the live account was not called with its API key")
 	}
 	must(onPaper.ListWallets(t.Context(), &hostsv1.ListWalletsRequest{}))(t)
-	if calls.credential(t, "ListWallets").GetPaperApiKey() == nil {
+	if calls.credential(t, "ListWallets").GetProviderId() != "bybit-paper" {
 		t.Error("the paper account was not called with its paper API key")
 	}
 }
@@ -361,7 +361,7 @@ func TestAPaperAccountIsFundedWithItsKey(t *testing.T) {
 	if funded.GetWallet().GetTotal() != "1000" {
 		t.Errorf("wallet: %v", funded.GetWallet())
 	}
-	if calls.credential(t, "Deposit").GetPaperApiKey() == nil {
+	if calls.credential(t, "Deposit").GetProviderId() != "bybit-paper" {
 		t.Error("the paper API key was not sent")
 	}
 }
@@ -434,7 +434,7 @@ func TestACredentialNeverShowsItsSecret(t *testing.T) {
 func TestACredentialWithAPartMissingIsRefusedAndThePartIsNamed(t *testing.T) {
 	_, noProvider := plurex.NewAPIKeyCredential("", "key", "secret")
 	_, noKey := plurex.NewAPIKeyCredential("bybit", "", "secret")
-	_, noSecret := plurex.NewPaperAPIKeyCredential("bybit-paper", "plxp_a", "")
+	_, noSecret := plurex.NewAPIKeyCredential("bybit-paper", "plxp_a", "")
 	_, noPassphrase := plurex.NewAPIKeyCredentialWithPassphrase("okx", "key", "secret", "")
 	for part, err := range map[string]error{
 		"no provider": noProvider, "bybit has no key": noKey, "bybit-paper has no secret": noSecret,

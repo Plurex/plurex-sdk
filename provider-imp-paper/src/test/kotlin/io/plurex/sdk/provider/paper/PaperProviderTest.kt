@@ -6,6 +6,7 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotEqualTo
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Server
@@ -13,6 +14,7 @@ import io.grpc.inprocess.InProcessChannelBuilder
 import io.grpc.inprocess.InProcessServerBuilder
 import io.plurex.sdk.conformance.FakeExecutionHost
 import io.plurex.sdk.conformance.FakePaperHost
+import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
@@ -44,6 +46,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
@@ -106,6 +109,34 @@ class PaperProviderTest {
       assertThat(offered[0]).isInstanceOf(RemotePaperExecutionHost::class)
       assertThat(offered[0]).isInstanceOf(PaperAccountHost::class)
       assertThat(offered[1]).isInstanceOf(RemoteExecutionHost::class)
+    }
+  }
+
+  @Test
+  fun `a key that is not a paper account's is refused and never sent`() {
+    runBlocking {
+      val paper = FakePaperHost().host
+      val offered = PaperProvider(cloud { listOf(paper) }).hosts().single()
+      val exchangeKey = Credential.ApiKey(paper.providerId, "an-exchange-key", "a-secret")
+      val paperKey = Credential.ApiKey(paper.providerId, "plxp_key", "a-secret")
+
+      val calls =
+          listOf<suspend (Credential) -> Any?>(
+              { offered.listWallets(it) },
+              { offered.subscribeToOrders(it).first() },
+              { (offered as PaperAccountHost).getFeeSettings(it) },
+          )
+      for (call in calls) {
+        val refused = runCatching { call(exchangeKey) }.exceptionOrNull() as ExecutionHostException
+        assertThat(refused.error.code).isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
+        assertThat(refused.error.message)
+            .isEqualTo(
+                "The key for ${paper.providerId} is not a paper account's: " +
+                    "a paper API key starts with plxp_")
+        // The fake cloud serves no account, so a call that is sent fails in another way.
+        val sent = runCatching { call(paperKey) }.exceptionOrNull() as ExecutionHostException
+        assertThat(sent.error.code).isNotEqualTo(ErrorCodes.INVALID_CREDENTIAL)
+      }
     }
   }
 

@@ -15,11 +15,11 @@
 // region setup
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  ApiKeyCredential,
   Code,
   ConnectError,
   createGrpcTransport,
   GatewayClient,
-  PaperApiKeyCredential,
 } from "@plurex/sdk";
 import { OrderSide } from "@plurex/sdk/common/v1";
 import {
@@ -34,7 +34,7 @@ const gateway = new GatewayClient(createGrpcTransport({ baseUrl: `http://${addre
 
 // The credential names the provider and holds the key. The key decides which account a call is for. You give it to a
 // stream once, when you open the stream.
-const credential = new PaperApiKeyCredential(
+const credential = new ApiKeyCredential(
   "bybit-paper",
   process.env.PLUREX_PAPER_KEY,
   process.env.PLUREX_PAPER_SECRET,

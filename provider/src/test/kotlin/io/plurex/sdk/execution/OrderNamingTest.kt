@@ -184,9 +184,6 @@ class OrderNamingTest {
     // A credential names the host's provider, not the host's own ID.
     assertThat(codeOf { host.requireApiKey(Credential.ApiKey("an-exchange", "key", "secret")) })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
-    assertThat(
-            codeOf { host.requireApiKey(Credential.PaperApiKey("a-provider", "plxp_k", "secret")) })
-        .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
     assertThat(OrderState.LIVE.isClosed()).isFalse()
   }
 }

@@ -7,7 +7,7 @@ use tonic::transport::{self, Channel, Endpoint};
 use tonic::{Request, Status};
 
 use crate::assets::v1::asset_service_client::AssetServiceClient;
-use crate::credentials::{AccountCredential, PaperApiKeyCredential};
+use crate::credentials::AccountCredential;
 use crate::execution::hosts::v1::account_service_client::AccountServiceClient;
 use crate::execution::hosts::v1::host_service_client::HostServiceClient;
 use crate::execution::venues::v1::venue_service_client::VenueServiceClient;
@@ -98,10 +98,8 @@ impl GatewayClient {
     }
 
     /// The calls only a paper account has, for the account that `credential` is the key to: adding and removing its
-    /// simulated funds, and choosing the fees it is charged. The type of `credential` stops an exchange's key from being
-    /// sent here.
-    pub fn paper_account(&self, credential: &PaperApiKeyCredential) -> PaperAccountClient {
-        use crate::credentials::sealed::Sent;
+    /// simulated funds, and choosing the fees it is charged.
+    pub fn paper_account(&self, credential: &(impl AccountCredential + ?Sized)) -> PaperAccountClient {
         PaperAccountServiceClient::with_interceptor(self.channel.clone(), Carrying(Some(credential.sent())))
     }
 }

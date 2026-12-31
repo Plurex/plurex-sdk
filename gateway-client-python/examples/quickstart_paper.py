@@ -57,7 +57,7 @@ assert market.status.WhichOneof("status") == "open"
 # region submit
 credential = Credential(
     provider_id="bybit-paper",
-    paper_api_key=Credential.PaperApiKey(
+    api_key=Credential.ApiKey(
         key=os.environ["PLUREX_PAPER_KEY"], secret=os.environ["PLUREX_PAPER_SECRET"]
     ),
 )

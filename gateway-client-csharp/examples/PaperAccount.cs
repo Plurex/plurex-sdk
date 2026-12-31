@@ -25,7 +25,7 @@ var gateway = new GatewayClient(channel);
 
 // The credential names the paper host's provider and holds the paper API key. The key decides which
 // account a call is for.
-var credential = new PaperApiKeyCredential(
+var credential = new ApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
     Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!

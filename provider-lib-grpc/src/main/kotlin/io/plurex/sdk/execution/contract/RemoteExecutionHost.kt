@@ -47,17 +47,21 @@ val CREDENTIAL_METADATA: Metadata.Key<ByteArray> =
  *
  * A call's credential is sent in the call's metadata, never in a message. A credential for a
  * provider other than [host]'s, or of a kind that [host] does not accept, is refused here with
- * [ErrorCodes.INVALID_CREDENTIAL] and is not sent. A call that fails throws
- * [ExecutionHostException] with the error that its status carried. If the server sends a market
- * without something that every market must have, such as its venue or its status, the call fails
- * with [ErrorCodes.UPSTREAM_FAILURE] and says what is missing.
+ * [ErrorCodes.INVALID_CREDENTIAL] and is not sent. [checkCredential] can refuse a credential too,
+ * by throwing. A call that fails throws [ExecutionHostException] with the error that its status
+ * carried. If the server sends a market without something that every market must have, such as its
+ * venue or its status, the call fails with [ErrorCodes.UPSTREAM_FAILURE] and says what is missing.
  */
-class RemoteExecutionHost(channel: Channel, override val host: Host) : ExecutionHost {
+class RemoteExecutionHost(
+    channel: Channel,
+    override val host: Host,
+    private val checkCredential: (Credential) -> Unit = {},
+) : ExecutionHost {
   private val hosts = HostServiceCoroutineStub(channel)
   private val accounts = AccountServiceCoroutineStub(channel)
 
   private fun account(credential: Credential): AccountServiceCoroutineStub =
-      accounts.withInterceptors(host.carrying(credential))
+      accounts.withInterceptors(host.carrying(credential, checkCredential))
 
   /** Does nothing, because the server holds the markets and every call asks it for them. */
   override suspend fun refreshMarkets(maxAge: Duration) {}
@@ -262,15 +266,19 @@ class RemoteExecutionHost(channel: Channel, override val host: Host) : Execution
 /**
  * An interceptor that puts [credential] in the metadata of each call on a stub. Throws with
  * [ErrorCodes.INVALID_CREDENTIAL] when the credential belongs to another provider than this host's,
- * or is of a kind the host does not take. It is then never sent.
+ * or is of a kind the host does not take, or when [check] refuses it. It is then never sent.
  */
-internal fun Host.carrying(credential: Credential): ClientInterceptor {
+internal fun Host.carrying(
+    credential: Credential,
+    check: (Credential) -> Unit = {},
+): ClientInterceptor {
   if (credential.providerId != providerId || credential.type !in supportedCredentialTypes)
       throw ExecutionHostException(
           ExecutionError(
               ErrorCodes.INVALID_CREDENTIAL,
               "The host $id takes a credential for $providerId, of a kind among " +
                   "$supportedCredentialTypes"))
+  check(credential)
   val headers = Metadata()
   headers.put(CREDENTIAL_METADATA, credential.toContract().toByteArray())
   return MetadataUtils.newAttachHeadersInterceptor(headers)
@@ -282,14 +290,21 @@ internal fun Host.carrying(credential: Credential): ClientInterceptor {
  * with the same credential.
  */
 class RemotePaperExecutionHost
-private constructor(private val remote: RemoteExecutionHost, channel: Channel) :
-    ExecutionHost by remote, PaperAccountHost {
-  constructor(channel: Channel, host: Host) : this(RemoteExecutionHost(channel, host), channel)
+private constructor(
+    private val remote: RemoteExecutionHost,
+    channel: Channel,
+    private val checkCredential: (Credential) -> Unit,
+) : ExecutionHost by remote, PaperAccountHost {
+  constructor(
+      channel: Channel,
+      host: Host,
+      checkCredential: (Credential) -> Unit = {},
+  ) : this(RemoteExecutionHost(channel, host, checkCredential), channel, checkCredential)
 
   private val paper = PaperAccountServiceCoroutineStub(channel)
 
   private fun paper(credential: Credential): PaperAccountServiceCoroutineStub =
-      paper.withInterceptors(host.carrying(credential))
+      paper.withInterceptors(host.carrying(credential, checkCredential))
 
   override suspend fun getFeeSettings(credential: Credential): FeeSettings = call {
     paper(credential)

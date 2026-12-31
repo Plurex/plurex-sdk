@@ -88,11 +88,6 @@ class WrongVenueCredentialCheck :
       add("A key of another provider" to context.described.credentialOfAnother())
       if (CredentialType.API_KEY !in taken.supportedCredentialTypes)
           add("An API key" to Credential.ApiKey(provider, "conformance", "conformance"))
-      if (CredentialType.PAPER_API_KEY !in taken.supportedCredentialTypes)
-          add(
-              "A paper API key" to
-                  Credential.PaperApiKey(
-                      provider, "${Credential.PaperApiKey.PREFIX}conformance", "conformance"))
     }
     val asked = listOfNotNull(context.aRead(), context.aStream())
     if (asked.isEmpty())

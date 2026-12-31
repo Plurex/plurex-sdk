@@ -1,8 +1,8 @@
 // Package plurex is the Go client of the Plurex SDK.
 //
 // Plurex is one trading API for many exchanges and brokers. A [GatewayClient] calls a gateway, or Plurex Cloud, over a
-// connection that you make with grpc.NewClient. An account is called with a credential: an [APIKeyCredential] or a
-// [PaperAPIKeyCredential]. [ErrorDetail] reads the error that a failed call carries.
+// connection that you make with grpc.NewClient. An account is called with a credential, an [APIKeyCredential].
+// [ErrorDetail] reads the error that a failed call carries.
 //
 // The requests and responses are in the packages execution/hosts/v1, execution/venues/v1, paper/v1 and assets/v1.
 // What they share is in common/v1.
@@ -87,9 +87,8 @@ func (c *GatewayClient) Account(credential AccountCredential) hostsv1.AccountSer
 }
 
 // PaperAccount has the calls only a paper account has, for the account that credential is the key to: adding and
-// removing its simulated funds, and choosing the fees it is charged. The type of credential stops an exchange's key
-// from being sent here.
-func (c *GatewayClient) PaperAccount(credential *PaperAPIKeyCredential) paperv1.PaperAccountServiceClient {
+// removing its simulated funds, and choosing the fees it is charged.
+func (c *GatewayClient) PaperAccount(credential AccountCredential) paperv1.PaperAccountServiceClient {
 	return paperv1.NewPaperAccountServiceClient(carrying{c.conn, credential})
 }
 

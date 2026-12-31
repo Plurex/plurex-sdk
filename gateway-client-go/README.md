@@ -113,8 +113,8 @@ for _, wallet := range wallets.GetItems() {
 
 - The provider of the credential chooses the host. The key chooses the account. Each host says in `ProviderId` which
   provider's keys it takes.
-- For a paper account, use `NewPaperAPIKeyCredential` instead of `NewAPIKeyCredential`. A paper API key starts with
-  `plxp_`.
+- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which starts
+  with `plxp_`.
 - You cannot make a credential when its key or secret is missing. The error names the missing part.
 - When you print a credential, the secret is left out.
 

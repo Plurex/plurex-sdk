@@ -40,9 +40,9 @@ data class FeeSettings(val tiers: List<FeeTier>, val selectedTier: Int)
  * the same meaning as those of the contract `plurex.paper.v1`. A paper host implements this as well
  * as [ExecutionHost], and a gateway then serves `PaperAccountService` for it.
  *
- * Each call takes the account's [Credential], a [Credential.PaperApiKey], just as other calls on
- * the account do. A deposit or a withdrawal returns the wallet as it is afterwards. A change of
- * tier returns the settings as they are afterwards.
+ * Each call takes the account's [Credential], just as other calls on the account do. A deposit or a
+ * withdrawal returns the wallet as it is afterwards. A change of tier returns the settings as they
+ * are afterwards.
  */
 interface PaperAccountHost {
   suspend fun getFeeSettings(credential: Credential): FeeSettings

@@ -21,7 +21,7 @@ use plurex::execution::hosts::v1::{SetMarketLeverageRequest, market_leverage_set
 use plurex::paper::v1::{
     DepositRequest, GetFeeRatesRequest, GetFeeSettingsRequest, SetFeeTierRequest, WithdrawRequest,
 };
-use plurex::{GatewayClient, PaperApiKeyCredential};
+use plurex::{ApiKeyCredential, GatewayClient};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -30,7 +30,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // The credential names the paper host's provider and holds the paper API key. The key decides which account a call
     // is for.
-    let credential = PaperApiKeyCredential::new(
+    let credential = ApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
         &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),

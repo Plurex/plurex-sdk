@@ -185,8 +185,8 @@ fn live() -> ApiKeyCredential {
     ApiKeyCredential::new("bybit", "live-public", "live-secret").unwrap()
 }
 
-fn paper() -> PaperApiKeyCredential {
-    PaperApiKeyCredential::new("bybit-paper", "plxp_abc", "paper-secret").unwrap()
+fn paper() -> ApiKeyCredential {
+    ApiKeyCredential::new("bybit-paper", "plxp_abc", "paper-secret").unwrap()
 }
 
 fn wallets() -> hosts::ListWalletsRequest {
@@ -200,12 +200,12 @@ async fn an_account_call_carries_its_credential_in_the_metadata() {
     let read = gateway.account(&paper()).list_wallets(wallets()).await.unwrap().into_inner();
 
     assert_eq!(read.items[0].asset, USDT);
-    let paper_api_key = credential::PaperApiKey { key: "plxp_abc".into(), secret: "paper-secret".into() };
+    let api_key = credential::ApiKey { key: "plxp_abc".into(), secret: "paper-secret".into(), passphrase: None };
     assert_eq!(
         asked.credential("list_wallets"),
         Some(Credential {
             provider_id: "bybit-paper".into(),
-            credential: Some(credential::Credential::PaperApiKey(paper_api_key)),
+            credential: Some(credential::Credential::ApiKey(api_key)),
         })
     );
 }
@@ -229,9 +229,9 @@ async fn each_account_is_called_with_its_own_credential() {
 #[tokio::test]
 async fn a_keys_passphrase_is_sent_where_it_has_one_and_only_there() {
     let (gateway, asked) = start().await;
-    let passphrase = || match asked.credential("list_wallets").unwrap().credential.unwrap() {
-        credential::Credential::ApiKey(sent) => sent.passphrase,
-        other => panic!("sent {other:?}"),
+    let passphrase = || {
+        let credential::Credential::ApiKey(sent) = asked.credential("list_wallets").unwrap().credential.unwrap();
+        sent.passphrase
     };
 
     let with_passphrase = ApiKeyCredential::with_passphrase("okx", "key", "secret", "sesame").unwrap();
@@ -378,10 +378,7 @@ fn a_credential_with_a_part_missing_is_refused_and_the_part_is_named() {
     for (refused, message) in [
         (ApiKeyCredential::new("", "key", "secret").unwrap_err(), "the credential has no provider"),
         (ApiKeyCredential::new("bybit", "", "secret").unwrap_err(), "the credential of bybit has no key"),
-        (
-            PaperApiKeyCredential::new("bybit-paper", "a", "").unwrap_err(),
-            "the credential of bybit-paper has no secret",
-        ),
+        (ApiKeyCredential::new("bybit-paper", "a", "").unwrap_err(), "the credential of bybit-paper has no secret"),
         (
             ApiKeyCredential::with_passphrase("okx", "key", "secret", "").unwrap_err(),
             "the credential of okx has no passphrase",

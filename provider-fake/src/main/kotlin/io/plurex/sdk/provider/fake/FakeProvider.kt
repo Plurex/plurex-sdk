@@ -40,7 +40,7 @@ class FakeProvider : Provider {
   private val hosts: List<ExecutionHost> =
       listOf(
           exchange(Credential.ApiKey(HOST, KEY, SECRET)),
-          FakePaperHost(exchange(Credential.PaperApiKey(PAPER_HOST, PAPER_KEY, SECRET))))
+          FakePaperHost(exchange(Credential.ApiKey(PAPER_HOST, PAPER_KEY, SECRET), models = HOST)))
 
   override suspend fun hosts(): List<ExecutionHost> = hosts
 
@@ -48,13 +48,13 @@ class FakeProvider : Provider {
 
   override fun close() = ticking.cancel()
 
-  private fun exchange(account: Credential) =
+  private fun exchange(account: Credential, models: String? = null) =
       FakeExecutionHost(
           account = account,
           markets = FakeExecutionHost.MARKETS.map { it.copy(venueId = VENUE) },
           usdt = BigDecimal("10000"),
           btc = BigDecimal("0.1"),
-          models = HOST,
+          models = models,
           venueId = VENUE)
 
   companion object {

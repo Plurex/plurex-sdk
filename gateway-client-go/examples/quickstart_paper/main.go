@@ -90,7 +90,7 @@ func main() {
 	check(market.GetStatus().GetOpen() != nil, "the market is open")
 
 	// region submit
-	credential, err := plurex.NewPaperAPIKeyCredential(
+	credential, err := plurex.NewAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	if err != nil {
 		log.Fatal(err)

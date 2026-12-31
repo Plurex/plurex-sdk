@@ -61,7 +61,7 @@ uses, and it follows that page.
 - A "market" is one instrument as it trades. Never "a pair", "a symbol" or "a ticker".
 - An "account" is what a host holds for its owner. It is real at an exchange or broker and paper at a paper host.
 - A "credential" is a key, its secret and its provider. An "API key" is an exchange's or broker's. A "paper API key"
-  is ours.
+  is ours. Both are the one kind of credential, an `ApiKey`.
 - "Capabilities" are how a host or a venue says where it fits in everything the API can express. They are nested: a
   host's or a venue's own, each market's, and each order type's on that market. A market's "order rules" are its
   capabilities for orders. A provider has none of its own.

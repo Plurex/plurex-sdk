@@ -65,7 +65,7 @@ class AssetServerTest {
 
   private fun paper(id: String, models: String): ExecutionHost =
       FakeExecutionHost(
-          account = Credential.PaperApiKey("paper", "plxp_key", "secret"), id = id, models = models)
+          account = Credential.ApiKey("paper", "plxp_key", "secret"), id = id, models = models)
 
   /**
    * The hosts that the gateway offers. A test adds to them, as a provider that answers late does.

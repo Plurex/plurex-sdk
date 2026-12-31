@@ -65,7 +65,7 @@ Console.WriteLine(
 Debug.Assert(market.Status.StatusCase == MarketStatus.StatusOneofCase.Open);
 
 // region submit
-var credential = new PaperApiKeyCredential(
+var credential = new ApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
     Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!

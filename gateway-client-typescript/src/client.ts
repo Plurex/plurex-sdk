@@ -7,7 +7,7 @@ import {
   encodeBinaryHeader,
   type Transport,
 } from "@connectrpc/connect";
-import { type AccountCredential, type PaperApiKeyCredential, serialized } from "./credentials.js";
+import { type AccountCredential, serialized } from "./credentials.js";
 import { AssetService } from "./gen/assets.v1.js";
 import { AccountService, HostService } from "./gen/execution.hosts.v1.js";
 import { VenueService } from "./gen/execution.venues.v1.js";
@@ -78,10 +78,9 @@ export class GatewayClient {
 
   /**
    * The calls only a paper account has, for the account that `credential` is the key to: adding and removing its
-   * simulated funds, and choosing the fees it is charged. The type of `credential` stops an exchange's key from being
-   * sent here.
+   * simulated funds, and choosing the fees it is charged.
    */
-  paperAccount(credential: PaperApiKeyCredential): Client<typeof PaperAccountService> {
+  paperAccount(credential: AccountCredential): Client<typeof PaperAccountService> {
     return createClient(PaperAccountService, carrying(this.#transport, credential));
   }
 }

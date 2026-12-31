@@ -138,14 +138,13 @@ class FakeExecutionHost(
     private val leverageOff: Boolean = false,
     /**
      * The key of the one account. The host accepts only credentials of this kind and for the
-     * provider that this key names. With a paper account's key, the host is a paper host that
-     * simulates [ID].
+     * provider that this key names.
      */
     val account: Credential = Credential.ApiKey(ID, "key", "secret"),
     /** The host's ID. By default it is the provider's ID. */
     private val id: String = account.providerId,
-    /** The ID of the host that a paper host simulates. */
-    private val models: String = ID,
+    /** If given, this is a paper host, and it simulates the host with this ID. */
+    private val models: String? = null,
     /** The venue that the host names for its markets. The [markets] must name the same one. */
     private val venueId: String = VENUE_ID,
 ) : ExecutionHost {
@@ -198,8 +197,7 @@ class FakeExecutionHost(
       Host(
           id = id,
           providerId = providerId,
-          kind =
-              if (account is Credential.PaperApiKey) HostKind.Paper(models) else HostKind.Exchange,
+          kind = models?.let { HostKind.Paper(it) } ?: HostKind.Exchange,
           capabilities = capabilities,
           supportedInstrumentTypes =
               markets

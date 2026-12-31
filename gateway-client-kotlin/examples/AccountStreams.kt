@@ -31,8 +31,8 @@ import io.plurex.sdk.execution.hosts.v1.newOrder
 import io.plurex.sdk.execution.hosts.v1.submitOrderRequest
 import io.plurex.sdk.execution.hosts.v1.subscribeToOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.subscribeToTransactionsRequest
+import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -45,7 +45,7 @@ suspend fun main() {
   // The credential names the provider and holds the key. The key decides which account a call is
   // for. You give it to a stream once, when you open the stream.
   val credential =
-      PaperApiKeyCredential(
+      ApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
   val account = gateway.account(credential)
   // The examples that follow go here, inside main.
