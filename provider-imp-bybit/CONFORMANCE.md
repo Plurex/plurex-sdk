@@ -7,9 +7,10 @@ The provider plugin for Bybit. Its provider, host and venue all have the ID `byb
 **Fully covered**
 
 - The line above is the plan's own output: every check that applies has passed, and no slice's last run failed.
-- The host passed on PROD on 2026-12-30, on a real account, in `ETH-USDT-SPOT`, `BTC-USDT-PERP` and `BTC-USD-PERPINV`:
+- Each slice's last result, with its date and every check's outcome, is in [conformance/](conformance/).
+- The host passed on PROD, on a real account, in `ETH-USDT-SPOT`, `BTC-USDT-PERP` and `BTC-USD-PERPINV`:
   first with trading off, and then with orders that traded at the smallest sizes.
-- The venue passed on PROD on 2026-12-03.
+- The venue passed on PROD.
 - No key is kept in this repository: to run the host's slices, use a key of your own.
 
 ## Environments
@@ -18,7 +19,7 @@ The provider plugin for Bybit. Its provider, host and venue all have the ID `byb
 |---|---|---|
 | DEMO | Demo Trading | **Not run**: no key |
 | TEST | Testnet | **Not run**: no key |
-| PROD | Bybit | **Verified**: the venue, 2026-12-03, and the host, 2026-12-30 |
+| PROD | Bybit | **Verified**: the venue and the host |
 
 - **PROD:** real funds.
 - **DEMO:** pretend funds, with production's prices, books and rules.
@@ -129,16 +130,16 @@ Coverage, with a check on a market counted once for each kind of instrument:
 
 The slices, in the order to run them:
 
-| Slice | Target | ENV | Components | Trading | Role | Last result |
-|---|---|---|---|---|---|---|
-| `demo-host` | host | DEMO | - | off | coverage | Not run |
-| `demo-host-trade` | host | DEMO | - | on | coverage | Not run |
-| `test-host` | host | TEST | - | off | coverage | Not run |
-| `test-host-trade` | host | TEST | - | on | coverage | Not run |
-| `test-venue` | venue | TEST | - | - | coverage | Not run |
-| `prod-venue` | venue | PROD | - | - | coverage: public market data needs no key, so production costs nothing; demo trading has no public streams, and the testnet's books are its own | Passed: 151 passed, 0 failed, 2 skipped as accepted, 0 skipped unexpectedly, 2026-12-03 |
-| `prod-host` | host | PROD | - | off | coverage: Bybit does not offer demo trading and the testnet in every country, so where neither opens, only production covers the host | Passed: 69 passed, 0 failed, 34 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
-| `prod-host-trade` | host | PROD | - | on | coverage: Bybit does not offer demo trading and the testnet in every country, so where neither opens, only production covers the host | Passed: 88 passed, 0 failed, 15 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
+| Slice | Target | ENV | Components | Trading | Role |
+|---|---|---|---|---|---|
+| `demo-host` | host | DEMO | - | off | coverage |
+| `demo-host-trade` | host | DEMO | - | on | coverage |
+| `test-host` | host | TEST | - | off | coverage |
+| `test-host-trade` | host | TEST | - | on | coverage |
+| `test-venue` | venue | TEST | - | - | coverage |
+| `prod-venue` | venue | PROD | - | - | coverage: public market data needs no key, so production costs nothing; demo trading has no public streams, and the testnet's books are its own |
+| `prod-host` | host | PROD | - | off | coverage: Bybit does not offer demo trading and the testnet in every country, so where neither opens, only production covers the host |
+| `prod-host-trade` | host | PROD | - | on | coverage: Bybit does not offer demo trading and the testnet in every country, so where neither opens, only production covers the host |
 
 ### The steps
 
@@ -146,39 +147,33 @@ The slices, in the order to run them:
    - Environment: DEMO.
    - Needs `PLUREX_CONFORMANCE_BYBIT_KEY` and `_SECRET` in `conformance.demo.env`. [Get the DEMO key](#get-the-demo-key)
    - Command: `./gradlew :provider-imp-bybit:conformance -Pslice=demo-host`
-   - Last result: Not run
 
 2. **`demo-host-trade`**: the host, with trading on, in the same three markets.
    - Environment: DEMO.
    - Needs `PLUREX_CONFORMANCE_BYBIT_KEY` and `_SECRET` in `conformance.demo.env`. [Get the DEMO key](#get-the-demo-key)
    - Command: `./gradlew :provider-imp-bybit:conformance -Pslice=demo-host-trade`
-   - Last result: Not run
 
 3. **`test-host`**: the host, with trading off, on the testnet's own books. Together with step 4, it tests what steps 1
    and 2 test. Use it when you have a testnet key but no demo key.
    - Environment: TEST.
    - Needs `PLUREX_CONFORMANCE_BYBIT_KEY` and `_SECRET` in `conformance.test.env`. [Get the TEST key](#get-the-test-key)
    - Command: `./gradlew :provider-imp-bybit:conformance -Pslice=test-host`
-   - Last result: Not run
 
 4. **`test-host-trade`**: the host on the testnet, with trading on.
    - Environment: TEST.
    - Needs `PLUREX_CONFORMANCE_BYBIT_KEY` and `_SECRET` in `conformance.test.env`. [Get the TEST key](#get-the-test-key)
    - Command: `./gradlew :provider-imp-bybit:conformance -Pslice=test-host-trade`
-   - Last result: Not run
 
 5. **`test-venue`**: the venue on the testnet's own markets and books.
    - Environment: TEST.
    - Needs nothing: the venue takes no key.
    - Command: `./gradlew :provider-imp-bybit:conformance -Pslice=test-venue`
-   - Last result: Not run
 
 6. **`prod-venue`**: the venue, on PROD. Public market data needs no key, so running it there costs nothing. Demo has no
    public streams, and the testnet has its own books.
    - Environment: PROD.
    - Needs nothing: the venue takes no key.
    - Command: `./gradlew :provider-imp-bybit:conformance -Pslice=prod-venue`
-   - Last result: Passed: 151 passed, 0 failed, 2 skipped as accepted, 0 skipped unexpectedly, 2026-12-03
    - Markets: `BTC-USDT-SPOT`, `BTC-USDT-PERP`, `BTC-USD-PERPINV`, `BTC-USDT-FUT_20261204`, `BTC-USD-FUTINV_20261225`.
      Skipped, as accepted: the two checks of a credential, which this venue does not take.
 
@@ -187,7 +182,6 @@ The slices, in the order to run them:
    - Environment: PROD.
    - Needs `PLUREX_CONFORMANCE_BYBIT_KEY` and `_SECRET` in `conformance.prod.env`. [Get the PROD key](#get-the-prod-key)
    - Command: `./gradlew :provider-imp-bybit:conformance -Pslice=prod-host`
-   - Last result: Passed: 69 passed, 0 failed, 34 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
    - The suite picked the markets `ETH-USDT-SPOT`, `BTC-USDT-PERP` and `BTC-USD-PERPINV`.
 
 8. **`prod-host-trade`**: the host on real funds, with trading on. The orders trade at the smallest sizes, and cost the
@@ -195,7 +189,6 @@ The slices, in the order to run them:
    - Environment: PROD.
    - Needs `PLUREX_CONFORMANCE_BYBIT_KEY` and `_SECRET` in `conformance.prod.env`. [Get the PROD key](#get-the-prod-key)
    - Command: `./gradlew :provider-imp-bybit:conformance -Pslice=prod-host-trade`
-   - Last result: Passed: 88 passed, 0 failed, 15 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
    - The suite picked the markets `ETH-USDT-SPOT`, `BTC-USDT-PERP` and `BTC-USD-PERPINV`.
 
 - `./gradlew :provider-imp-bybit:conformance -Penv=demo` runs every DEMO slice whose key is present, and says

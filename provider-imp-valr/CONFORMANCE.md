@@ -6,8 +6,9 @@ The provider plugin for VALR. Its provider, host and venue all have the ID `valr
 
 **Fully covered**
 
-- The line above is the plan's own output: every check that applies has passed, and no slice's last run failed.
-- The venue and the host passed on PROD on 2026-12-30, on a real account. The host was run in `BTC-USDT-SPOT` and
+- The line above is the plan's own output: every check that applies has passed.
+- Each slice's last result, with its date and every check's outcome, is in [conformance/](conformance/).
+- The venue and the host passed on PROD, on a real account. The host was run in `BTC-USDT-SPOT` and
   `BTC-USDT-PERP` with trading off, and then in `USDT-ZAR-SPOT` and `BTC-USDT-PERP` with orders that traded at the
   smallest sizes.
 - No key is kept in this repository: to run these slices, use a key of your own.
@@ -16,7 +17,7 @@ The provider plugin for VALR. Its provider, host and venue all have the ID `valr
 
 | ENV | VALR's name for it | Conformance status |
 |---|---|---|
-| PROD | VALR | **Verified**: the venue and the host, 2026-12-30 |
+| PROD | VALR | **Verified**: the venue and the host |
 
 - **PROD:** real funds.
 - **DEMO:** pretend funds, with production's prices, books and rules.
@@ -68,11 +69,11 @@ Coverage, with a check on a market counted once for each kind of instrument:
 
 The slices, in the order to run them:
 
-| Slice | Target | ENV | Components | Trading | Role | Last result |
-|---|---|---|---|---|---|---|
-| `prod-venue` | venue | PROD | - | - | coverage: VALR has no other environment | Passed: 60 passed, 0 failed, 1 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
-| `prod-host` | host | PROD | - | off | coverage: VALR has no other environment | Passed: 53 passed, 0 failed, 24 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
-| `prod-host-trade` | host | PROD | - | on | coverage: VALR has no other environment | Passed: 60 passed, 0 failed, 17 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
+| Slice | Target | ENV | Components | Trading | Role |
+|---|---|---|---|---|---|
+| `prod-venue` | venue | PROD | - | - | coverage: VALR has no other environment |
+| `prod-host` | host | PROD | - | off | coverage: VALR has no other environment |
+| `prod-host-trade` | host | PROD | - | on | coverage: VALR has no other environment |
 
 ### The steps
 
@@ -82,14 +83,12 @@ The slices, in the order to run them:
    - Needs `PLUREX_CONFORMANCE_VALR_KEY` and `_SECRET` in `conformance.prod.env`. [Get the PROD key](#get-the-prod-key)
      View access is enough.
    - Command: `./gradlew :provider-imp-valr:conformance -Pslice=prod-venue`
-   - Last result: Passed: 60 passed, 0 failed, 1 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
 
 2. **`prod-host`**: the host, with trading off.
    - Environment: PROD.
    - Needs `PLUREX_CONFORMANCE_VALR_KEY` and `_SECRET` in `conformance.prod.env`. [Get the PROD key](#get-the-prod-key)
      View access and Trade.
    - Command: `./gradlew :provider-imp-valr:conformance -Pslice=prod-host`
-   - Last result: Passed: 53 passed, 0 failed, 24 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
 
 3. **`prod-host-trade`**: the host, with trading on, in `USDT-ZAR-SPOT` and `BTC-USDT-PERP`. A trigger fires when
    somebody trades at it, and USDT/ZAR is the spot market that trades the most often. A trigger is given ten minutes to
@@ -98,7 +97,6 @@ The slices, in the order to run them:
    - Needs `PLUREX_CONFORMANCE_VALR_KEY` and `_SECRET` in `conformance.prod.env`. [Get the PROD key](#get-the-prod-key)
      View access and Trade.
    - Command: `./gradlew :provider-imp-valr:conformance -Pslice=prod-host-trade`
-   - Last result: Passed: 60 passed, 0 failed, 17 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
 
 
 - `./gradlew :provider-imp-valr:conformance -Penv=prod` runs every slice whose key is present, and says which

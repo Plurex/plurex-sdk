@@ -7,9 +7,10 @@ The provider plugin for Binance. Its provider, host and venue all have the ID `b
 **Fully covered**
 
 - The line above is the plan's own output: every check that applies has passed, and no slice's last run failed.
-- The host passed on 2026-12-30: on spot on TEST and DEMO, and on usdm and coinm on DEMO. Each was run with trading off,
+- Each slice's last result, with its date and every check's outcome, is in [conformance/](conformance/).
+- The host passed on spot on TEST and DEMO, and on usdm and coinm on DEMO. Each was run with trading off,
   and on TEST and on the futures of DEMO with orders that traded as well.
-- The venue passed on 2026-12-03: on DEMO for the futures, and on PROD for all three components.
+- The venue passed on DEMO for the futures, and on PROD for all three components.
 - The host on PROD is not a gap. It is an optional confirmation, so nothing has to run on real funds.
 - No key is kept in this repository: to run the host's slices, use a key of your own.
 
@@ -17,9 +18,9 @@ The provider plugin for Binance. Its provider, host and venue all have the ID `b
 
 | ENV | Binance's name for it | Conformance status |
 |---|---|---|
-| TEST | Spot Test Network | **Verified** for the host on spot, the only component the test network has, 2026-12-30 |
-| DEMO | Demo Trading | **Verified**: the host on all three components, 2026-12-30, and the venue on usdm and coinm, 2026-12-03 |
-| PROD | Binance | **Partly verified**: the venue on all components passed, 2026-12-03. The host is an optional confirmation, not run |
+| TEST | Spot Test Network | **Verified** for the host on spot, the only component the test network has |
+| DEMO | Demo Trading | **Verified**: the host on all three components, and the venue on usdm and coinm |
+| PROD | Binance | **Partly verified**: the venue on all components passed. The host is an optional confirmation, not run |
 
 - **PROD:** real funds.
 - **DEMO:** pretend funds, with production's prices, books and rules.
@@ -150,16 +151,16 @@ Coverage, with a check on a market counted once for each kind of instrument:
 
 The slices, in the order to run them:
 
-| Slice | Target | ENV | Components | Trading | Role | Last result |
-|---|---|---|---|---|---|---|
-| `test-spot-host` | host | TEST | spot | off | coverage | Passed: 32 passed, 0 failed, 19 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
-| `test-spot-host-trade` | host | TEST | spot | on | coverage | Passed: 38 passed, 0 failed, 13 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
-| `demo-futures-venue` | venue | DEMO | usdm, coinm | - | coverage | Passed: 137 passed, 0 failed, 2 skipped as accepted, 0 skipped unexpectedly, 2026-12-03 |
-| `demo-futures-host` | host | DEMO | usdm, coinm | off | coverage | Passed: 54 passed, 0 failed, 23 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
-| `demo-futures-host-trade` | host | DEMO | usdm, coinm | on | coverage | Passed: 68 passed, 0 failed, 9 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
-| `demo-spot-host` | host | DEMO | spot | off | coverage | Passed: 32 passed, 0 failed, 19 skipped as accepted, 0 skipped unexpectedly, 2026-12-30 |
-| `prod-venue` | venue | PROD | spot, usdm, coinm | - | coverage: public market data needs no key, so production costs nothing, and it is the only place where every component's venue is read together | Passed: 156 passed, 0 failed, 2 skipped as accepted, 0 skipped unexpectedly, 2026-12-03 |
-| `prod-host` | host | PROD | spot, usdm, coinm | off | optional confirmation: it repeats on real funds what the test network covers for spot and what Demo Trading covers for the futures | Not run |
+| Slice | Target | ENV | Components | Trading | Role |
+|---|---|---|---|---|---|
+| `test-spot-host` | host | TEST | spot | off | coverage |
+| `test-spot-host-trade` | host | TEST | spot | on | coverage |
+| `demo-futures-venue` | venue | DEMO | usdm, coinm | - | coverage |
+| `demo-futures-host` | host | DEMO | usdm, coinm | off | coverage |
+| `demo-futures-host-trade` | host | DEMO | usdm, coinm | on | coverage |
+| `demo-spot-host` | host | DEMO | spot | off | coverage |
+| `prod-venue` | venue | PROD | spot, usdm, coinm | - | coverage: public market data needs no key, so production costs nothing, and it is the only place where every component's venue is read together |
+| `prod-host` | host | PROD | spot, usdm, coinm | off | optional confirmation: it repeats on real funds what the test network covers for spot and what Demo Trading covers for the futures |
 
 ### The steps
 
@@ -168,7 +169,6 @@ The slices, in the order to run them:
    - Needs `PLUREX_CONFORMANCE_BINANCE_SPOT_KEY` and `_SECRET` in `conformance.test.env`.
      [Get the TEST key](#get-the-test-key)
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=test-spot-host`
-   - Last result: Passed: 32 passed, 0 failed, 19 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
    - The suite picked the market `BTC-USDT-SPOT`.
 
 2. **`test-spot-host-trade`**: the host on spot, with trading on, in `BTC-USDT-SPOT`.
@@ -176,7 +176,6 @@ The slices, in the order to run them:
    - Needs `PLUREX_CONFORMANCE_BINANCE_SPOT_KEY` and `_SECRET` in `conformance.test.env`.
      [Get the TEST key](#get-the-test-key)
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=test-spot-host-trade`
-   - Last result: Passed: 38 passed, 0 failed, 13 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
    - Skipped, as accepted: what spot or this host does not declare (leverage, position mode, hedged positions,
      cancelling several orders by client order ID, transactions and their stream), and an order size below the minimum,
      which spot's size increment makes impossible.
@@ -185,7 +184,6 @@ The slices, in the order to run them:
    - Environment: DEMO, usdm and coinm.
    - Needs nothing: the venue takes no key.
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=demo-futures-venue`
-   - Last result: Passed: 137 passed, 0 failed, 2 skipped as accepted, 0 skipped unexpectedly, 2026-12-03
    - Skipped, as accepted: the two checks of a credential, which this venue does not take.
 
 4. **`demo-futures-host`**: the host on usdm and coinm, with trading off, in `BTC-USDT-PERP` and `BTC-USD-PERPINV`.
@@ -193,21 +191,18 @@ The slices, in the order to run them:
    - Needs `PLUREX_CONFORMANCE_BINANCE_KEY` and `_SECRET` in `conformance.demo.env`.
      [Get the DEMO key](#get-the-demo-key)
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=demo-futures-host`
-   - Last result: Passed: 54 passed, 0 failed, 23 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
 
 5. **`demo-futures-host-trade`**: the host on usdm and coinm, with trading on, in the same two markets.
    - Environment: DEMO, usdm and coinm.
    - Needs `PLUREX_CONFORMANCE_BINANCE_KEY` and `_SECRET` in `conformance.demo.env`.
      [Get the DEMO key](#get-the-demo-key)
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=demo-futures-host-trade`
-   - Last result: Passed: 68 passed, 0 failed, 9 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
 
 6. **`demo-spot-host`**: the host on spot, under production's rules and filters, with trading off.
    - Environment: DEMO, spot.
    - Needs `PLUREX_CONFORMANCE_BINANCE_KEY` and `_SECRET` in `conformance.demo.env`.
      [Get the DEMO key](#get-the-demo-key)
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=demo-spot-host`
-   - Last result: Passed: 32 passed, 0 failed, 19 skipped as accepted, 0 skipped unexpectedly, 2026-12-30
    - It repeats step 1 on DEMO, which is preferred to TEST where both can cover. Spot is covered either way.
 
 7. **`prod-venue`**: the venue on all three components together. It runs on PROD because public market data needs no
@@ -215,7 +210,6 @@ The slices, in the order to run them:
    - Environment: PROD, spot, usdm and coinm.
    - Needs nothing: the venue takes no key.
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=prod-venue`
-   - Last result: Passed: 156 passed, 0 failed, 2 skipped as accepted, 0 skipped unexpectedly, 2026-12-03
    - Markets: `BTC-USDT-SPOT`, `BTC-USDT-PERP`, `BTC-USD-PERPINV`, `BTC-USDT-FUT_20261225`, `BTC-USD-FUTINV_20261225`.
 
 8. **`prod-host`**: **optional confirmation, last resort.** The host on all three components, on real funds. It covers
@@ -224,7 +218,6 @@ The slices, in the order to run them:
    - Needs `PLUREX_CONFORMANCE_BINANCE_KEY` and `_SECRET` in `conformance.prod.env`.
      [Get the PROD key](#get-the-prod-key)
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=prod-host`
-   - Last result: Not run
 
 
 - `./gradlew :provider-imp-binance:conformance -Penv=test` runs every slice of that environment whose key is set,

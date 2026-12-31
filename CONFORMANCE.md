@@ -203,8 +203,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 | `valr` | **Fully covered** | [provider-imp-valr/CONFORMANCE.md](provider-imp-valr/CONFORMANCE.md) |
 
 - The table is the output of `./gradlew conformanceStatus`, which prints each plugin's plan and takes each plugin's
-  status from it. It runs nothing against an exchange. Paste the output here when a slice's result changes.
-- As of 2026-12-30.
+  status from it. It runs nothing against an exchange. Paste the output here when a status changes.
 
 ## Where we fall short today
 
@@ -223,7 +222,7 @@ of mind.
   passed as a gap. A run made without a slice gets only the looser verdict.
 - **The record of what was run is only as good as the last paste.** A slice's last result is kept in the module and the
   plan reads it, so there is a record of what passed where and when. Nothing checks that a kept result came from the
-  code as it now stands, and the tables in the `CONFORMANCE.md` files are pasted by hand.
+  code as it now stands, and the status and the tables in the `CONFORMANCE.md` files are pasted by hand.
 - **Runs against a real exchange are manual.** Nothing schedules a slice, and CI runs none.
 - **There is a small escape hatch outward.** Errors, rejections and the `Other` cases carry the host's own error code
   and text. They are meant for a person, but nothing stops a program from basing decisions on them.

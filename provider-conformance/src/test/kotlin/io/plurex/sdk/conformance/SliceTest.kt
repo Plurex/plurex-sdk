@@ -266,8 +266,7 @@ class SliceTest {
                 .slices)
         .containsExactly("test-host-trade")
     assertThat(plan.markdown(results)).contains("**Fully covered**")
-    assertThat(plan.markdown(results))
-        .contains("| `test-host` | host | TEST | - | off | coverage | Passed: ")
+    assertThat(plan.markdown(results)).contains("\n- `test-host`: Passed: ")
   }
 
   @Test
@@ -317,7 +316,9 @@ class SliceTest {
     assertThat(plan.markdown(results))
         .contains(
             "| `prod-host` | host | PROD | - | off | optional confirmation: it repeats the " +
-                "test host | Not run |")
+                "test host |\n")
+    // A result is said once, apart from what the plugin's document shows.
+    assertThat(plan.markdown(results)).contains("\n- `prod-host`: Not run\n")
   }
 
   @Test

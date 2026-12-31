@@ -117,8 +117,8 @@ class SliceRunTest {
     assertThat(failed).isEqualTo(null)
     assertThat(setUps).isEmpty()
     assertThat(said.first()).contains("**Gaps**")
-    assertThat(said.first())
-        .contains("| `test-host` | host | TEST | - | off | coverage | Not run |")
+    assertThat(said.first()).contains("| `test-host` | host | TEST | - | off | coverage |\n")
+    assertThat(said.first()).contains("\n- `test-host`: Not run\n")
     assertThat(said.first()).contains("Get the key (Fake, the test network):")
     assertThat(Files.readString(reports.resolve("plan.md"))).isEqualTo(said.first())
   }
@@ -190,7 +190,7 @@ class SliceRunTest {
     said.clear()
     run(provider)
     assertThat(said.first()).contains("**Gaps**")
-    assertThat(said.first()).contains("| `test-host` | host | TEST | - | off | coverage | FAILED: ")
+    assertThat(said.first()).contains("\n- `test-host`: FAILED: ")
   }
 
   @Test
