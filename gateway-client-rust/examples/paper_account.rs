@@ -28,8 +28,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let address = env::var("PLUREX_GATEWAY").unwrap_or("localhost:7070".into());
     let gateway = GatewayClient::at(format!("http://{address}"))?;
 
-    // The credential names the paper host's provider and holds the paper API key. It is all that says which account a
-    // call is for.
+    // The credential names the paper host's provider and holds the paper API key. The key decides which account a call
+    // is for.
     let credential = PaperApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),

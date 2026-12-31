@@ -34,8 +34,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     println!("Hosts:");
     for host in hosts {
-        // A provider is the company or service an API key is held with.
-        // provider_id names the provider whose API keys work on this host.
+        // A provider is the company or service that an API key is for. provider_id names the provider whose API keys
+        // work on this host.
         println!("  {} (takes the API keys of {})", host.id, host.provider_id);
     }
 

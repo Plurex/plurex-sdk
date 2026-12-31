@@ -37,8 +37,8 @@ with grpc.insecure_channel(address) as channel:
 
     print("Hosts:")
     for host in hosts:
-        # A provider is the company or service an API key is held with.
-        # provider_id names the provider whose API keys work on this host.
+        # A provider is the company or service that an API key is for. provider_id names the
+        # provider whose API keys work on this host.
         print(f"  {host.id} (takes the API keys of {host.provider_id})")
 
     # A venue is where a market trades and its price forms. You read market data from it.

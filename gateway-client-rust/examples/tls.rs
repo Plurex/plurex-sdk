@@ -31,7 +31,7 @@ fn over_tls() -> Result<GatewayClient, Box<dyn Error>> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    // PLUREX_GATEWAY is set where the examples are checked, to call a gateway instead.
+    // The tests of these examples set PLUREX_GATEWAY, to call a gateway instead.
     let gateway = match env::var("PLUREX_GATEWAY") {
         Ok(plaintext) => GatewayClient::at(format!("http://{plaintext}"))?,
         Err(_) => over_tls()?,

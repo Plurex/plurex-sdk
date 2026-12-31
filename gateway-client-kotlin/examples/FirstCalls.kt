@@ -41,8 +41,8 @@ suspend fun main() {
 
     println("Hosts:")
     for (host in hosts) {
-      // A provider is the company or service an API key is held with.
-      // providerId names the provider whose API keys work on this host.
+      // A provider is the company or service that an API key is for. providerId names the provider
+      // whose API keys work on this host.
       println("  ${host.id} (takes the API keys of ${host.providerId})")
     }
 

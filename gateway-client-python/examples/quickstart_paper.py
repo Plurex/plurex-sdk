@@ -29,7 +29,7 @@ from plurex.execution.hosts.v1.orders_pb2 import LimitOrderTif, NewOrder, OrderS
 
 # endregion
 
-if "PLUREX_GATEWAY" in os.environ:  # set where the examples are checked, to call a gateway instead
+if "PLUREX_GATEWAY" in os.environ:  # the tests of these examples set it, to call a gateway instead
     channel = grpc.insecure_channel(os.environ["PLUREX_GATEWAY"])
 else:
     # region connect

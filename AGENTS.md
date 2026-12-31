@@ -50,8 +50,8 @@ uses, and it follows that page.
 - "The Plurex SDK" is this repository: the contract, the gateway, the provider plugins, the clients and the
   conformance suite. "The SDK" after the first use. Never "the kit".
 - A "program" is what the reader writes against the API. Never "a bot" or "an algo".
-- A "provider" is the company or service a key is held with, such as Binance, and the ID that names it. It is never
-  the code.
+- A "provider" is the company or service that a key is for, such as Binance, and the ID that names it. It is never the
+  code.
 - A "provider plugin" is the code that connects a gateway to one provider. Write it in full where a page introduces
   it, in headings and in messages, and "the plugin" afterwards on the same page. Kotlin names such as
   `ProviderSettings` stay.

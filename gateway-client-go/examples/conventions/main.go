@@ -161,9 +161,9 @@ func main() {
 	// endregion
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

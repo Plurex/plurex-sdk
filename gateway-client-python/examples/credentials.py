@@ -1,5 +1,5 @@
 """Build a credential for an exchange account and for a paper account, call an account with one,
-and choose what each venue is called with.
+and make a client for each venue.
 
 Start a gateway that has Bybit's plugin and the paper plugin first. Put a Bybit API key in the
 environment, as BYBIT_API_KEY and BYBIT_API_SECRET, and a paper account's API key, as
@@ -47,12 +47,12 @@ assert gateway.account(paper).ListWallets(ListWalletsRequest()).items
 # region venues
 keys = {"bybit": live}  # your credentials, by provider
 
-readable = {}  # for each venue you can read, what you make its reads and streams on
+readable = {}  # the client of each venue you can read
 for venue in gateway.venues.ListVenues(ListVenuesRequest()).items:
     key = keys.get(venue.credential.provider_id)
     if key or not venue.credential.required:
         readable[venue.id] = gateway.venue(venue.id, key)
-    # else: a venue you hold no key for
+    # else: the venue requires a key that you do not have
 # endregion
 
 assert readable["bybit"].ListMarkets(ListMarketsRequest()).items

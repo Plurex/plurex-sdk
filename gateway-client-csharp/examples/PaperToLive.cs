@@ -52,7 +52,7 @@ static async Task<int> Read(GrpcChannel channel, string hostId, AccountCredentia
     // endregion
 
     // A channel connects at its first call, so nothing was sent to Plurex Cloud. The paper account
-    // is read through the gateway, which is the other address the page gives for it.
+    // is read through the gateway instead.
     channel.Dispose();
     using var throughGateway = GrpcChannel.ForAddress($"http://{address}");
     Debug.Assert(await Read(throughGateway, hostId, credential) > 0);

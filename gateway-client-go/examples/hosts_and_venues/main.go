@@ -54,7 +54,7 @@ func main() {
 	}
 	hostMarket := onHost.GetMarket()
 
-	// That venue's market of the same instrument: where its data is read.
+	// The same instrument on that venue, which is where you read its market data.
 	onVenue, err := gateway.Venues.GetMarket(ctx, &venuesv1.GetMarketRequest{
 		VenueId: hostMarket.GetVenueId(), Instrument: btcPerp,
 	})
@@ -72,9 +72,9 @@ func main() {
 	check(takesOrders && isTrading, "the market is open")
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

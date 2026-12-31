@@ -1,5 +1,5 @@
-// Build a credential for an exchange account and for a paper account, call an account with one,
-// and choose what each venue is called with.
+// Build a credential for an exchange account and for a paper account, call an account with one, and
+// make a client for each venue.
 //
 // Start a gateway that has Bybit's plugin and the paper plugin first. Put a Bybit API key in the
 // environment, as BYBIT_API_KEY and BYBIT_API_SECRET, and a paper account's API key, as
@@ -40,14 +40,14 @@ suspend fun main() {
   // region venues
   val keys = mapOf("bybit" to live) // your credentials, by provider
 
-  // For each venue you can read, what you make its reads and streams on.
+  // The client of each venue you can read.
   val readable = mutableMapOf<String, VenueServiceCoroutineStub>()
   for (venue in gateway.venues.listVenues(listVenuesRequest {}).itemsList) {
     val key = keys[venue.credential.providerId]
     if (key != null || !venue.credential.required) {
       readable[venue.id] = gateway.venue(venue.id, key)
     }
-    // else: a venue you hold no key for
+    // else: the venue requires a key that you do not have
   }
   // endregion
 

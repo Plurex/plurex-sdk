@@ -47,10 +47,10 @@ type GatewayClient struct {
 	// that take no credential or do not require one.
 	Venues venuesv1.VenueServiceClient
 
-	// Assets reads the asset catalogue: which asset a host's name stands for, and the name another host uses for the
-	// same asset. A host gives every asset under its own name, so use this where your program works across hosts. It
-	// needs no credential. A gateway serves it when it has the asset catalogue's plugin, which the image -all holds;
-	// where it is not served, each call fails with codes.Unimplemented.
+	// Assets reads the asset catalogue: which asset a host's name stands for, and the name another host uses for the same
+	// asset. Each host has its own names for assets, so use this when your program works with more than one host. It needs
+	// no credential. A gateway serves it when it has the asset catalogue's plugin, which the image -all holds; where it is
+	// not served, each call fails with codes.Unimplemented.
 	Assets assetsv1.AssetServiceClient
 
 	conn grpc.ClientConnInterface

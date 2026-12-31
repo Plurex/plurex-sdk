@@ -43,8 +43,7 @@ from plurex.execution.hosts.v1.orders_pb2 import (
 channel = grpc.insecure_channel(os.environ.get("PLUREX_GATEWAY", "localhost:7070"))
 gateway = GatewayClient(channel)
 
-# The credential names the provider and holds the key. It is all that says which account a call
-# is for.
+# The credential names the provider and holds the key. The key decides which account a call is for.
 credential = Credential(
     provider_id="bybit-paper",
     paper_api_key=Credential.PaperApiKey(
@@ -63,8 +62,8 @@ assert market.status.WhichOneof("status") == "open"
 
 rules = market.order_types.limit
 tick = Decimal(rules.price.increment)
-price = str(Decimal("58000.123") // tick * tick)  # an example price, put on the market's tick
-size = rules.size.min or rules.size.increment  # the least size, where the host publishes one
+price = str(Decimal("58000.123") // tick * tick)  # an example price, rounded to the market's tick
+size = rules.size.min or rules.size.increment  # the smallest size, if the host gives one
 post_only = rules.options.supports_post_only
 assert LimitOrderTif.LIMIT_ORDER_TIF_GTC in rules.options.supported_time_in_force
 # endregion
@@ -162,7 +161,7 @@ UNCLEAR = {
     grpc.StatusCode.DEADLINE_EXCEEDED,  # UPSTREAM_TIMEOUT, or your own deadline
     grpc.StatusCode.UNKNOWN,  # UPSTREAM_FAILURE
     grpc.StatusCode.INTERNAL,  # UNEXPECTED_ERROR
-    grpc.StatusCode.CANCELLED,  # the call was cut off before its answer
+    grpc.StatusCode.CANCELLED,  # the call ended before the answer came
 }
 host = next(
     host for host in gateway.hosts.ListHosts(ListHostsRequest()).items if host.id == "bybit-paper"
@@ -192,9 +191,9 @@ def lookup(order):
 
 
 def submit(new_order, looks=5):
-    """Submits an order that has a client order ID, and answers with the order. A state of
-    REJECTED with a size_traded of zero means that it was not placed. A grpc.RpcError means that
-    it was refused."""
+    """Submits an order that has a client order ID, and returns the order. A state of REJECTED with
+    a size_traded of zero means that it was not placed. A grpc.RpcError means that it was
+    refused."""
     request = lookup(new_order)
     try:
         return account.SubmitOrder(SubmitOrderRequest(order=new_order), timeout=10).order
@@ -206,14 +205,14 @@ def submit(new_order, looks=5):
         try:
             return account.GetOrder(request, timeout=10).order
         except grpc.RpcError as failed:
-            # Whatever the lookup failed with, it says nothing about the order. Look again.
+            # A failed lookup says nothing about the order, so look again.
             print("lookup failed:", failed.code().name)
     raise OutcomeUnknown(new_order.client_order_id)
 
 
 # endregion
 
-# The order types that are only built above are built as the contract has them.
+# Check the two orders that were built above and not submitted.
 assert buy_250_usdt.WhichOneof("type") == "market" and stop.WhichOneof("type") == "trigger_market"
 
 placed = submit(

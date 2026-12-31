@@ -36,7 +36,7 @@ var btcSpot = new Instrument
     Spot = new Instrument.Types.Spot(),
 };
 
-// A decimal is text, written with a point whatever the language of the machine.
+// A decimal is text, with a point in it whatever the machine's language is.
 static decimal Parse(string text) =>
     decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
 

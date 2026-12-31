@@ -42,8 +42,8 @@ suspend fun main() {
   val channel = ManagedChannelBuilder.forTarget(address).usePlaintext().build()
   val gateway = GatewayClient(channel)
 
-  // The credential names the provider and holds the key. It is all that says which account a call
-  // is for. A stream is given it once, when it is opened.
+  // The credential names the provider and holds the key. The key decides which account a call is
+  // for. You give it to a stream once, when you open the stream.
   val credential =
       PaperApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
@@ -53,7 +53,7 @@ suspend fun main() {
 
   // region orders
   val open = setOf(OrderState.ORDER_STATE_PENDING, OrderState.ORDER_STATE_LIVE)
-  // Statuses that opening the stream again does not change.
+  // With one of these statuses, opening the stream again does not help.
   val finalStatuses =
       setOf(
           Status.Code.UNAUTHENTICATED,

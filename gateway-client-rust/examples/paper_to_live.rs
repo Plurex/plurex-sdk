@@ -52,7 +52,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         // endregion
 
         // A client connects at its first call, so nothing is sent to Plurex Cloud. The paper account is read through
-        // the gateway, which is the other address the page gives for it.
+        // the gateway instead.
         drop(gateway);
         assert!(!read(&through_gateway, host_id, &credential).await?.is_empty());
     }

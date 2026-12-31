@@ -54,7 +54,7 @@ pub mod common {
     }
 }
 
-/// Trading, and the market data it is done on.
+/// Trading and market data.
 pub mod execution {
     /// Hosts and their markets, and the accounts they hold.
     pub mod hosts {

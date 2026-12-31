@@ -1,6 +1,6 @@
 // Follow a venue's trades and candles, then keep an order book from its stream.
 //
-// It runs until it is stopped: it keeps the book for as long as it is left to, and opens the stream again when it ends.
+// It runs until it is stopped. It keeps the book up to date, and opens the stream again when the stream ends.
 //
 // Start a gateway that has a venue's plugin first. This example needs no API key, because the venue bybit takes none.
 //
@@ -52,8 +52,8 @@ func main() {
 	instruments := []*commonv1.Instrument{btcPerp}
 	// endregion
 
-	// The page shows the order book first. It is last here, because it never ends: each of the two streams before it is
-	// left once it has had an update.
+	// The order book comes last because its stream never ends. The program leaves each of the two streams before it after
+	// one update.
 	trades(ctx, gateway, instruments)
 	candles(ctx, gateway, instruments)
 
@@ -73,7 +73,7 @@ func main() {
 		err := followBook(ctx, gateway, instruments)
 		switch status.Code(err) {
 		case codes.InvalidArgument, codes.Unimplemented, codes.Unauthenticated, codes.NotFound:
-			log.Fatal(err) // opening the stream again does not change this
+			log.Fatal(err) // opening the stream again does not help
 		}
 		time.Sleep(time.Second) // then open another, which starts with a reset
 	}
@@ -98,9 +98,9 @@ func trades(ctx context.Context, gateway *plurex.GatewayClient, instruments []*c
 			log.Fatal(err)
 		}
 		if reset := message.GetReset_(); reset != nil {
-			recent = reset.GetTrades() // the recent trades: they replace what was held
+			recent = reset.GetTrades() // the recent trades: they replace the ones you have
 		}
-		for _, trade := range message.GetUpdate().GetTrades() { // new trades: add each one not already held
+		for _, trade := range message.GetUpdate().GetTrades() { // new trades: add each one you do not have
 			held := slices.ContainsFunc(recent, func(each *venuesv1.Trade) bool {
 				return trade.GetId() != "" && each.GetId() == trade.GetId()
 			})
@@ -141,7 +141,7 @@ func candles(ctx context.Context, gateway *plurex.GatewayClient, instruments []*
 			log.Fatal(err)
 		}
 		if reset := message.GetReset_(); reset != nil {
-			held = reset.GetCandles() // the recent candles: they replace what was held
+			held = reset.GetCandles() // the recent candles: they replace the ones you have
 		}
 		for _, candle := range message.GetUpdate().GetCandles() {
 			// The candle now forming has changed, or it is complete and this is the next one.
@@ -198,7 +198,7 @@ func (s side) best(pick func(decimal.Decimal, ...decimal.Decimal) decimal.Decima
 	return pick(prices[0], prices[1:]...).String()
 }
 
-// followBook keeps the book from one stream until it ends, and answers with why it ended.
+// followBook keeps the book from one stream until it ends, and returns why it ended.
 func followBook(ctx context.Context, gateway *plurex.GatewayClient, instruments []*commonv1.Instrument) error {
 	stream, err := gateway.Venues.SubscribeToOrderBookL2S(ctx, &venuesv1.SubscribeToOrderBookL2SRequest{
 		VenueId: "bybit", Instruments: instruments,
@@ -214,7 +214,7 @@ func followBook(ctx context.Context, gateway *plurex.GatewayClient, instruments 
 		}
 		newBids, newAsks := message.GetUpdate().GetBids(), message.GetUpdate().GetAsks()
 		if reset := message.GetReset_(); reset != nil {
-			clear(bids) // the whole book: drop what was held
+			clear(bids) // the whole book: drop the one you have
 			clear(asks)
 			newBids, newAsks = reset.GetBids(), reset.GetAsks()
 		}
@@ -227,9 +227,9 @@ func followBook(ctx context.Context, gateway *plurex.GatewayClient, instruments 
 
 // endregion
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

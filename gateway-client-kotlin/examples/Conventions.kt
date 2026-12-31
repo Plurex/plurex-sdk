@@ -96,7 +96,7 @@ suspend fun main() {
   // endregion
   check(request.hasByClientOrderId())
 
-  // The variant named global, which Python cannot write as a name, is set as any other here.
+  // The variant named global is set like any other.
   account.listOpenOrders(listOpenOrdersRequest { global = ListOpenOrdersRequestKt.global {} })
 
   val fills =

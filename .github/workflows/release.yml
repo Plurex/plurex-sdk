@@ -22,14 +22,14 @@
 # release goes, so a switch is proven on it without spending the version. In Python's words `0.6.0-rc.1` is
 # `0.6.0rc1`. Its GitHub release is marked a pre-release and is never the latest.
 #
-# The order is by what can be taken back. Everything is built first, and Maven Central checks the jars before
-# anything is pushed. The tag is next, then Artifact Registry, ghcr.io and the GitHub release. PyPI,
-# NuGet, npm, crates.io and Maven Central keep a version for good, so they are last: the first four, which check
-# nothing beforehand, and then Maven Central, whose upload is dropped if anything before it fails. A run that
-# fails between the tag and the GitHub release has spent its version: the tag stays, and the next run makes the version
-# after it. A run that fails after the GitHub release is a release that some of the last places lack. They get it by
-# hand, from the packages kept with the run, or get the next release. maven.plurex.io is made from the GitHub releases, so it is a job of its own after them, and can be run again
-# by itself.
+# The order depends on what can be undone. Everything is built first, and Maven Central checks the jars before anything
+# is pushed. The tag is next, then Artifact Registry, ghcr.io and the GitHub release. PyPI, NuGet, npm, crates.io and
+# Maven Central keep a version for good, so they are last: the first four, which check nothing beforehand, and then
+# Maven Central, whose upload is dropped if anything before it fails. A run that fails between the tag and the GitHub
+# release has spent its version: the tag stays, and the next run makes the version after it. A run that fails after the
+# GitHub release is a release that some of the last places lack. They get it by hand, from the packages kept with the
+# run, or get the next release. maven.plurex.io is made from the GitHub releases, so it is a job of its own after them,
+# and can be run again by itself.
 #
 # The job signs in to Google, to PyPI, to NuGet, to npm and to crates.io with GitHub's OIDC token, and to ghcr.io with the
 # token GitHub gives the run, so the only stored credentials are Maven Central's: its user token and the signing
@@ -152,8 +152,8 @@ jobs:
             echo "PREVIOUS_RELEASE=$previous"
           } >> "$GITHUB_ENV"
 
-      # What this run publishes where, said before anything is built. A switch that is on and cannot work
-      # stops the run here.
+      # Print what this run publishes and where, before anything is built. A switch that is on and cannot work stops
+      # the run here.
       - name: Read the switches
         env:
           HAS_CENTRAL_TOKEN: ${{ secrets.MAVEN_CENTRAL_USERNAME != '' && secrets.MAVEN_CENTRAL_PASSWORD != '' }}
@@ -211,7 +211,7 @@ jobs:
         with:
           node-version-file: gateway-client-typescript/.nvmrc
 
-      # What generates the Rust client reads the contract with it.
+      # The generator of the Rust client reads the contract with buf.
       - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
           version: 1.50.0
@@ -342,9 +342,9 @@ jobs:
             echo "- \`$GHCR_IMAGE:$tag\`" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      # The jars' archive, each plugin jar, the C# package and the TypeScript package go with their checksums, each
-      # in a file named for it, as sha256sum writes it and `sha256sum -c` reads it. It is made here, from the file
-      # that is uploaded. The notes are of what changed since the release before, whatever pre-releases came between.
+      # The jars' archive, each plugin jar, the C# package and the TypeScript package go with their checksums, each in
+      # a file named for it, as sha256sum writes it and `sha256sum -c` reads it. It is made here, from the file that is
+      # uploaded. The notes list what changed since the previous release. They ignore any pre-releases between the two.
       - name: Create the GitHub release
         id: github
         env:

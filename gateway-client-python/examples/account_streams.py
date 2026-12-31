@@ -35,8 +35,8 @@ from plurex.execution.hosts.v1.orders_pb2 import MarketOrderTif, MarketSizing, N
 channel = grpc.insecure_channel(os.environ.get("PLUREX_GATEWAY", "localhost:7070"))
 gateway = GatewayClient(channel)
 
-# The credential names the provider and holds the key. It is all that says which account a call
-# is for. A stream is given it once, when it is opened.
+# The credential names the provider and holds the key. The key decides which account a call is for.
+# You give it to a stream once, when you open the stream.
 credential = Credential(
     provider_id="bybit-paper",
     paper_api_key=Credential.PaperApiKey(
@@ -46,12 +46,12 @@ credential = Credential(
 account = gateway.account(credential)
 # endregion
 
-# A line is written as it is printed, wherever the output goes.
+# Write each line as soon as it is printed, even when the output goes to a file.
 sys.stdout.reconfigure(line_buffering=True)
 
 # region orders
 OPEN = (OrderState.ORDER_STATE_PENDING, OrderState.ORDER_STATE_LIVE)
-# Statuses that opening the stream again does not change.
+# With one of these statuses, opening the stream again does not help.
 FINAL = {
     grpc.StatusCode.UNAUTHENTICATED,
     grpc.StatusCode.PERMISSION_DENIED,

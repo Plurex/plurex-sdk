@@ -107,7 +107,7 @@ func flat(value any, name string, fields map[string]string) {
 	}
 }
 
-// fieldsOf is a message as flat has it.
+// fieldsOf returns a message in the form that flat gives.
 func fieldsOf(message proto.Message) map[string]string {
 	written, err := protojson.Marshal(message)
 	if err != nil {
@@ -122,7 +122,7 @@ func fieldsOf(message proto.Message) map[string]string {
 	return fields
 }
 
-// differences is the fields two messages differ in, with the value of each.
+// differences returns the fields that differ between two messages, with both values.
 func differences(onPaper, onModel proto.Message) []string {
 	a, b := fieldsOf(onPaper), fieldsOf(onModel)
 	names := map[string]bool{}
@@ -149,9 +149,9 @@ func printDifferences(onPaper, onModel proto.Message) {
 
 // endregion
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

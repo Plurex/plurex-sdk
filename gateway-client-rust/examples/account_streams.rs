@@ -88,7 +88,7 @@ impl Orders {
 }
 
 async fn follow_orders(mut account: AccountClient) -> Result<(), Status> {
-    // Statuses that opening the stream again does not change.
+    // With one of these statuses, opening the stream again does not help.
     let r#final = [Code::Unauthenticated, Code::PermissionDenied, Code::Unimplemented, Code::NotFound];
     let mut orders = Orders::default();
     loop {
@@ -161,8 +161,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let address = env::var("PLUREX_GATEWAY").unwrap_or("localhost:7070".into());
     let gateway = GatewayClient::at(format!("http://{address}"))?;
 
-    // The credential names the provider and holds the key. It is all that says which account a call is for. A stream is
-    // given it once, when it is opened.
+    // The credential names the provider and holds the key. The key decides which account a call is for. You give it to
+    // a stream once, when you open the stream.
     let credential = PaperApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),

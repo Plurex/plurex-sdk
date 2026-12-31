@@ -1,5 +1,5 @@
 // Build a credential for an exchange account and for a paper account, call an account with one, and
-// choose what each venue is called with.
+// make a client for each venue.
 //
 // Start a gateway that has Bybit's plugin and the paper plugin first. Put a Bybit API key in the
 // environment, as BYBIT_API_KEY and BYBIT_API_SECRET, and a paper account's API key, as
@@ -47,14 +47,14 @@ Debug.Assert(
 // Your credentials, by provider.
 var keys = new Dictionary<string, AccountCredential> { ["bybit"] = live };
 
-// For each venue you can read, what you make its reads and streams on.
+// The client of each venue you can read.
 var readable = new Dictionary<string, VenueService.VenueServiceClient>();
 foreach (var venue in (await gateway.Venues.ListVenuesAsync(new ListVenuesRequest())).Items)
 {
     var key = keys.GetValueOrDefault(venue.Credential?.ProviderId ?? "");
     if (key is not null || venue.Credential is not { Required: true })
         readable[venue.Id] = gateway.Venue(venue.Id, key);
-    // else: a venue you hold no key for
+    // else: the venue requires a key that you do not have
 }
 
 // endregion

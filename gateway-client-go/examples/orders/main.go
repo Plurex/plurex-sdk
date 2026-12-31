@@ -47,7 +47,7 @@ func main() {
 	defer conn.Close()
 	gateway := plurex.NewGatewayClient(conn)
 
-	// The credential names the provider and holds the key. It is all that says which account a call is for.
+	// The credential names the provider and holds the key. The key decides which account a call is for.
 	credential, err := plurex.NewPaperAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	if err != nil {
@@ -75,8 +75,8 @@ func main() {
 		log.Fatal(err)
 	}
 	example := decimal.RequireFromString("58000.123")
-	price := example.Div(tick).Floor().Mul(tick).String() // an example price, on the tick
-	// The least size, where the host publishes one.
+	price := example.Div(tick).Floor().Mul(tick).String() // an example price, rounded to the market's tick
+	// The smallest size, if the host gives one.
 	size := cmp.Or(rules.GetSize().GetMin(), rules.GetSize().GetIncrement())
 	postOnly := rules.GetOptions().GetSupportsPostOnly()
 	takesGTC := slices.Contains(
@@ -198,7 +198,7 @@ func main() {
 	}
 	// endregion
 
-	// The order types that are only built above are built as the contract has them.
+	// Check the two orders that were built above and not submitted.
 	check(buy250USDT.GetMarket().GetSizing().GetNotional() == "250", "the order is sized by its notional")
 	check(stop.GetTriggerMarket() != nil, "the stop is a trigger order")
 
@@ -235,8 +235,8 @@ func main() {
 // errOutcomeUnknown says that the order may have been placed. Do not submit it again before you know.
 var errOutcomeUnknown = errors.New("the order's outcome is not known")
 
-// submit submits an order that has a client order ID, and answers with the order. A state of REJECTED with a size
-// traded of zero means that it was not placed. Any error but errOutcomeUnknown means that it was refused.
+// submit submits an order that has a client order ID, and returns the order. A state of REJECTED with a size traded of
+// zero means that it was not placed. Any error but errOutcomeUnknown means that it was refused.
 func submit(
 	ctx context.Context, account hostsv1.AccountServiceClient, host *hostsv1.Host, order *hostsv1.NewOrder,
 ) (*hostsv1.Order, error) {
@@ -255,7 +255,7 @@ func submit(
 		codes.DeadlineExceeded, // UPSTREAM_TIMEOUT, or your own deadline
 		codes.Unknown,          // UPSTREAM_FAILURE
 		codes.Internal,         // UNEXPECTED_ERROR
-		codes.Canceled:         // the call was cut off before its answer
+		codes.Canceled:         // the call ended before the answer came
 	default:
 		return nil, err // refused: it was not placed
 	}
@@ -268,7 +268,7 @@ func submit(
 		if err == nil {
 			return read.GetOrder(), nil
 		}
-		// Whatever the lookup failed with, it says nothing about the order. Look again.
+		// A failed lookup says nothing about the order, so look again.
 		fmt.Println("lookup failed:", status.Code(err))
 	}
 	return nil, fmt.Errorf("%w: %s", errOutcomeUnknown, order.GetClientOrderId())
@@ -294,9 +294,9 @@ func lookup(host *hostsv1.Host, order *hostsv1.NewOrder) (*hostsv1.GetOrderReque
 
 // endregion
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

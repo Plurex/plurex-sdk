@@ -52,8 +52,8 @@ suspend fun main() {
   val channel = ManagedChannelBuilder.forTarget(address).usePlaintext().build()
   val gateway = GatewayClient(channel)
 
-  // The credential names the provider and holds the key. It is all that says which account a call
-  // is for.
+  // The credential names the provider and holds the key. The key decides which account a call is
+  // for.
   val credential =
       PaperApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
@@ -79,9 +79,9 @@ suspend fun main() {
 
   val rules = market.orderTypes.limit
   val tick = BigDecimal(rules.price.increment)
-  // An example price, put on the market's tick.
+  // An example price, rounded to the market's tick.
   val price = BigDecimal("58000.123").divide(tick, 0, RoundingMode.DOWN).multiply(tick)
-  // The least size, where the host publishes one.
+  // The smallest size, if the host gives one.
   val size = if (rules.size.hasMin()) rules.size.min else rules.size.increment
   val postOnly = rules.options.supportsPostOnly
   check(LimitOrderTif.LIMIT_ORDER_TIF_GTC in rules.options.supportedTimeInForceList)
@@ -201,7 +201,7 @@ suspend fun main() {
           Status.Code.DEADLINE_EXCEEDED, // UPSTREAM_TIMEOUT, or your own deadline
           Status.Code.UNKNOWN, // UPSTREAM_FAILURE
           Status.Code.INTERNAL, // UNEXPECTED_ERROR
-          Status.Code.CANCELLED, // the call was cut off before its answer
+          Status.Code.CANCELLED, // the call ended before the answer came
       )
   val host = gateway.hosts.listHosts(listHostsRequest {}).itemsList.first { it.id == "bybit-paper" }
 
@@ -229,9 +229,8 @@ suspend fun main() {
     }
   }
 
-  // Submits an order that has a client order ID, and answers with the order. A state of
-  // REJECTED with a sizeTraded of zero means that it was not placed. A StatusException means that
-  // it was refused.
+  // Submits an order that has a client order ID, and returns the order. A state of REJECTED with a
+  // sizeTraded of zero means that it was not placed. A StatusException means that it was refused.
   suspend fun submit(newOrder: NewOrder, looks: Int = 5): Order {
     val request = lookup(newOrder)
     try {
@@ -247,7 +246,7 @@ suspend fun main() {
       try {
         return account.withDeadlineAfter(10, TimeUnit.SECONDS).getOrder(request).order
       } catch (failed: StatusException) {
-        // Whatever the lookup failed with, it says nothing about the order. Look again.
+        // A failed lookup says nothing about the order, so look again.
         println("lookup failed: ${failed.status.code}")
       }
     }
@@ -255,7 +254,7 @@ suspend fun main() {
   }
   // endregion
 
-  // The order types that are only built above are built as the contract has them.
+  // Check the two orders that were built above and not submitted.
   check(buy250Usdt.hasMarket() && stop.hasTriggerMarket())
 
   val placed =

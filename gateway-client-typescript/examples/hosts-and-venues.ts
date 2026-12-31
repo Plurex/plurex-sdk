@@ -32,7 +32,7 @@ const { market: hostMarket } = await gateway.hosts.getMarket({
   instrument: btcPerp,
 });
 
-// That venue's market of the same instrument: where its data is read.
+// The same instrument on that venue, which is where you read its market data.
 const { market: venueMarket } = await gateway.venues.getMarket({
   venueId: hostMarket?.venueId,
   instrument: btcPerp,

@@ -1,7 +1,6 @@
 //! Follow a venue's trades and candles, then keep an order book from its stream.
 //!
-//! It runs until it is stopped: it keeps the book for as long as it is left to, and opens the stream again when it
-//! ends.
+//! It runs until it is stopped. It keeps the book up to date, and opens the stream again when the stream ends.
 //!
 //! Start a gateway that has a venue's plugin first. This example needs no API key, because the venue bybit takes none.
 //!
@@ -53,7 +52,7 @@ async fn keep_book(gateway: &GatewayClient, request: SubscribeToOrderBookL2sRequ
     while let Some(response) = stream.message().await? {
         let changed = match response.message {
             Some(Message::Reset(book)) => {
-                bids.clear(); // the whole book: drop what was held
+                bids.clear(); // the whole book: drop the one you have
                 asks.clear();
                 book
             }
@@ -81,8 +80,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
     // endregion
 
-    // The page shows the order book first. It is last here, because it never ends: each of the two streams before it is
-    // left once it has had an update.
+    // The order book comes last because its stream never ends. The program leaves each of the two streams before it
+    // after one update.
 
     // region trades
     let mut recent: Vec<Trade> = Vec::new(); // the market's recent trades, oldest first
@@ -91,9 +90,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut stream = gateway.venues().subscribe_to_trades(request).await?.into_inner();
     while let Some(response) = stream.message().await? {
         match response.message {
-            // The recent trades: they replace what was held.
+            // The recent trades: they replace the ones you have.
             Some(subscribe_to_trades_response::Message::Reset(held)) => recent = held.trades,
-            // New trades: add each one not already held.
+            // New trades: add each one you do not have.
             Some(subscribe_to_trades_response::Message::Update(new)) => {
                 let held: HashSet<_> = recent.iter().filter_map(|trade| trade.id.clone()).collect();
                 let is_new = |trade: &Trade| trade.id.as_ref().is_none_or(|id| !held.contains(id));
@@ -122,7 +121,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut stream = gateway.venues().subscribe_to_candles(request).await?.into_inner();
     while let Some(response) = stream.message().await? {
         match response.message {
-            // The recent candles: they replace what was held.
+            // The recent candles: they replace the ones you have.
             Some(subscribe_to_candles_response::Message::Reset(held)) => candles = held.candles.into(),
             Some(subscribe_to_candles_response::Message::Update(new)) => {
                 for candle in new.candles {
@@ -153,7 +152,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     assert!(behind < Duration::from_secs(60));
 
     // region order-book
-    // Statuses that opening the stream again does not change.
+    // With one of these statuses, opening the stream again does not help.
     let r#final = [Code::InvalidArgument, Code::Unimplemented, Code::Unauthenticated, Code::NotFound];
     let request = SubscribeToOrderBookL2sRequest { venue_id: "bybit".into(), instruments: vec![btc_perp] };
 

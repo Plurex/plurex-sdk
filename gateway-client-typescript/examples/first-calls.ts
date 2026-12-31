@@ -30,8 +30,8 @@ while (page.nextCursor) {
 
 console.log("Hosts:");
 for (const host of hosts) {
-  // A provider is the company or service an API key is held with.
-  // providerId names the provider whose API keys work on this host.
+  // A provider is the company or service that an API key is for. providerId names the provider whose API keys work on
+  // this host.
   console.log(`  ${host.id} (takes the API keys of ${host.providerId})`);
 }
 

@@ -5,9 +5,9 @@ import io.plurex.sdk.common.v1.CredentialKt
 import io.plurex.sdk.common.v1.credential
 
 /**
- * A key and its secret, and the provider they belong to: an exchange, or a paper host. You call an
- * account with it, on the host that takes that provider's credentials; a venue that names that
- * provider is called with it too. You keep it. Printing it never shows its secret.
+ * A key and its secret, and the provider they belong to: an exchange, or a paper host. Use it to
+ * call your account with that provider, and that provider's venue if the venue takes a key. Neither
+ * the client nor a gateway stores it. Printing it never shows its secret.
  *
  * An exchange's key and a paper account's key have separate types, [ApiKeyCredential] and
  * [PaperApiKeyCredential], so that one is never mistaken for the other.

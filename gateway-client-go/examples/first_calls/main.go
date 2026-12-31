@@ -47,8 +47,8 @@ func main() {
 			log.Fatal(err)
 		}
 		for _, host := range page.GetItems() {
-			// A provider is the company or service an API key is held with.
-			// The provider ID names the provider whose API keys work on this host.
+			// A provider is the company or service that an API key is for. The provider ID names the provider whose API keys
+			// work on this host.
 			fmt.Printf("  %s (takes the API keys of %s)\n", host.GetId(), host.GetProviderId())
 		}
 		if page.GetNextCursor() == "" {

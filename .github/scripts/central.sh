@@ -38,7 +38,7 @@ case "${1:-}" in
           jq '.errors' <<< "$status" >&2
           exit 1
           ;;
-        # Published is past validated: a deployment that is published was checked.
+        # PUBLISHED comes after VALIDATED, so a published deployment was checked too.
         PUBLISHED) exit 0 ;;
       esac
       sleep "${CENTRAL_POLL_SECONDS:-10}"

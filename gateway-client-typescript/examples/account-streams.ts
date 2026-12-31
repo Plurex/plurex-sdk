@@ -32,8 +32,8 @@ import {
 const address = process.env.PLUREX_GATEWAY ?? "localhost:7070";
 const gateway = new GatewayClient(createGrpcTransport({ baseUrl: `http://${address}` }));
 
-// The credential names the provider and holds the key. It is all that says which account a call is for. A stream is
-// given it once, when it is opened.
+// The credential names the provider and holds the key. The key decides which account a call is for. You give it to a
+// stream once, when you open the stream.
 const credential = new PaperApiKeyCredential(
   "bybit-paper",
   process.env.PLUREX_PAPER_KEY,
@@ -44,7 +44,7 @@ const account = gateway.account(credential);
 
 // region orders
 const OPEN = [OrderState.PENDING, OrderState.LIVE];
-// Statuses that opening the stream again does not change.
+// With one of these statuses, opening the stream again does not help.
 const FINAL = [Code.Unauthenticated, Code.PermissionDenied, Code.Unimplemented, Code.NotFound];
 const openOrders = new Map<string, Order>();
 const toRead = new Set<string>(); // the IDs of orders that closed while no stream was open

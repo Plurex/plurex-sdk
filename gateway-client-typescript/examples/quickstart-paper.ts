@@ -27,7 +27,7 @@ function plurexCloud() {
   return transport;
 }
 
-// PLUREX_GATEWAY is set where the examples are checked, to call a gateway instead.
+// The tests of these examples set PLUREX_GATEWAY, to call a gateway instead.
 const other = process.env.PLUREX_GATEWAY;
 const transport = other ? createGrpcTransport({ baseUrl: `http://${other}` }) : plurexCloud();
 

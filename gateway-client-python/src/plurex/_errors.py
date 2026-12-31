@@ -42,7 +42,7 @@ class ErrorCodes:
 
 
 def error_detail(error: grpc.RpcError) -> ErrorDetail | None:
-    """The error a refusal carries; None when the status carries none, as with a network error."""
+    """The gateway's error, or None if there is none, as with a network error."""
     trailing = getattr(error, "trailing_metadata", None)
     for key, value in (trailing() if trailing else None) or ():
         if key == _STATUS_DETAILS_KEY:

@@ -20,8 +20,8 @@ import { InstrumentSchema } from "@plurex/sdk/common/v1";
 const address = process.env.PLUREX_GATEWAY ?? "localhost:7070";
 const gateway = new GatewayClient(createGrpcTransport({ baseUrl: `http://${address}` }));
 
-// The credential names the paper host's provider and holds the paper API key. It is all that says which account a call
-// is for.
+// The credential names the paper host's provider and holds the paper API key. The key decides which account a call is
+// for.
 const credential = new PaperApiKeyCredential(
   "bybit-paper",
   process.env.PLUREX_PAPER_KEY,

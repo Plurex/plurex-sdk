@@ -39,8 +39,8 @@ while (true)
 Console.WriteLine("Hosts:");
 foreach (var host in hosts)
 {
-    // A provider is the company or service an API key is held with.
-    // ProviderId names the provider whose API keys work on this host.
+    // A provider is the company or service that an API key is for. ProviderId names the provider
+    // whose API keys work on this host.
     Console.WriteLine($"  {host.Id} (takes the API keys of {host.ProviderId})");
 }
 

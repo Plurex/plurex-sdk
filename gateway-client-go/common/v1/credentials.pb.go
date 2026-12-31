@@ -74,9 +74,9 @@ func (CredentialType) EnumDescriptor() ([]byte, []int) {
 	return file_plurex_common_v1_credentials_proto_rawDescGZIP(), []int{0}
 }
 
-// A key, and the provider it is held with. A provider is wherever a key is held: an exchange, or a paper host, which is
-// a provider of its own. In a credential, the provider is only an ID. Each host and each venue states which provider's
-// credentials it takes, and two that state the same ID take the same keys.
+// A key, and the provider it is for. A provider is what a key is for: an exchange, or a paper host, which is a provider
+// of its own. In a credential, the provider is only an ID. Each host and each venue states which provider's credentials
+// it takes, and two that state the same ID take the same keys.
 //
 // It is what every call on an account is made with, and it alone names the account. A provider has at most one host, so
 // no request has a host ID or an account ID, and a credential cannot be sent to a host or venue of another provider. A
@@ -91,7 +91,7 @@ func (CredentialType) EnumDescriptor() ([]byte, []int) {
 // credential.
 type Credential struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The ID of the provider the key is held with: the same ID a host gives in its provider_id, and a venue in its
+	// The ID of the provider that the key is for: the same ID a host gives in its provider_id, and a venue in its
 	// credential.
 	ProviderId string `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
 	// Types that are valid to be assigned to Credential:

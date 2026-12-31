@@ -35,7 +35,7 @@ static void Branch(Host host)
 }
 
 // region find-by-client-order-id
-// The request this host takes for a client order ID, or null where it takes none.
+// The request this host takes for a client order ID, or null if it takes none.
 static GetOrderRequest? FindByClientOrderId(Host host, Instrument instrument, string clientOrderId)
 {
     var can = host.Capabilities.GetOrder;

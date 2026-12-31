@@ -84,7 +84,7 @@ const { market: venueMarket } = await gateway.venues.getMarket({
 });
 
 const data = venueMarket?.data;
-const topOfBook = data?.orderBookL1?.subscribeSource; // undefined where it has no stream
+const topOfBook = data?.orderBookL1?.subscribeSource; // undefined if it has no stream
 const madeByTheGateway = topOfBook === DataSource.EMULATED;
 const hasMarkPrice = data?.prices?.mark?.getSource !== undefined;
 // endregion

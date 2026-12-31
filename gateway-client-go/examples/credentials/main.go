@@ -1,5 +1,5 @@
-// Build a credential for an exchange account and for a paper account, call an account with one, and choose what each
-// venue is called with.
+// Build a credential for an exchange account and for a paper account, call an account with one, and make a client for
+// each venue.
 //
 // Start a gateway that has Bybit's plugin and the paper plugin first. Put a Bybit API key in the environment, as
 // BYBIT_API_KEY and BYBIT_API_SECRET, and a paper account's API key, as PLUREX_PAPER_KEY and PLUREX_PAPER_SECRET. It
@@ -72,15 +72,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// For each venue you can read, what you make its reads and streams on.
+	// The client of each venue you can read.
 	readable := map[string]venuesv1.VenueServiceClient{}
 	for _, venue := range venues.GetItems() {
-		takes := venue.GetCredential()     // nil where the venue takes none
-		key := keys[takes.GetProviderId()] // nil where you hold none
+		takes := venue.GetCredential()     // nil if the venue takes none
+		key := keys[takes.GetProviderId()] // nil if you have none
 		if key != nil || !takes.GetRequired() {
 			readable[venue.GetId()] = gateway.Venue(venue.GetId(), key)
 		}
-		// else: a venue you hold no key for
+		// else: the venue requires a key that you do not have
 	}
 	// endregion
 
@@ -94,9 +94,9 @@ func main() {
 	}
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

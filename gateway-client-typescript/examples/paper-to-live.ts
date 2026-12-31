@@ -48,7 +48,7 @@ const throughGateway = `http://${process.env.PLUREX_GATEWAY ?? "localhost:7070"}
   // endregion
 
   // A transport connects at its first call, so nothing is sent to Plurex Cloud. The paper account is read through the
-  // gateway, which is the other address the page gives for it.
+  // gateway instead.
   assert(transport);
   assert((await read(throughGateway, hostId, credential)).length > 0);
 }

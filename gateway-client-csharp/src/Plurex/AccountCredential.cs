@@ -4,9 +4,9 @@ using Plurex.Common.V1;
 namespace Plurex;
 
 /// <summary>
-/// A key and its secret, and the provider they belong to: an exchange, or a paper host. You call an
-/// account with it, on the host that takes that provider's credentials; a venue that names that
-/// provider is called with it too. You keep it. Printing it never shows its secret.
+/// A key and its secret, and the provider they belong to: an exchange, or a paper host. Use it to
+/// call your account with that provider, and that provider's venue if the venue takes a key.
+/// Neither the client nor a gateway stores it. Printing it never shows its secret.
 /// </summary>
 /// <remarks>
 /// An exchange's key and a paper account's key have separate types, <see cref="ApiKeyCredential"/>
@@ -14,7 +14,7 @@ namespace Plurex;
 /// </remarks>
 public abstract class AccountCredential : IEquatable<AccountCredential>
 {
-    // The message as the contract has it, secret and all. Its own ToString prints the secret.
+    // The contract's message, with the secret in it. Its ToString prints the secret.
     private readonly Credential _message;
 
     private protected AccountCredential(Credential message, string key)
@@ -23,13 +23,14 @@ public abstract class AccountCredential : IEquatable<AccountCredential>
         Key = key;
     }
 
-    /// <summary>The provider the key is held with, such as <c>bybit</c> or <c>bybit-paper</c>.</summary>
+    /// <summary>The provider that the key is for, such as <c>bybit</c> or
+    /// <c>bybit-paper</c>.</summary>
     public string ProviderId => _message.ProviderId;
 
     /// <summary>The key, without its secret.</summary>
     public string Key { get; }
 
-    // An environment variable that is not set gives null, so the part that is missing is named.
+    // An environment variable that is not set gives null, so the error names the missing part.
     private protected static void ThrowIfMissing(string providerId, string key, string secret)
     {
         ArgumentNullException.ThrowIfNull(providerId);

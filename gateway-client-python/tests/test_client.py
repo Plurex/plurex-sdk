@@ -49,7 +49,7 @@ class Gateway:
         self.metadata[method] = dict(context.invocation_metadata())
 
     def credential(self, method: str) -> Credential | None:
-        """The credential the call arrived with; None where it carried none."""
+        """The credential the call arrived with; None if it carried none."""
         sent = self.metadata[method].get(CREDENTIAL_METADATA_KEY)
         return None if sent is None else Credential.FromString(sent)
 

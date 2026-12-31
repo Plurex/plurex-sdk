@@ -46,10 +46,10 @@ class GatewayClient:
         """The venues the gateway reads and their markets, for a venue called with no credential."""
         self.assets: AssetServiceStub = AssetServiceStub(channel)
         """The asset catalogue: which asset a host's name stands for, and the name another host
-        uses for the same asset. A host gives every asset under its own name, so use this where
-        your program works across hosts. It needs no credential. A gateway serves it when it has
-        the asset catalogue's plugin, which the image `-all` holds; where it is not served, each
-        call fails with `UNIMPLEMENTED`."""
+        uses for the same asset. Each host has its own names for assets, so use this when your
+        program works with more than one host. It needs no credential. A gateway serves it when it
+        has the asset catalogue's plugin, which the image `-all` holds; where it is not served,
+        each call fails with `UNIMPLEMENTED`."""
 
     def venue(self, venue_id: str, credential: Credential | None = None) -> VenueServiceStub:
         """One venue: its markets and its market data.

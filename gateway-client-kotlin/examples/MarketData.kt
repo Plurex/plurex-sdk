@@ -37,7 +37,7 @@ suspend fun main() {
 
   // region venues-and-markets
   // Every item of a paged listing. `page` reads the page at a cursor, which is null for the first,
-  // and answers with the page's items and the cursor of the next page.
+  // and returns the page's items and the cursor of the next page.
   suspend fun <T> pages(page: suspend (cursor: String?) -> Pair<List<T>, String?>): List<T> {
     val items = mutableListOf<T>()
     var cursor: String? = null

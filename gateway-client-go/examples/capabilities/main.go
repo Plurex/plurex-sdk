@@ -81,7 +81,7 @@ func main() {
 	data := onVenue.GetMarket().GetData()
 
 	topOfBook := data.GetOrderBookL1()
-	hasTopOfBook := topOfBook != nil && topOfBook.SubscribeSource != nil // false where it has no stream
+	hasTopOfBook := topOfBook != nil && topOfBook.SubscribeSource != nil // false if it has no stream
 	madeByTheGateway := topOfBook.GetSubscribeSource() == venuesv1.DataSource_DATA_SOURCE_EMULATED
 	mark := data.GetPrices().GetMark()
 	hasMarkPrice := mark != nil && mark.GetSource != nil
@@ -106,7 +106,7 @@ func branch(host *hostsv1.Host) {
 
 // region find-by-client-order-id
 
-// findByClientOrderID is the request this host takes for a client order ID, or nil where it takes none.
+// findByClientOrderID is the request this host takes for a client order ID, or nil if it takes none.
 func findByClientOrderID(
 	host *hostsv1.Host, instrument *commonv1.Instrument, clientOrderID string,
 ) *hostsv1.GetOrderRequest {
@@ -128,9 +128,9 @@ func findByClientOrderID(
 
 // endregion
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

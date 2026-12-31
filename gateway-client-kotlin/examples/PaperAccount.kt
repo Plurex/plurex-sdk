@@ -28,8 +28,8 @@ suspend fun main() {
   val channel = ManagedChannelBuilder.forTarget(address).usePlaintext().build()
   val gateway = GatewayClient(channel)
 
-  // The credential names the paper host's provider and holds the paper API key. It is all that
-  // says which account a call is for.
+  // The credential names the paper host's provider and holds the paper API key. The key decides
+  // which account a call is for.
   val credential =
       PaperApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))

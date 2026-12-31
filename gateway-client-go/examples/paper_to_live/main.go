@@ -51,7 +51,7 @@ func paper() {
 	}
 
 	// A connection is made at its first call, so nothing is sent to Plurex Cloud. The paper account is read through the
-	// gateway, which is the other address the page gives for it.
+	// gateway instead.
 	conn.Close()
 	read(hostID, credential)
 }
@@ -107,9 +107,9 @@ func read(hostID string, credential plurex.AccountCredential) {
 	check(len(wallets.GetItems()) > 0, "the account has a wallet")
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

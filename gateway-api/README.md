@@ -35,12 +35,12 @@ Where it differs from the REST API, and why:
 
 - **Each call carries the credential of the account it is for, and you keep that credential.** You do not connect
   accounts to Plurex, and nothing stores your credential: you send it with every call. A `Credential` is a key and the
-  provider it is held with. Put it, serialized, in the call's metadata under `plurex-credential-bin`, never in the
-  request message.
-- **A credential names its provider.** A provider is whoever your key is held with, such as `bybit`; the API knows it
-  only by its ID. `Host.provider_id` names the provider whose credentials work on that host, and a provider has at most
-  one host. So no request carries a host ID or an account ID: the credential's provider picks the host, and its key
-  picks the account.
+  provider it is for. Put it, serialized, in the call's metadata under `plurex-credential-bin`, never in the request
+  message.
+- **A credential names its provider.** A provider is the company or service that your key is for, such as `bybit`; the
+  API knows it only by its ID. `Host.provider_id` names the provider whose credentials work on that host, and a provider
+  has at most one host. So no request carries a host ID or an account ID: the credential's provider picks the host, and
+  its key picks the account.
 - **A paper key is a separate kind of key.** A paper host has its own ID (`bybit-paper` beside `bybit`), is its own
   provider, and takes a `PaperApiKey` where an exchange's host takes an `ApiKey`. Both hold a key and a secret; an
   exchange's key also has a passphrase where the exchange uses one, and a paper key starts with `plxp_`. So your program
@@ -140,7 +140,7 @@ catalogue gives each asset one identifier and keeps the names each exchange uses
 - **A gateway serves it when it has the asset catalogue's plugin.** That plugin is not a provider plugin: it adds
   this service and no host. The gateway's image with the tag `-all` holds it.
 - **A call takes a host's ID**, and the catalogue answers whether or not the gateway lists that host. For a paper host,
-  the catalogue answers with the names of its model host.
+  the catalogue returns the names of its model host.
 - **A name with no asset is an answer, not an error.** The response then has no asset in it.
 
 ## How the contract is written

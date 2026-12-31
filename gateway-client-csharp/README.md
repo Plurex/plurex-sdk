@@ -71,7 +71,7 @@ The requests and responses are in `Plurex.Execution.Hosts.V1`, `Plurex.Execution
 
 ## The credential
 
-A credential is an API key, its secret, and the ID of the provider the key is held with, such as `bybit`. A call on an
+A credential is an API key, its secret, and the ID of the provider that the key is for, such as `bybit`. A call on an
 account carries the credential of that account. You keep the credential. The gateway does not store it.
 
 ```csharp

@@ -35,8 +35,8 @@ suspend fun main() {
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
   // endregion
 
-  // A channel connects at its first call, so nothing was sent to Plurex Cloud. The paper account
-  // is read through the gateway, which is the other address the page gives for it.
+  // A channel connects at its first call, so nothing was sent to Plurex Cloud. The paper account is
+  // read through the gateway instead.
   channel.shutdownNow()
   val throughGateway =
       ManagedChannelBuilder.forTarget(System.getenv("PLUREX_GATEWAY") ?: "localhost:7070")

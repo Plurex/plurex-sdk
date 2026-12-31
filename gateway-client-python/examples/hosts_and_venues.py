@@ -31,7 +31,7 @@ btc_perp = Instrument(base="BTC", quote="USDT", perp=Instrument.Perp())
 # The host's market: how it is traded, and the venue it trades on.
 host_market = gateway.hosts.GetMarket(GetMarketRequest(host_id="bybit", instrument=btc_perp)).market
 
-# That venue's market of the same instrument: where its data is read.
+# The same instrument on that venue, which is where you read its market data.
 venue_market = gateway.venues.GetMarket(
     GetVenueMarketRequest(venue_id=host_market.venue_id, instrument=btc_perp)
 ).market

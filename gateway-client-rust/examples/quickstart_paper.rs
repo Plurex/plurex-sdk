@@ -34,7 +34,7 @@ fn plurex_cloud() -> Result<GatewayClient, Box<dyn Error>> {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     // endregion
-    // PLUREX_GATEWAY is set where the examples are checked, to call a gateway instead.
+    // The tests of these examples set PLUREX_GATEWAY, to call a gateway instead.
     let client = match env::var("PLUREX_GATEWAY") {
         Ok(other) => GatewayClient::at(format!("http://{other}"))?,
         Err(_) => plurex_cloud()?,

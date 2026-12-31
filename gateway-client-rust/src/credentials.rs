@@ -6,14 +6,14 @@ use tonic::metadata::{Binary, MetadataValue};
 
 use crate::common::v1::{Credential, credential};
 
-/// A key and its secret, and the provider they belong to: an exchange, or a paper host. You call an account with it, on
-/// the host that takes that provider's credentials; a venue that names that provider is called with it too. You keep it.
+/// A key and its secret, and the provider they belong to: an exchange, or a paper host. Use it to call your account
+/// with that provider, and that provider's venue if the venue takes a key. Neither the client nor a gateway stores it.
 /// Printing it never shows its secret.
 ///
 /// An exchange's key and a paper account's key have separate types, [`ApiKeyCredential`] and [`PaperApiKeyCredential`],
 /// so that one is never mistaken for the other. No other type can be a credential.
 pub trait AccountCredential: fmt::Debug + fmt::Display + Send + Sync + sealed::Sent {
-    /// The provider the key is held with, such as `bybit` or `bybit-paper`.
+    /// The provider that the key is for, such as `bybit` or `bybit-paper`.
     fn provider_id(&self) -> &str;
 
     /// The key, without its secret.

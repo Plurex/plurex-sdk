@@ -18,7 +18,7 @@ import grpc
 from plurex import GatewayClient
 from plurex.execution.hosts.v1.host_service_pb2 import ListHostsRequest
 
-if "PLUREX_GATEWAY" in os.environ:  # set where the examples are checked, to call a gateway instead
+if "PLUREX_GATEWAY" in os.environ:  # the tests of these examples set it, to call a gateway instead
     channel = grpc.insecure_channel(os.environ["PLUREX_GATEWAY"])
 else:
     # region setup

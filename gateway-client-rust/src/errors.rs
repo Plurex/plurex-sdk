@@ -29,8 +29,8 @@ pub mod error_codes {
     pub const UNEXPECTED_ERROR: &str = "UNEXPECTED_ERROR";
 }
 
-/// The error a refusal carries, read from the status of a failed call. There is none when the failure carries none, as
-/// with a network error.
+/// Reads the gateway's error from the status of a failed call. It returns `None` if there is none, as with a network
+/// error.
 pub fn error_detail(status: &Status) -> Option<ErrorDetail> {
     let sent = StatusDetails::decode(status.details()).ok()?;
     let detail = sent.details.iter().find(|detail| detail.type_url.ends_with("/plurex.common.v1.ErrorDetail"))?;

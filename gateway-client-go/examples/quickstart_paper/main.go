@@ -35,7 +35,7 @@ import (
 import "google.golang.org/grpc/credentials/insecure"
 
 func connect() *grpc.ClientConn {
-	// PLUREX_GATEWAY is set where the examples are checked, to call a gateway instead.
+	// The tests of these examples set PLUREX_GATEWAY, to call a gateway instead.
 	if other := os.Getenv("PLUREX_GATEWAY"); other != "" {
 		conn, err := grpc.NewClient(other, grpc.WithTransportCredentials(insecure.NewCredentials()))
 		if err != nil {
@@ -149,9 +149,9 @@ func main() {
 	check(closed.GetOrder().GetState() == hostsv1.OrderState_ORDER_STATE_CANCELLED, "the order is cancelled")
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

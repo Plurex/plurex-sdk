@@ -46,7 +46,7 @@ credential = Credential(
 # endregion
 
 # A channel connects at its first call, so nothing was sent to Plurex Cloud. The paper account is
-# read through the gateway, which is the other address the page gives for it.
+# read through the gateway instead.
 channel.close()
 with grpc.insecure_channel(os.environ.get("PLUREX_GATEWAY", "localhost:7070")) as through_gateway:
     assert read(through_gateway, host_id, credential)

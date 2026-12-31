@@ -65,7 +65,7 @@ func (a *asked) metadata(t *testing.T, method string) metadata.MD {
 	return sent
 }
 
-// credential is the credential a call arrived with; nil where it carried none.
+// credential is the credential a call arrived with; nil if it carried none.
 func (a *asked) credential(t *testing.T, method string) *commonv1.Credential {
 	t.Helper()
 	sent := a.metadata(t, method).Get(plurex.CredentialMetadataKey)

@@ -22,8 +22,8 @@ var address = Environment.GetEnvironmentVariable("PLUREX_GATEWAY") ?? "localhost
 using var channel = GrpcChannel.ForAddress($"http://{address}");
 var gateway = new GatewayClient(channel);
 
-// The credential names the provider and holds the key. It is all that says which account a call
-// is for. A stream is given it once, when it is opened.
+// The credential names the provider and holds the key. The key decides which account a call is for.
+// You give it to a stream once, when you open the stream.
 var credential = new PaperApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
@@ -34,7 +34,7 @@ var account = gateway.Account(credential);
 // endregion
 
 // region orders
-// Statuses that opening the stream again does not change.
+// With one of these statuses, opening the stream again does not help.
 StatusCode[] final =
 [
     StatusCode.Unauthenticated,

@@ -32,7 +32,7 @@ import { Decimal } from "decimal.js";
 const address = process.env.PLUREX_GATEWAY ?? "localhost:7070";
 const gateway = new GatewayClient(createGrpcTransport({ baseUrl: `http://${address}` }));
 
-// The credential names the provider and holds the key. It is all that says which account a call is for.
+// The credential names the provider and holds the key. The key decides which account a call is for.
 const credential = new PaperApiKeyCredential(
   "bybit-paper",
   process.env.PLUREX_PAPER_KEY,
@@ -126,7 +126,7 @@ if (state?.case === "derivative") {
 // endregion
 assert(state?.case === "derivative" && state.value.position?.longSide?.size === "2");
 
-// The position is closed again: a host can refuse to change a market's settings while it has one.
+// Close the position first, because a host can refuse to change a market's settings while one is open.
 const sold = await marketOrder(OrderSide.SELL, true);
 assert.equal((await account.listOpenPositions({})).items.length, 0);
 

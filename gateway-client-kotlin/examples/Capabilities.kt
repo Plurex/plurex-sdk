@@ -42,7 +42,7 @@ suspend fun main() {
   }
 
   // region find-by-client-order-id
-  // The GetOrderRequest this host takes for a client order ID, or null where it takes none.
+  // The GetOrderRequest this host takes for a client order ID, or null if it takes none.
   fun findByClientOrderId(
       host: Host,
       instrument: Instrument,

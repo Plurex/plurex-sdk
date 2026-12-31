@@ -80,9 +80,8 @@ and `plurex::assets::v1`. The types that these share, such as `Instrument` and `
 
 ## The credential
 
-A credential has three parts: an API key, its secret, and the ID of the provider that the key is held with, such as
-`bybit`. A call on an account carries the credential of that account. You keep the credential. The gateway does not
-store it.
+A credential has three parts: an API key, its secret, and the ID of the provider that the key is for, such as `bybit`. A
+call on an account carries the credential of that account. You keep the credential. The gateway does not store it.
 
 ```rust,no_run
 use std::env;

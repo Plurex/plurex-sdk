@@ -24,7 +24,7 @@ GrpcChannel channel;
 
 // endregion
 
-// Set where the examples are checked, to call a gateway instead.
+// The tests of these examples set it, to call a gateway instead.
 if (Environment.GetEnvironmentVariable("PLUREX_GATEWAY") is { } address)
     channel = GrpcChannel.ForAddress($"http://{address}");
 else
@@ -72,7 +72,7 @@ var credential = new PaperApiKeyCredential(
 );
 var account = client.Account(credential);
 
-// A decimal is text, written with a point whatever the language of the machine.
+// A decimal is text, with a point in it whatever the machine's language is.
 var tick = decimal.Parse(limit.Price.Increment, NumberStyles.Float, CultureInfo.InvariantCulture);
 var price = decimal.Floor(50000 / tick) * tick;
 

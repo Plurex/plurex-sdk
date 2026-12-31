@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { createGrpcTransport, GatewayClient } from "@plurex/sdk";
 
 // endregion
-// PLUREX_GATEWAY is set where the examples are checked, to call a gateway instead.
+// The tests of these examples set PLUREX_GATEWAY, to call a gateway instead.
 const plaintext = process.env.PLUREX_GATEWAY;
 
 function overTls() {

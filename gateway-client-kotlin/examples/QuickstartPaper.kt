@@ -38,7 +38,7 @@ suspend fun main() {
     // endregion
     return channel
   }
-  // PLUREX_GATEWAY is set where the examples are checked, to call a gateway instead.
+  // The tests of these examples set PLUREX_GATEWAY, to call a gateway instead.
   val channel =
       System.getenv("PLUREX_GATEWAY")?.let {
         ManagedChannelBuilder.forTarget(it).usePlaintext().build()

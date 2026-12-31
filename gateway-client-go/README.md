@@ -91,9 +91,8 @@ of this module. The types that these share, such as `Instrument` and `ErrorDetai
 
 ## The credential
 
-A credential has three parts: an API key, its secret, and the ID of the provider that the key is held with, such as
-`bybit`. A call on an account carries the credential of that account. You keep the credential. The gateway does not
-store it.
+A credential has three parts: an API key, its secret, and the ID of the provider that the key is for, such as `bybit`. A
+call on an account carries the credential of that account. You keep the credential. The gateway does not store it.
 
 ```go
 credential, err := plurex.NewAPIKeyCredential(

@@ -6,9 +6,9 @@ import { type Credential, CredentialSchema } from "./gen/common.v1.js";
 const messages = new WeakMap<AccountCredential, Uint8Array>();
 
 /**
- * A key and its secret, and the provider they belong to: an exchange, or a paper host. You call an account with it, on
- * the host that takes that provider's credentials; a venue that names that provider is called with it too. You keep
- * it. Printing it, or writing it as JSON, never shows its secret.
+ * A key and its secret, and the provider they belong to: an exchange, or a paper host. Use it to call your account with
+ * that provider, and that provider's venue if the venue takes a key. Neither the client nor a gateway stores it.
+ * Printing it, or writing it as JSON, never shows its secret.
  *
  * An exchange's key and a paper account's key have separate types, {@link ApiKeyCredential} and
  * {@link PaperApiKeyCredential}, so that one is never mistaken for the other.
@@ -89,7 +89,7 @@ export function serialized(credential: AccountCredential): Uint8Array {
   return message;
 }
 
-// An environment variable that is not set is undefined, so the part that is missing is named.
+// An environment variable that is not set is undefined, so the error names the missing part.
 function present(providerId: string, key: string | undefined, secret: string | undefined) {
   if (!providerId) throw new TypeError("The credential has no provider");
   if (!key) throw new TypeError(`The credential for ${providerId} has no key`);

@@ -74,11 +74,11 @@ public static class ErrorCodes
     public const string UnexpectedError = "UNEXPECTED_ERROR";
 }
 
-/// <summary>Reads the error a failed call carries.</summary>
+/// <summary>Reads the gateway's error from a failed call.</summary>
 public static class Errors
 {
     /// <summary>
-    /// The error a refusal carries; null when the status carries none, as with a network error.
+    /// The gateway's error, or null if there is none, as with a network error.
     /// </summary>
     public static ErrorDetail? GetErrorDetail(this RpcException failed)
     {

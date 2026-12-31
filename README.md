@@ -18,7 +18,7 @@ trading, clients for Python, TypeScript, C#, Go, Rust and Kotlin, and the confor
 checked against. It is for people who write their own trading programs.
 
 - **Your keys stay with you.** Each call carries its own credential: an API key, its secret and the ID of the provider
-  the key is held with, such as `bybit`. The gateway keeps none, and your exchange keys are never sent to Plurex Cloud.
+  that the key is for, such as `bybit`. The gateway keeps none, and your exchange keys are never sent to Plurex Cloud.
 - **Each exchange says how it differs.** Exchanges differ in the orders they accept, how you look up an order later,
   what their streams report and which settings you can change. Each exchange, and each of its markets, says what it
   supports. What it says is called its capabilities. Your program reads the capabilities and branches on them.
@@ -74,7 +74,7 @@ The host has no such market.
 - A **host** is the exchange or broker that holds an account and executes its orders.
 - A **venue** is where a market trades and its price forms. You read market data from it. An exchange is often both a
   host and a venue.
-- A **provider** is the company a key is held with, such as Bybit, and the ID that names it.
+- A **provider** is the company or service that a key is for, such as Bybit, and the ID that names it.
 - A **paper host** is a host that Plurex Cloud serves for paper trading, modelled on a real exchange. The gateway asks
   Plurex Cloud for the paper hosts when it starts. Once Plurex Cloud answers, the list of hosts also has them, such as
   `bybit-paper`.

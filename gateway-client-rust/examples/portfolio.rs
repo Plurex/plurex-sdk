@@ -46,7 +46,7 @@ async fn every<T>(
 }
 // endregion
 
-/// Trades two contracts of the market at once, and answers with the order.
+/// Trades two contracts of the market at once, and returns the order.
 async fn market_order(
     account: &mut AccountClient,
     instrument: &Instrument,
@@ -73,7 +73,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let address = env::var("PLUREX_GATEWAY").unwrap_or("localhost:7070".into());
     let gateway = GatewayClient::at(format!("http://{address}"))?;
 
-    // The credential names the provider and holds the key. It is all that says which account a call is for.
+    // The credential names the provider and holds the key. The key decides which account a call is for.
     let credential = PaperApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
@@ -153,7 +153,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let Some(market_state::State::Derivative(derivative)) = state else { panic!("a perpetual is a derivative") };
     assert_eq!(derivative.position.and_then(|position| position.long_side).unwrap_or_default().size, "2");
 
-    // The position is closed again: a host can refuse to change a market's settings while it has one.
+    // Close the position first, because a host can refuse to change a market's settings while one is open.
     let sold = market_order(&mut account, &btc_perp, OrderSide::Sell, true).await?;
     let left = account.list_open_positions(ListOpenPositionsRequest::default()).await?.into_inner().items;
     assert!(left.is_empty());

@@ -20,7 +20,7 @@ GrpcChannel channel;
 
 // endregion
 
-// Set where the examples are checked, to call a gateway instead.
+// The tests of these examples set it, to call a gateway instead.
 if (Environment.GetEnvironmentVariable("PLUREX_GATEWAY") is { } address)
 {
     channel = GrpcChannel.ForAddress($"http://{address}");
@@ -31,7 +31,7 @@ else
 
     var trusted = new X509ChainPolicy { TrustMode = X509ChainTrustMode.CustomRootTrust };
     trusted.CustomTrustStore.ImportFromPemFile("tls/chain.pem");
-    trusted.RevocationMode = X509RevocationMode.NoCheck; // a chain of your own publishes no list
+    trusted.RevocationMode = X509RevocationMode.NoCheck; // a private authority has no revocation list
 
     var handler = new SocketsHttpHandler
     {
