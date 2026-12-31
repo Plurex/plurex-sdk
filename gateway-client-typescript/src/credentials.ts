@@ -14,7 +14,7 @@ const messages = new WeakMap<AccountCredential, Uint8Array>();
  * {@link PaperApiKeyCredential}, so that one is never mistaken for the other.
  */
 export abstract class AccountCredential {
-  /** The provider the key is held with, such as `bybit` or `bybit-paper`. */
+  /** The provider that the key is for, such as `bybit` or `bybit-paper`. */
   readonly providerId: string;
   /** The key, without its secret. */
   readonly key: string;

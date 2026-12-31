@@ -46,7 +46,7 @@ const btcPerp = create(InstrumentSchema, {
 });
 // endregion
 
-/** Trades two contracts of the market at once, and answers with the order. */
+/** Trades two contracts of the market at once, and returns the order. */
 async function marketOrder(side: OrderSide, reduceOnly: boolean): Promise<Order> {
   const { order } = await account.submitOrder({
     order: {
