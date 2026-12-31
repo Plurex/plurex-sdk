@@ -56,7 +56,9 @@ class BigDecimalEmptyStringSerializer : KSerializer<BigDecimal?> {
   }
 }
 
-/** A decimal that may be sent as a string or as a number; null or a blank string becomes null. */
+/**
+ * Reads a decimal that can be sent as a string or as a number. Null or a blank string becomes null.
+ */
 class FlexibleNullableBigDecimalSerializer : KSerializer<BigDecimal?> {
   override val descriptor: SerialDescriptor =
       PrimitiveSerialDescriptor("FlexibleNullableBigDecimal", PrimitiveKind.STRING)

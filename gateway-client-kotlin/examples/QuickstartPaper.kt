@@ -22,8 +22,8 @@ import io.plurex.sdk.execution.hosts.v1.getOrderRequest
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
 import io.plurex.sdk.execution.hosts.v1.newOrder
 import io.plurex.sdk.execution.hosts.v1.submitOrderRequest
+import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -38,7 +38,7 @@ suspend fun main() {
     // endregion
     return channel
   }
-  // PLUREX_GATEWAY is set where the examples are checked, to call a gateway instead.
+  // The tests of these examples set PLUREX_GATEWAY, to call a gateway instead.
   val channel =
       System.getenv("PLUREX_GATEWAY")?.let {
         ManagedChannelBuilder.forTarget(it).usePlaintext().build()
@@ -77,7 +77,7 @@ suspend fun main() {
 
   // region submit
   val credential =
-      PaperApiKeyCredential(
+      ApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
   val account = client.account(credential)
 

@@ -1,7 +1,7 @@
 //! The Rust client of the Plurex SDK.
 //!
 //! Plurex is one trading API for many exchanges and brokers. A [`GatewayClient`] calls a gateway, or Plurex Cloud. An
-//! account is called with a credential: an [`ApiKeyCredential`] or a [`PaperApiKeyCredential`]. [`error_detail`] reads
+//! account is called with a credential, an [`ApiKeyCredential`]. [`error_detail`] reads
 //! the error that a failed call carries.
 //!
 //! The requests and responses are in [`execution::hosts::v1`], [`execution::venues::v1`], [`paper::v1`] and
@@ -29,12 +29,14 @@ mod credentials;
 mod errors;
 #[cfg(test)]
 mod tests;
+mod venue;
 
-pub use client::{AccountClient, CREDENTIAL_METADATA_KEY, Carrying, GatewayClient, PaperAccountClient, VenuesClient};
-pub use credentials::{AccountCredential, ApiKeyCredential, MissingPart, PaperApiKeyCredential};
+pub use client::{AccountClient, CREDENTIAL_METADATA_KEY, Carrying, GatewayClient, PaperAccountClient};
+pub use credentials::{AccountCredential, ApiKeyCredential, MissingPart};
 pub use errors::{error_codes, error_detail};
 pub use prost_types;
 pub use tonic;
+pub use venue::VenueClient;
 
 /// The asset catalogue.
 pub mod assets {
@@ -52,7 +54,7 @@ pub mod common {
     }
 }
 
-/// Trading, and the market data it is done on.
+/// Trading and market data.
 pub mod execution {
     /// Hosts and their markets, and the accounts they hold.
     pub mod hosts {

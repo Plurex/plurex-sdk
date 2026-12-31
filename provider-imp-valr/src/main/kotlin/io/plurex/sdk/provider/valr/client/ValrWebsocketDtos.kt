@@ -2,7 +2,7 @@ package io.plurex.sdk.provider.valr.client
 
 import kotlinx.serialization.Serializable
 
-/** The types of the frames of VALR's account stream this client reads, sends or turns off. */
+/** The frame types of VALR's account stream that this client reads, sends or turns off. */
 object ValrAccountEvent {
   const val AUTHENTICATED = "AUTHENTICATED"
   const val PONG = "PONG"
@@ -14,7 +14,7 @@ object ValrAccountEvent {
   const val BALANCE_UPDATE = "BALANCE_UPDATE"
 }
 
-/** One push of VALR's account stream that an account's orders or its transactions are read from. */
+/** A push of VALR's account stream that carries data about orders or transactions. */
 sealed interface ValrAccountSubMessage {
 
   /** Every open order of the account, pushed when one of them changes. */
@@ -24,22 +24,22 @@ sealed interface ValrAccountSubMessage {
       val currencyPairSymbol: String? = null
   ) : ValrAccountSubMessage
 
-  /** One order's identity, type and status, with no fees and no price it traded at. */
+  /** One order's identity, type and status. It has no fees and no traded price. */
   @Serializable
   data class OrderStatusUpdate(val data: ValrStatusOrder, val currencyPairSymbol: String? = null) :
       ValrAccountSubMessage
 
-  /** One trade of the account: what was traded, its price and its fee. */
+  /** One trade of the account, with its size, price and fee. */
   @Serializable
   data class NewAccountTrade(val data: ValrAccountTrade, val currencyPairSymbol: String? = null) :
       ValrAccountSubMessage
 
-  /** One record of the account's transaction history, as the history lists it. */
+  /** One record of the account's transaction history, in the same format as the history. */
   @Serializable
   data class NewAccountHistoryRecord(val data: ValrTransactionRecord) : ValrAccountSubMessage
 }
 
-/** Turns events of the account stream off, which sends every event until it is told otherwise. */
+/** Turns off events of the account stream, which sends every event by default. */
 @Serializable
 data class ValrUnsubscribeRequest(
     val requests: List<ValrUnsubscribeSubscription>,

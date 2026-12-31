@@ -113,7 +113,7 @@ class BybitOrderTransformsTest {
     assertThat(changed.updatedAt).isEqualTo(Instant.fromEpochMilliseconds(1700000000457))
     assertThat(order().toOrder(perp).updatedAt).isNull()
     assertThat(order().copy(updatedTime = "").toOrder(perp).updatedAt).isNull()
-    // A time that cannot be read is an answer that cannot be used.
+    // If a time cannot be read, the whole answer is an error.
     val failure = runCatching { order().copy(updatedTime = "soon").toOrder(perp) }.exceptionOrNull()
     assertThat((failure as ExecutionHostException).error.code)
         .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
@@ -126,12 +126,12 @@ class BybitOrderTransformsTest {
             ?.error
             ?.code
 
-    // A limit order with no price, an order with no time, and a fee that is no number.
+    // A limit order without a price, an order without a time, and a fee that is not a number.
     assertThat(codeOf(order().copy(price = null))).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     assertThat(codeOf(order().copy(createdTime = ""))).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     assertThat(codeOf(order().copy(cumFeeDetail = mapOf("USDT" to ""))))
         .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
-    // A market order has no price of its own to report.
+    // A market order has no price to report.
     assertThat(order(BybitV5OrderType.Market).copy(price = null).toOrder(perp).type)
         .isEqualTo(Order.Market(MarketSizing.Size(BigDecimal.ONE)))
   }
@@ -178,7 +178,7 @@ class BybitOrderTransformsTest {
     assertThat(traded.totalFees).isEqualTo(listOf(AssetValue("USDT", bd("5"))))
     assertThat(traded.realizedPnl).isNull()
     assertThat(traded.type).isEqualTo(Order.Market(MarketSizing.Size(BigDecimal.ONE)))
-    // An average price with nothing traded is not one.
+    // An average price is ignored if nothing has traded.
     assertThat(untraded.averagePrice).isNull()
     assertThat(unreported.sizeTraded).isEqualTo(BigDecimal.ZERO)
     assertThat(unreported.averagePrice).isNull()
@@ -257,13 +257,13 @@ class BybitOrderTransformsTest {
                 triggerDirection = 1,
                 triggerBy = BybitV5TriggerBy.UNKNOWN)
             .toOrder(perp)
-    // Spot reports no direction, as nothing or as 0: its condition is not reported, on either side.
+    // Bybit gives no direction for a spot order, or gives 0. Neither side then reports a condition.
     val spotSell = order(side = BybitSideV5.Sell).copy(triggerPrice = bd("49000")).toOrder(spot)
     val spotBuy =
         order(side = BybitSideV5.Buy)
             .copy(triggerPrice = bd("49000"), triggerDirection = 0)
             .toOrder(spot)
-    // A direction Bybit does not name is not reported either, on a contract as on spot.
+    // A direction that Bybit does not document is not reported either, on a contract or on spot.
     val unnamed = order().copy(triggerPrice = bd("49000"), triggerDirection = 3).toOrder(perp)
     val untriggered = order().copy(triggerPrice = BigDecimal.ZERO).toOrder(perp)
 

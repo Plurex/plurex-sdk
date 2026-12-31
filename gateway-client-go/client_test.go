@@ -65,7 +65,7 @@ func (a *asked) metadata(t *testing.T, method string) metadata.MD {
 	return sent
 }
 
-// credential is the credential a call arrived with; nil where it carried none.
+// credential is the credential a call arrived with; nil if it carried none.
 func (a *asked) credential(t *testing.T, method string) *commonv1.Credential {
 	t.Helper()
 	sent := a.metadata(t, method).Get(plurex.CredentialMetadataKey)
@@ -140,6 +140,9 @@ func (venues) ListFundingPeriods(
 func (venues) SubscribeToPrices(
 	r *venuesv1.SubscribeToPricesRequest, stream grpc.ServerStreamingServer[venuesv1.SubscribeToPricesResponse],
 ) error {
+	if r.GetVenueId() != "bybit" {
+		return status.Errorf(codes.NotFound, "no venue %q", r.GetVenueId())
+	}
 	return stream.Send(&venuesv1.SubscribeToPricesResponse{Instrument: r.GetInstruments()[0]})
 }
 
@@ -215,9 +218,9 @@ func live(t *testing.T) *plurex.APIKeyCredential {
 	return must(plurex.NewAPIKeyCredential("bybit", "live-public", "live-secret"))(t)
 }
 
-func paper(t *testing.T) *plurex.PaperAPIKeyCredential {
+func paper(t *testing.T) *plurex.APIKeyCredential {
 	t.Helper()
-	return must(plurex.NewPaperAPIKeyCredential("bybit-paper", "plxp_abc", "paper-secret"))(t)
+	return must(plurex.NewAPIKeyCredential("bybit-paper", "plxp_abc", "paper-secret"))(t)
 }
 
 func TestAnAccountCallCarriesItsCredentialInTheMetadata(t *testing.T) {
@@ -230,8 +233,8 @@ func TestAnAccountCallCarriesItsCredentialInTheMetadata(t *testing.T) {
 
 	want := &commonv1.Credential{
 		ProviderId: "bybit-paper",
-		Credential: &commonv1.Credential_PaperApiKey_{
-			PaperApiKey: &commonv1.Credential_PaperApiKey{Key: "plxp_abc", Secret: "paper-secret"},
+		Credential: &commonv1.Credential_ApiKey_{
+			ApiKey: &commonv1.Credential_ApiKey{Key: "plxp_abc", Secret: "paper-secret"},
 		},
 	}
 	if sent := calls.credential(t, "ListWallets"); !proto.Equal(sent, want) {
@@ -244,11 +247,11 @@ func TestEachAccountIsCalledWithItsOwnCredential(t *testing.T) {
 	onPaper, onLive := client.Account(paper(t)), client.Account(live(t))
 
 	must(onLive.ListWallets(t.Context(), &hostsv1.ListWalletsRequest{}))(t)
-	if calls.credential(t, "ListWallets").GetApiKey() == nil {
+	if calls.credential(t, "ListWallets").GetProviderId() != "bybit" {
 		t.Error("the live account was not called with its API key")
 	}
 	must(onPaper.ListWallets(t.Context(), &hostsv1.ListWalletsRequest{}))(t)
-	if calls.credential(t, "ListWallets").GetPaperApiKey() == nil {
+	if calls.credential(t, "ListWallets").GetProviderId() != "bybit-paper" {
 		t.Error("the paper account was not called with its paper API key")
 	}
 }
@@ -285,9 +288,33 @@ func TestACallThatIsNotAnAccountsCarriesNoCredential(t *testing.T) {
 func TestAVenueIsCalledWithTheCredentialItTakes(t *testing.T) {
 	client, calls := start(t)
 
-	must(client.VenuesWith(live(t)).ListVenues(t.Context(), &venuesv1.ListVenuesRequest{}))(t)
+	must(client.Venue("bybit", nil).ListVenues(t.Context(), &venuesv1.ListVenuesRequest{}))(t)
+	if sent := calls.credential(t, "ListVenues"); sent != nil {
+		t.Errorf("sent %v", sent)
+	}
+
+	var none *plurex.APIKeyCredential
+	must(client.Venue("bybit", none).ListVenues(t.Context(), &venuesv1.ListVenuesRequest{}))(t)
+	if sent := calls.credential(t, "ListVenues"); sent != nil {
+		t.Errorf("sent %v for a nil credential", sent)
+	}
+	must(client.Venue("bybit", live(t)).ListVenues(t.Context(), &venuesv1.ListVenuesRequest{}))(t)
 	if sent := calls.credential(t, "ListVenues"); sent.GetProviderId() != "bybit" {
 		t.Errorf("sent %v", sent)
+	}
+}
+
+func TestAVenuesClientRefusesARequestThatNamesAnotherVenue(t *testing.T) {
+	client, _ := start(t)
+	venue := client.Venue("bybit", nil)
+
+	_, read := venue.ListMarkets(t.Context(), &venuesv1.ListMarketsRequest{VenueId: "valr"})
+	_, followed := venue.SubscribeToPrices(t.Context(), &venuesv1.SubscribeToPricesRequest{VenueId: "valr"})
+	for _, err := range []error{read, followed} {
+		refused := status.Convert(err)
+		if refused.Code() != codes.InvalidArgument || refused.Message() != "The request names the venue valr, not bybit" {
+			t.Errorf("refused with %v", err)
+		}
 	}
 }
 
@@ -297,8 +324,8 @@ func TestAStreamCarriesItsCredentialAndACoinNamedInAnotherScript(t *testing.T) {
 		Base: "币安人生", Quote: "USDT", Type: &commonv1.Instrument_Spot_{Spot: &commonv1.Instrument_Spot{}},
 	}
 
-	stream := must(client.VenuesWith(live(t)).SubscribeToPrices(t.Context(), &venuesv1.SubscribeToPricesRequest{
-		VenueId: "bybit", Instruments: []*commonv1.Instrument{instrument}, Kind: venuesv1.PriceKind_PRICE_KIND_MARK,
+	stream := must(client.Venue("bybit", live(t)).SubscribeToPrices(t.Context(), &venuesv1.SubscribeToPricesRequest{
+		Instruments: []*commonv1.Instrument{instrument}, Kind: venuesv1.PriceKind_PRICE_KIND_MARK,
 	}))(t)
 	if price := must(stream.Recv())(t); !proto.Equal(price.GetInstrument(), instrument) {
 		t.Errorf("read %v", price)
@@ -339,7 +366,7 @@ func TestAPaperAccountIsFundedWithItsKey(t *testing.T) {
 	if funded.GetWallet().GetTotal() != "1000" {
 		t.Errorf("wallet: %v", funded.GetWallet())
 	}
-	if calls.credential(t, "Deposit").GetPaperApiKey() == nil {
+	if calls.credential(t, "Deposit").GetProviderId() != "bybit-paper" {
 		t.Error("the paper API key was not sent")
 	}
 }
@@ -412,7 +439,7 @@ func TestACredentialNeverShowsItsSecret(t *testing.T) {
 func TestACredentialWithAPartMissingIsRefusedAndThePartIsNamed(t *testing.T) {
 	_, noProvider := plurex.NewAPIKeyCredential("", "key", "secret")
 	_, noKey := plurex.NewAPIKeyCredential("bybit", "", "secret")
-	_, noSecret := plurex.NewPaperAPIKeyCredential("bybit-paper", "plxp_a", "")
+	_, noSecret := plurex.NewAPIKeyCredential("bybit-paper", "plxp_a", "")
 	_, noPassphrase := plurex.NewAPIKeyCredentialWithPassphrase("okx", "key", "secret", "")
 	for part, err := range map[string]error{
 		"no provider": noProvider, "bybit has no key": noKey, "bybit-paper has no secret": noSecret,

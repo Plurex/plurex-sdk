@@ -52,18 +52,22 @@ import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.onEach
 
-/** One rule of the contract an answer breaks: where, which rule by its ID, and the rule's words. */
+/**
+ * One rule of the contract that an answer breaks: the path of the field, the rule's ID, and the
+ * rule's message.
+ */
 data class BrokenRule(val path: String, val ruleId: String, val message: String) {
   override fun toString(): String = "${path.ifEmpty { "the message" }}: $message [$ruleId]"
 }
 
 /**
- * An answer of a host or a venue that breaks the contract's rules: the [call] it answered, by the
- * contract's name for it, and each rule [broken], with the path of its field in the call's
+ * Thrown when an answer of a host or a venue breaks the contract's rules. [call] is the contract's
+ * name for the call. [broken] lists each broken rule, with the path of its field in the call's
  * response.
  *
- * It is no [io.plurex.sdk.execution.ExecutionHostException], so nothing takes it for a refusal by
- * whoever answered: a conformance run reports it as a failed check, with what it says.
+ * It is not an [io.plurex.sdk.execution.ExecutionHostException], so that it is never taken for a
+ * refusal by the host or the venue. A conformance run reports it as a failed check, with its
+ * message.
  */
 class AnswerBreaksContract(
     val call: String,
@@ -74,8 +78,9 @@ class AnswerBreaksContract(
         "The $answerer's answer to $call breaks the contract: ${broken.joinToString("; ")}")
 
 /**
- * Holds [answer], the response to [call] as a gateway would send it, to the contract's rules.
- * Throws [AnswerBreaksContract] for the [answerer], a host or a venue, when it breaks one.
+ * Checks [answer] against the contract's rules. It is the response to [call] as a gateway would
+ * send it. Throws [AnswerBreaksContract] when it breaks one. [answerer] is "host" or "venue", for
+ * the message.
  */
 internal fun Validator.hold(answerer: String, call: String, answer: Message) {
   val broken =
@@ -89,7 +94,10 @@ internal fun Validator.hold(answerer: String, call: String, answer: Message) {
   if (broken.isNotEmpty()) throw AnswerBreaksContract(call, broken, answerer)
 }
 
-/** A step of a path as it is written: the field, and which of its items or entries. */
+/**
+ * One step of a field's path as text: the field's name, with the index or key when it is an item of
+ * a list or a map.
+ */
 private fun FieldPathElement.written(): String =
     fieldName +
         when (subscriptCase) {
@@ -103,20 +111,24 @@ private fun FieldPathElement.written(): String =
         }
 
 /**
- * A host that holds every answer of [wrapped] to the contract's rules, for a test: each answer and
- * each stream message is converted to the contract's message, as a gateway converts it, and
- * validated with protovalidate. [host] and the markets are held to them as well. One that breaks a
+ * A host for tests that checks every answer of [wrapped] against the contract's rules. Each answer
+ * and each stream message is converted to the contract's message, as a gateway converts it, and
+ * validated with protovalidate. [host] and the markets are checked too. An answer that breaks a
  * rule throws [AnswerBreaksContract].
  *
- * It changes nothing: an answer that keeps the rules is returned as [wrapped] gave it, and what
- * [wrapped] throws is thrown as it was. A gateway does not check a host's answers while it serves,
- * so this is where a provider plugin's are checked: in its tests and its conformance runs.
+ * It changes nothing. An answer that keeps the rules is returned as [wrapped] gave it, and an
+ * exception from [wrapped] is passed on unchanged. A gateway does not check a host's answers while
+ * it serves, so a provider plugin's answers are checked with this class, in its tests and its
+ * conformance runs.
  */
 class ContractCheckingExecutionHost(
     private val wrapped: ExecutionHost,
     private val validator: Validator = ValidatorFactory.newBuilder().build(),
 ) : ExecutionHost {
-  /** The description last found to keep the rules, so that one host is checked once. */
+  /**
+   * The last description that was found to keep the rules. It is kept so that the same description
+   * is not checked again.
+   */
   @Volatile private var described: Host? = null
 
   override val host: Host
@@ -131,7 +143,7 @@ class ContractCheckingExecutionHost(
 
   private fun check(call: String, answer: Message) = validator.hold("host", call, answer)
 
-  /** The answer, once the response a gateway would send it as keeps the rules. */
+  /** Returns this answer after checking the response that a gateway would send for it. */
   private inline fun <T> T.checked(call: String, response: (T) -> Message): T {
     check(call, response(this))
     return this
@@ -265,7 +277,7 @@ class ContractCheckingExecutionHost(
         submitOrderResponse { this.order = it.toContract() }
       }
 
-  /** Its answer is empty, so there is nothing to hold to a rule. */
+  /** The answer is empty, so there is nothing to check. */
   override suspend fun cancelOrder(credential: Credential, order: OrderIdentifier) =
       wrapped.cancelOrder(credential, order)
 
@@ -277,7 +289,7 @@ class ContractCheckingExecutionHost(
         cancelOrdersResponse { this.results += results.map { it.toContract() } }
       }
 
-  /** Its answer is empty, so there is nothing to hold to a rule. */
+  /** The answer is empty, so there is nothing to check. */
   override suspend fun cancelAllOrders(credential: Credential, scope: OrdersScope) =
       wrapped.cancelAllOrders(credential, scope)
 

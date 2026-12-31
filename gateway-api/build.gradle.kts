@@ -17,8 +17,8 @@ dependencies {
   testRuntimeOnly(libs.junit.jupiter.engine)
 }
 
-// The .proto files are the contract. What is generated from them here is the JVM's reading of it:
-// the messages, and a coroutine stub and service base for each service.
+// The .proto files are the contract. This module generates the JVM classes from
+// them: the messages, and a coroutine stub and a service base class for each service.
 protobuf {
   protoc { artifact = "com.google.protobuf:protoc:${libs.versions.protobuf.get()}" }
   plugins {

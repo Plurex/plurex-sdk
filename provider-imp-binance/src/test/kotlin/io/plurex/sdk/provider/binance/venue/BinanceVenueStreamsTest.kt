@@ -27,7 +27,10 @@ import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
-/** Binance's public streams as they are spoken, on frames shaped as its endpoints sent them. */
+/**
+ * Tests the messages of Binance's public streams, with frames in the format that its endpoints
+ * sent.
+ */
 class BinanceVenueStreamsTest {
   private val now = Instant.parse("2026-12-03T00:00:00Z")
   private val clock =
@@ -89,14 +92,14 @@ class BinanceVenueStreamsTest {
     fun change(first: Long, last: Long, bid: String) =
         """{"stream":"btcusdt@depth@100ms","data":{"e":"depthUpdate","E":1,"s":"BTCUSDT","U":$first,"u":$last,"b":[["$bid","3"]],"a":[]}}"""
 
-    // All before the book: in it already.
+    // The book already includes this whole event.
     assertThat(testObj.take(change(8, 10, "99"))).isEmpty()
-    // Spans the change after the book's last: the first to follow it.
+    // This event spans the update that comes next after the book, so it is the first to apply.
     val first = testObj.take(change(9, 12, "99")).single()
     assertThat(first).isInstanceOf(VenueStreamMessage.Update::class)
     assertThat(first.value.bids.single().price).isNumber("99")
     assertThat(first.value.bids.single().size).isNumber("3")
-    // The next starts at the change after.
+    // The next event starts at the update that follows.
     assertThat(testObj.take(change(13, 14, "98")).size).isEqualTo(1)
   }
 
@@ -127,7 +130,7 @@ class BinanceVenueStreamsTest {
     runBlocking { testObj.opened(sender) }
     testObj.take(accepted)
 
-    // The first change seen starts well after the book that was read.
+    // The first event starts well after the book that was read.
     val messages =
         testObj.take(
             """{"e":"depthUpdate","E":1,"T":1,"s":"BTCUSDT","U":25,"u":31,"pu":24,"b":[["102","5"]],"a":[]}""")
@@ -136,7 +139,8 @@ class BinanceVenueStreamsTest {
     assertThat(messages.first()).isInstanceOf(VenueStreamMessage.Reset::class)
     assertThat(messages.first().value.bids.single().price).isNumber("102")
     assertThat(messages.last()).isInstanceOf(VenueStreamMessage.Update::class)
-    // And once joined, a futures change says the one before it.
+    // After the first event is applied, each futures event names the last update of the one before
+    // it.
     assertThat(
             testObj
                 .take(
@@ -169,7 +173,8 @@ class BinanceVenueStreamsTest {
     fun push(id: Long, bid: String, size: String) =
         """{"stream":"btcusdt@depth5@100ms","data":{"lastUpdateId":$id,"bids":[["$bid","$size"],["90","9"]],"asks":[["101","2"],["102","1"]]}}"""
 
-    // Not after what was read; then the same top with a deeper level changed; then a new top.
+    // The first push is not newer than what was read. The second changes only a deeper level. The
+    // third changes the best bid or ask.
     assertThat(testObj.take(push(10, "100.5", "1"))).isEmpty()
     assertThat(testObj.take(push(11, "100", "1"))).isEmpty()
     val update: VenueStreamMessage<OrderBookL1> = testObj.take(push(12, "100", "4")).single()
@@ -210,7 +215,7 @@ class BinanceVenueStreamsTest {
         .isEqualTo(
             """{"method":"SUBSCRIBE","params":["s11@depth@100ms","s12@depth@100ms"],"id":2}""")
     assertThat(testObj.take("""{"result":null,"id":2}""").size).isEqualTo(2)
-    // The answer to a ping says only that the socket is alive.
+    // The answer to a ping shows only that the connection is alive.
     assertThat(testObj.ping()).isEqualTo("""{"method":"LIST_SUBSCRIPTIONS","id":0}""")
     assertThat(testObj.take("""{"result":["s1@depth@100ms"],"id":0}""")).isEmpty()
   }

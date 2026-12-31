@@ -36,10 +36,11 @@ import io.plurex.sdk.execution.venues.v1.Venue
 import org.junit.jupiter.api.Test
 
 /**
- * Takes every message of the venue contract to the model and back, and holds the result to the
- * message it started as. Each message is filled from its descriptor, every field with a value of
- * its own, once for each case of each union and once with everything that may be absent left out.
- * So a field the conversion drops, swaps or was never taught fails here.
+ * Converts every message of the venue contract to the model and back, and checks that the result
+ * equals the original. Each message is filled from its descriptor, with a different value in every
+ * field. This is done once for each case of each union, and once with every optional field left
+ * out. The test therefore fails if the conversion drops a field, swaps two, or does not handle a
+ * new one.
  */
 class VenueRoundTripTest {
   private class Trip<P : Message>(val start: P, val thereAndBack: (P) -> Message)
@@ -95,7 +96,7 @@ class VenueRoundTripTest {
           },
       )
 
-  /** The messages the fills have built, by full name. */
+  /** The full names of the messages that the test has filled. */
   private val filled = mutableSetOf<String>()
 
   @Test
@@ -130,8 +131,8 @@ class VenueRoundTripTest {
   }
 
   /**
-   * A message of [type] with every field set to a value of its own. [pick] chooses the case of each
-   * union and varies the enums and flags; [sparse] leaves out whatever may be absent.
+   * A message of [type] with a different value in every field. [pick] chooses the case of each
+   * union and varies the enums and flags. [sparse] leaves out every field that can be absent.
    */
   private fun fill(type: Descriptor, like: Message, pick: Int, sparse: Boolean): Message {
     filled += type.fullName
@@ -170,7 +171,8 @@ class VenueRoundTripTest {
   }
 
   /**
-   * A string that is a decimal, distinct for each field of a message, or what its field must be.
+   * The value of a text field. It is a decimal that differs for each field of a message, unless the
+   * field needs a certain form.
    */
   private fun text(field: FieldDescriptor, index: Int): String =
       when (field.name) {
@@ -191,7 +193,7 @@ class VenueRoundTripTest {
 
   private companion object {
     const val PACKAGE = "plurex.execution.venues.v1"
-    /** As many as the largest union has cases, which is an instrument's. */
+    /** The number of cases in the largest union, which is the instrument. */
     const val PICKS = 6
   }
 }

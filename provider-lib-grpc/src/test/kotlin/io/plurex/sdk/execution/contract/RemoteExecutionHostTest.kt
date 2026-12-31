@@ -32,12 +32,12 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
 /**
- * What a remote host does itself: the credentials it refuses, and what it makes of a host or a
- * market sent without what the contract requires of it. Its calls are held to the whole conformance
- * suite, through a gateway, in `gateway`.
+ * Tests what a remote host does itself: which credentials it refuses, and what it does when a host
+ * or a market is sent without something the contract requires. The tests of `gateway` run the whole
+ * conformance suite over its calls, through a gateway.
  */
 class RemoteExecutionHostTest {
-  /** A channel to nobody: a call that is sent fails with UNAVAILABLE. */
+  /** A channel with no server, so a call that is sent fails with UNAVAILABLE. */
   private val nobody: ManagedChannel = InProcessChannelBuilder.forName("nobody-serves-this").build()
 
   private fun hostTaking(vararg types: CredentialType): Host =
@@ -59,7 +59,7 @@ class RemoteExecutionHostTest {
   private var server: Server? = null
   private var channel: ManagedChannel? = null
 
-  /** A server of the contract that lists [hosts], and [markets] for any host. */
+  /** A server of the contract that lists [hosts], and lists [markets] for any host. */
   private fun serving(
       hosts: List<HostP> = emptyList(),
       markets: List<MarketP> = emptyList(),
@@ -179,24 +179,19 @@ class RemoteExecutionHostTest {
 
   @Test
   fun `a credential of a kind the host does not take is refused and sent nowhere`() {
-    val paper = RemoteExecutionHost(nobody, hostTaking(CredentialType.PAPER_API_KEY))
-    val live = Credential.ApiKey("plurex-paper", "key", "secret")
+    val host = RemoteExecutionHost(nobody, hostTaking())
+    val key = Credential.ApiKey("plurex-paper", "key", "secret")
 
-    assertThat(codeOf { paper.listWallets(live) }).isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
-    assertThat(codeOf { paper.subscribeToOrders(live).first() })
-        .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
-
-    val exchange = RemoteExecutionHost(nobody, hostTaking(CredentialType.API_KEY))
-    val paperKey = Credential.PaperApiKey("plurex-paper", "plxp_key", "secret")
-    assertThat(codeOf { exchange.cancelAllOrders(paperKey) })
+    assertThat(codeOf { host.listWallets(key) }).isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
+    assertThat(codeOf { host.subscribeToOrders(key).first() })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
   }
 
   @Test
   fun `a credential of another provider is refused and sent nowhere`() {
-    val host = RemoteExecutionHost(nobody, hostTaking(CredentialType.PAPER_API_KEY))
-    val elsewhere = Credential.PaperApiKey("paper-valr", "plxp_key", "secret")
-    val namingTheHost = Credential.PaperApiKey("paper-bybit", "plxp_key", "secret")
+    val host = RemoteExecutionHost(nobody, hostTaking(CredentialType.API_KEY))
+    val elsewhere = Credential.ApiKey("paper-valr", "plxp_key", "secret")
+    val namingTheHost = Credential.ApiKey("paper-bybit", "plxp_key", "secret")
 
     assertThat(host.host.providerId).isEqualTo("plurex-paper")
     assertThat(codeOf { host.listWallets(elsewhere) }).isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
@@ -205,8 +200,8 @@ class RemoteExecutionHostTest {
 
   @Test
   fun `a server that cannot be reached is unavailable`() {
-    val host = RemoteExecutionHost(nobody, hostTaking(CredentialType.PAPER_API_KEY))
-    val account = Credential.PaperApiKey("plurex-paper", "plxp_key", "secret")
+    val host = RemoteExecutionHost(nobody, hostTaking(CredentialType.API_KEY))
+    val account = Credential.ApiKey("plurex-paper", "plxp_key", "secret")
 
     assertThat(codeOf { host.listWallets(account) }).isEqualTo(ErrorCodes.UNAVAILABLE)
     assertThat(codeOf { host.getMarket(Instrument.Spot("BTC", "USDT")) })

@@ -1,5 +1,5 @@
-// Build a credential for an exchange account and for a paper account, call an account with one,
-// and choose what each venue is called with.
+// Build a credential for an exchange account and for a paper account, call an account with one, and
+// make a client for each venue.
 //
 // Start a gateway that has Bybit's plugin and the paper plugin first. Put a Bybit API key in the
 // environment, as BYBIT_API_KEY and BYBIT_API_SECRET, and a paper account's API key, as
@@ -16,13 +16,12 @@ import io.plurex.sdk.execution.venues.v1.listMarketsRequest
 import io.plurex.sdk.execution.venues.v1.listVenuesRequest
 import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 
 suspend fun main() {
   val live =
       ApiKeyCredential("bybit", System.getenv("BYBIT_API_KEY"), System.getenv("BYBIT_API_SECRET"))
   val paper =
-      PaperApiKeyCredential(
+      ApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
 
   val address = System.getenv("PLUREX_GATEWAY") ?: "localhost:7070"
@@ -40,23 +39,21 @@ suspend fun main() {
   // region venues
   val keys = mapOf("bybit" to live) // your credentials, by provider
 
-  // For each venue you can read, what you make its reads and streams on.
+  // The client of each venue you can read.
   val readable = mutableMapOf<String, VenueServiceCoroutineStub>()
   for (venue in gateway.venues.listVenues(listVenuesRequest {}).itemsList) {
     val key = keys[venue.credential.providerId]
-    when {
-      !venue.hasCredential() -> readable[venue.id] = gateway.venues
-      key != null -> readable[venue.id] = gateway.venues(key)
-      !venue.credential.required -> readable[venue.id] = gateway.venues
-      else -> {} // a venue you hold no key for
+    if (key != null || !venue.credential.required) {
+      readable[venue.id] = gateway.venue(venue.id, key)
     }
+    // else: the venue requires a key that you do not have
   }
   // endregion
 
-  val markets = readable.getValue("bybit").listMarkets(listMarketsRequest { venueId = "bybit" })
+  val markets = readable.getValue("bybit").listMarkets(listMarketsRequest {})
   check(markets.itemsList.isNotEmpty())
   // A venue that takes no credential ignores one that is sent.
-  val withKey = gateway.venues(live).listMarkets(listMarketsRequest { venueId = "bybit" })
+  val withKey = gateway.venue("bybit", live).listMarkets(listMarketsRequest {})
   check(withKey.itemsList.isNotEmpty())
   channel.shutdownNow()
 }

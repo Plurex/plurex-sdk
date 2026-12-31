@@ -9,10 +9,10 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 
-/** The most pages a listing is followed for before it is taken never to end. */
+/** The most pages to read from one listing. A listing with more is assumed never to end. */
 private const val MOST_PAGES = 1_000
 
-/** Every item of a paged listing, following the cursor to its end. */
+/** Every item of a paged listing. Follows the cursor to the end. */
 suspend fun <T> ExecutionHost.listEvery(page: suspend (cursor: String?) -> Page<T>): List<T> {
   val items = mutableListOf<T>()
   var cursor: String? = null
@@ -27,9 +27,9 @@ suspend fun <T> ExecutionHost.listEvery(page: suspend (cursor: String?) -> Page<
 }
 
 /**
- * Follows a history, page by page, until [enough] holds of what was read or the history ends, and
- * returns what was read. Fails when a cursor repeats, or when the history has neither ended nor
- * given enough within the pages the run allows.
+ * Reads a history page by page until [enough] is true of the items read or the history ends, and
+ * returns those items. Fails when a cursor repeats, or when the pages the run allows are used up
+ * before either happens.
  */
 internal suspend fun <T> CheckContext.follow(
     what: String,
@@ -52,13 +52,13 @@ internal suspend fun <T> CheckContext.follow(
 internal fun BigDecimal.roundTo(increment: BigDecimal, mode: RoundingMode): BigDecimal =
     divide(increment, 0, mode).multiply(increment)
 
-/** How often a wait of [within] asks again. */
+/** How long to wait between two reads when waiting for up to [within]. */
 internal fun pollInterval(within: Duration): Duration =
     (within / 20).coerceIn(10.milliseconds, 250.milliseconds)
 
 /**
- * Asks [read] until [done] holds of its answer or the run's patience is out, and returns the last
- * answer either way.
+ * Calls [read] until [done] is true of its answer or the run's patience runs out. Returns the last
+ * answer in both cases.
  */
 internal suspend fun <T> CheckContext.await(done: (T) -> Boolean, read: suspend () -> T): T {
   val within = config.patience
@@ -75,7 +75,7 @@ internal val CLOSED = setOf(OrderState.FILLED, OrderState.CANCELLED, OrderState.
 internal val Order.closed: Boolean
   get() = state in CLOSED
 
-/** The order, or null when the host does not know it, or does not know it yet. */
+/** The order, or null when the host does not know it or does not show it yet. */
 internal suspend fun CheckContext.readOrder(orderId: String): Order? =
     try {
       host.getOrder(credential, OrderIdentifier.ById(orderId))
@@ -84,9 +84,10 @@ internal suspend fun CheckContext.readOrder(orderId: String): Order? =
     }
 
 /**
- * Reads an order until [done] holds of it. A host accepts and cancels before its reads show it, so
- * an order that is not found yet, or not [done] yet, is asked for again, and the check fails only
- * when the run's patience is out, saying [what] the order was waited on to do.
+ * Reads an order until [done] is true of it. A host can accept or cancel an order before its reads
+ * show the change, so an order that is not found or not [done] is read again. The check fails only
+ * when the run's patience runs out. [what] completes the failure message: the order did not do it
+ * in time.
  */
 internal suspend fun CheckContext.awaitOrder(
     orderId: String,
@@ -100,15 +101,15 @@ internal suspend fun CheckContext.awaitOrder(
           (last?.state?.toString() ?: ErrorCodes.ORDER_NOT_FOUND))
 }
 
-/** The order once the host shows it past pending. */
+/** Waits until the host no longer shows the order as pending, and returns it. */
 internal suspend fun CheckContext.awaitSettled(orderId: String): Order =
     awaitOrder(orderId, "leave PENDING") { it.state != OrderState.PENDING }
 
-/** The order once the host shows it filled, cancelled or rejected. */
+/** Waits until the host shows the order as filled, cancelled or rejected, and returns it. */
 internal suspend fun CheckContext.awaitClosed(orderId: String): Order =
     awaitOrder(orderId, "close") { it.closed }
 
-/** The order once it rests: past pending, live, with nothing traded. */
+/** Waits until the order is no longer pending, and requires it to be live with nothing traded. */
 internal suspend fun CheckContext.awaitResting(orderId: String): Order {
   val resting = awaitSettled(orderId)
   ensure(resting.state == OrderState.LIVE) {
@@ -120,7 +121,7 @@ internal suspend fun CheckContext.awaitResting(orderId: String): Order {
   return resting
 }
 
-/** The order once a cancel the host accepted shows: closed, and as cancelled. */
+/** Waits until the order is closed, and requires its state to be cancelled. */
 internal suspend fun CheckContext.awaitCancelled(orderId: String): Order {
   val cancelled = awaitClosed(orderId)
   ensure(cancelled.state == OrderState.CANCELLED) {
@@ -130,9 +131,9 @@ internal suspend fun CheckContext.awaitCancelled(orderId: String): Order {
 }
 
 /**
- * Cancels each of [orderIds] that may still be working, for a rollback. An order that is closed
- * already needs nothing, and one the host does not show yet is tried again within the run's
- * patience. Throws when one could not be cancelled.
+ * Cancels each of [orderIds] that may still be open, for a rollback. An order that is already
+ * closed needs nothing. An order that the host does not show yet is tried again until the run's
+ * patience runs out. Throws when an order could not be cancelled.
  */
 internal suspend fun CheckContext.cancelLeft(orderIds: MutableList<String>) {
   val failures = mutableListOf<String>()
@@ -153,7 +154,7 @@ internal suspend fun CheckContext.cancelLeft(orderIds: MutableList<String>) {
 
 private val clientOrderIds = AtomicLong()
 
-/** A client order ID no other order of the run has, short and of letters and digits only. */
+/** A short client order ID of letters and digits only, different from any other in the run. */
 internal fun clientOrderId(): String =
     "cfm${System.currentTimeMillis().toString(36)}x${clientOrderIds.incrementAndGet()}"
 
@@ -161,8 +162,8 @@ internal suspend fun CheckContext.book(market: Market): TopOfBook =
     topOfBook.topOfBook(market.instrument)
 
 /**
- * A limit price that rests: a fifth away from the top of book, on the side that does not trade, and
- * on the market's price increment.
+ * A limit price at which an order rests. It is a fifth away from the top of book, on the side that
+ * does not trade, and is a multiple of the market's price increment.
  */
 internal suspend fun CheckContext.restingLimitPrice(market: Market, side: OrderSide): BigDecimal {
   val book = book(market)
@@ -185,7 +186,9 @@ internal suspend fun CheckContext.restingLimitPrice(market: Market, side: OrderS
   return price
 }
 
-/** The price an order to [side] trades at now: the best of the other side of the book. */
+/**
+ * The price at which an order to [side] trades now: the best price on the other side of the book.
+ */
 internal suspend fun CheckContext.touch(market: Market, side: OrderSide): BigDecimal {
   val book = book(market)
   return (if (side == OrderSide.BUY) book.ask else book.bid)
@@ -195,10 +198,10 @@ internal suspend fun CheckContext.touch(market: Market, side: OrderSide): BigDec
 }
 
 /**
- * A limit price that trades: a tenth of a percent through the touch, so that a book that moves a
- * little between the read and the submit is still crossed. It is no further, because an exchange
- * refuses a limit too far through its last price: Bybit's spot band was under half a percent on
- * 2026-11-29. The limit is a cap, so the fill is at the touch.
+ * A limit price at which an order trades. It is a tenth of a percent past [touch], so that the
+ * order still trades if the book moves a little before it arrives. It goes no further, because an
+ * exchange refuses a limit too far past its last price. Bybit's limit on spot was under half a
+ * percent on 2026-11-29. The limit price is only a cap, so the order fills at the touch.
  */
 internal fun Market.crossingLimitPrice(touch: BigDecimal, side: OrderSide): BigDecimal {
   val increment = orderTypes.limit.price.increment
@@ -208,9 +211,9 @@ internal fun Market.crossingLimitPrice(touch: BigDecimal, side: OrderSide): BigD
 }
 
 /**
- * The size that is worth [value] of the quote asset at [price], by the rule a host's own checks
- * use, [ContractDetails.quoteValue]. Null when the contract is sized in neither asset of its
- * market, where a value cannot be worked out.
+ * The size that is worth [value] of the quote asset at [price], according to
+ * [ContractDetails.quoteValue], which a host's own checks also use. Null when the contract size is
+ * in neither asset of the market, because its value cannot be worked out.
  */
 internal fun Market.sizeWorth(value: BigDecimal, price: BigDecimal): BigDecimal? {
   val one = contractDetails.quoteValue(instrument, price, BigDecimal.ONE) ?: return null
@@ -219,9 +222,10 @@ internal fun Market.sizeWorth(value: BigDecimal, price: BigDecimal): BigDecimal?
 }
 
 /**
- * The smallest size an order at [price] may have under [sizes] and [values]: the least size, and
- * enough to reach the least value, on the size increment. Where the order's value cannot be worked
- * out, no least value is applied, as a host that checks the order itself applies none.
+ * The smallest size that an order at [price] may have under [sizes] and [values]. It meets the
+ * minimum size and the minimum value, and is rounded up to the size increment. If the order's value
+ * cannot be worked out, the minimum value is ignored, as it is by a host that checks the order
+ * itself.
  */
 internal fun Market.smallestSize(
     sizes: SizeConstraints,
@@ -238,11 +242,11 @@ internal fun Market.smallestLimitSize(price: BigDecimal): BigDecimal =
     smallestSize(orderTypes.limit.size, orderTypes.limit.value, price)
 
 /**
- * The side an order can be funded on. A spot account buys when its quote balance pays for the
- * smallest order at [buyPrice] with a tenth to spare, sells when it does not and holds base, and
- * otherwise buys, so that the host says the account cannot fund it. The tenth is for an exchange
- * that sets aside more than an order's price, as Bybit does for a market order. A derivative
- * account buys.
+ * The side on which the account can fund an order. A derivative account buys. A spot account buys
+ * when its quote balance covers the smallest order at [buyPrice] with a tenth to spare. If it does
+ * not, the account sells if it holds any of the base asset. If it holds none, it buys anyway, and
+ * the host then reports that the account cannot fund the order. The spare tenth is for exchanges
+ * that set aside more than an order's price, as Bybit does for a market order.
  */
 internal suspend fun CheckContext.fundedSide(
     market: Market,
@@ -262,7 +266,7 @@ internal suspend fun CheckContext.fundedSide(
   else OrderSide.BUY
 }
 
-/** What a balance is to cover, over the cost of the order itself. */
+/** The factor by which a balance must exceed the cost of the order. */
 private val SPARE = BigDecimal("1.1")
 
 internal fun OrderSide.opposite(): OrderSide =
@@ -271,7 +275,8 @@ internal fun OrderSide.opposite(): OrderSide =
 internal fun Instrument.isDerivative(): Boolean = type != InstrumentType.SPOT
 
 /**
- * Whether the account's leverage in [market] can be read: the host has the call, and the market.
+ * Whether the account's leverage in [market] can be read. Both the host and the market must support
+ * it.
  */
 internal fun Host.readsLeverage(market: Market): Boolean =
     capabilities.supportsGetMarketLeverage && market.settingSpecs.leverage?.supportsGet == true
@@ -287,7 +292,7 @@ internal fun Host.setsPositionMode(market: Market): Boolean =
     capabilities.supportsSetMarketPositionMode &&
         market.settingSpecs.positionMode?.setEffectScope != null
 
-/** An instrument of a kind the host lists that no host lists a market of. */
+/** An instrument that does not exist, of a kind that the host supports. */
 internal fun Host.unknownInstrument(): Instrument? =
     when {
       InstrumentType.SPOT in supportedInstrumentTypes -> Instrument.Spot("NONEXISTENT", "UNKNOWN")
@@ -298,9 +303,9 @@ internal fun Host.unknownInstrument(): Instrument? =
     }
 
 /**
- * What of [order] differs from what was submitted as [submitted], or null. Decimals by value. An
- * option the host does not report, a trigger's condition among them, is not compared: it may be
- * absent, and is never wrong when present.
+ * Describes how [order] differs from [submitted], or returns null if it does not. Decimals are
+ * compared by value. A host may leave out an option, such as a trigger's condition. An option that
+ * is missing is not compared, but one that is present must be right.
  */
 internal fun echoFault(submitted: NewOrder, order: Order): String? {
   if (order.instrument != submitted.instrument)
@@ -325,7 +330,7 @@ internal fun echoFault(submitted: NewOrder, order: Order): String? {
       when (reported) {
         null -> false
         is MarketSizing.Size -> sent !is MarketSizing.Size || off(reported.size, sent.size)
-        // A host with no notional increment may round what it accepts.
+        // A host with no notional increment may round the notional it accepts.
         is MarketSizing.Notional ->
             sent !is MarketSizing.Notional ||
                 (reported.notional - sent.notional).abs() >
@@ -361,7 +366,7 @@ internal fun echoFault(submitted: NewOrder, order: Order): String? {
   return if (same) null else "submitted $sent, reported $reported"
 }
 
-/** Holds [order] to being the order that was submitted, wherever the host reports what was. */
+/** Requires [order] to match [submitted] in everything that the host reports about it. */
 internal fun ensureEchoes(submitted: NewOrder, order: Order, where: String) {
   echoFault(submitted, order)?.let { fail("Order ${order.id}, $where: $it") }
 }

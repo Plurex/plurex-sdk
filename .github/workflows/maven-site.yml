@@ -3,7 +3,7 @@
 # The whole repository is made again each time, from the archive `plurex-sdk-maven-<version>.zip` that each GitHub
 # release holds. So nothing is kept anywhere but in the releases, and a run by hand puts right a run that failed.
 #
-# Pages are public whatever the repository is, so nothing runs until this repository is public.
+# GitHub Pages are public even when the repository is private, so nothing runs until this repository is public.
 name: Maven site
 
 on:

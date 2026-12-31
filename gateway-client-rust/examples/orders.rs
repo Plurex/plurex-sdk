@@ -25,7 +25,7 @@ use plurex::execution::hosts::v1::{
     market_sizing, market_status, new_order,
 };
 use plurex::tonic::{Code, Request};
-use plurex::{AccountClient, GatewayClient, PaperApiKeyCredential};
+use plurex::{AccountClient, ApiKeyCredential, GatewayClient};
 use tokio::time::sleep;
 
 // endregion
@@ -35,7 +35,7 @@ const UNCLEAR: [Code; 5] = [
     Code::DeadlineExceeded, // UPSTREAM_TIMEOUT
     Code::Unknown,          // UPSTREAM_FAILURE
     Code::Internal,         // UNEXPECTED_ERROR
-    Code::Cancelled,        // your own deadline, or the call was cut off before its answer
+    Code::Cancelled,        // your own deadline, or the call ended before the answer came
 ];
 const LOOKS: u32 = 5;
 
@@ -75,8 +75,8 @@ fn timed<T>(message: T) -> Request<T> {
     request
 }
 
-/// Submits an order that has a client order ID, and answers with the order. A state of Rejected with a size_traded of
-/// zero means that it was not placed. A Status means that it was refused.
+/// Submits an order that has a client order ID, and returns the order. A state of Rejected with a size_traded of zero
+/// means that it was not placed. A Status means that it was refused.
 async fn submit(account: &mut AccountClient, host: &Host, order: NewOrder) -> Result<Order, Box<dyn Error>> {
     let request = lookup(host, &order)?;
     let client_order_id = order.client_order_id().to_owned();
@@ -89,7 +89,7 @@ async fn submit(account: &mut AccountClient, host: &Host, order: NewOrder) -> Re
         sleep(Duration::from_secs(2u64.pow(look))).await;
         match account.get_order(timed(request.clone())).await {
             Ok(response) => return Ok(response.into_inner().order.ok_or("no order came back")?),
-            // Whatever the lookup failed with, it says nothing about the order. Look again.
+            // A failed lookup says nothing about the order, so look again.
             Err(failed) => println!("lookup failed: {:?}", failed.code()),
         }
     }
@@ -103,8 +103,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let address = env::var("PLUREX_GATEWAY").unwrap_or("localhost:7070".into());
     let gateway = GatewayClient::at(format!("http://{address}"))?;
 
-    // The credential names the provider and holds the key. It is all that says which account a call is for.
-    let credential = PaperApiKeyCredential::new(
+    // The credential names the provider and holds the key. The key decides which account a call is for.
+    let credential = ApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
         &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
@@ -128,9 +128,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let tick: BigDecimal = rules.price.unwrap_or_default().increment.parse()?;
     let ticks = ("58000.123".parse::<BigDecimal>()? / &tick).with_scale_round(0, RoundingMode::Down);
-    let price = (ticks * &tick).to_plain_string(); // an example price, on the tick
+    let price = (ticks * &tick).to_plain_string(); // an example price, rounded to the market's tick
     let sizes = rules.size.unwrap_or_default();
-    let size = sizes.min.unwrap_or(sizes.increment); // the least size, where the host publishes one
+    let size = sizes.min.unwrap_or(sizes.increment); // the smallest size, if the host gives one
     let options = rules.options.unwrap_or_default();
     let post_only = options.supports_post_only;
     let takes_gtc = options.supported_time_in_force().any(|tif| tif == LimitOrderTif::Gtc);
@@ -224,7 +224,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     account.cancel_all_orders(CancelAllOrdersRequest { command }).await?;
     // endregion
 
-    // The order types that are only built above are built as the contract has them.
+    // Check the two orders that were built above and not submitted.
     assert!(matches!(buy_250_usdt.r#type, Some(new_order::Type::Market(_))));
     assert!(matches!(stop.r#type, Some(new_order::Type::TriggerMarket(_))));
 

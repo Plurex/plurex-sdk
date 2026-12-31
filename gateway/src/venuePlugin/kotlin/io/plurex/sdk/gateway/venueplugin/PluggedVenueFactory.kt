@@ -21,9 +21,9 @@ import java.net.ProxySelector
 import kotlin.time.Duration
 
 /**
- * What a plugin that offers a venue and no host names in `META-INF/services`. The gateway's tests
- * load it from a jar of its own, as a gateway loads a provider plugin, since every provider plugin
- * that has a venue has a host as well.
+ * The factory of a plugin that offers a venue and no host. The gateway's tests load it from a
+ * separate jar, as a gateway loads any provider plugin. It exists because every real provider
+ * plugin with a venue also has a host.
  */
 class PluggedVenueFactory : ProviderFactory {
   override val providerId = "plugged"
@@ -34,7 +34,7 @@ class PluggedVenueFactory : ProviderFactory {
       }
 }
 
-/** A venue that lists no market and has no other call. */
+/** A venue that lists no markets and supports no other call. */
 object PluggedVenue : ExecutionVenue {
   override val venue = Venue("plugged", VenueCapabilities(), emptyList())
 

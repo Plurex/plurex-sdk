@@ -23,29 +23,31 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The sources of a gateway's plugins, and the asking of them. A provider is a source of hosts, and
- * apart from that a source of venues. Each source is asked until it answers once, and what it
- * answers is added to [hosts] or [venues]. It has answered when it has listed its hosts, or its
- * venues, and each of them has loaded its markets, so that the first call to one that is listed
- * does not wait for them.
+ * Asks a gateway's plugins for their hosts and venues. Each provider is two separate sources: one
+ * of hosts and one of venues. Each source is asked until it answers once, and its answer is added
+ * to [hosts] or [venues]. A source has answered when it has listed its hosts, or its venues, and
+ * each of them has loaded its markets. The first call to a listed host or venue therefore does not
+ * wait for its markets.
  *
- * A source that throws is not ready, which is how a provider plugin says its provider cannot be
- * reached. It is asked again after a wait that starts at a second and doubles to a minute, each
- * wait shortened at random by up to a fifth so that sources do not all ask together. Each source is
- * asked on its own: one that fails, or never answers, holds up no other and ends nothing.
+ * A provider plugin throws to say that its provider cannot be reached. A source that throws is not
+ * ready, and is asked again after a wait. The wait starts at one second and doubles up to one
+ * minute. Each wait is shortened at random by up to a fifth, so that sources are not all asked at
+ * the same moment. Each source is asked separately, so one that fails or never answers does not
+ * delay the others.
  *
- * One try is given [tryLimit]. A source that has not answered by then is not ready, which is said
- * as any other reason is, and the try is ended. It is asked again once that try has ended, so one
- * source is never asked twice at once.
+ * One attempt has [tryLimit] to finish. If a source has not answered by then, it is not ready, the
+ * reason is reported like any other, and the attempt is cancelled. The source is asked again only
+ * once that attempt has ended, so it is never asked twice at the same time.
  *
  * While a source has yet to answer, a call for a host or a venue that is not listed is refused with
- * `UNAVAILABLE`, as [notListed] says: the host or the venue may be that source's.
+ * `UNAVAILABLE`, as [notListed] describes, because that source may still add it.
  *
- * [gather] asks every source once, gives them [startLimit] to answer, and adds what has answered by
- * then; [keepAsking] goes on with the rest. [say] is given a source's hosts or venues when it
- * answers late, and [warn] why a source is not ready, or why what it answered was not added.
- * [context] is what the asking runs in. [wait] waits between two tries, and [jitter] gives a number
- * from 0 to 1 that says how much of that fifth is taken off; a test replaces both.
+ * [gather] asks every source once, waits up to [startLimit], and adds the answers that have come by
+ * then. [keepAsking] goes on with the rest. [say] receives a source's hosts or venues when it
+ * answers late. [warn] receives the reason a source is not ready, or the reason its answer was not
+ * added. [context] is the coroutine context in which sources are asked. [wait] waits between two
+ * attempts. [jitter] gives a number from 0 to 1, which is how much of that fifth is taken off a
+ * wait. Tests replace both.
  */
 class GatewaySources(
     plugins: List<Plugin>,
@@ -63,7 +65,7 @@ class GatewaySources(
   private val job = SupervisorJob()
   private val scope = CoroutineScope(context + job)
 
-  /** One source, and how far the asking of it has come. */
+  /** One source, and the state of asking it. */
   private class Asker<T>(
       val plugin: String,
       val what: String,
@@ -71,16 +73,19 @@ class GatewaySources(
       val add: (List<T>) -> String?,
       val id: (T) -> String,
   ) {
-    /** The first try, which [gather] starts. */
+    /** The first attempt, which [gather] starts. */
     lateinit var first: Deferred<Result<List<T>>>
 
-    /** Whether it has answered, and so is not asked again. */
+    /** Whether it has answered. A source that has answered is not asked again. */
     @Volatile var done = false
 
-    /** Why its last try failed, in words a call can be told; null when there are none. */
+    /**
+     * Why its last attempt failed, in words that can be shown to a client. Null when there are
+     * none.
+     */
     @Volatile var why: String? = null
 
-    /** The last try, which is over before the next begins. */
+    /** The last attempt. It must end before the next one starts. */
     @Volatile var asking: Job? = null
   }
 
@@ -126,14 +131,14 @@ class GatewaySources(
 
   private val askers: List<Asker<*>> = hostAskers + venueAskers
 
-  /** Whether a source has yet to answer. */
+  /** Whether any source has yet to answer. */
   val waiting: Boolean
     get() = askers.any { !it.done }
 
-  /** Whether a source of hosts of the plugin named [plugin] has yet to answer. */
+  /** Whether the plugin named [plugin] has a source of hosts that has yet to answer. */
   fun waitingForHosts(plugin: String): Boolean = hostAskers.any { it.plugin == plugin && !it.done }
 
-  /** Whether a source of venues of the plugin named [plugin] has yet to answer. */
+  /** Whether the plugin named [plugin] has a source of venues that has yet to answer. */
   fun waitingForVenues(plugin: String): Boolean =
       venueAskers.any { it.plugin == plugin && !it.done }
 
@@ -142,14 +147,15 @@ class GatewaySources(
 
   /**
    * Asks every source once, all at the same time, and adds the hosts and venues of each that
-   * answers. It returns when each has answered or failed, and after [startLimit] whatever is still
-   * being asked. An exchange's plugin answers once it has its markets, so a gateway that serves
-   * after this has the hosts and venues of every provider it could reach, ready to be called.
+   * answers. It returns when each source has answered or failed, or after [startLimit] if some are
+   * still being asked. An exchange's plugin answers once it has its markets. So a gateway that
+   * starts serving after this has the hosts and venues of every provider that answered in time,
+   * ready to be called.
    *
-   * What can be known now stops a gateway as it always has, with a [GatewayStartException] that
-   * names the plugin: among the sources that answered, a host or a venue whose description the
-   * contract cannot carry, two with one ID, and two hosts that take one provider's credentials.
-   * Nothing is then left running.
+   * Throws [GatewayStartException], which names the plugin, when an answer is at fault. This
+   * happens when the contract cannot carry the description of a host or a venue, when two have the
+   * same ID, or when two hosts take the credentials of the same provider. Nothing is then left
+   * running.
    */
   fun gather() {
     try {
@@ -178,13 +184,13 @@ class GatewaySources(
   }
 
   /**
-   * Goes on asking each source that [gather] had no answer from, until it answers. It says so once
-   * when a source is not ready, and again only when the reason is another: a line for each try
-   * would bury the rest for as long as a provider is away.
+   * Keeps asking each source that did not answer [gather], until it answers. When a source is not
+   * ready, this is reported once, and again only when the reason changes. A line for every attempt
+   * would hide everything else while a provider cannot be reached.
    *
-   * What a late source answers is added whole or not at all. It is not added, and that is said,
-   * when the contract cannot carry it, or when an ID or a provider in it is already another
-   * source's: what is listed does not change.
+   * A late answer is added as a whole or not at all. It is not added, and a warning says so, when
+   * the contract cannot carry it, or when another source already has an ID or a provider that is in
+   * it. Hosts and venues that are already listed do not change.
    */
   fun keepAsking() {
     for (asker in askers) if (!asker.done) scope.launch { asker.keepAsking() }
@@ -217,9 +223,10 @@ class GatewaySources(
   }
 
   /**
-   * One try, which has [tryLimit] to answer. A source that throws, or does not answer in that time,
-   * is not ready, unless the asking itself has been ended. A try that ran out of time is ended, and
-   * is not waited for here: the next try waits for it.
+   * Makes one attempt, which has [tryLimit] to finish. A source that throws or does not answer in
+   * time is not ready. If this coroutine itself was cancelled, that is not a failure of the source,
+   * and the cancellation is thrown. An attempt that ran out of time is cancelled but not waited for
+   * here. The next attempt waits for it.
    */
   private suspend fun <T> Asker<T>.attempt(): Result<List<T>> {
     asking?.join()
@@ -228,8 +235,8 @@ class GatewaySources(
           try {
             Result.success(ask())
           } catch (e: Throwable) {
-            // Whatever it is, running out of memory over one exchange's list included, it is this
-            // source that is not ready, and the others are served.
+            // Any error, even running out of memory while reading one exchange's markets, means
+            // only that this source is not ready. The other sources are still served.
             currentCoroutineContext().ensureActive()
             Result.failure(e)
           }
@@ -239,53 +246,57 @@ class GatewaySources(
         withTimeoutOrNull(tryLimit) { asked.await() }
             ?: Result.failure(
                 NotInTime("The provider plugin did not answer within ${inWords(tryLimit)}"))
-    // The asking itself may have been ended while the try ran out of time.
+    // This coroutine may have been cancelled while the attempt was running out of time.
     currentCoroutineContext().ensureActive()
     if (!asked.isCompleted) asked.cancel()
     why =
         when (val failure = result.exceptionOrNull()) {
           is NotInTime -> failure.message
-          // What a plugin says of its provider is told. Anything else thrown could hold anything.
+          // Show the client a message that the plugin wrote for this purpose. The message of any
+          // other exception could contain anything.
           is ExecutionHostException -> failure.error.message
           else -> null
         }
     return result
   }
 
-  /** A try that did not answer in time. */
+  /** An attempt that did not answer in time. */
   private class NotInTime(message: String) : Exception(message)
 
-  /** A length of time as a line says it: whole seconds in words, anything else as it prints. */
+  /**
+   * Writes a length of time for a message, as a number of seconds where it is two or more whole
+   * seconds.
+   */
   private fun inWords(time: Duration): String =
       if (time >= 2.seconds && time == time.inWholeSeconds.seconds) "${time.inWholeSeconds} seconds"
       else time.toString()
 
-  /** Ends the asking: a source that is being asked, or waited for, is left at once. */
+  /** Stops asking. A source that is being asked, or waited for, is cancelled at once. */
   override fun close() {
     job.cancel()
     runBlocking { withTimeoutOrNull(CLOSE_WAIT) { job.join() } }
   }
 
   companion object {
-    /** The wait after a source's first failure, which doubles with each failure after it. */
+    /** The wait after a source's first failure. It doubles with each failure after that. */
     val FIRST_WAIT = 1.seconds
 
-    /** The longest wait between two tries. */
+    /** The longest wait between two attempts. */
     val LAST_WAIT = 60.seconds
 
-    /** How much of a wait is taken off at random, at most. */
+    /** The largest part of a wait that is taken off at random. */
     const val JITTER = 0.2
 
     /**
-     * How long one try of a source has to answer: longer than the 30 seconds a provider plugin
-     * gives a request to its own provider, so that a plugin's own reason is the one that is said.
+     * How long one attempt has to finish. It is longer than the 30 seconds that a provider plugin
+     * gives a request to its own provider, so that the reason reported is the plugin's own.
      */
     val TRY_LIMIT = 60.seconds
 
     /**
-     * How long a gateway that starts waits for its sources' first answers: long enough for an
-     * exchange's market lists, and not so long that a provider that hangs keeps the others from
-     * being served.
+     * How long a gateway that is starting waits for its sources' first answers. It is long enough
+     * to read an exchange's market lists, and short enough that a provider that hangs does not hold
+     * up the others for long.
      */
     val START_LIMIT = 15.seconds
 
@@ -293,17 +304,21 @@ class GatewaySources(
   }
 }
 
-/** A provider plugin that has a source yet to answer, and [why] its last try failed, if known. */
+/**
+ * A provider plugin that has a source yet to answer. [why] is the reason its last attempt failed,
+ * or null when it is not known.
+ */
 class Waiting(val plugin: String, val why: String?)
 
 /**
- * The refusal of a call for a host or a venue that is not listed. [nothing] says what is not there,
- * [notYet] says the same of what may yet be listed, and [what] is `hosts` or `venues`.
+ * The error for a call for a host or a venue that is not listed. [nothing] is the message when it
+ * will not be listed later, and [notYet] is the message when it still may be. [what] is `hosts` or
+ * `venues`.
  *
- * With no plugin in [waiting] it is `NOT_FOUND`: what is not listed now will not be. While a plugin
- * has yet to answer it is `UNAVAILABLE`, and names each such plugin and why it is not ready: what
- * the call asked for may be listed once that plugin's provider answers, so the call is worth making
- * again.
+ * When no plugin is in [waiting], the code is `NOT_FOUND`, because nothing more will be listed.
+ * While a plugin has yet to answer, the code is `UNAVAILABLE`, and the message names each such
+ * plugin and says why it is not ready. The host or venue may be listed once that plugin's provider
+ * answers, so the call is worth trying again.
  */
 internal fun notListed(
     nothing: String,

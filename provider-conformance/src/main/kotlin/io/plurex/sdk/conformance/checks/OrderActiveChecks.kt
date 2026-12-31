@@ -10,7 +10,7 @@ import kotlin.time.Duration.Companion.minutes
 private const val TRADING_OFF =
     "The run is not allowed to let an order trade (config.allowOrdersToTrade is off)"
 
-/** The account's position in a derivative market: the size of its long side and of its short. */
+/** The account's position in a derivative market, as the sizes of its long and short sides. */
 internal data class Sides(val long: BigDecimal, val short: BigDecimal) {
   val net: BigDecimal
     get() = long - short
@@ -25,12 +25,12 @@ internal suspend fun CheckContext.position(market: Market): MarketPosition? =
     (host.getMarketState(credential, market.instrument) as? MarketState.Derivative)?.position
 
 /**
- * A check that lets orders trade. Its [rollback] trades back what it traded, whether or not the
- * check passed: an order still working is cancelled, the amount traded is read from the host, and
- * that amount is traded the other way.
+ * A check that lets orders trade. Its [rollback] reverses what it traded, whether or not the check
+ * passed. It cancels an order that is still open, reads the amount traded from the host, and trades
+ * that amount the other way.
  */
 abstract class TradingCheck(name: String, protected val market: Market) : OrderPlacingCheck(name) {
-  /** The orders that may have traded and have not been traded back, with the effect to undo. */
+  /** The orders that may have traded and have not been reversed, each with its position effect. */
   protected val toUnwind = mutableListOf<Pair<String, PositionEffect?>>()
   private var before: Sides? = null
 
@@ -39,7 +39,7 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
     before = position(market)?.sides()
   }
 
-  /** The sizing of a market order for [size] contracts, in the way the market sizes [side]. */
+  /** Sizes a market order for [size] contracts, in a way that the market supports for [side]. */
   protected fun sizing(
       spec: MarketOrderSpec,
       side: OrderSide,
@@ -62,8 +62,8 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
               ?: skip(
                   SkipClass.CIRCUMSTANCE,
                   "The value of an order in ${market.instrument} cannot be calculated")
-      // A notional buys at the price of the moment: a twentieth more keeps what it buys, and so
-      // what is sold back, above the least size.
+      // An order by notional buys at the price at that moment. A twentieth more is ordered, so that
+      // the amount bought, and later sold back, stays above the minimum size.
       val amount =
           (if (exactly) worth else worth.multiply(BigDecimal("1.05"))).max(rules.min ?: worth)
       return MarketSizing.Notional(
@@ -82,8 +82,9 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
   }
 
   /**
-   * An order that trades now: a market order where the market takes them, with the position effect
-   * where one is given, and otherwise a limit order through the touch that does not rest.
+   * An order that trades now. It is a market order if the market accepts them, with
+   * [positionEffect] if one is given. Otherwise it is a limit order past the touch, which does not
+   * rest.
    */
   protected suspend fun CheckContext.tradingOrder(
       side: OrderSide,
@@ -122,8 +123,8 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
               }
           val price = market.crossingLimitPrice(touch, side)
           val increment = market.orderTypes.limit.size.increment
-          // On spot a fee can be taken from what is bought: a twentieth more keeps what is left,
-          // and so what is sold back, above the least size.
+          // On spot, a fee can be taken from the asset that is bought. A twentieth more is ordered,
+          // so that what is left to sell back stays above the minimum size.
           val least = market.smallestLimitSize(price)
           val smallest =
               if (market.instrument.isDerivative()) least
@@ -135,9 +136,9 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
   }
 
   /**
-   * Submits an order that trades, waits for the host to show it closed, and holds it to having
-   * traded as itself: not rejected, not a liquidation, and, where [echoed], reported as it was
-   * submitted.
+   * Submits an order that should trade and waits for the host to show it closed. The order must
+   * have traded, and must not be reported as rejected or as a liquidation. If [echoed] is true, it
+   * must also be reported as it was submitted.
    */
   protected suspend fun CheckContext.trade(order: NewOrder, echoed: Boolean = false): Order {
     val accepted = submit(order)
@@ -165,13 +166,14 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
     return closed
   }
 
-  /** Holds the closed orders of the market, where the host lists them, to holding [order]. */
+  /** Requires [order] to be among the market's closed orders, if the host lists them. */
   protected suspend fun CheckContext.ensureListedClosed(order: Order) {
     if (!host.host.capabilities.listClosedOrders.byInstrument.supported) return
     val query = ClosedOrdersQuery(OrdersScope.ByInstrument(market.instrument))
     val what = "The closed orders of ${market.instrument}"
-    // A listing that runs back in time has passed the order once it reaches one created well
-    // before it; a history a moment behind the fill is seen by reading again, not by reading on.
+    // In a listing that runs newest first, reading can stop at an order created well before this
+    // one. If the history has not caught up with the fill yet, reading it again finds the order.
+    // Reading further back does not.
     val newestFirst =
         host.host.capabilities.listClosedOrders.byInstrument.defaultOrdering ==
             CursorResultOrdering.REVERSE_CHRONOLOGICAL
@@ -194,7 +196,9 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
     }
   }
 
-  /** Waits for the account's position to be [expected], and fails with [what] when it is not. */
+  /**
+   * Waits until [expected] is true of the account's position, and fails with [what] if it never is.
+   */
   protected suspend fun CheckContext.awaitPosition(
       what: String,
       expected: (MarketPosition) -> Boolean,
@@ -207,13 +211,14 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
     return position
   }
 
-  /** What [order] traded, traded the other way: sold back, bought back, or its position closed. */
+  /** Reverses what [order] traded: sells it back, buys it back, or closes its position. */
   private suspend fun CheckContext.unwind(order: Order, effect: PositionEffect?) {
     val instrument = market.instrument
     val back = order.side.opposite()
     var size = order.sizeTraded
     if (!instrument.isDerivative() && back == OrderSide.SELL) {
-      // A fee taken in what was bought leaves less than was traded: what there is is sold.
+      // A fee taken from the asset that was bought leaves less than was traded, so sell only what
+      // is left.
       val held =
           when (val state = host.getMarketState(credential, instrument)) {
             is MarketState.Spot -> state.base.available
@@ -224,7 +229,7 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
     }
     val sizes = market.orderTypes.market?.size ?: market.orderTypes.limit.size
     size = size.roundTo(sizes.increment, RoundingMode.DOWN)
-    // What is under the least size cannot be traded back, and is too little to matter.
+    // An amount below the minimum size cannot be traded back, and is too small to matter.
     if (size.signum() <= 0 || size < (sizes.min ?: size)) return
     val reverse =
         tradingOrder(
@@ -242,9 +247,10 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
   }
 
   /**
-   * Whether an order to [back] that trades back what was traded can say that it only reduces: the
-   * position was flat or on the other side before, and the market takes it. An exchange can hold
-   * any other order to its least value, which the price can have moved a small position under.
+   * Whether the order to [back] that reverses a trade can be marked reduce only. The position
+   * before the check must have been flat or on the other side, and the market must support reduce
+   * only. Without that mark, an exchange can apply its minimum value to the order, and a price
+   * change can have taken a small position below that minimum.
    */
   private fun reduces(back: OrderSide): Boolean {
     val net = before?.net ?: return false
@@ -256,7 +262,7 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
   override suspend fun rollback(context: CheckContext) {
     val failures = mutableListOf<String>()
     with(context) {
-      // An order that opened a position is traded back before one that closed it would be.
+      // Go through the newest orders first.
       for ((orderId, effect) in toUnwind.toList().asReversed()) {
         try {
           if (effect == PositionEffect.CLOSE) continue
@@ -282,7 +288,10 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
     if (failures.isNotEmpty()) error("Not everything that was traded was traded back: $failures")
   }
 
-  /** The orders the check itself closed again, which the rollback has nothing to undo of. */
+  /**
+   * The orders whose positions the check closed itself, so the rollback has nothing to reverse for
+   * them.
+   */
   private val closedAgain = mutableSetOf<String>()
 
   protected fun undo(orderId: String) {
@@ -293,8 +302,9 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
 }
 
 /**
- * A market order trades: it is reported as it was submitted, closes with a size traded, is among
- * the closed orders, and moves the account's position by what it traded. It is then traded back.
+ * A market order trades. It is reported as it was submitted, closes with a size traded, is among
+ * the closed orders, and moves the account's position by the amount it traded. It is then traded
+ * back.
  */
 class MarketOrderTradesCheck(market: Market) :
     TradingCheck("A market order trades and is traded back in ${market.instrument}", market) {
@@ -323,9 +333,8 @@ class MarketOrderTradesCheck(market: Market) :
 }
 
 /**
- * A limit order priced through the top of the order book trades at once: it closes with a size
- * traded, at a price no worse than its limit, and is among the closed orders. It is then traded
- * back.
+ * A limit order priced past the top of the order book trades at once. It closes with a size traded,
+ * at a price no worse than its limit, and is among the closed orders. It is then traded back.
  */
 class LimitOrderFillsCheck(market: Market) :
     TradingCheck("A limit order priced to trade fills in ${market.instrument}", market) {
@@ -353,8 +362,8 @@ class LimitOrderFillsCheck(market: Market) :
 
 /**
  * With the account in hedge mode, an order that opens a long and one that opens a short leave a
- * position with both sides, each with what its order traded and an ID of its own. Orders that close
- * each side then leave the position as it was.
+ * position with both sides. Each side has the size that its order traded, and its own ID. Orders
+ * that close each side then return the position to what it was.
  */
 class HedgeModePositionCheck(market: Market) :
     TradingCheck("A hedged ${market.instrument} holds a long and a short at once", market) {
@@ -365,7 +374,7 @@ class HedgeModePositionCheck(market: Market) :
         requireTrading()
         if (!market.instrument.isDerivative())
             skip(SkipClass.NOT_DECLARED, "${market.instrument} has no positions")
-        // Skips before the mode is touched when no order that trades takes a position effect.
+        // Skip before changing the mode if no order that trades can have a position effect.
         val spec = market.orderTypes.market
         if (spec?.options?.supportsPositionEffect != true &&
             !market.orderTypes.limit.options.supportsPositionEffect)
@@ -415,8 +424,8 @@ class HedgeModePositionCheck(market: Market) :
 }
 
 /**
- * The fills of each order the run traded in a market are listed by every listing the host declares:
- * each fill is that order's, in its market and on its side, and together they add up to what it
+ * The fills of each order that the run traded in a market are in every listing of fills the host
+ * declares. Each fill has its order's market and side, and the fills of an order add up to what it
  * traded.
  */
 class FillsCheck(private val market: Market) :
@@ -498,9 +507,9 @@ class FillsCheck(private val market: Market) :
 }
 
 /**
- * The trigger orders among [traded], by every ID the host gives them. An exchange can make a second
- * order of a trigger order that fires. The host reads the first by both, but a listing of a
- * market's fills can name the second: it is then the order of the same client order ID.
+ * Matches fills to the trigger orders among [traded]. When a trigger order fires, an exchange can
+ * create a second order with its own ID. The host finds the order by either ID, but a listing of a
+ * market's fills can name the second one. That order is recognised by its client order ID.
  */
 private class FiredOrders(private val context: CheckContext, private val traded: List<Order>) {
   private val fired =
@@ -510,7 +519,10 @@ private class FiredOrders(private val context: CheckContext, private val traded:
   private val since = traded.minOf { it.createdAt }
   private val names = traded.associate { it.id to it.id }.toMutableMap()
 
-  /** [fill] of the order as it was placed, where the fill names the order that it became. */
+  /**
+   * Returns [fill] with the ID of the order as it was placed, if it names the order created on
+   * firing.
+   */
   suspend fun named(fill: Fill): Fill {
     if (fired.isEmpty() || fill.executedAt < since) return fill
     val name =

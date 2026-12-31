@@ -14,15 +14,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Follows one stream while the checks run, and keeps every update it sends. If the stream cannot be
- * opened or fails, [failure] is set. If it ends without failing, [ended] is set, which no stream of
- * a host should do.
+ * Follows one stream while the checks run, and keeps every update it sends. [failure] is set if the
+ * stream cannot be opened or fails. [ended] is set if it ends without failing, which a host's
+ * stream should never do.
  */
 class StreamObserver<T>(private val open: () -> Flow<T>) {
   private val received = CopyOnWriteArrayList<T>()
   private var job: Job? = null
 
-  /** Counts what the stream has done, so that a wait wakes as soon as it does something. */
+  /** Counts the stream's events, so that a waiting check wakes as soon as something happens. */
   private val events = MutableStateFlow(0L)
 
   @Volatile

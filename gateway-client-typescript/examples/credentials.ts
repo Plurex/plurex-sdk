@@ -1,6 +1,6 @@
 /**
- * Build a credential for an exchange account and for a paper account, call an account with one, and choose what each venue is
- * called with.
+ * Build a credential for an exchange account and for a paper account, call an account with one, and make a client for
+ * each venue.
  *
  * Start a gateway that has Bybit's plugin and the paper plugin first. Put a Bybit API key in the environment, as BYBIT_API_KEY and BYBIT_API_SECRET, and a paper account's API key, as
  * PLUREX_PAPER_KEY and PLUREX_PAPER_SECRET. It reads the exchange account and places no order.
@@ -13,15 +13,10 @@
 
 import assert from "node:assert/strict";
 // region setup
-import {
-  ApiKeyCredential,
-  createGrpcTransport,
-  GatewayClient,
-  PaperApiKeyCredential,
-} from "@plurex/sdk";
+import { ApiKeyCredential, createGrpcTransport, GatewayClient } from "@plurex/sdk";
 
 const live = new ApiKeyCredential("bybit", process.env.BYBIT_API_KEY, process.env.BYBIT_API_SECRET);
-const paper = new PaperApiKeyCredential(
+const paper = new ApiKeyCredential(
   "bybit-paper",
   process.env.PLUREX_PAPER_KEY,
   process.env.PLUREX_PAPER_SECRET,
@@ -40,20 +35,18 @@ assert((await gateway.account(paper).listWallets({})).items.length > 0);
 // region venues
 const keys = new Map([["bybit", live]]); // your credentials, by provider
 
-// For each venue you can read, what you make its reads and streams on.
+// The client of each venue you can read.
 const readable = new Map<string, GatewayClient["venues"]>();
 for (const venue of (await gateway.venues.listVenues({})).items) {
   const key = venue.credential && keys.get(venue.credential.providerId);
-  if (key) {
-    readable.set(venue.id, gateway.venuesWith(key));
-  } else if (!venue.credential?.required) {
-    readable.set(venue.id, gateway.venues);
+  if (key || !venue.credential?.required) {
+    readable.set(venue.id, gateway.venue(venue.id, key));
   }
-  // else: a venue you hold no key for
+  // else: the venue requires a key that you do not have
 }
 // endregion
 
-const markets = await readable.get("bybit")?.listMarkets({ venueId: "bybit" });
+const markets = await readable.get("bybit")?.listMarkets({});
 assert(markets && markets.items.length > 0);
 // A venue that takes no credential ignores one that is sent.
-assert((await gateway.venuesWith(live).listMarkets({ venueId: "bybit" })).items.length > 0);
+assert((await gateway.venue("bybit", live).listMarkets({})).items.length > 0);

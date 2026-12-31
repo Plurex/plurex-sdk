@@ -1,7 +1,7 @@
 package io.plurex.sdk.assets
 
-// The catalogue's rules. Each function says, in words, every place its rule is broken, and nothing
-// where it holds.
+// The catalogue's rules. Each function returns a message for every place where its rule is broken,
+// and an empty list when the rule is kept.
 
 /** An identifier belongs to one asset. */
 fun sharedIdentifierProblems(assets: Collection<Asset>): List<String> =
@@ -27,7 +27,7 @@ fun sharedProviderNameProblems(assets: Collection<Asset>): List<String> =
         }
         .sorted()
 
-/** A provider an asset is on has a name for it, and no name twice. */
+/** For each provider an asset is on, there is at least one name, and no name is given twice. */
 fun providerNamesProblems(assets: Collection<Asset>): List<String> =
     assets
         .sortedBy { it.id }
@@ -42,8 +42,8 @@ fun providerNamesProblems(assets: Collection<Asset>): List<String> =
         }
 
 /**
- * A provider has names by kind of market only where it has more than one name for the asset, and
- * each is one of its names.
+ * A provider has names by kind of market only when it has more than one name for the asset. Each
+ * name by kind must be one of those names.
  */
 fun namesByKindProblems(assets: Collection<Asset>): List<String> =
     assets
@@ -72,8 +72,8 @@ fun identifierGrammarProblems(assets: Collection<Asset>): List<String> =
     assets.map { it.id }.filterNot(::isIdentifier).sorted().map { "$it cannot be an identifier" }
 
 /**
- * A fiat currency's code is taken by nothing but that currency: a fiat asset's identifier is a
- * code, and no other identifier is one.
+ * The code of a fiat currency is used only for that currency. The identifier of a fiat asset is
+ * such a code, and no other asset has one as its identifier.
  */
 fun fiatCodeProblems(assets: Collection<Asset>): List<String> =
     assets
@@ -89,7 +89,7 @@ fun fiatCodeProblems(assets: Collection<Asset>): List<String> =
           }
         }
 
-/** A stablecoin says what it is stable for, and no other asset does. */
+/** A stablecoin says which asset it follows the value of, and no other asset does. */
 fun stableForProblems(assets: Collection<Asset>): List<String> =
     assets
         .sortedBy { it.id }
@@ -105,7 +105,8 @@ fun stableForProblems(assets: Collection<Asset>): List<String> =
         }
 
 /**
- * Every identifier the ranking names and every `stableFor` is an asset, and none is ranked twice.
+ * Every identifier in the ranking and every `stableFor` is an asset of the catalogue, and no asset
+ * is ranked twice.
  */
 fun referenceProblems(assets: Collection<Asset>, ranking: List<String>): List<String> {
   val ids = assets.map { it.id }.toSet()
@@ -125,7 +126,7 @@ fun referenceProblems(assets: Collection<Asset>, ranking: List<String>): List<St
           }
 }
 
-/** Every place [assets] and [ranking] break a rule of the catalogue. */
+/** Every place where [assets] and [ranking] break a rule of the catalogue. */
 fun catalogueProblems(assets: Collection<Asset>, ranking: List<String>): List<String> =
     sharedIdentifierProblems(assets) +
         sharedProviderNameProblems(assets) +

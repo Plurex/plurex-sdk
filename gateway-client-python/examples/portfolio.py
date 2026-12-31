@@ -43,11 +43,10 @@ from plurex.execution.hosts.v1.transactions_pb2 import TransactionType
 channel = grpc.insecure_channel(os.environ.get("PLUREX_GATEWAY", "localhost:7070"))
 gateway = GatewayClient(channel)
 
-# The credential names the provider and holds the key. It is all that says which account a call
-# is for.
+# The credential names the provider and holds the key. The key decides which account a call is for.
 credential = Credential(
     provider_id="bybit-paper",
-    paper_api_key=Credential.PaperApiKey(
+    api_key=Credential.ApiKey(
         key=os.environ["PLUREX_PAPER_KEY"], secret=os.environ["PLUREX_PAPER_SECRET"]
     ),
 )
@@ -57,7 +56,7 @@ btc_perp = Instrument(base="BTC", quote="USDT", perp=Instrument.Perp())
 
 
 def market_order(side, reduce_only):
-    """Trades two contracts of the market at once, and answers with the order."""
+    """Trades two contracts of the market at once, and returns the order."""
     return account.SubmitOrder(
         SubmitOrderRequest(
             order=NewOrder(
@@ -124,7 +123,8 @@ elif kind == "spot":
 # endregion
 assert kind == "derivative" and state.derivative.position.long_side.size == "2"
 
-# The position is closed again: a host can refuse to change a market's settings while it has one.
+# Close the position first, because a host can refuse to change a market's settings while one is
+# open.
 sold = market_order(OrderSide.ORDER_SIDE_SELL, reduce_only=True)
 assert not list(pages(account.ListOpenPositions, ListOpenPositionsRequest()))
 

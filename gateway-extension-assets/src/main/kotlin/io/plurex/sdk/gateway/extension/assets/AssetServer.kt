@@ -34,22 +34,23 @@ import io.plurex.sdk.execution.contract.toStatusException
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Which provider's names a host uses, as whoever serves the catalogue knows its hosts. The provider
- * of an exchange's host is that host's provider. The provider of a paper host is the provider of
- * the host it models, whose names it uses. Null for a host that is not listed.
+ * Says which provider's names a host uses. The server of the catalogue implements it, because it
+ * knows its own hosts. For an exchange's host, it is that host's provider. A paper host uses the
+ * names of the host it models, so for a paper host it is that host's provider. Null for a host that
+ * is not listed.
  */
 fun interface ListedHosts {
   suspend fun providerOf(hostId: String): String?
 }
 
 /**
- * `AssetService`: the [catalogue], asked by a host's ID. The catalogue keeps an exchange's names by
- * its provider's ID, so [listed] says which provider's names a listed host uses. A host that is not
- * listed is taken to have its provider's ID: the catalogue is in the jar, so it answers for an
- * exchange whose host nobody here offers.
+ * Serves `AssetService` from the [catalogue]. A request names a host, but the catalogue keeps an
+ * exchange's names by its provider's ID, so [listed] says which provider's names a listed host
+ * uses. For a host that is not listed, the host ID is taken to be the provider's ID. This way, the
+ * service can also answer for an exchange whose host is not offered here.
  *
- * A gateway serves it through [AssetsExtension]. Anything else that offers hosts by the contract,
- * as Plurex Cloud offers its paper hosts, serves the same class over its own hosts.
+ * A gateway serves it through [AssetsExtension]. Any other server that offers hosts through the
+ * contract can serve this class for its own hosts, as Plurex Cloud does for its paper hosts.
  */
 class AssetServer(
     private val catalogue: AssetCatalogue,
@@ -58,7 +59,7 @@ class AssetServer(
 ) : AssetServiceCoroutineImplBase() {
   private val validator: Validator = ValidatorFactory.newBuilder().build()
 
-  /** A cursor is the identifier of the last asset of the page before. */
+  /** A cursor holds the identifier of the last asset on the page before. */
   private val cursors = ListingCursors("ListAssets", 1)
 
   private val assets: List<AssetP> = catalogue.assets.map { it.toContract() }
@@ -95,7 +96,8 @@ class AssetServer(
         if (!request.hasCursor()) 0
         else {
           val after = cursors.decode(request.cursor).single()
-          // An asset is never taken out, so a cursor that was issued names one.
+          // Assets are never removed from the catalogue, so a cursor that was issued always names
+          // one.
           val last = assets.indexOfFirst { it.id == after }
           if (last < 0) throw refusal(ErrorCodes.INVALID_REQUEST, "The cursor was not issued")
           last + 1
@@ -108,9 +110,9 @@ class AssetServer(
   }
 
   /**
-   * The provider whose names the host [hostId] uses: what [listed] says of a host that is listed,
-   * and the ID itself for one that is not. `NOT_FOUND` where no such host is listed and the
-   * catalogue has no names under that ID.
+   * The ID of the provider whose names the host [hostId] uses. For a listed host, [listed] gives
+   * it. For any other host, it is the host ID itself. Throws with `NOT_FOUND` when the host is not
+   * listed and the catalogue has no names under that ID.
    */
   private suspend fun providerOf(hostId: String): String =
       listed.providerOf(hostId)
@@ -119,7 +121,9 @@ class AssetServer(
               ErrorCodes.NOT_FOUND,
               "No host $hostId is listed, and the catalogue has no names for one")
 
-  /** Refuses a request that breaks a rule of the contract, with an issue for each fault. */
+  /**
+   * Refuses a request that breaks a rule of the contract. The error has an issue for each fault.
+   */
   private fun held(request: Message) {
     val faults =
         validator.validate(request).violations.map { violation ->
@@ -138,8 +142,8 @@ class AssetServer(
   }
 
   /**
-   * Serves one call: a refusal leaves as the contract says an error does, and anything else as
-   * `UNEXPECTED_ERROR`, which says nothing of what was thrown.
+   * Serves one call. A refusal is returned as an error in the contract's form. Any other exception
+   * is returned as `UNEXPECTED_ERROR`, with none of its details.
    */
   private suspend inline fun <T> serving(crossinline serve: suspend () -> T): T =
       try {
@@ -154,7 +158,7 @@ class AssetServer(
       }
 
   companion object {
-    /** The whole catalogue is a few pages. */
+    /** With this size, the whole catalogue is a few pages. */
     const val PAGE_SIZE: Int = 500
   }
 }
@@ -197,8 +201,9 @@ private fun AssetCategory.toContract(): AssetCategoryP =
     }
 
 /**
- * The instrument types of a kind of market. The catalogue keeps a provider's name by kind, because
- * an exchange names an asset by the product and not by how its contract settles.
+ * The instrument types that belong to a kind of market. The catalogue keeps a provider's names by
+ * kind, because an exchange's name for an asset depends on the product and not on how the contract
+ * settles.
  */
 private fun MarketKind.types(): List<InstrumentType> =
     when (this) {
@@ -210,7 +215,10 @@ private fun MarketKind.types(): List<InstrumentType> =
       MarketKind.OPTION -> listOf(InstrumentType.INSTRUMENT_TYPE_OPTION)
     }
 
-/** The kind of market of a type the contract's rules have let through, which is one of the six. */
+/**
+ * The kind of market that an instrument type belongs to. The contract's rules have already checked
+ * that the type is one of the six.
+ */
 private fun InstrumentType.toKind(): MarketKind =
     MarketKind.entries.firstOrNull { this in it.types() }
         ?: throw refusal(ErrorCodes.INVALID_REQUEST, "The request cannot be read")

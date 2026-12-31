@@ -4,8 +4,8 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-  # Not on a push: what a merge puts on main is the code its pull request tested. Only a run on main saves the
-  # build cache that pull requests start from, and that is what this one is for.
+  # This does not run on a push, because a merge puts on main the code that its pull request tested. Only a run on main
+  # can save the build cache that pull requests start from, so this one does.
   schedule:
     - cron: "37 3 * * 1"
 

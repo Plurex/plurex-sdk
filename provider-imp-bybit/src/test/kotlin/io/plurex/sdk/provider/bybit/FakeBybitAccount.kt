@@ -5,13 +5,15 @@ import io.plurex.sdk.provider.bybit.client.*
 import java.math.BigDecimal
 import java.math.RoundingMode
 
-/** The best bid and ask of every market a fake that trades lists, which are all of one coin. */
+/**
+ * The best bid and ask of every market in a fake that trades. All of its markets are of one coin.
+ */
 data class FakeBook(val bid: BigDecimal, val ask: BigDecimal) {
   val mark: BigDecimal
     get() = (bid + ask).divide(BigDecimal(2))
 }
 
-/** What one fill left behind: the order after it, its execution, and its rows of the log. */
+/** The result of one fill: the updated order, its execution, and its transaction log rows. */
 class FakeFill(
     val order: BybitV5Order,
     val execution: BybitV5Execution,
@@ -19,20 +21,21 @@ class FakeFill(
 )
 
 /**
- * The account of a [FakeBybitV5Client] that trades: the coins of a unified account under cross
- * margin, and its position, leverage and position mode in each contract, kept as Bybit keeps them.
+ * The account of a [FakeBybitV5Client] that trades. It holds the coins of a unified account under
+ * cross margin, and the position, leverage and position mode of each contract, as Bybit does.
  *
- * An order that trades fills whole at the [book], as a taker, and is charged the taker's fee: on
- * spot in the coin received, on a contract in the coin it settles in. A fill moves the coins and
- * the position, and is written to the transaction log as Bybit writes a trade: a spot fill as a row
- * for each of its two coins, a contract's as one row with its fee and what it realized.
+ * An order that trades fills completely at the [book], as a taker, and is charged the taker fee. On
+ * spot the fee is in the coin received, and on a contract it is in the settlement coin. A fill
+ * changes the coins and the position, and adds rows to the transaction log in Bybit's format. A
+ * spot fill has one row for each of its two coins. A contract fill has one row, with its fee and
+ * realized profit or loss.
  */
 class FakeBybitAccount(
     val book: FakeBook,
     coins: Map<String, String>,
     private val listed: (BybitProductType, String) -> BybitInstrument,
 ) {
-  /** The wallet balance of each coin held. */
+  /** The wallet balance of each coin. */
   val coins: MutableMap<String, BigDecimal> =
       coins.mapValuesTo(linkedMapOf()) { BigDecimal(it.value) }
 
@@ -40,8 +43,9 @@ class FakeBybitAccount(
   private var rows = 0
 
   /**
-   * The account in one contract. A position is held by Bybit's index: 0 the one-way position, 1 the
-   * long of a hedged one and 2 its short. Its size is signed here, a short below zero.
+   * The account's state in one contract. Positions are keyed by Bybit's index: 0 is the one-way
+   * position, 1 is the hedged long and 2 is the hedged short. Sizes are signed here, so a short is
+   * negative.
    */
   private inner class Contract(val category: BybitProductType, val listing: BybitInstrument) {
     var hedged = false
@@ -56,12 +60,14 @@ class FakeBybitAccount(
 
     fun indexes(): List<Int> = if (hedged) listOf(1, 2) else listOf(0)
 
-    /** What [size] contracts at [price] are worth in the coin the contract settles in. */
+    /** The value of [size] contracts at [price], in the contract's settlement coin. */
     fun value(size: BigDecimal, price: BigDecimal): BigDecimal =
         if (category == BybitProductType.inverse) size.abs().divide(price, 12, RoundingMode.HALF_UP)
         else size.abs().multiply(price)
 
-    /** What closing [closed] contracts of a position entered at [entry] realizes at [price]. */
+    /**
+     * The profit or loss from closing [closed] contracts at [price] that were entered at [entry].
+     */
     fun realized(closed: BigDecimal, long: Boolean, entry: BigDecimal, price: BigDecimal) =
         (if (category == BybitProductType.inverse) {
               val each = { at: BigDecimal -> BigDecimal.ONE.divide(at, 16, RoundingMode.HALF_UP) }
@@ -82,7 +88,7 @@ class FakeBybitAccount(
               ?: BigDecimal.ZERO
         }
 
-    /** Whether an order to [side] for position [idx] adds to it, and so needs margin. */
+    /** Whether an order on [side] increases position [idx], and so needs margin. */
     fun opens(idx: Int, side: BybitSideV5): Boolean =
         when (idx) {
           1 -> side == BybitSideV5.Buy
@@ -94,7 +100,10 @@ class FakeBybitAccount(
   private fun contract(category: BybitProductType, symbol: String): Contract =
       contracts.getOrPut(category to symbol) { Contract(category, listed(category, symbol)) }
 
-  /** A coin's worth in dollars: the mark for the coin the markets are of, one for a stablecoin. */
+  /**
+   * The dollar value of one coin: the mark price for the markets' base coin, and one for a
+   * stablecoin.
+   */
   private fun usd(coin: String): BigDecimal =
       when (coin) {
         "USDT",
@@ -107,14 +116,17 @@ class FakeBybitAccount(
     this[coin] = ((this[coin] ?: BigDecimal.ZERO) + amount).money()
   }
 
-  /** What the [open] orders hold of each coin: a spot order its cost, a contract's its margin. */
+  /**
+   * The amount of each coin that the [open] orders reserve: the cost of a spot order, and the
+   * margin of a contract order.
+   */
   private fun held(
       open: List<BybitV5Order>
   ): Pair<Map<String, BigDecimal>, Map<String, BigDecimal>> {
     val locked = linkedMapOf<String, BigDecimal>()
     val orderMargin = linkedMapOf<String, BigDecimal>()
     for (order in open) {
-      // An order that waits on its trigger holds nothing until the trigger fires.
+      // An order that waits on a trigger reserves nothing until the trigger fires.
       if (order.triggerPrice != null) continue
       val price = order.price ?: continue
       val category = order.category!!
@@ -136,9 +148,9 @@ class FakeBybitAccount(
   }
 
   /**
-   * The unified wallet as Bybit reports it under cross margin: each coin with what its open spot
-   * orders lock and the margin its contracts use, and the account's totals in dollars, of which
-   * what is available is the margin balance less the margin in use.
+   * The unified wallet as Bybit reports it under cross margin. Each coin shows the amount locked by
+   * its open spot orders and the margin used by its contracts. The account totals are in dollars.
+   * The available balance is the margin balance less the margin in use.
    */
   fun wallet(open: List<BybitV5Order>): BybitV5WalletBalance {
     val (locked, orderMargin) = held(open)
@@ -157,7 +169,7 @@ class FakeBybitAccount(
               locked = locked[coin] ?: BigDecimal.ZERO,
               bonus = BigDecimal.ZERO,
               borrowAmount = BigDecimal.ZERO,
-              // Bybit sends both of these blank on a unified account.
+              // Bybit sends both of these fields blank on a unified account.
               availableToBorrow = BigDecimal.ZERO,
               availableToWithdraw = BigDecimal.ZERO,
               accruedInterest = BigDecimal.ZERO,
@@ -191,10 +203,10 @@ class FakeBybitAccount(
   }
 
   /**
-   * The positions as Bybit lists them. Asked for by symbol, a contract is listed whether or not it
-   * holds a position: flat, it is one entry with no side and no size, or the two of a hedged one,
-   * and each carries the contract's leverage. Asked for with no symbol, only a position with a size
-   * is listed.
+   * The positions as Bybit lists them. A query with a symbol always lists the contract, with its
+   * leverage, even if it has no position. A flat one-way contract is one entry with no side and no
+   * size, and a hedged one is two entries. A query without a symbol lists only positions with a
+   * size.
    */
   fun positions(
       category: BybitProductType,
@@ -245,8 +257,8 @@ class FakeBybitAccount(
   }
 
   /**
-   * An estimate of where the whole account's equity is lost on the position, and blank, as Bybit
-   * leaves it, when that is no price the market can reach.
+   * An estimate of the price at which the position would lose the whole account's equity. Null if
+   * the market cannot reach that price, because Bybit leaves the field blank then.
    */
   private fun Contract.liquidation(
       signed: BigDecimal,
@@ -263,8 +275,8 @@ class FakeBybitAccount(
   }
 
   /**
-   * Sets a contract's leverage. Bybit answers a leverage that is the contract's already as not
-   * modified (110043), which its client takes for set, so nothing is thrown here.
+   * Sets a contract's leverage. If the leverage already has that value, Bybit answers "not
+   * modified" (110043). The client treats that as success, so nothing is thrown here.
    */
   fun setLeverage(set: BybitLeverageSet) {
     val contract = contract(set.category, set.symbol)
@@ -273,10 +285,9 @@ class FakeBybitAccount(
   }
 
   /**
-   * Switches a contract's position mode. Bybit answers a mode that is the contract's already as not
-   * modified (110025), which its client takes for set, so nothing is thrown then. It switches no
-   * contract that holds a position or has an order open, and only a USDT perpetual has the two
-   * modes.
+   * Switches a contract's position mode. If the mode is already set, Bybit answers "not modified"
+   * (110025). The client treats that as success, so nothing is thrown here. Bybit refuses the
+   * switch if the contract has a position or an open order. Only a USDT perpetual has both modes.
    */
   fun setPositionMode(set: PositionModeSet, open: List<BybitV5Order>) {
     val symbol = checkNotNull(set.symbol) { "The mode is set by symbol" }
@@ -300,7 +311,7 @@ class FakeBybitAccount(
     contract.hedged = hedged
   }
 
-  /** The leverage and the position mode of each contract the account has been asked about. */
+  /** The leverage and position mode of each contract that the account has been asked about. */
   fun settings(): Map<String, Pair<BigDecimal, Boolean>> =
       contracts.values.associate { it.listing.symbol to (it.leverage to it.hedged) }
 
@@ -308,9 +319,9 @@ class FakeBybitAccount(
   fun flat(): Boolean = contracts.values.all { c -> c.sizes.values.all { it.signum() == 0 } }
 
   /**
-   * Why Bybit refuses [order], or null when it takes it: a spot order the coin it spends does not
-   * cover, a contract order whose margin the account has not available, and one for a position its
-   * contract's mode does not have.
+   * The reason why Bybit refuses [order], or null if Bybit accepts it. Bybit refuses a spot order
+   * that costs more than the available balance, a contract order without enough available margin,
+   * and an order for a position that the contract's mode does not have.
    */
   fun refusal(order: BybitV5NewOrder, open: List<BybitV5Order>): ExecutionHostException? {
     val price = order.price ?: if (order.side == BybitSideV5.Buy) book.ask else book.bid
@@ -343,8 +354,8 @@ class FakeBybitAccount(
   }
 
   /**
-   * Fills [order] whole at [price], at the time [at]: moves the coins and the position, and answers
-   * with the order as Bybit reports one that has filled, its execution, and its rows of the log.
+   * Fills [order] completely at [price] and time [at], and updates the coins and the position.
+   * Returns the filled order as Bybit reports it, its execution, and its transaction log rows.
    */
   fun fill(order: BybitV5Order, price: BigDecimal, at: Long, execId: String): FakeFill {
     val category = order.category!!
@@ -369,7 +380,7 @@ class FakeBybitAccount(
                 size = size,
                 currency = coin,
                 tradePrice = price,
-                // Bybit sends a trade's funding blank.
+                // Bybit sends the funding of a trade blank.
                 funding = null,
                 fee = fee,
                 cashFlow = cashFlow,
@@ -388,7 +399,8 @@ class FakeBybitAccount(
     val fee: BigDecimal
     val feeCoin: String
     if (category == BybitProductType.spot) {
-      // A market order sized in the quote coin buys what that much pays for, on the lot size.
+      // A market order sized in the quote coin buys as much as that amount pays for, rounded to the
+      // lot size.
       traded =
           if (order.marketUnit == BybitV5MarketUnit.quoteCoin.name)
               order.qty.divide(
@@ -442,7 +454,8 @@ class FakeBybitAccount(
             execFee = fee,
             execTime = at.toString(),
             execType = "Trade",
-            // A contract's execution names no coin for its fee, which is in the coin it settles in.
+            // A contract's execution does not name the coin of its fee, which is the settlement
+            // coin.
             feeCurrency = if (category == BybitProductType.spot) feeCoin else "",
             isMaker = false,
         )
@@ -450,8 +463,8 @@ class FakeBybitAccount(
   }
 
   /**
-   * Moves the position [idx] by [signed] contracts at [price], and answers with what that realized:
-   * nothing where the position grew, and the profit or loss on what it closed.
+   * Changes the position [idx] by [signed] contracts at [price]. Returns the realized profit or
+   * loss on the part that was closed, or zero if the position grew.
    */
   private fun Contract.trade(idx: Int, signed: BigDecimal, price: BigDecimal): BigDecimal {
     val held = size(idx)
@@ -462,7 +475,8 @@ class FakeBybitAccount(
     }
     sizes[idx] = after
     if (entry == null || held.signum() == signed.signum()) {
-      // What is added is averaged in: by its cost, and for an inverse contract by its coins.
+      // The entry price becomes the average of the old and added size. An inverse contract is
+      // averaged by coins instead of by cost.
       entries[idx] =
           if (entry == null) price
           else if (category == BybitProductType.inverse)
@@ -481,16 +495,16 @@ class FakeBybitAccount(
   }
 
   private companion object {
-    /** The taker's fee, of what a fill is worth. */
+    /** The taker fee, as a fraction of the value of a fill. */
     val SPOT_FEE = BigDecimal("0.001")
     val CONTRACT_FEE = BigDecimal("0.00055")
 
-    /** The margin a position must maintain, as a part of the margin it was opened with. */
+    /** The maintenance margin of a position, as a fraction of its initial margin. */
     val MAINTENANCE_OF_INITIAL = BigDecimal("0.5")
   }
 }
 
-/** An amount of a coin, to the places Bybit keeps one to. */
+/** An amount of a coin, rounded to Bybit's number of decimal places. */
 private fun BigDecimal.money(): BigDecimal =
     setScale(12, RoundingMode.HALF_UP).stripTrailingZeros().let {
       if (it.scale() < 0) it.setScale(0) else it

@@ -37,31 +37,32 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Bybit's public market data in memory: the instruments it lists, by status, and for each a book, a
- * ticker, trades, candles and funding rates that the reads answer from and the public streams push.
+ * Bybit's public market data, held in memory. It lists instruments by status. For each one it has a
+ * book, a ticker, trades, candles and funding rates, which the reads return and the public streams
+ * push.
  *
- * A market's state moves when [tick] is called, as a busy market's does. A stream is one
- * connection, which answers a subscription as Bybit does, pushes each topic's first state, and then
- * pushes what a tick changed. Every time it gives is the clock's.
+ * A market changes when [tick] is called. A stream is one connection. It answers a subscription as
+ * Bybit does, pushes the first state of each topic, and then pushes the changes of each tick. All
+ * times come from the clock.
  */
 class FakeBybitMarketData(private val clock: Clock = Clock.System) : BybitV5MarketDataApi {
   var instruments: Map<BybitProductType, List<BybitInstrument>> = emptyMap()
 
-  /** The reads made, each as its name and the symbol it was of. */
+  /** The reads made. Each entry is the name of the read and its symbol. */
   val calls = CopyOnWriteArrayList<String>()
 
-  /** The product of each connection opened, in the order they were. */
+  /** The product of each connection, in the order they were opened. */
   val connections = CopyOnWriteArrayList<BybitProductType>()
 
-  /** Every frame a connection was sent. */
+  /** Every frame sent to a connection. */
   val frames = CopyOnWriteArrayList<String>()
 
-  /** Symbols Bybit lists and refuses to stream. */
+  /** Symbols that Bybit lists but refuses to stream. */
   val unserved: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
   private val open = AtomicInteger()
 
-  /** How many connections are open now. */
+  /** The number of open connections. */
   fun streams(): Int = open.get()
 
   private val started = clock.now().toEpochMilliseconds()
@@ -75,7 +76,10 @@ class FakeBybitMarketData(private val clock: Clock = Clock.System) : BybitV5Mark
 
   private fun now() = clock.now().toEpochMilliseconds()
 
-  /** Every market moves once: its book, its ticker and its forming candle change, and it trades. */
+  /**
+   * Changes every market once: its book, its ticker and its forming candle change, and it has a
+   * trade.
+   */
   fun tick() {
     for ((category, listed) in instruments) {
       for (instrument in listed) {
@@ -93,7 +97,7 @@ class FakeBybitMarketData(private val clock: Clock = Clock.System) : BybitV5Mark
     }
   }
 
-  /** The last traded price after [move] moves: it wanders inside the spread. */
+  /** The last traded price after [move] moves. It alternates inside the spread. */
   private fun last(move: Int) = BigDecimal(60_000) + BigDecimal(move % 2).movePointLeft(1)
 
   private fun bidSize(move: Int) = BigDecimal(1 + move % 5)
@@ -263,11 +267,11 @@ class FakeBybitMarketData(private val clock: Clock = Clock.System) : BybitV5Mark
         }
       }
 
-  /** One public connection: what it is subscribed to, and what it has pushed of each topic. */
+  /** One public connection, with its subscriptions and the last state it pushed for each topic. */
   private inner class Connection(private val category: BybitProductType) {
     val inbox = Channel<String>(Channel.UNLIMITED)
 
-    /** Each topic subscribed to, with the moves of its market that were last pushed. */
+    /** Each subscribed topic, with the move of its market that was last pushed. */
     private val pushed = LinkedHashMap<String, Int>()
     private val bookUpdates = HashMap<String, Long>()
 
@@ -296,7 +300,7 @@ class FakeBybitMarketData(private val clock: Clock = Clock.System) : BybitV5Mark
                 else "error:handler not found,topic:$unknown"))
         return
       }
-      // Spot answers and then pushes; a contract's first pushes come before its answer.
+      // Spot answers first and then pushes. A contract sends its first pushes before its answer.
       if (spot) inbox.trySend(answer(true, "subscribe"))
       for (topic in topics) {
         val move = moved(category, topic.substringAfterLast("."))
@@ -306,7 +310,7 @@ class FakeBybitMarketData(private val clock: Clock = Clock.System) : BybitV5Mark
       if (!spot) inbox.trySend(answer(true, ""))
     }
 
-    /** What each topic pushes of the moves its market has made since it last pushed. */
+    /** Pushes to each topic the moves that its market has made since the last push. */
     fun pushMoves() {
       for ((topic, before) in pushed.entries.toList()) {
         val move = moved(category, topic.substringAfterLast("."))
@@ -386,7 +390,7 @@ class FakeBybitMarketData(private val clock: Clock = Clock.System) : BybitV5Mark
             listOf(level(ASKS.first(), SIZE)),
             move.toLong() + 1)
 
-    /** A whole ticker, or as a contract's change the fields that move and no other. */
+    /** A whole ticker, or a change of a contract's ticker with only the fields that moved. */
     private fun tickerPush(topic: String, symbol: String, move: Int, whole: Boolean): String {
       val ticker = ticker(category, listed(category, symbol)!!)
       fun field(name: String, value: Any?) = value?.let { """"$name":"$it"""" }
@@ -406,7 +410,7 @@ class FakeBybitMarketData(private val clock: Clock = Clock.System) : BybitV5Mark
               field("highPrice24h", ticker.highPrice24h),
               field("lowPrice24h", ticker.lowPrice24h),
               field("nextFundingTime", ticker.nextFundingTime),
-              // A dated future's ticker says of funding that it has none.
+              // The ticker of a dated future sends its funding fields blank.
               """"fundingRate":"""""
                   .takeIf { ticker.fundingRate == null && ticker.markPrice != null },
           )
@@ -435,7 +439,7 @@ class FakeBybitMarketData(private val clock: Clock = Clock.System) : BybitV5Mark
     val BIDS = listOf(59_999, 59_998, 59_997).map { BigDecimal(it) }
     val ASKS = listOf(60_001, 60_002, 60_003).map { BigDecimal(it) }
 
-    /** 2020-01-01: no candle and no funding is listed from before it. */
+    /** 2020-01-01. No candle and no funding rate is listed from before this date. */
     const val LISTED_SINCE = 1_577_836_800_000
 
     fun intervalLength(interval: String): Duration =
@@ -444,9 +448,11 @@ class FakeBybitMarketData(private val clock: Clock = Clock.System) : BybitV5Mark
 }
 
 /**
- * The markets the venue's tests read: on spot, BTC and ETH against USDT; on linear, the USDT
- * perpetuals of both, a dated future, a perpetual in its pre-market, one Bybit has closed and one
- * under a word Bybit does not document; on inverse, the perpetuals of both and a dated future.
+ * The markets that the venue tests use:
+ * - On spot, BTC and ETH against USDT.
+ * - On linear, the USDT perpetuals of both, a dated future, a perpetual in its pre-market, one that
+ *   Bybit has closed, and one with a status that Bybit does not document.
+ * - On inverse, the perpetuals of both and a dated future.
  */
 fun FakeBybitMarketData.withVenueMarkets() {
   val spot =

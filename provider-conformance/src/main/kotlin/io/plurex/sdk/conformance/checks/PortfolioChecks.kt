@@ -19,8 +19,8 @@ class WalletsCheck : Check("The wallets are listed", CheckScope.PORTFOLIO) {
 }
 
 /**
- * Every open position has a side, every side reported has a size, a netting position has only one
- * side, and no ID is used for two sides.
+ * Every open position has a side, and every side that is reported has a size. A netting position
+ * has only one side. No two sides have the same ID.
  */
 class OpenPositionsCheck : Check("The open positions are listed", CheckScope.PORTFOLIO) {
   override suspend fun perform(context: CheckContext): String {
@@ -44,8 +44,8 @@ class OpenPositionsCheck : Check("The open positions are listed", CheckScope.POR
 }
 
 /**
- * The margin groups are listed, each with an ID of its own. If the host does not support the
- * account's margin mode, the request is refused as not supported and the check is skipped.
+ * The margin groups are listed, each with its own ID. If the host does not support the account's
+ * margin mode, it refuses the request as not supported and the check is skipped.
  */
 class MarginStatesCheck : Check("The margin states are listed", CheckScope.PORTFOLIO) {
   override suspend fun perform(context: CheckContext): String {
@@ -80,10 +80,10 @@ class MarketStateCheck(private val market: Market) :
 }
 
 /**
- * The account's state in [market], held to its shape: of the market's kind, for the market asked
- * for, with a leverage no lower than the market accepts and that the read of the setting agrees
- * with. A leverage above the market's maximum is no fault: an exchange can lower the maximum and
- * leave an account's setting as it was.
+ * Reads the account's state in [market] and checks it. The state must be for that market and of its
+ * kind. Its leverage must not be below the market's minimum, and must agree with the leverage
+ * setting when that is read separately. A leverage above the market's maximum is allowed, because
+ * an exchange can lower the maximum and leave an account's setting unchanged.
  */
 internal suspend fun CheckContext.checkedMarketState(market: Market): MarketState {
   val instrument = market.instrument
@@ -151,8 +151,8 @@ internal fun sameLeverage(one: MarketLeverageSetting, other: MarketLeverageSetti
     else one::class == other::class
 
 /**
- * What the account's state in a market says is available is no more than the wallets hold: for a
- * spot market, its base and quote against the wallets of those assets.
+ * The balance that the account's state in a market reports as available is no more than the wallets
+ * hold. For a spot market, its base and quote are compared with the wallets of those assets.
  */
 class BalanceConsistencyCheck :
     Check("The balances of the wallets and of the markets agree", CheckScope.PORTFOLIO) {
@@ -162,7 +162,8 @@ class BalanceConsistencyCheck :
     var compared = 0
     for (market in context.markets) {
       val instrument = market.instrument
-      // The wallets are read after the state, and again while a balance is moving between reads.
+      // Reads the state and then the wallets, and repeats both while a balance changes between the
+      // reads.
       val fault =
           context.await<String?>({ it == null }) {
             val state = context.host.getMarketState(context.credential, instrument)
@@ -193,8 +194,7 @@ class BalanceConsistencyCheck :
 }
 
 /**
- * A market the host does not list is not found, whether read as a market or as the account's state
- * in it.
+ * Reading a market that the host does not list, or the account's state in it, fails with NOT_FOUND.
  */
 class UnknownInstrumentCheck :
     Check("A market that does not exist is not found", CheckScope.PORTFOLIO) {
@@ -215,7 +215,7 @@ class UnknownInstrumentCheck :
 }
 
 /**
- * The account's state and its leverage agree in each of several derivative markets, not only in
+ * The account's state and its leverage setting agree in several derivative markets, not only in
  * one.
  */
 class LeverageAcrossMarketsCheck :
@@ -257,7 +257,7 @@ internal fun wrong(position: MarketPosition): String? {
   val long = position.longSide
   val short = position.shortSide
   if (long?.id != null && long.id == short?.id) return "Both sides have the same ID: $position"
-  // A long and a short that share their collateral are liquidated together, at one price.
+  // A long and a short that share their collateral are liquidated together, at the same price.
   val longLiquidation = long?.liquidationPrice
   val shortLiquidation = short?.liquidationPrice
   if (longLiquidation != null &&

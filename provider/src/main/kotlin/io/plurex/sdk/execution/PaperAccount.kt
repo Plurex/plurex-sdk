@@ -3,9 +3,9 @@ package io.plurex.sdk.execution
 import java.math.BigDecimal
 
 /**
- * The fees charged on a fill, each as a percentage of the value traded: `0.05` is five hundredths
- * of one percent, and a rate below zero is a rebate. [fractionDigits] is the number of digits after
- * the decimal point that a fee is rounded to, when the host rounds fees.
+ * The fees charged on a fill, each as a percentage of the value traded. `0.05` is five hundredths
+ * of one percent. A rate below zero is a rebate. [fractionDigits] is the number of digits after the
+ * decimal point that a fee is rounded to, if the host rounds fees.
  */
 data class FeeRates(
     val makerPercent: BigDecimal,
@@ -31,23 +31,23 @@ data class FeeTier(
     val instrumentOverrides: List<InstrumentFeeRates> = emptyList(),
 )
 
-/** The tiers a paper account can be on, and the one it is on. */
+/** The tiers a paper account can be on, and the tier it is on now. */
 data class FeeSettings(val tiers: List<FeeTier>, val selectedTier: Int)
 
 /**
- * What a paper host has that an exchange's host does not, with the calls of the contract
- * `plurex.paper.v1` and the same meaning: simulated funds are deposited into and withdrawn from an
- * account by a call, and the account chooses the fees it is charged. A paper host implements this
- * as well as [ExecutionHost], and a gateway then serves `PaperAccountService` for it.
+ * The calls that a paper host has and an exchange's host does not. A program can deposit simulated
+ * funds into an account, withdraw them, and choose the fees the account is charged. The calls have
+ * the same meaning as those of the contract `plurex.paper.v1`. A paper host implements this as well
+ * as [ExecutionHost], and a gateway then serves `PaperAccountService` for it.
  *
- * Each call takes the account's [Credential], a [Credential.PaperApiKey], just as other calls on
- * the account do. A deposit or a withdrawal returns the wallet as it is afterwards, and a change of
- * tier returns the settings as they are afterwards.
+ * Each call takes the account's [Credential], just as other calls on the account do. A deposit or a
+ * withdrawal returns the wallet as it is afterwards. A change of tier returns the settings as they
+ * are afterwards.
  */
 interface PaperAccountHost {
   suspend fun getFeeSettings(credential: Credential): FeeSettings
 
-  /** The rates the account is charged in one market, on the tier it is on. */
+  /** The rates the account is charged in one market, on its current tier. */
   suspend fun getFeeRates(credential: Credential, instrument: Instrument): FeeRates
 
   /** Throws with [ErrorCodes.REJECTED] when the host has no tier with this ID. */

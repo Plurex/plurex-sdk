@@ -11,6 +11,10 @@ layer over that code. The thin layer does two things:
 
 It needs Go 1.26 or later.
 
+The documentation is at [docs.plurex.io](https://docs.plurex.io). Start with the
+[gateway quickstart](https://docs.plurex.io/quickstart/gateway). The
+[API reference](https://docs.plurex.io/api-reference/overview) has every call and type.
+
 ## Install
 
 ```
@@ -67,7 +71,7 @@ the same connection.
 |---|---|
 | `gateway.Hosts` | the hosts, and the markets of each |
 | `gateway.Venues` | the venues, their markets and their market data |
-| `gateway.VenuesWith(credential)` | the same as `gateway.Venues`, for a venue that takes an API key |
+| `gateway.Venue(id, credential)` | one venue: its markets and its market data. The credential is optional: give `nil` for none |
 | `gateway.Account(credential)` | reading and trading one account |
 | `gateway.PaperAccount(credential)` | adding and removing the funds of a paper account, and choosing its fees |
 | `gateway.Assets` | the asset catalogue: which asset a host's name stands for, and what another host calls it |
@@ -87,9 +91,8 @@ of this module. The types that these share, such as `Instrument` and `ErrorDetai
 
 ## The credential
 
-A credential has three parts: an API key, its secret, and the ID of the provider that the key is held with, such as
-`bybit`. A call on an account carries the credential of that account. You keep the credential. The gateway does not
-store it.
+A credential has three parts: an API key, its secret, and the ID of the provider that the key is for, such as `bybit`. A
+call on an account carries the credential of that account. You keep the credential. The gateway does not store it.
 
 ```go
 credential, err := plurex.NewAPIKeyCredential(
@@ -110,8 +113,8 @@ for _, wallet := range wallets.GetItems() {
 
 - The provider of the credential chooses the host. The key chooses the account. Each host says in `ProviderId` which
   provider's keys it takes.
-- For a paper account, use `NewPaperAPIKeyCredential` instead of `NewAPIKeyCredential`. A paper API key starts with
-  `plxp_`.
+- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which starts
+  with `plxp_`.
 - You cannot make a credential when its key or secret is missing. The error names the missing part.
 - When you print a credential, the secret is left out.
 
@@ -121,7 +124,12 @@ for _, wallet := range wallets.GetItems() {
 program acts on the code. A person reads the message.
 
 ```go
-_, err := gateway.Hosts.ListMarkets(ctx, &hostsv1.ListMarketsRequest{HostId: "no-such-host"})
+_, err := gateway.Hosts.GetMarket(ctx, &hostsv1.GetMarketRequest{
+	HostId: "bybit",
+	Instrument: &commonv1.Instrument{
+		Base: "NOSUCHCOIN", Quote: "USDT", Type: &commonv1.Instrument_Spot_{Spot: &commonv1.Instrument_Spot{}},
+	},
+})
 if refusal := plurex.ErrorDetail(err); refusal.GetCode() == plurex.CodeNotFound {
 	fmt.Println(refusal.GetMessage())
 } else if err != nil {

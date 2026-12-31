@@ -17,8 +17,8 @@ enum class ContractType {
 }
 
 /**
- * How a market's sizes are measured: every size is a number of contracts, each of [contractSize]
- * units of [contractSizeAsset].
+ * How a market's sizes are measured. Every size is a number of contracts, and each contract is
+ * [contractSize] units of [contractSizeAsset].
  */
 data class ContractDetails(
     val contractType: ContractType,
@@ -42,7 +42,7 @@ enum class OptionRight {
   PUT,
 }
 
-/** An instrument, identified by its fields and not by a host's symbol. */
+/** An instrument. It is identified by its fields and not by a host's symbol. */
 sealed interface Instrument {
   val base: String
   val quote: String
@@ -81,7 +81,10 @@ sealed interface Instrument {
       get() = InstrumentType.FUTURE_INV
   }
 
-  /** [strike] is written with no trailing zeros, so that one option has one identity. */
+  /**
+   * [strike] is written with no trailing zeros, so that the same option always has the same
+   * identity.
+   */
   data class Option(
       override val base: String,
       override val quote: String,
@@ -105,7 +108,7 @@ enum class CursorResultOrdering {
   REVERSE_CHRONOLOGICAL,
 }
 
-/** Whether a paged listing is supported and, when the host says, the order it returns items in. */
+/** Whether a paged listing is supported and, if the host says, the order it returns items in. */
 data class CursorQueryCapability(
     val supported: Boolean,
     val defaultOrdering: CursorResultOrdering? = null,

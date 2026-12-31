@@ -68,17 +68,17 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 
 /**
- * Bybit as an execution venue, over the public market data of its V5 API: its spot markets, its
- * linear and inverse perpetuals and its dated futures, with what each reports. It takes no
- * credential, and ignores one that is sent.
+ * Bybit as an execution venue, over the public market data of its V5 API. It covers the spot
+ * markets, the linear and inverse perpetuals and the dated futures. It needs no credential, and
+ * ignores one that is sent.
  *
- * Nothing is kept but the market catalogue, which whoever makes the venue closes. A read is one
- * request to Bybit, converted. A stream is one connection to the public endpoint of the product its
- * markets are of, with those markets subscribed to as it opens: what it holds of them is its own
- * and is gone with it, and it does not connect again.
+ * The venue keeps nothing but the market catalogue, which the caller creates and closes. A read
+ * makes one request to Bybit and converts the answer. A stream opens one connection to the public
+ * endpoint of its markets' product, and subscribes to all of those markets as it opens. The state
+ * of a stream is lost when it ends, and a stream does not reconnect.
  *
- * Everything a market has is Bybit's own, and nothing is emulated: Bybit pushes candles of trades
- * at every interval, and has a book of one level for the best bid and ask.
+ * All data comes from Bybit and nothing is emulated. Bybit pushes candles of trades at every
+ * interval, and it has a book of one level for the best bid and ask.
  */
 class BybitExecutionVenue(
     private val client: BybitV5MarketDataApi,
@@ -161,10 +161,11 @@ class BybitExecutionVenue(
   ): OpenInterest = ticker(read(VenueCall.GET_OPEN_INTEREST, instrument, credential), OPEN_INTEREST)
 
   /**
-   * Bybit lists candles newest first, by the time the newest of a page starts at or before. So a
-   * page is asked for from the last candle that had ended, and the next from the one before the
-   * oldest it gave. A candle is listed once it ended [CANDLE_SETTLES] ago, since Bybit goes on
-   * changing one for a moment after its end.
+   * Bybit lists candles newest first, and a request gives the latest start time that a page may
+   * hold. The first page is asked for from the last candle that has ended. Each later page starts
+   * from the candle before the oldest one of the page before it. A candle is listed only once it
+   * ended at least [CANDLE_SETTLES] ago, because Bybit can still change a candle for a moment after
+   * its end.
    */
   override suspend fun listCandles(
       query: CandlesQuery,
@@ -206,7 +207,7 @@ class BybitExecutionVenue(
     return Page(candles, next)
   }
 
-  /** Bybit lists the rates newest first, by the time the newest of a page is at or before. */
+  /** Bybit lists the rates newest first. A request gives the latest time that a page may hold. */
   override suspend fun listFundingPeriods(
       instrument: Instrument,
       cursor: String?,
@@ -302,7 +303,10 @@ class BybitExecutionVenue(
             BybitKlineStream(markets, interval) { recentCandles(it, interval) }
           }
 
-  /** The market of a read of [call], once the venue and the market are known to have it. */
+  /**
+   * The market that a read of [call] is for. Throws if the venue or the market does not support the
+   * call.
+   */
   private suspend fun read(
       call: VenueCall,
       instrument: Instrument,
@@ -314,7 +318,8 @@ class BybitExecutionVenue(
   }
 
   /**
-   * A market's recent trades, oldest first: as many as Bybit gives of its product in one answer.
+   * A market's recent trades, oldest first. Asks for the most trades that Bybit returns in one
+   * answer.
    */
   private suspend fun recentTrades(market: VenueMarket): List<Trade> {
     val limit = if (market.product == BybitProductType.spot) SPOT_TRADES else CONTRACT_TRADES
@@ -323,7 +328,7 @@ class BybitExecutionVenue(
     return trades.map { it.toTrade(receivedAt) }.sortedBy { it.observedAt }
   }
 
-  /** A market's recent candles of its trades, oldest first, ending with the one now forming. */
+  /** A market's recent candles of trades, oldest first. The last one is still forming. */
   private suspend fun recentCandles(market: VenueMarket, interval: CandleInterval): List<Candle> =
       client
           .getKlines(
@@ -335,7 +340,10 @@ class BybitExecutionVenue(
           .map { it.toCandle(market, interval) }
           .sortedBy { it.startAt }
 
-  /** What [read] reads from a market's ticker, read now. Its time is that of Bybit's answer. */
+  /**
+   * Reads the market's ticker now and converts it with [read]. Its time is the time of Bybit's
+   * answer.
+   */
   private suspend fun <T> ticker(market: VenueMarket, read: TickerRead<T>): T {
     val answer = client.getTicker(market.product, market.symbol)
     val ticker =
@@ -355,9 +363,9 @@ class BybitExecutionVenue(
       stream(call, "tickers", instruments, credential, kind) { BybitTickerStream(it, clock, read) }
 
   /**
-   * One stream of [call] on [instruments]: the request is held to what one stream carries, and to
-   * what Bybit takes on one connection, before anything is opened. Then it is one connection to the
-   * product the markets are of, spoken by [protocol].
+   * One stream of [call] on [instruments]. Before anything is opened, the request is checked
+   * against the limits of one stream and of one Bybit connection. It then opens one connection to
+   * the endpoint of the markets' product, which [protocol] handles.
    */
   private fun <T> stream(
       call: VenueCall,
@@ -413,17 +421,17 @@ class BybitExecutionVenue(
       ticker.toOpenInterest(observedAt, receivedAt)
     }
 
-    /** The most trades Bybit gives of a spot market in one answer, and of a contract. */
+    /** The most trades that Bybit returns in one answer, for a spot market and for a contract. */
     const val SPOT_TRADES = 60
     const val CONTRACT_TRADES = 1000
 
-    /** The candles of one page, and of a stream's reset. */
+    /** The number of candles in one page, and in a stream's reset. */
     const val CANDLES_PAGE = 200
 
-    /** The most rates Bybit gives in one answer. */
+    /** The most rates that Bybit returns in one answer. */
     const val FUNDING_PAGE = 200
 
-    /** How long after its end a candle is taken as final. */
+    /** How long after its end a candle is treated as final. */
     val CANDLE_SETTLES = 2.seconds
 
     val CANDLE_CURSORS = ListingCursors("bybit-candles", size = 4)
@@ -431,17 +439,20 @@ class BybitExecutionVenue(
   }
 }
 
-/** What one observation reads from a market's ticker, with the times it is given. */
+/**
+ * Converts a market's ticker into one kind of data, with the times that it was observed and
+ * received.
+ */
 private typealias TickerRead<T> =
     (VenueMarket, BybitV5Ticker, observedAt: Instant?, receivedAt: Instant) -> T
 
-/** The product a market is of, which its stream group is named for. */
+/** The Bybit product of a market. The market's stream group has the same name. */
 private val VenueMarket.product: BybitProductType
   get() = BybitProductType.valueOf(streamGroup)
 
 /**
- * The time a cursor carries, once it is known to be of the listing asked for: its other values are
- * [listing]. One of another market, kind or interval is not a cursor of this listing.
+ * The time that a cursor carries. The cursor's other values must match [listing], which identifies
+ * the market, kind and interval asked for. A cursor of another listing is refused.
  */
 private fun List<String>.of(vararg listing: String): Long {
   if (dropLast(1) != listing.toList()) throw notACursor()

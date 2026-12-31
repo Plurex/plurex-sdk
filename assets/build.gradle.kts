@@ -1,7 +1,7 @@
 plugins { alias(libs.plugins.kotlin.serialization) }
 
 dependencies {
-  // The catalogue's files are JSON. Nothing of it is in what the module shows.
+  // Reads the catalogue's JSON files. The module's own API does not expose it.
   implementation(libs.kotlinx.serialization.json)
 
   testImplementation(libs.assertk)

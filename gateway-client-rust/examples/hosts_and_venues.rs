@@ -33,7 +33,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let request = hosts::v1::GetMarketRequest { host_id: "bybit".into(), instrument: Some(btc_perp.clone()) };
     let host_market = gateway.hosts().get_market(request).await?.into_inner().market.unwrap_or_default();
 
-    // That venue's market of the same instrument: where its data is read.
+    // The same instrument on that venue, which is where you read its market data.
     let request = venues::v1::GetMarketRequest { venue_id: host_market.venue_id.clone(), instrument: Some(btc_perp) };
     let venue_market = gateway.venues().get_market(request).await?.into_inner().market.unwrap_or_default();
     // endregion

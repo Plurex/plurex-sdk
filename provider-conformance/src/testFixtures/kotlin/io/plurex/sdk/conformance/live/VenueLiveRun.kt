@@ -14,25 +14,29 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * The settings a venue's run against a real exchange reads from the environment, apart from the
- * credential of a venue that takes one. With nothing set, everything is run: the suite picks the
- * markets, every scope is run, and the waits are the suite's own. A venue's run only reads, so none
- * of these settings is about safety.
+ * The settings of a venue's run against a real exchange, read from the environment. The credential
+ * is not one of them. With nothing set, everything is run: the suite picks the markets, runs every
+ * scope and uses its own waiting times. A venue's run only reads, so none of these settings is
+ * about safety.
  */
 data class VenueLiveRun(
-    /** Markets to check in. For a kind of instrument that none of them is, the suite picks one. */
+    /**
+     * Markets to check in. The suite picks a market for each kind of instrument that is not among
+     * them.
+     */
     val markets: List<Instrument> = emptyList(),
     val scopes: Set<VenueCheckScope> = VenueCheckScope.entries.toSet(),
     val patience: Duration = DEFAULTS.patience,
     /**
-     * How long to wait for an update on a stream that has reset, before taking the stream as quiet.
+     * How long to wait for an update after a stream has sent its reset, before treating the market
+     * as quiet.
      */
     val quietPatience: Duration = DEFAULTS.quietPatience,
     val pause: Duration = DEFAULTS.pause,
-    /** The kinds of instrument a market is picked for; null leaves them as the suite has them. */
+    /** The kinds of instrument to pick a market for. Null uses the suite's default. */
     val instrumentTypes: Set<InstrumentType>? = null,
 ) {
-  /** The checks of the scopes asked for. */
+  /** Whether the check is in one of the scopes to run. */
   fun select(check: VenueCheck): Boolean = check.scope in scopes
 
   /** The suite's configuration for this run. */
@@ -41,7 +45,7 @@ data class VenueLiveRun(
           instruments = markets,
           instrumentTypes = instrumentTypes ?: DEFAULTS.instrumentTypes,
           patience = patience,
-          // A stream is given at least as long to open as a refusal is to come.
+          // Wait for a stream to open for at least as long as for a refusal.
           streamPatience = maxOf(DEFAULTS.streamPatience, patience),
           quietPatience = quietPatience,
           pause = pause,
@@ -54,10 +58,13 @@ data class VenueLiveRun(
     const val QUIET_SECONDS = "PLUREX_VENUE_CONFORMANCE_QUIET_SECONDS"
     const val PAUSE_MILLIS = "PLUREX_VENUE_CONFORMANCE_PAUSE_MILLIS"
 
-    /** The suite's own defaults, which a variable that is not set leaves as they are. */
+    /** The suite's defaults, used for each variable that is not set. */
     private val DEFAULTS = VenueConformanceConfig()
 
-    /** The run [env] asks for. A value that cannot be read fails, naming its variable. */
+    /**
+     * Reads the run's settings from [env]. A value that cannot be read fails, and the error names
+     * its variable.
+     */
     fun from(env: Environment): VenueLiveRun =
         VenueLiveRun(
             markets =
@@ -89,8 +96,8 @@ data class VenueLiveRun(
 }
 
 /**
- * Prints the report, writes it to [directory] as `venue-<venue>.txt`, so it does not clash with the
- * report of a host of the same name, and says where it was written.
+ * Prints the report, writes it to `venue-<venue>.txt` in [directory], and prints where it was
+ * written. The prefix keeps it apart from the report of a host with the same name.
  */
 fun VenueConformanceReport.publish(directory: Path = REPORTS): Path {
   val text = format()
@@ -103,8 +110,8 @@ fun VenueConformanceReport.publish(directory: Path = REPORTS): Path {
 }
 
 /**
- * Fails, naming each check that failed and what the run could not be set up with, unless the venue
- * conforms.
+ * Fails unless the venue conforms. The error names each check that failed and anything that the run
+ * could not set up.
  */
 fun VenueConformanceReport.requireConforms(reportAt: Path? = null) {
   if (conforms) return

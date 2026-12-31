@@ -22,7 +22,7 @@ use plurex::execution::{hosts, venues};
 
 // endregion
 // region find-by-client-order-id
-/// The request this host takes for a client order ID, or None where it takes none.
+/// The request this host takes for a client order ID, or None if it takes none.
 fn find_by_client_order_id(host: &Host, instrument: Instrument, client_order_id: String) -> Option<GetOrderRequest> {
     let can = host.capabilities.as_ref()?.get_order?;
     let query = if can.supports_by_client_order_id {
@@ -82,7 +82,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let venue_market = gateway.venues().get_market(request).await?.into_inner().market.unwrap_or_default();
 
     let data = venue_market.data.unwrap_or_default();
-    let top_of_book = data.order_book_l1.and_then(|spec| spec.subscribe_source); // None where it has no stream
+    let top_of_book = data.order_book_l1.and_then(|spec| spec.subscribe_source); // None if it has no stream
     let made_by_the_gateway = top_of_book == Some(DataSource::Emulated.into());
     let mark = data.prices.and_then(|prices| prices.mark);
     let has_mark_price = mark.is_some_and(|spec| spec.get_source.is_some());

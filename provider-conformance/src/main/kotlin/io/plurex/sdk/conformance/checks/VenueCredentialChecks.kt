@@ -9,10 +9,10 @@ import io.plurex.sdk.execution.name
 import io.plurex.sdk.execution.venue.PriceKind
 import io.plurex.sdk.execution.venue.VenueCall
 
-/** One call of the venue, to be made with whatever credential a check is about. */
+/** One call to the venue, which a check makes with the credential it is testing. */
 private class Asked(val what: String, val with: suspend (Credential?) -> Any?)
 
-/** A read one of the markets checked in has, or null when they have none. */
+/** A read that one of the run's markets supports, or null when none supports any. */
 private fun VenueCheckContext.aRead(): Asked? =
     markets.firstNotNullOfOrNull { market ->
       val instrument = market.instrument
@@ -36,7 +36,10 @@ private fun VenueCheckContext.aRead(): Asked? =
       read?.let { Asked("A read of ${instrument.name()}", it) }
     }
 
-/** A stream one of the markets checked in has, as what becomes of opening it; or null. */
+/**
+ * A call that opens a stream one of the run's markets supports and returns what the stream did, or
+ * null.
+ */
 private fun VenueCheckContext.aStream(): Asked? =
     markets.firstNotNullOfOrNull { market ->
       streamKindsOf(described, market).firstOrNull()?.let { kind ->
@@ -47,8 +50,8 @@ private fun VenueCheckContext.aStream(): Asked? =
     }
 
 /**
- * A venue that requires a credential refuses a call that carries none, with INVALID_CREDENTIAL and
- * before anything is sent. This is tried with a read and with a stream.
+ * A venue that requires a credential refuses a call without one, with INVALID_CREDENTIAL and before
+ * anything is sent. The check tries a read and a stream.
  */
 class RequiredVenueCredentialCheck :
     VenueCheck(
@@ -70,8 +73,9 @@ class RequiredVenueCredentialCheck :
 }
 
 /**
- * A venue that takes a credential refuses one it cannot take, with INVALID_CREDENTIAL and before
- * anything is sent: one for another provider, and one of a kind the venue does not take.
+ * A venue that takes a credential refuses one it cannot use, with INVALID_CREDENTIAL and before
+ * anything is sent. The check tries a credential for another provider and one of a kind the venue
+ * does not accept.
  */
 class WrongVenueCredentialCheck :
     VenueCheck("A credential the venue does not accept is refused", VenueCheckScope.CREDENTIALS) {
@@ -84,11 +88,6 @@ class WrongVenueCredentialCheck :
       add("A key of another provider" to context.described.credentialOfAnother())
       if (CredentialType.API_KEY !in taken.supportedCredentialTypes)
           add("An API key" to Credential.ApiKey(provider, "conformance", "conformance"))
-      if (CredentialType.PAPER_API_KEY !in taken.supportedCredentialTypes)
-          add(
-              "A paper API key" to
-                  Credential.PaperApiKey(
-                      provider, "${Credential.PaperApiKey.PREFIX}conformance", "conformance"))
     }
     val asked = listOfNotNull(context.aRead(), context.aStream())
     if (asked.isEmpty())
@@ -107,8 +106,8 @@ class WrongVenueCredentialCheck :
 }
 
 /**
- * A venue that does not require a credential answers a call that carries none. A venue that takes
- * no credential answers a call that carries one, ignoring the credential.
+ * A venue that does not require a credential answers a call without one. A venue that takes no
+ * credential ignores one that is sent, and answers the call.
  */
 class UnrequiredVenueCredentialCheck :
     VenueCheck(

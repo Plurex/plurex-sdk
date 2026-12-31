@@ -38,8 +38,8 @@ import io.plurex.sdk.execution.hosts.v1.setMarketLeverageRequest
 import io.plurex.sdk.execution.hosts.v1.setMarketPositionModeRequest
 import io.plurex.sdk.execution.hosts.v1.shortSideOrNull
 import io.plurex.sdk.execution.hosts.v1.submitOrderRequest
+import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
@@ -52,10 +52,10 @@ suspend fun main() {
   val channel = ManagedChannelBuilder.forTarget(address).usePlaintext().build()
   val gateway = GatewayClient(channel)
 
-  // The credential names the provider and holds the key. It is all that says which account a call
-  // is for.
+  // The credential names the provider and holds the key. The key decides which account a call is
+  // for.
   val credential =
-      PaperApiKeyCredential(
+      ApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
   val account = gateway.account(credential)
   val btcPerp = instrument {
@@ -66,7 +66,7 @@ suspend fun main() {
   // The examples that follow go here, inside main.
   // endregion
 
-  // Trades two contracts of the market at once, and answers with the order.
+  // Trades two contracts of the market at once, and returns the order.
   suspend fun marketOrder(side: OrderSide, reduceOnly: Boolean): Order =
       account
           .submitOrder(
@@ -89,7 +89,7 @@ suspend fun main() {
 
   // region paging
   // Every item of a paged listing. `page` reads one page, from a cursor or from the start, and
-  // answers with its items and the next cursor, which is null after the last page.
+  // returns its items and the next cursor, which is null after the last page.
   fun <T> pages(page: suspend (from: String?) -> Pair<List<T>, String?>): Flow<T> = flow {
     var from: String? = null
     do {
@@ -154,8 +154,8 @@ suspend fun main() {
   // endregion
   check(state.hasDerivative() && state.derivative.position.longSide.size == "2")
 
-  // The position is closed again: a host can refuse to change a market's settings while it has
-  // one.
+  // Close the position first, because a host can refuse to change a market's settings while one is
+  // open.
   val sold = marketOrder(OrderSide.ORDER_SIDE_SELL, reduceOnly = true)
   check(positions.toList().isEmpty())
 

@@ -18,7 +18,7 @@ private fun OrderStreamMessage.describe(): String =
           "${change::class.simpleName}(${order.id} ${order.state} ${order.sizeTraded})"
     }
 
-/** Why a stream that should have reported something has not, when it stopped; null when it runs. */
+/** Why a stream stopped, or null if it is still running. */
 private fun StreamObserver<*>.stoppedBecause(): String? =
     when {
       failure != null -> "the stream failed: ${failure?.message}"
@@ -26,7 +26,7 @@ private fun StreamObserver<*>.stoppedBecause(): String? =
       else -> null
     }
 
-/** The kind of an order and, of a limit order, its size and price, comparable by value. */
+/** The order's type and, for a limit order, its size and price, in a form that can be compared. */
 private fun termsOf(order: Order): List<Any?> =
     when (val type = order.type) {
       is Order.Limit ->
@@ -38,12 +38,17 @@ private fun termsOf(order: Order): List<Any?> =
     }
 
 /**
- * Whether two average prices are of the same trades. They are equal, but for two roundings. An
- * average of several trades can have more decimals than a price of the market has: one of the two
- * can be cut off at the last where the other is rounded. And in a contract sized in the quote asset
- * an exchange can work the average out from the amount of the base asset, which it rounds: there,
- * the amounts the two give for [size] are within one unit of the eighth decimal, and what one unit
- * in the last decimal of an average, which is rounded in its turn, adds to that.
+ * Whether two average prices can be of the same trades. They are normally equal, but two kinds of
+ * rounding are allowed.
+ *
+ * An average of several trades can have more decimals than a price in the market. One of the two
+ * can be cut off at the last decimal where the other is rounded, so they may differ by one unit
+ * there.
+ *
+ * For a contract sized in the quote asset, an exchange can work the average out from the amount of
+ * the base asset, which it has rounded. The amounts that the two averages give for [size] may then
+ * differ by one unit of the eighth decimal. The average is rounded too, so the difference that one
+ * unit in its last decimal makes to the amount is added to that.
  */
 internal fun sameAverage(
     one: BigDecimal,
@@ -68,8 +73,8 @@ internal fun sameAverage(
 private val ROUNDED_AMOUNT = BigDecimal("0.00000001")
 
 /**
- * What of an order as the stream last sent it differs from the order as it is read, or null. An
- * update carries the whole order, so the two are one order.
+ * Describes how an order as the stream last sent it differs from the same order when read, or
+ * returns null. An update contains the whole order, so the two must match.
  */
 private suspend fun CheckContext.streamedFault(streamed: Order): String? {
   val read =
@@ -108,9 +113,10 @@ private suspend fun CheckContext.streamedFault(streamed: Order): String? {
 }
 
 /**
- * The order stream opens with a reset that holds the same open orders as the listing of open
- * orders. An order placed while the stream is followed is sent as opened, and its cancel is sent as
- * cancelled, each with the whole order; an order that was in the reset is not sent as opened again.
+ * The order stream opens with a reset that has the same open orders as the listing of open orders.
+ * An order placed while the stream is open is sent as opened, and as cancelled when it is
+ * cancelled, each time with the whole order. An order that was in the reset is not sent as opened
+ * again.
  */
 class OrderStreamCheck(private val market: Market) :
     OrderPlacingCheck(
@@ -124,7 +130,7 @@ class OrderStreamCheck(private val market: Market) :
         skip(
             SkipClass.NOT_DECLARED,
             "The host does not declare an order stream (supportsSubscribeToOrders)")
-    // Open before the stream is: the reset is held to holding it.
+    // Place this order before the stream opens, because the reset must contain it.
     val before = with(context) { rest(market) }
     val resting = context.awaitResting(before.id)
     context.ensureListedOpen(resting, listed = true)
@@ -215,7 +221,9 @@ class OrderStreamCheck(private val market: Market) :
   }
 }
 
-/** The transaction stream says it is open before it sends anything else, and says so once. */
+/**
+ * The transaction stream first sends a message that it is open, and sends that message only once.
+ */
 class TransactionStreamCheck : Check("The transaction stream opens", CheckScope.STREAMS) {
   override suspend fun perform(context: CheckContext): String = coroutineScope {
     val host = context.host
@@ -246,11 +254,11 @@ class TransactionStreamCheck : Check("The transaction stream opens", CheckScope.
 }
 
 /**
- * The order stream, followed by the run from before its first check, reported every order the
- * checks created, with the changes its life implies: created, traded, cancelled. The stream opened
- * with one reset, sent each order as opened once, never took back what an order had traded, sent
- * nothing about an order after it closed, and its last update of each order matches the order as
- * read now.
+ * The order stream, which the run follows from before its first check, reported every order the
+ * checks created. It sent each change the order went through: created, traded, cancelled. The
+ * stream opened with one reset and sent each order as opened at most once. It never reduced the
+ * size an order had traded, and sent nothing about an order after it closed. Its last update of
+ * each order matches the order as read now.
  */
 class OrdersReportedByStreamCheck :
     Check("The order stream reported the orders of the run", CheckScope.STREAMS) {
@@ -283,7 +291,7 @@ class OrdersReportedByStreamCheck :
     return "a reset, then ${sent.size - 1} updates, covering ${expected.size} orders of the run"
   }
 
-  /** What the stream should have sent of the orders of the run and did not. */
+  /** What the stream should have sent about the run's orders but did not. */
   private fun missing(sent: List<OrderStreamMessage>, expected: List<OrderActivity>): List<String> {
     val inReset =
         (sent.firstOrNull() as? OrderStreamMessage.Reset)?.orders.orEmpty().map { it.id }.toSet()
@@ -301,7 +309,7 @@ class OrdersReportedByStreamCheck :
     }
   }
 
-  /** What the updates, order by order, say that the stream's own rules do not allow. */
+  /** Describes each update that breaks the stream's own rules, order by order. */
   private fun violations(
       reset: OrderStreamMessage.Reset,
       sent: List<OrderStreamMessage>,
@@ -321,8 +329,8 @@ class OrdersReportedByStreamCheck :
           firstChange != OrderChange.Opened &&
           firstChange !is OrderChange.Rejected)
           add("$orderId first reported as ${firstChange::class.simpleName}, not as opened")
-      // One push can send several changes, each with the order after the push, so a change is
-      // compared with the order before its push.
+      // One message from an exchange can cause several changes. Each change then has the order as
+      // it is after the whole message, so it is compared with the order before that message.
       var previous: Order? = known
       var current: Order? = known
       for (update in updates) {
@@ -357,11 +365,11 @@ class OrdersReportedByStreamCheck :
 }
 
 /**
- * Every posting sent by the transaction stream, followed by the run from before its first check, is
- * of a type the host declares, has an ID of its own, and appears in the listing of transactions
- * just as it was sent. Every order of the run that traded and was charged a fee has a posting, and
- * every posting the listing has from the first of those orders on was sent, whether or not the host
- * names an order on it.
+ * Checks the transaction stream, which the run follows from before its first check. Every posting
+ * it sent has a type that the host declares and its own ID, and is the same in the listing of
+ * transactions. Every order of the run that traded and was charged a fee has a posting. The stream
+ * also sent every posting that the listing has since the first of those orders, whether or not the
+ * posting names an order.
  */
 class TransactionsReportedByStreamCheck :
     Check("The transaction stream reported the postings of the run", CheckScope.STREAMS) {
@@ -387,9 +395,9 @@ class TransactionsReportedByStreamCheck :
             .filter { order -> order.totalFees.any { it.value.signum() != 0 } }
     val feeType =
         TransactionType.TRADING_FEE.takeIf { it in capabilities.supportedTransactionTypes }
-    // A host can name the order on some postings and not on others, as those of one kind of market.
-    // Of the orders no posting names, each needs one of its own that names none, made since it was:
-    // a fee, where the host has that type.
+    // A host can name the order on some postings and not on others, for example only in one kind of
+    // market. Each order that no posting names needs a posting without an order, made after that
+    // order was created. If the host has the type for trading fees, that posting must be a fee.
     fun unposted(postings: List<Transaction>): List<String> {
       val unnamed =
           postings.filter { it.orderId == null && (feeType == null || it.type == feeType) }
@@ -412,7 +420,8 @@ class TransactionsReportedByStreamCheck :
       val newestFirst =
           capabilities.listTransactions.defaultOrdering ==
               CursorResultOrdering.REVERSE_CHRONOLOGICAL
-      // A listing can trail a trade: it is read again until it has a posting for every order.
+      // The listing can show a trade late, so it is read again until it has a posting for every
+      // order.
       val listed =
           context.await({ unposted(it).isEmpty() }) {
             context

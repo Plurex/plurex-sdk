@@ -19,10 +19,9 @@ import kotlin.time.Duration.Companion.seconds
  *   not made in time, or the connection was lost before a response came.
  * - [ErrorCodes.UPSTREAM_TIMEOUT] if a connection was made and no response came in time.
  *
- * [ErrorCodes.UPSTREAM_FAILURE] is not raised here: it is for an exchange that answered with
- * something that cannot be used, which whoever reads the response says. After either error of this
- * function, it is not known whether the exchange acted on the request, except that it did not where
- * no connection was made.
+ * This function never throws [ErrorCodes.UPSTREAM_FAILURE]. That code is for a response that cannot
+ * be used, so the code that reads the response throws it. If no connection was made, the exchange
+ * did not act on the request. After any other failure here, it is not known whether it did.
  */
 inline fun <T> upstream(exchange: String, send: () -> T): T =
     try {
@@ -48,8 +47,8 @@ internal fun notInTime(exchange: String, cause: Throwable): ExecutionHostExcepti
         ExecutionError(ErrorCodes.UPSTREAM_TIMEOUT, "$exchange did not answer in time"), cause)
 
 /**
- * How long an exchange asks for before it is called again, in the seconds of the answer's
- * `Retry-After` header, or null when it does not say so.
+ * How long an exchange asks the caller to wait before calling again, from the seconds in the
+ * response's `Retry-After` header. Null when the header is missing or is not a number of seconds.
  */
 fun HttpResponse.retryAfter(): Duration? =
     headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.seconds

@@ -45,12 +45,12 @@ class BybitOrderStreamTest {
   private val btcPerpInv = Instrument.PerpInv("BTC", "USD")
   private val client = FakeBybitV5Client().apply { withMarkets() }
 
-  /** The stream as the host serves it. */
+  /** The host whose order stream is tested. */
   private val testObj = BybitExecutionHost(client, warmMarkets(client))
 
   private fun bd(value: String) = BigDecimal(value)
 
-  /** An order as the order topic pushes it: whole, and in its own category. */
+  /** An order as the order topic pushes it: complete, and with its own category. */
   private fun pushed(
       orderId: String,
       status: BybitV5OrderStatus,
@@ -87,7 +87,7 @@ class BybitOrderStreamTest {
     client.accountFeed = { flow { signals.forEach { emit(it) } } }
   }
 
-  /** What a stream sent before it ended, and the code it ended with. */
+  /** The messages of a stream before it ended, and the error code it ended with. */
   private fun <T> collected(stream: Flow<T>): Pair<List<T>, String?> {
     val sent = mutableListOf<T>()
     val ended = runCatching { runBlocking { stream.collect { sent += it } } }.exceptionOrNull()
@@ -113,11 +113,11 @@ class BybitOrderStreamTest {
     val (sent, code) = collected(testObj.subscribeToOrders(account))
 
     assertThat(sent).containsExactly(OrderStreamMessage.Reset(listOf(resting)))
-    // The feed is opened first, and the open orders are read in each category after it.
+    // The feed is opened first. The open orders of each category are read after that.
     assertThat(client.calls.first()).isEqualTo("subscribeToAccount")
     assertThat(client.calls.drop(1).toSet())
         .isEqualTo(setOf("getOrdersPage", "symbolsToInstruments"))
-    // Bybit's feed ended, and a stream that stops ends with an error.
+    // Bybit's feed ended, and the end of a stream is always an error.
     assertThat(code).isEqualTo(ErrorCodes.UNAVAILABLE)
   }
 
@@ -138,7 +138,7 @@ class BybitOrderStreamTest {
         push(pushed("o-1", BybitV5OrderStatus.New)),
         push(partial),
         push(filled),
-        // A late push for an order that has closed changes nothing.
+        // A late push for a closed order changes nothing.
         push(pushed("o-1", BybitV5OrderStatus.New)))
 
     val updates = updates()
@@ -184,7 +184,8 @@ class BybitOrderStreamTest {
             btcPerp to OrderChange.Opened,
             btcPerp to OrderChange.Filled,
             btcPerp to OrderChange.Cancelled,
-            // First seen already closed: opened, then how it closed.
+            // The order is already closed when it is first seen. The stream reports it as opened,
+            // and then how it closed.
             btcSpot to OrderChange.Opened,
             btcSpot to OrderChange.Filled,
             btcSpot to OrderChange.Cancelled)
@@ -216,7 +217,7 @@ class BybitOrderStreamTest {
         NativeFeedSignal.Live,
         push(pushed("o-1", BybitV5OrderStatus.New)),
         push(pushed("o-1", BybitV5OrderStatus.New, price = "61000")),
-        // The same order again, at another scale, is no change.
+        // The same order with the price at another scale is not a change.
         push(pushed("o-1", BybitV5OrderStatus.New, price = "61000.00")))
 
     assertThat(updates().map { it.change })

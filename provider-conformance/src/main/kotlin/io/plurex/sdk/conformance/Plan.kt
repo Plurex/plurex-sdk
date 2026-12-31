@@ -62,7 +62,7 @@ data class SliceRecord(
   }
 }
 
-/** Where one check stands across the slices of a plan. */
+/** The coverage of one check across all the slices of a plan. */
 enum class Coverage {
   /** A slice expected it to pass, and it did. */
   PASSED,
@@ -80,7 +80,8 @@ enum class Coverage {
 }
 
 /**
- * One check and where it stands, for one kind of instrument when the check is made for each market.
+ * One check and its coverage. A check that is made for each market has one of these for each kind
+ * of instrument.
  */
 data class CheckCoverage(
     val target: SliceTarget,
@@ -96,32 +97,30 @@ data class CheckCoverage(
 )
 
 /**
- * A part of a provider plugin's surface that no check can test, because its code is not written
- * yet. It is named, with its reason, and counts as a gap for as long as the plan declares it.
+ * A part of a provider plugin that no check can test, because its code is not written yet. It
+ * counts as a gap for as long as the plan declares it.
  */
 data class NotBuilt(val what: String, val reason: String)
 
-/** One thing, described in words, that keeps a provider plugin from being fully covered. */
+/** One thing, described in words, that stops a provider plugin from being fully covered. */
 data class Gap(
     val where: String,
     val why: String,
     /**
-     * The checks that make up the gap, grouped by part of the surface; none for a part that is not
+     * The checks that make up the gap, grouped by part of the surface. Empty for a part that is not
      * built.
      */
     val checks: List<String> = emptyList(),
 )
 
 /**
- * A provider plugin's conformance: its slices, in the order they are run, and what they cover
- * together. Coverage is the union of the slices: a check is covered when some slice, in any
- * environment, expects it to pass and it has passed. Conformance is run outside production wherever
- * possible: nothing has to be covered on production, and a slice on production says why it is
- * there.
+ * A provider plugin's conformance: its slices, in the order they run, and what they cover together.
+ * A check is covered when a slice in any environment expects it to pass and it has passed.
+ * Conformance is run outside production wherever possible. Nothing has to be covered on production,
+ * and a slice that runs there says why.
  *
- * [component] says which component a kind of instrument belongs to, for an exchange split into
- * components. A plugin whose exchange is not split gives none, and then nothing is counted per
- * component.
+ * [component] returns the component that a kind of instrument belongs to, for an exchange that is
+ * split into components. By default it returns null, and then nothing is counted per component.
  */
 class ConformancePlan(
     val providerId: String,
@@ -141,9 +140,10 @@ class ConformancePlan(
                   "${slices.joinToString { it.name }}")
 
   /**
-   * Where each check stands, given the last record of each slice that has one ([results], by the
-   * slice's name). The checks are those of every target the plan has a slice for. A check made for
-   * each market is counted once for each kind of instrument that a slice of that target covers.
+   * The coverage of each check. [results] holds the last record of each slice that has one, by the
+   * slice's name. The result includes the checks of every target that the plan has a slice for. A
+   * check made for each market is counted once for each kind of instrument that the slices of that
+   * target cover.
    */
   fun coverage(results: Map<String, SliceRecord> = emptyMap()): List<CheckCoverage> =
       SliceTarget.entries.flatMap { target ->
@@ -178,8 +178,8 @@ class ConformancePlan(
           val record = results[slice.name] ?: return@map Coverage.NOT_RUN
           val entries = record.checks.filter { it.id == kind.id && it.instrumentType == type }
           when {
-            // A venue's run makes no check of what the venue does not declare. A host's run makes
-            // every check, so one that is missing was left out of the run, and is not covered.
+            // A venue's run leaves out the checks of anything the venue does not declare. A host's
+            // run makes every check, so a missing one was left out of the run and is not covered.
             entries.isEmpty() ->
                 if (target == SliceTarget.VENUE) Coverage.DOES_NOT_APPLY else Coverage.NOT_COVERED
             entries.any { it.outcome == Outcome.FAILED || it.outcome == Outcome.UNEXPECTED_SKIP } ->
@@ -191,8 +191,8 @@ class ConformancePlan(
             else -> Coverage.NOT_COVERED
           }
         }
-    // A run that found the check does not apply settles it for the kinds of instrument that run
-    // was of. A slice not yet run of other kinds may still find that it applies.
+    // When a run finds that a check does not apply, that holds for the kinds of instrument in that
+    // run. A slice that has not run yet may still find that the check applies to other kinds.
     val ran = expecting.filter { it.name in results }.flatMap { it.instrumentTypes }.toSet()
     val pending = expecting.any { it.name !in results && !ran.containsAll(it.instrumentTypes) }
     return when {
@@ -205,11 +205,14 @@ class ConformancePlan(
   }
 
   /**
-   * What keeps the plugin from being fully covered, as one gap for each thing that would close it:
-   * each part that is not built, each slice whose last run did not pass, the checks that wait on
-   * slices not yet run (grouped when the same thing is needed to run them), and the checks no slice
-   * covers. A check the plugin does not declare does not apply and is not a gap; a check that was
-   * only not run is a gap. When the list is empty, the plugin is fully covered.
+   * What stops the plugin from being fully covered. Each of these is one gap:
+   * - a part that is not built;
+   * - a slice whose last run did not pass;
+   * - the checks that wait for slices that have not run, grouped by what those slices need;
+   * - the checks that no slice covers.
+   *
+   * A check of something the plugin does not declare is not a gap. A check that has simply not been
+   * run is. When the list is empty, the plugin is fully covered.
    */
   fun gaps(results: Map<String, SliceRecord> = emptyMap()): List<Gap> = buildList {
     notBuilt.forEach { add(Gap(it.what, "not built: ${it.reason}")) }
@@ -225,8 +228,8 @@ class ConformancePlan(
                   "its last run did not pass (${record.date}): ${record.summary}",
                   surfaces(failed, named = true)))
         }
-    // A check waits on the slices that expect it and have no run on record: the ones that ran
-    // and found nothing to check are not what it waits for.
+    // A check waits only for the slices that expect it and have no recorded run. It does not wait
+    // for slices that ran and found nothing to check.
     open
         .filter { it.coverage == Coverage.NOT_RUN }
         .groupBy { cell ->
@@ -261,8 +264,8 @@ class ConformancePlan(
   private fun counted(checks: Int) = "$checks ${if (checks == 1) "check" else "checks"}"
 
   /**
-   * The checks of [cells] by part of the surface, one line a part: counted by scope, or [named]
-   * where they are few enough to be read.
+   * The checks of [cells] with one line for each part of the surface. If [named] is true and there
+   * are at most [LISTED] checks, the line names them. Otherwise it counts them by scope.
    */
   private fun surfaces(cells: List<CheckCoverage>, named: Boolean): List<String> =
       cells
@@ -284,9 +287,10 @@ class ConformancePlan(
       if (gaps(results).isEmpty()) FULLY_COVERED else GAPS
 
   /**
-   * The plan as markdown, which is what a provider plugin's `CONFORMANCE.md` shows: the status and
-   * its gaps, where each part of the surface stands, and each slice. The last result of each slice
-   * follows, which is not for that document: it is kept in the slice's own file.
+   * The plan as markdown, for a provider plugin's `CONFORMANCE.md`. It shows the status and the
+   * gaps, the coverage of each part of the surface, and each slice. The last result of each slice
+   * comes at the end. That part does not belong in `CONFORMANCE.md`, because each result is kept in
+   * the slice's own file.
    */
   fun markdown(results: Map<String, SliceRecord> = emptyMap()): String = buildString {
     val gaps = gaps(results)
@@ -347,7 +351,7 @@ class ConformancePlan(
     const val FULLY_COVERED = "Fully covered"
     const val GAPS = "Gaps"
 
-    /** How many checks of a part are named before they are counted by scope instead. */
+    /** The most checks of one part that are named. Above this they are counted by scope. */
     private const val LISTED = 4
 
     private val SETTLED = setOf(Coverage.PASSED, Coverage.DOES_NOT_APPLY)

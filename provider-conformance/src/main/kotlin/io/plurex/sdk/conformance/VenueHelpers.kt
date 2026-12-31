@@ -32,7 +32,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Whether the venue says it has [call]. */
+/** Whether the venue declares that it supports [call]. */
 internal fun VenueCapabilities.has(call: VenueCall): Boolean =
     when (call) {
       VenueCall.GET_ORDER_BOOK_L2 -> supportsGetOrderBookL2
@@ -54,7 +54,7 @@ internal fun VenueCapabilities.has(call: VenueCall): Boolean =
       VenueCall.LIST_FUNDING_PERIODS -> supportsListFundingPeriods
     }
 
-/** Whether the market has [call] on any terms: of any price kind, and any variant of a listing. */
+/** Whether the market supports [call] at all, for any price kind and any variant of a listing. */
 internal fun VenueMarket.has(call: VenueCall): Boolean =
     when (call) {
       VenueCall.GET_PRICE,
@@ -70,7 +70,7 @@ internal fun VenueMarket.has(call: VenueCall): Boolean =
       else -> supports(call)
     }
 
-/** Whether a call of [market] on the terms asked is one the venue and the market both have. */
+/** Whether both the venue and [market] support the call with these arguments. */
 internal fun Venue.offers(
     market: VenueMarket,
     call: VenueCall,
@@ -85,7 +85,7 @@ internal val VenueMarket.trading: Boolean
 internal val VenueMarket.perpetual: Boolean
   get() = instrument.type == InstrumentType.PERP || instrument.type == InstrumentType.PERP_INV
 
-/** An instrument of a kind the venue lists that no venue lists a market of. */
+/** An instrument that does not exist, of a kind that the venue supports. */
 internal fun Venue.unknownInstrument(): Instrument =
     when {
       InstrumentType.PERP in supportedInstrumentTypes &&
@@ -97,13 +97,14 @@ internal fun Venue.unknownInstrument(): Instrument =
       else -> Instrument.Spot("NONEXISTENT", "UNKNOWN")
     }
 
-/** A credential that names a provider no venue is of, as a key the venue under test cannot take. */
+/** A credential for a provider that does not exist, which the venue under test must refuse. */
 internal fun Venue.credentialOfAnother(): Credential =
     Credential.ApiKey("not-${credential?.providerId ?: id}", "conformance", "conformance")
 
 /**
- * Every item of a paged listing of a venue, following the cursor to its end. Fails when a cursor is
- * given twice, or when the listing has not ended within [mostPages].
+ * Every item of a paged listing of a venue. Follows the cursor until the listing ends, or until
+ * [enough] is true of the items read. Fails when a cursor is returned twice, or when the listing
+ * has not ended within [mostPages].
  */
 internal suspend fun <T> everyPage(
     what: String,
@@ -128,8 +129,8 @@ internal suspend fun ExecutionVenue.everyMarket(mostPages: Int): List<VenueMarke
     everyPage("The market listing of ${venue.id}", mostPages) { listMarkets(cursor = it) }
 
 /**
- * Holds [call] to being refused with [code], and returns the error it was refused with. What is
- * asserted is the code and never the message, which is for a person and can change.
+ * Requires [call] to be refused with [code], and returns the error. Only the code is compared. The
+ * message is for people to read and can change.
  */
 internal suspend fun refused(code: String, what: String, call: suspend () -> Any?): ExecutionError {
   val answer =
@@ -145,8 +146,8 @@ internal suspend fun refused(code: String, what: String, call: suspend () -> Any
 }
 
 /**
- * Holds [call] to being refused with VALIDATION_FAILED and to naming what is wrong, and returns the
- * error it was refused with.
+ * Requires [call] to be refused with [code] and to name at least one issue, and returns the error.
+ * If [named] is true, an issue must also give a path.
  */
 internal suspend fun refusedWithIssues(
     code: String,
@@ -164,8 +165,8 @@ internal suspend fun refusedWithIssues(
 }
 
 /**
- * What a stream that should not open does: it is refused when it is asked for, or it fails as it is
- * followed, and either is thrown here. One that opens is answered with what it did.
+ * Follows a stream that should not open. If the stream is refused when it is opened, or fails while
+ * it is followed, the error is thrown. If it does open, the return value describes what it did.
  */
 internal suspend fun <T> VenueCheckContext.outcomeOf(open: () -> Flow<T>): String {
   val first = withTimeoutOrNull(config.patience) { listOf(open().firstOrNull()) }
@@ -176,13 +177,13 @@ internal suspend fun <T> VenueCheckContext.outcomeOf(open: () -> Flow<T>): Strin
   }
 }
 
-/** An answer in a report, cut to a length a person reads. */
+/** An answer as text for a report, cut to a readable length. */
 internal fun brief(answer: Any?): String =
     answer.toString().let { if (it.length > 200) it.take(200) + "..." else it }
 
 /**
- * Looks at one moving market twice, by [differs], until the two looks agree or three tries are
- * spent. Fails with what the last try found.
+ * Compares two views of a moving market by calling [differs], which returns null when they agree.
+ * It tries up to three times, and then fails with what the last try found.
  */
 internal suspend fun VenueCheckContext.agree(what: String, differs: suspend () -> String?) {
   var last: String? = null
@@ -193,11 +194,16 @@ internal suspend fun VenueCheckContext.agree(what: String, differs: suspend () -
   fail("$what: $last")
 }
 
-/** Whether two prices of one moving market are within [tolerance] of each other, as a fraction. */
+/**
+ * Whether two prices of a moving market differ by no more than [tolerance], which is a fraction.
+ */
 internal fun near(one: BigDecimal, other: BigDecimal, tolerance: BigDecimal): Boolean =
     (one - other).abs() <= one.abs().max(other.abs()).multiply(tolerance)
 
-/** What sets the tops of two books of one market apart by more than [tolerance], or null. */
+/**
+ * Describes how the tops of two books of one market differ by more than [tolerance], or returns
+ * null.
+ */
 internal fun topsApart(
     one: Pair<BigDecimal?, BigDecimal?>,
     other: Pair<BigDecimal?, BigDecimal?>,
@@ -221,7 +227,9 @@ internal fun OrderBookL1.top(): Pair<BigDecimal?, BigDecimal?> = bid?.price to a
 private fun onGrid(value: BigDecimal, increment: BigDecimal): Boolean =
     increment.signum() <= 0 || value.remainder(increment).signum() == 0
 
-/** What is wrong with a level of [market]'s book, or null. A size of zero is an update's alone. */
+/**
+ * What is wrong with a level of [market]'s book, or null. Only an update may have a size of zero.
+ */
 internal fun levelFault(market: VenueMarket, level: OrderBookLevel, inUpdate: Boolean): String? =
     when {
       level.price.signum() <= 0 -> "a level has a price of ${level.price}, which is not above zero"
@@ -238,8 +246,9 @@ internal fun levelFault(market: VenueMarket, level: OrderBookLevel, inUpdate: Bo
     }
 
 /**
- * What is wrong with a whole book of [market], read or in a reset, or null: its levels, their
- * order, that it is not crossed, and that neither side is deeper than [depth].
+ * What is wrong with a whole book of [market], from a read or a reset, or null. It checks each
+ * level and the order of the levels, that the book is not crossed, and that neither side is deeper
+ * than [depth].
  */
 internal fun bookFault(market: VenueMarket, book: OrderBookL2, depth: Int?): String? =
     (book.bids + book.asks).firstNotNullOfOrNull { levelFault(market, it, inUpdate = false) }
@@ -270,8 +279,9 @@ internal fun topFault(market: VenueMarket, book: OrderBookL1): String? {
 }
 
 /**
- * What is wrong with the times of a value, or null: the venue's own is not after now, and the
- * plugin's is not after now nor before [since], when what gave the value was asked for.
+ * What is wrong with the times of a value, or null. The venue's time must not be in the future. The
+ * plugin's time must not be in the future, or before [since], which is when the value was
+ * requested. Each may be off by up to [skew].
  */
 internal fun timeFault(
     observedAt: Instant?,
@@ -290,8 +300,9 @@ internal fun timeFault(
     }
 
 /**
- * What is wrong with trades of [market], or null: each is a trade, they are oldest first, and each
- * says which side took, and has an ID of its own, exactly where the market declares it.
+ * What is wrong with trades of [market], or null. Each must have a price and a size above zero, and
+ * they must be ordered oldest first. A trade must name the taker's side if the market declares that
+ * trades do, and must not otherwise. The same applies to IDs, and no two may be the same.
  */
 internal fun tradesFault(market: VenueMarket, trades: List<Trade>, now: Instant, skew: Duration) =
     market.data.trades.let { spec ->
@@ -327,17 +338,21 @@ internal fun MarketStatistics.field(field: StatisticsField): BigDecimal? =
       StatisticsField.VOLUME_QUOTE -> volumeQuote
     }
 
-/** Whether [candle] starts on a boundary of [interval], counted from the epoch, and spans it. */
+/**
+ * Whether [candle] starts on a boundary of [interval], counted from the epoch, and lasts one
+ * interval.
+ */
 private fun aligned(candle: Candle, interval: CandleInterval): Boolean =
     candle.endAt - candle.startAt == interval.length &&
         Math.floorMod(candle.startAt.epochSeconds, interval.length.inWholeSeconds) == 0L &&
         candle.startAt.nanosecondsOfSecond == 0
 
 /**
- * What is wrong with candles of [market], of one price kind and [interval], or null: each spans the
- * interval from one of its boundaries, its prices hold together, it has an amount traded only where
- * its price is the traded one, and no two are of one interval. [ordering] is the order they are to
- * be in; null takes either, as long as it is one.
+ * What is wrong with candles of [market], of one price kind and [interval], or null. Each must
+ * start on a boundary of the interval and last for one interval, and its open and close must be
+ * between its low and its high. Only candles of the traded price may have a volume or turnover. No
+ * two candles may cover the same interval. [ordering] is the order they must be in. If it is null,
+ * they may be oldest first or newest first.
  */
 internal fun candlesFault(
     market: VenueMarket,
@@ -374,10 +389,11 @@ internal fun candlesFault(
 }
 
 /**
- * What sets [candles], made from a market's trades, apart from [trades], the market's recent ones
- * read at [readAt], or null; and how many candles the trades could be held against. A candle that
- * was complete when the trades were read holds every trade of its interval between its low and its
- * high, and one the trades cover whole opens, closes and peaks as they do.
+ * Compares candles made from a market's trades with [trades], the market's recent trades read at
+ * [readAt]. Returns how many candles could be compared, and what is wrong or null. Only candles
+ * that had ended by then are compared. All trades within a candle must be between its low and its
+ * high. If [trades] covers the whole candle, its open, high, low and close must also match those
+ * trades.
  */
 internal fun candlesAgainstTrades(
     candles: List<Candle>,

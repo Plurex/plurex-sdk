@@ -34,7 +34,7 @@ LIVE = Credential(
 )
 PAPER = Credential(
     provider_id="bybit-paper",
-    paper_api_key=Credential.PaperApiKey(key="plxp_abc", secret="paper-secret"),
+    api_key=Credential.ApiKey(key="plxp_abc", secret="paper-secret"),
 )
 
 
@@ -49,7 +49,7 @@ class Gateway:
         self.metadata[method] = dict(context.invocation_metadata())
 
     def credential(self, method: str) -> Credential | None:
-        """The credential the call arrived with; None where it carried none."""
+        """The credential the call arrived with; None if it carried none."""
         sent = self.metadata[method].get(CREDENTIAL_METADATA_KEY)
         return None if sent is None else Credential.FromString(sent)
 
@@ -118,6 +118,7 @@ class Venues(venue_service_pb2_grpc.VenueServiceServicer):
 
     def SubscribeToPrices(self, request, context):
         self.gateway.asked("SubscribeToPrices", context)
+        assert request.venue_id == "bybit"
         yield venue_service_pb2.SubscribeToPricesResponse(instrument=request.instruments[0])
 
 
@@ -214,16 +215,28 @@ def test_a_venue_is_called_without_a_credential_or_with_the_one_it_takes(gateway
     client.venues.ListVenues(venue_service_pb2.ListVenuesRequest())
     assert gateway.credential("ListVenues") is None
 
-    client.venues_with(LIVE).ListVenues(venue_service_pb2.ListVenuesRequest())
+    client.venue("bybit").ListVenues(venue_service_pb2.ListVenuesRequest())
+    assert gateway.credential("ListVenues") is None
+
+    client.venue("bybit", LIVE).ListVenues(venue_service_pb2.ListVenuesRequest())
     assert gateway.credential("ListVenues") == LIVE
+
+
+def test_a_venues_client_refuses_a_request_that_names_another_venue(gateway, client):
+    request = venue_service_pb2.SubscribeToPricesRequest(venue_id="valr", instruments=[BTC_PERP])
+
+    with pytest.raises(ValueError, match="names the venue valr, not bybit"):
+        client.venue("bybit").SubscribeToPrices(request)
 
 
 def test_a_stream_carries_its_credential(gateway, client):
     request = venue_service_pb2.SubscribeToPricesRequest(
-        venue_id="bybit", instruments=[BTC_PERP], kind=data_pb2.PRICE_KIND_MARK
+        instruments=[BTC_PERP], kind=data_pb2.PRICE_KIND_MARK
     )
 
-    prices = list(client.venues_with(LIVE).SubscribeToPrices(request))
+    prices = list(client.venue("bybit", LIVE).SubscribeToPrices(request))
+
+    assert request.venue_id == ""  # the caller's request is not changed
 
     assert [price.instrument for price in prices] == [BTC_PERP]
     assert gateway.credential("SubscribeToPrices") == LIVE
@@ -234,7 +247,7 @@ def test_a_coin_named_in_another_script_is_sent_and_read(gateway, client):
         base="币安人生", quote="USDT", spot=common_pb2.Instrument.Spot()
     )
     request = venue_service_pb2.SubscribeToPricesRequest(
-        venue_id="binance", instruments=[chinese], kind=data_pb2.PRICE_KIND_TRADED
+        venue_id="bybit", instruments=[chinese], kind=data_pb2.PRICE_KIND_TRADED
     )
 
     prices = list(client.venues.SubscribeToPrices(request))

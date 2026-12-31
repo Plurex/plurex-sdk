@@ -67,7 +67,7 @@ foreach (var wallet in (await account.ListWalletsAsync(new ListWalletsRequest())
 // endregion
 
 // region paper
-var paper = new PaperApiKeyCredential(
+var paper = new ApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
     Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!

@@ -1,5 +1,5 @@
-//! Build a credential for an exchange account and for a paper account, call an account with one, and choose what each
-//! venue is called with.
+//! Build a credential for an exchange account and for a paper account, call an account with one, and make a client for
+//! each venue.
 //!
 //! Start a gateway that has Bybit's plugin and the paper plugin first. Put a Bybit API key in the environment, as
 //! BYBIT_API_KEY and BYBIT_API_SECRET, and a paper account's API key, as PLUREX_PAPER_KEY and PLUREX_PAPER_SECRET. It
@@ -17,7 +17,7 @@ use std::error::Error;
 
 use plurex::execution::hosts::v1::ListWalletsRequest;
 use plurex::execution::venues::v1::{ListMarketsRequest, ListVenuesRequest};
-use plurex::{ApiKeyCredential, GatewayClient, PaperApiKeyCredential};
+use plurex::{AccountCredential, ApiKeyCredential, GatewayClient};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -26,7 +26,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         &env::var("BYBIT_API_KEY").unwrap_or_default(),
         &env::var("BYBIT_API_SECRET").unwrap_or_default(),
     )?;
-    let paper = PaperApiKeyCredential::new(
+    let paper = ApiKeyCredential::new(
         "bybit-paper",
         &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
         &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
@@ -44,29 +44,24 @@ async fn main() -> Result<(), Box<dyn Error>> {
     assert!(!on_paper.is_empty());
 
     // region venues
-    let keys = HashMap::from([("bybit", &live)]); // your credentials, by provider
+    let keys: HashMap<&str, &dyn AccountCredential> = HashMap::from([("bybit", &live as _)]); // your credentials, by provider
 
-    // For each venue you can read, the key it is called with, if any.
+    // The client of each venue you can read.
     let mut readable = HashMap::new();
     for venue in gateway.venues().list_venues(ListVenuesRequest::default()).await?.into_inner().items {
-        let key = venue.credential.as_ref().and_then(|takes| keys.get(takes.provider_id.as_str()));
-        let required = venue.credential.as_ref().is_some_and(|takes| takes.required);
-        if key.is_some() || !required {
-            readable.insert(venue.id, key);
+        let takes = venue.credential.unwrap_or_default();
+        let key = keys.get(takes.provider_id.as_str()).copied();
+        if key.is_some() || !takes.required {
+            readable.insert(venue.id.clone(), gateway.venue(venue.id, key));
         }
-        // else: a venue you hold no key for
+        // else: the venue requires a key that you do not have
     }
-
-    let request = ListMarketsRequest { venue_id: "bybit".into(), ..Default::default() };
-    let markets = match readable["bybit"] {
-        Some(key) => gateway.venues_with(*key).list_markets(request).await?,
-        None => gateway.venues().list_markets(request).await?,
-    };
     // endregion
-    assert!(!markets.into_inner().items.is_empty());
+    let bybit = readable.get_mut("bybit").expect("the gateway serves bybit");
+    assert!(!bybit.list_markets(ListMarketsRequest::default()).await?.into_inner().items.is_empty());
 
     // A venue that takes no credential ignores one that is sent.
-    let request = ListMarketsRequest { venue_id: "bybit".into(), ..Default::default() };
-    assert!(!gateway.venues_with(&live).list_markets(request).await?.into_inner().items.is_empty());
+    let mut with_key = gateway.venue("bybit", Some(&live));
+    assert!(!with_key.list_markets(ListMarketsRequest::default()).await?.into_inner().items.is_empty());
     Ok(())
 }

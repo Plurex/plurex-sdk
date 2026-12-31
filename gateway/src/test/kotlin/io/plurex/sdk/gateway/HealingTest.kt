@@ -40,9 +40,10 @@ import org.junit.jupiter.api.Test
 private const val SECRET = "s3cr3t-of-the-account"
 
 /**
- * A gateway whose plugin cannot list its hosts or venues: it starts, serves what it has, asks the
- * plugin again, and adds what the plugin lists when it answers. Each wait between two tries is held
- * until the test lets it go, so no test sleeps but the one of a try that runs out of time.
+ * Tests a gateway with a plugin that cannot list its hosts or venues. The gateway starts, serves
+ * what it has, asks the plugin again, and adds what the plugin lists when it answers. Each wait
+ * between two attempts is held until the test releases it. So no test sleeps, except those where an
+ * attempt runs out of time.
  */
 class HealingTest {
   private val waits = HeldWaits()
@@ -72,7 +73,8 @@ class HealingTest {
       assertThat(gateway.warned)
           .containsExactly(notReady("late.jar", "hosts", "The exchange is away"))
 
-      // Asked again and still away: nothing more is said, and what is served is served still.
+      // The source is asked again and still fails. Nothing more is reported, and the gateway still
+      // serves what it had.
       assertThat(waits.letGo()).isTrue()
       assertThat(waits.letGo()).isTrue()
       assertThat(late.asked.get()).isEqualTo(3)
@@ -80,7 +82,7 @@ class HealingTest {
       assertThat(gateway.listed()).containsExactly("steady")
       runBlocking { gateway.account(ofSteady).listWallets(listWalletsRequest {}) }
 
-      // Away for another reason, which is said once.
+      // The source now fails for another reason, which is reported once.
       late.away = "The exchange refused the call"
       assertThat(waits.letGo()).isTrue()
       assertThat(waits.letGo()).isTrue()
@@ -102,7 +104,7 @@ class HealingTest {
       assertThat(healed.reached).containsExactly(ofHealed)
       assertThat(steady.reached).containsExactly(ofSteady, ofSteady, ofSteady)
 
-      // It answered, and is not asked again.
+      // The source has answered, so it is not asked again.
       assertThat(waits.letGo()).isFalse()
       assertThat(late.asked.get()).isEqualTo(6)
       assertThat(waits.waits)
@@ -121,7 +123,7 @@ class HealingTest {
           val refused = failureOf { ofHealed.listWallets(listWalletsRequest {}) }!!
           assertThat(Refusal(refused.status.code, refused.errorDetail()?.code))
               .isEqualTo(unavailable)
-          // What the source threw is not an error of the model, and is not told to a call.
+          // The source did not throw an error of the model, so the client is not shown its message.
           assertThat(refused.errorDetail()?.message)
               .isEqualTo(
                   "The credential names a provider that has no host listed on " +
@@ -129,7 +131,7 @@ class HealingTest {
                       "Its hosts will be listed when its provider answers.")
           assertThat(refusalOf { ofNobody.listWallets(listWalletsRequest {}) })
               .isEqualTo(unavailable)
-          // A provider that has a host is served as ever.
+          // A provider that has a host is served as usual.
           runBlocking { gateway.account(ofSteady).listWallets(listWalletsRequest {}) }
 
           late.answer = listOf(ScriptedHost("healed"))
@@ -169,7 +171,7 @@ class HealingTest {
                       "The provider plugin late.jar is not ready. Their hosts will be " +
                       "listed when their providers answer."))
 
-      // A venue waits on the plugins that have yet to list venues, and on no other.
+      // A call for a venue names only the plugins that have yet to list their venues.
       fun noVenue() = failureOf {
         gateway.venues.listMarkets(venueListMarketsRequest { venueId = "closed" })
       }
@@ -181,7 +183,7 @@ class HealingTest {
                       "provider plugin feed.jar is not ready. Its venues will be " +
                       "listed when its provider answers."))
 
-      // The waits began in the order of the plugins: the third is the feed's.
+      // The waits began in the order of the plugins, so the third one belongs to the feed.
       feed.answer = emptyList()
       late.answer = emptyList()
       assertThat(waits.letGo()).isTrue()
@@ -222,11 +224,11 @@ class HealingTest {
             tryLimit = 50.milliseconds,
             startLimit = Duration.ZERO)
     gateway.use {
-      // It is being asked, and nothing waits on it.
+      // The source is still being asked, and nothing else has to wait for it.
       assertThat(gateway.listed()).containsExactly("steady")
       runBlocking { gateway.account(ofSteady).listWallets(listWalletsRequest {}) }
 
-      // The try runs out of time on a thread of its own, so what follows it is waited for.
+      // The attempt runs out of time on another thread, so wait for what follows.
       waits.letGoWhenWaiting()
       assertThat(gateway.warned)
           .containsExactly(
@@ -242,7 +244,8 @@ class HealingTest {
                   "did not answer within 50ms. Its hosts will be listed when its " +
                   "provider answers.")
 
-      // The second try hangs as the first did, which is not said again; the third answers.
+      // The second attempt hangs as the first did, which is not reported again. The third one
+      // answers.
       waits.letGoWhenWaiting()
       until { left.get() == 2 && gateway.said.isNotEmpty() }
       assertThat(gateway.warned.size).isEqualTo(1)
@@ -265,7 +268,7 @@ class HealingTest {
     val running =
         startGateway(settings, plugins, said::add, warned::add, waits.context, waits.wait) { 0.0 }
     try {
-      // The waits are let go in the order they began, so each source is asked every other time.
+      // The waits are released in the order they began, so each source is asked every second time.
       repeat(20) { assertThat(waits.letGo()).isTrue() }
 
       assertThat(late.asked.get()).isEqualTo(11)
@@ -410,7 +413,7 @@ class HealingTest {
     assertThat(left.get()).isEqualTo(1)
     assertThat(waits.letGo()).isFalse()
     assertThat(late.asked.get()).isEqualTo(1)
-    // Being closed is no reason a source was not ready, and is not said as one.
+    // When the gateway closes, this is not reported as a reason that the source is not ready.
     assertThat(warned).containsExactly(notReady("away.jar", "hosts", "The exchange is away"))
   }
 
@@ -445,7 +448,7 @@ class HealingTest {
     val shared = ScriptedSource()
     val sharing = Plugin("sharing.jar", listOf(shared))
     InProcessGateway(steady, others = listOf(taken, sharing), waits = waits).use { gateway ->
-      // Neither of what it answers is added, though only one has the ID of another.
+      // Neither host in the answer is added, though only one has an ID that is already taken.
       late.answer = listOf(ScriptedHost("fine"), ScriptedHost("steady"))
       assertThat(waits.letGo()).isTrue()
       shared.answer = listOf(ScriptedHost("steady-futures", provider = "steady"))
@@ -463,7 +466,7 @@ class HealingTest {
       assertThat(gateway.gateway.hosts["fine"]).isNull()
       runBlocking { gateway.account(ofSteady).listWallets(listWalletsRequest {}) }
       assertThat(steady.reached).containsExactly(ofSteady)
-      // Each answered, and is not asked again.
+      // Each source has answered, so it is not asked again.
       assertThat(waits.letGo()).isFalse()
       assertThat(late.asked.get() to shared.asked.get()).isEqualTo(2 to 2)
     }
@@ -509,7 +512,8 @@ class HealingTest {
             val one = gateway.hosts.listHosts(listHostsRequest {})
             assertThat(one.itemsList.map { it.id }).containsExactly("b", "d")
 
-            // Both sort before the cursor, which would have passed them in the order of the IDs.
+            // Both IDs sort before the cursor's. If the listing were in order of ID, it would have
+            // missed them.
             late.answer = listOf(ScriptedHost("c"), ScriptedHost("a"))
             assertThat(waits.letGo()).isTrue()
 
@@ -519,7 +523,7 @@ class HealingTest {
             assertThat(three.itemsList.map { it.id }).containsExactly("c")
             assertThat(three.hasNextCursor()).isFalse()
 
-            // A cursor given out before the hosts were added is as good after.
+            // A cursor issued before the hosts were added still works afterwards.
             val again = gateway.hosts.listHosts(listHostsRequest { cursor = one.nextCursor })
             assertThat(again).isEqualTo(two)
           }

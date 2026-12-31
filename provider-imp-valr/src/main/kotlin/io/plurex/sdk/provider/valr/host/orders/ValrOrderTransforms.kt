@@ -29,17 +29,17 @@ import java.time.format.DateTimeParseException
 import kotlin.time.Instant
 
 /**
- * An order's ID as this host gives it: the market's name, then VALR's own ID, as in
- * `BTC-ZAR-SPOT::1234`. VALR finds an order only within a pair, so the ID has to say which. Whoever
- * holds the ID treats it as opaque.
+ * The host's order ID: the market's name, then VALR's own ID, as in `BTC-ZAR-SPOT::1234`. The
+ * market is part of the ID because VALR finds an order only within a pair. Callers should treat the
+ * ID as opaque.
  */
 internal fun String.toOrderId(instrument: Instrument): String =
     MarketOrderId(instrument, this).toString()
 
-/** What an order ID of this host says: the market the order is in, and VALR's own ID for it. */
+/** A parsed order ID of this host: the market of the order and VALR's own ID for it. */
 internal typealias ValrOrderId = MarketOrderId
 
-/** What [id] says, or null when it is not an ID this host could have given. */
+/** Parses an order ID, or returns null if this host could not have issued [id]. */
 internal fun parseOrderId(id: String): ValrOrderId? =
     marketOrderId(id)?.takeIf { it.instrument.type in VALR_INSTRUMENT_TYPES }
 
@@ -61,10 +61,10 @@ private val ORDER_STATES =
         ValrStatusTypes.PARTIALLY_FILLED_DUE_TO_SLIPPAGE to OrderState.CANCELLED,
         ValrStatusTypes.PARTIALLY_FILLED_AND_CANCELLED_DUE_TO_SLIPPAGE to OrderState.CANCELLED)
 
-/** The state one of VALR's order statuses stands for; a status that is not known is working. */
+/** The order state for one of VALR's order statuses. An unknown status counts as working. */
 internal fun String.toOrderState(): OrderState = ORDER_STATES[this] ?: OrderState.LIVE
 
-/** The order in [instrument], or null when its type is not one this host knows. */
+/** The order in [instrument], or null if this host does not know its type. */
 internal fun ValrStatusOrder.toOrder(instrument: Instrument): Order? =
     valrOrder(
         instrument = instrument,
@@ -83,16 +83,16 @@ internal fun ValrStatusOrder.toOrder(instrument: Instrument): Order? =
     )
 
 /**
- * The order in [instrument]. Only orders that rest are open, so one whose type is not a stop is a
- * limit order. An open order VALR gives no size, or nothing of what is left of it, cannot be used:
- * neither is made up.
+ * The order in [instrument]. Only orders that rest are open, so any type other than a stop is read
+ * as a limit order. If VALR gives no size or no remaining size, this throws, because neither is
+ * guessed.
  */
 internal fun ValrOpenOrder.toOrder(instrument: Instrument): Order {
   val size =
       originalQuantity
           ?: quantity
           ?: throw valrError(ErrorCodes.UPSTREAM_FAILURE, "VALR gave open order $orderId no size")
-  // The account stream's open orders carry what remains as quantity; REST names it.
+  // The account stream sends the remaining size as `quantity`. REST has a separate field for it.
   val remaining =
       remainingQuantity
           ?: quantity
@@ -115,12 +115,12 @@ internal fun ValrOpenOrder.toOrder(instrument: Instrument): Order {
           sizeTraded = size - remaining,
           customerOrderId = customerOrderId,
           marketSizing = null,
-          // A type that is not known says nothing of the options the order was placed with.
+          // An unknown type shows nothing about the options of the order.
           options = if (isStop || isLimit) options(type, instrument) else Options(null, null),
       ))
 }
 
-/** The order in [instrument], or null when its type is not one this host knows. */
+/** The order in [instrument], or null if this host does not know its type. */
 internal fun ValrHistoryOrder.toOrder(instrument: Instrument): Order? {
   val traded = originalQuantity - remainingQuantity
   return valrOrder(
@@ -154,12 +154,13 @@ private val LIMIT_TYPES =
 
 private val MARKET_TYPES = setOf(ValrOrderTypes.MARKET, ValrOrderTypes.MARKET_REDUCE_ONLY)
 
-/** The options an order was placed with, as far as VALR says: null is what it does not report. */
+/** The options that an order was placed with. An option that VALR does not report is null. */
 internal class Options(val reduceOnly: Boolean?, val postOnly: Boolean?)
 
 /**
- * VALR reports an order's options only in the name of its type, and only when one is set: a type
- * that names none leaves both unknown. A spot market has no reduce only, so there it is known off.
+ * Reads the options of an order from the name of its type. VALR reports them only there, and only
+ * if one is set. If the type names no option, both are unknown. A spot market has no reduce only,
+ * so on spot that option is known to be off.
  */
 internal fun options(type: String, instrument: Instrument): Options {
   val notOnSpot = false.takeIf { instrument.type == InstrumentType.SPOT }
@@ -172,10 +173,10 @@ internal fun options(type: String, instrument: Instrument): Options {
 }
 
 /**
- * An order as the kit has it, from what each of VALR's order shapes says. VALR reports no time in
- * force, no origin and, for a stop, no price it is measured against. The time of its last change is
- * VALR's own, [updatedAt], and none where VALR gives none. Null when [type] is not known. A stop
- * order with no stop price cannot be used: a trigger has a price, and none is made up.
+ * Builds an SDK order from the fields that VALR's order formats share. VALR reports no time in
+ * force, no origin, and no reference price for a stop. [updatedAt] is VALR's time of the last
+ * change, or null if VALR gives none. Returns null if [type] is unknown. Throws if a stop order has
+ * no stop price, because the price is never guessed.
  */
 private fun valrOrder(
     instrument: Instrument,
@@ -235,7 +236,8 @@ private fun valrOrder(
 
 /**
  * A stop loss fires when the price moves against the order's side, and a take profit when it moves
- * in its favour: a buy's stop loss is at or above the stop price, and its take profit at or below.
+ * in its favour. The stop loss of a buy fires at or above the stop price, and its take profit at or
+ * below.
  */
 internal fun valrStopTypeToTriggerCondition(type: String, side: OrderSide): TriggerCondition =
     when (type) {
@@ -248,9 +250,9 @@ internal fun valrStopTypeToTriggerCondition(type: String, side: OrderSide): Trig
     }
 
 /**
- * Undocumented but observed: a market order placed by quote amount reports that amount as
- * `originalPrice`, and one placed by base amount reports `originalPrice` 0 with the request as
- * `originalQuantity`.
+ * VALR does not document this, but it was observed. A market order placed by quote amount reports
+ * that amount as `originalPrice`. One placed by base amount reports an `originalPrice` of 0 and the
+ * amount as `originalQuantity`.
  */
 internal fun valrMarketSizing(
     originalPrice: BigDecimal,
@@ -262,7 +264,7 @@ internal fun valrMarketSizing(
       else -> null
     }
 
-/** A trade of the account as a fill. VALR does not say which side of the trade made the market. */
+/** Converts a trade of the account to a fill. VALR does not report who was the maker. */
 internal fun ValrAccountTrade.toFill(instrument: Instrument): Fill {
   val tradeSide = side ?: throw valrError(ErrorCodes.UPSTREAM_FAILURE, "VALR trade $id has no side")
   return Fill(
@@ -279,8 +281,8 @@ internal fun ValrAccountTrade.toFill(instrument: Instrument): Fill {
 }
 
 /**
- * This order with what its own trades say it traded: the size traded (never less than reported),
- * the fees by asset and the average price.
+ * This order with the size, fees and average price from its trades. Fees are added up by asset. The
+ * traded size is never less than the reported one.
  */
 internal fun Order.withTrades(trades: Collection<ValrAccountTrade>): Order {
   val traded = trades.sumOf { it.quantity }
@@ -306,11 +308,11 @@ internal fun valrOrderSide(side: String): OrderSide =
           cause = e)
     }
 
-/** When VALR last changed an order, which is no time where it gives none or a blank one. */
+/** When VALR last changed an order, or null if VALR gives no time or a blank one. */
 internal fun valrUpdatedAt(timestamp: String?): Instant? =
     timestamp?.takeIf { it.isNotBlank() }?.let { valrInstant(it) }
 
-/** One of VALR's timestamps, which are ISO 8601 with a zone. */
+/** Parses one of VALR's timestamps, which are in ISO 8601 with a time zone. */
 internal fun valrInstant(timestamp: String): Instant =
     try {
       Instant.fromEpochMilliseconds(ZonedDateTime.parse(timestamp).toInstant().toEpochMilli())

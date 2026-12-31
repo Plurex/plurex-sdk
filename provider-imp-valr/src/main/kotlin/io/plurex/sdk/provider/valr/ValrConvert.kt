@@ -15,7 +15,7 @@ fun Instrument.toValrSymbol(): String =
       InstrumentType.OPTION -> throw IllegalArgumentException("$this not supported on Valr")
     }
 
-/** The instrument a currency pair lists, or null for a pair that is neither spot nor perpetual. */
+/** The instrument of a currency pair, or null if the pair is neither spot nor a perpetual. */
 fun ValrCurrencyPair.toInstrument(): Instrument? =
     when (currencyPairType) {
       ValrCurrencyPairTypes.SPOT -> Instrument.Spot(baseCurrency, quoteCurrency)

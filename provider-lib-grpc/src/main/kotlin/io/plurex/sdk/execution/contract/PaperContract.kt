@@ -9,7 +9,8 @@ import io.plurex.sdk.paper.v1.FeeSettings as FeeSettingsP
 import io.plurex.sdk.paper.v1.FeeTier as FeeTierP
 import io.plurex.sdk.paper.v1.InstrumentFeeRates as InstrumentFeeRatesP
 
-// What a paper account has of its own, between the model and the contract `plurex.paper.v1`.
+// Converts the types that only a paper account has between the model and the contract
+// `plurex.paper.v1`.
 
 fun FeeRates.toContract(): FeeRatesP {
   val rates =

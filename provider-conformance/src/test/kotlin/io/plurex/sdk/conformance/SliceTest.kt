@@ -17,7 +17,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
-/** A slice's expectation and a plan's coverage, against the exchanges the kit holds in memory. */
+/** Tests a slice's expectations and a plan's coverage, using the in-memory exchanges. */
 class SliceTest {
   private val book = TopOfBookSource { TopOfBook(BigDecimal("60000"), BigDecimal("60001")) }
   private val types = setOf(InstrumentType.SPOT, InstrumentType.PERP, InstrumentType.PERP_INV)
@@ -251,7 +251,7 @@ class SliceTest {
     assertThat(plan.gaps(results)).isEmpty()
     assertThat(plan.status(results)).isEqualTo(ConformancePlan.FULLY_COVERED)
     val coverage = plan.coverage(results)
-    // What a market does not declare does not apply, and is no gap.
+    // A check of something the market does not declare does not apply, and is not a gap.
     assertThat(
             coverage
                 .single {
@@ -259,7 +259,7 @@ class SliceTest {
                 }
                 .coverage)
         .isEqualTo(Coverage.DOES_NOT_APPLY)
-    // What trades is covered by the slice that trades alone.
+    // Only the slice that trades covers the checks that need a trade.
     assertThat(
             coverage
                 .single { it.kind.id == "fills" && it.instrumentType == InstrumentType.PERP }
@@ -287,7 +287,8 @@ class SliceTest {
     assertThat(gaps[1].where).isEqualTo("slice `test-host`")
     assertThat(gaps[1].why).contains("its last run did not pass (2026-12-03): FAILED: ")
     assertThat(gaps[1].checks).containsExactly("host: balance-consistency")
-    // What waits on a slice not yet run is one gap, named for the slice and what it needs.
+    // Checks that wait for a slice that has not run are one gap, which names the slice and what it
+    // needs.
     val notRun = gaps.single { it.where.startsWith("not run") }
     assertThat(notRun.where).isEqualTo("not run: `test-host-trade`")
     assertThat(notRun.why.endsWith("wait on this slice. It needs a key")).isTrue()
@@ -317,7 +318,7 @@ class SliceTest {
         .contains(
             "| `prod-host` | host | PROD | - | off | optional confirmation: it repeats the " +
                 "test host |\n")
-    // A result is said once, apart from what the plugin's document shows.
+    // The last results are listed separately, after the part that goes in the plugin's document.
     assertThat(plan.markdown(results)).contains("\n- `prod-host`: Not run\n")
   }
 

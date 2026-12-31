@@ -43,7 +43,7 @@ func main() {
 	defer conn.Close()
 	gateway := plurex.NewGatewayClient(conn)
 
-	credential, err := plurex.NewPaperAPIKeyCredential(
+	credential, err := plurex.NewAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	if err != nil {
 		log.Fatal(err)
@@ -161,9 +161,9 @@ func main() {
 	// endregion
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

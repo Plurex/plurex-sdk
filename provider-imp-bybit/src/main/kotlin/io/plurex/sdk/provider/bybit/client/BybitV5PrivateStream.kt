@@ -12,13 +12,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** How long after it is made Bybit takes a private stream's authentication. */
+/** How long Bybit accepts a private stream's authentication after it was made. */
 private const val AUTH_VALID_MILLIS = 10_000L
 
 /**
- * Bybit's private stream as it is spoken for an account's orders: the authentication is the first
- * frame, the order topic is subscribed to once Bybit accepts it, and the feed is live once Bybit
- * acknowledges the subscription. Every order push after that is delivered.
+ * The protocol of Bybit's private stream for an account's orders. The first frame authenticates.
+ * Once Bybit accepts it, the client subscribes to the order topic. The feed is live once Bybit
+ * acknowledges the subscription, and every order push after that is delivered.
  */
 internal class BybitV5PrivateStream(
     private val credentials: Credential.ApiKey,
@@ -50,7 +50,7 @@ internal class BybitV5PrivateStream(
         } ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A frame from Bybit is not an object")
     val signals = mutableListOf<NativeFeedSignal<BybitV5AccountSubMessage>>()
     when (payload.string("op")) {
-      // The answer to a ping, which says only that the socket is alive.
+      // The answer to a ping. It shows only that the socket is alive.
       "pong" -> Unit
       "auth" -> {
         if (payload.string("success") != "true")
@@ -88,6 +88,6 @@ internal class BybitV5PrivateStream(
 
 private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.content
 
-/** What a private stream's authentication is signed with: the secret, over when it expires. */
+/** The signature of a private stream's authentication, made with [secret] from the expiry time. */
 internal fun bybitWsSignature(secret: String, expires: Long): String =
     hmacHex(HMAC_SHA256, secret, "GET/realtime$expires")

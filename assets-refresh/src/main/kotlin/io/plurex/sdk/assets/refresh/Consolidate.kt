@@ -7,23 +7,25 @@ import io.plurex.sdk.assets.catalogueProblems
 import java.math.BigDecimal
 
 /**
- * What a run gives: the catalogue and the names left as they are, as they now stand, and the
+ * The result of a run: the updated catalogue, the updated list of names left as they are, and the
  * review.
  */
 class Consolidation(
     val assets: List<Asset>,
     val left: List<LeftAsIs>,
     val review: Review,
-    /** Every name that has an asset's price and day's change now: see [Sighting]. */
+    /**
+     * Every name that now has the same price and change over the day as an asset: see [Sighting].
+     */
     val sightings: List<Sighting>,
 )
 
 /**
- * Consolidates the names [observations] hold into the catalogue of [assets], by the rules of the
- * refresh in their order. [verdicts] are applied first. Nothing is taken out of the catalogue or of
- * [left]. [sightings] are those the last run gave: a name with an asset's price is put to review as
- * a possible other name of it only where a run on an earlier observation saw the same. The same
- * arguments always give the same result.
+ * Consolidates the names in [observations] into the catalogue of [assets]. [verdicts] are applied
+ * first, and then the rules of the refresh in their order. Nothing is removed from the catalogue or
+ * from [left]. [sightings] are the ones the last run returned. A name with an asset's price is put
+ * to review as a possible other name for it only if a run on an earlier observation saw the same
+ * match. The same arguments always give the same result.
  */
 fun consolidate(
     observations: List<Observation>,
@@ -34,7 +36,7 @@ fun consolidate(
     sightings: List<Sighting> = emptyList(),
 ): Consolidation = Consolidator(observations, assets, left, sightings).run(ranking, verdicts)
 
-/** What the price check says of a name against an asset. */
+/** The result of comparing a name's price with an asset's. */
 private enum class PriceCheck {
   AGREES,
   DISAGREES,
@@ -56,13 +58,12 @@ private class Consolidator(
   private val items = mutableListOf<ReviewItem>()
 
   /**
-   * Every name some provider's live markets use, which a multiple or a leveraged token can be of.
+   * Every name used in some provider's live markets. A multiple or a leveraged token can be based
+   * on any of them.
    */
   private val consideredAnywhere = observed.values.flatMap { it.considered }.toSet()
 
-  /**
-   * Every name an exchange itself says is of something that is not crypto, with where it says so.
-   */
+  /** Every name that an exchange itself says is not crypto, with the providers that say so. */
   private val notCrypto: Map<String, List<Named>> =
       observed.values
           .flatMap { names ->
@@ -89,14 +90,14 @@ private class Consolidator(
     }
     val failed = recheckSettled()
 
-    // The rules are gone through until a pass decides nothing more, because what one name is
-    // given can settle another: an asset made for one provider's name is what the next
-    // provider's same name is compared with. The names found by nothing wait for every other
-    // rule, so that such a name is compared with every asset there is to compare it with. What
-    // is left is asked of as the catalogue stands at the end, so a run on what this one wrote
-    // decides nothing and asks the same.
-    // A name more providers use is taken before one fewer use, so that it is the one made an asset
-    // and the other is asked of as another name of it.
+    // The rules are repeated until a pass decides nothing more, because deciding one name can
+    // settle another. For example, an asset made for one provider's name is then compared with the
+    // same name on the next provider. Names that match no asset wait until no other rule decides
+    // anything, so that they are compared with as many assets as possible. The names that are left
+    // are put to review against the final catalogue. A second run on the output of this one
+    // therefore decides nothing and asks the same questions. A name that more providers use is
+    // taken before one that fewer use. The first then becomes the asset, and the second is put to
+    // review as another name for it.
     val undecided = everyName.filter { it !in outcomes }
     val providersUsing = undecided.groupingBy { it.name }.eachCount()
     val pending =
@@ -128,8 +129,8 @@ private class Consolidator(
       "The run broke the catalogue's rules: ${problems.joinToString("; ")}"
     }
 
-    // Where a provider has more than one name for an asset, each kind of market has the one name
-    // the provider is seen to use in it. A kind two of them are used in is left as it was.
+    // If a provider has several names for an asset, record which one it uses in each kind of
+    // market. If it uses two of them in the same kind, that kind is left as it was.
     for (asset in draft.assets()) {
       for ((provider, names) in asset.names) {
         if (names.size < 2) continue
@@ -165,7 +166,7 @@ private class Consolidator(
     )
   }
 
-  // What is known of prices.
+  // Prices.
 
   private fun price(named: Named): ReferencePrice? =
       observed[named.provider]?.prices?.get(named.name)
@@ -179,17 +180,20 @@ private class Consolidator(
   private fun pricesOf(name: String): List<ObservedPrice> =
       observed.keys.mapNotNull { observedPrice(Named(it, name)) }
 
-  /** The names the catalogue has of [asset], in order of provider, but those of [except]. */
+  /**
+   * The names the catalogue has for [asset], sorted by provider, without those of the provider
+   * [except].
+   */
   private fun namesOf(asset: Asset, except: String? = null): List<Named> =
       asset.named().filter { it.provider != except }
 
-  /** The asset's price on every provider the catalogue names it on. */
+  /** The asset's price on every provider that the catalogue has a name for it on. */
   private fun pricesOf(asset: Asset): List<ObservedPrice> =
       namesOf(asset).mapNotNull(::observedPrice)
 
   /**
-   * The prices [a] and [b] are compared by, like with like: see [comparable]. Null where either has
-   * no price.
+   * The prices to use when comparing [a] with [b], from the same kind of market if possible: see
+   * [comparable]. Null when either has no price.
    */
   private fun compared(a: Named, b: Named): Pair<BigDecimal, BigDecimal>? =
       references(a, b)?.let { it.first.price to it.second.price }
@@ -200,9 +204,12 @@ private class Consolidator(
           observed[b.provider]?.pricesByKind?.get(b.name),
       )
 
-  // What earlier refreshes saw.
+  // Sightings from earlier refreshes.
 
-  /** The sighting of [named] at the price of [asset]: the one a run before gave, or this run's. */
+  /**
+   * The sighting of [named] at the price of [asset]: an earlier run's if there is one, or a new
+   * one.
+   */
   private fun sighting(named: Named, asset: String): Sighting =
       sightedBefore[Triple(named.provider, named.name, asset)]
           ?: Sighting(
@@ -219,11 +226,12 @@ private class Consolidator(
 
   private fun isKnown(name: String): Boolean = draft.isKnown(name) || name in consideredAnywhere
 
-  // Step 2: the price check is run again on the names the catalogue lists.
+  // Step 2: repeat the price check on the names the catalogue already has.
 
   /**
-   * The mapped names whose price agrees with fewer than half of the other providers' prices of the
-   * same asset. With two providers that is both names, because neither says which one moved.
+   * The mapped names whose price agrees with fewer than half of the other providers' prices for the
+   * same asset. With only two providers, both names are returned, because nothing shows which price
+   * is wrong.
    */
   private fun recheckSettled(): List<Named> {
     val failed = mutableListOf<Named>()
@@ -251,9 +259,12 @@ private class Consolidator(
     return failed
   }
 
-  // Step 3: the rules, in their order.
+  // Step 3: the rules, in order.
 
-  /** Carries out [decision] for [named]. False where it only asks, or there is none. */
+  /**
+   * Carries out [decision] for [named]. Returns false if there is no decision, or it is not a final
+   * one.
+   */
   private fun apply(named: Named, decision: Decision?): Boolean {
     if (decision !is Decision.Done) return false
     when (decision) {
@@ -287,8 +298,8 @@ private class Consolidator(
   ) = Verdict(named.provider, named.name, verdict, asset, category?.name, stableFor, reason)
 
   /**
-   * What the rules that need no search of other assets' prices say of the name. Null where the name
-   * is found by nothing and none of them takes it, which leaves it to [decideUnknown].
+   * Applies the rules that do not search the prices of other assets. Returns null when the name
+   * matches no asset and none of these rules covers it. [decideUnknown] then decides.
    */
   private fun decideKnown(named: Named): Decision? {
     val name = named.name
@@ -312,9 +323,9 @@ private class Consolidator(
     if (name in FIAT_CODES && name in observed.getValue(named.provider).quotes) {
       return decideFiat(named)
     }
-    // A fiat currency's code that the provider quotes nothing in is some other asset's ticker. It
-    // is not the currency, which it is the identifier of, but it can be what another provider
-    // calls an asset by the same name.
+    // If a name is a fiat currency's code but the provider quotes nothing in it, it is the ticker
+    // of some other asset. It is not the currency, so the asset with that identifier is left out.
+    // It can still match an asset that another provider calls by the same name.
     val found = draft.found(name).filterNot { name in FIAT_CODES && it.id == name }
     return when {
       found.isNotEmpty() -> decideFound(named, found)
@@ -332,9 +343,9 @@ private class Consolidator(
   }
 
   /**
-   * What the exchange itself says the name is of, where that is not crypto: a share, a currency
-   * pair, a commodity. The catalogue holds none of those, so the name is left as it is. Null where
-   * the exchange says the name is crypto, or says nothing.
+   * Uses what the exchange itself says the name is. If that is not crypto, such as a share, a
+   * currency pair or a commodity, the name is left as it is, because the catalogue holds only
+   * crypto and currencies. Null when the exchange says the name is crypto, or says nothing.
    */
   private fun decideNotCrypto(named: Named): Decision? {
     val words = observed.getValue(named.provider).underlyings[named.name].orEmpty()
@@ -358,8 +369,8 @@ private class Consolidator(
   }
 
   /**
-   * A name found by nothing that reads as a token of what an exchange says is not crypto, as
-   * `TSLAX` does of `TSLA`, at its price. Null where it does not.
+   * Checks whether a name that matches no asset looks like a token of something that is not crypto.
+   * For example, `TSLAX` looks like a token of `TSLA` if their prices agree. Null when it does not.
    */
   private fun decideTokenOfNotCrypto(named: Named): Decision? {
     val of =
@@ -385,14 +396,14 @@ private class Consolidator(
     )
   }
 
-  /** The exclusion rule of a number before or after a known name. Null where it does not fit. */
+  /** Handles a name that reads as a number before or after another name. Null when it does not. */
   private fun decideMultiple(named: Named): Decision? {
     val name = named.name
     fun reason(multiple: Multiple) =
         "a multiple of an asset: ${multiple.factor.toPlainString()} ${multiple.plain}"
     val multiple = multipleOf(name, ::isKnown)
     if (multiple == null) {
-      // A number before a name nobody knows is still not taken for an asset by a rule.
+      // A number before an unknown name is still put to review: no rule makes it an asset.
       val unknown = numbersBefore(name).firstOrNull() ?: return null
       return Decision.Ask(
           ReviewCategory.MULTIPLE_UNCONFIRMED,
@@ -403,8 +414,8 @@ private class Consolidator(
       )
     }
     val own = price(named)
-    // The plain name can be a different asset on each provider, and the multiple is of one of
-    // them, so the price of any is enough.
+    // The plain name can be a different asset on each provider, and the multiple is of only one of
+    // them. So it is enough to agree with the price on any provider.
     val plain = pricesOf(multiple.plain)
     val confirmed =
         observed.keys
@@ -428,7 +439,10 @@ private class Consolidator(
     )
   }
 
-  /** A fiat currency's code that the provider quotes a market in: mapped, or made as fiat. */
+  /**
+   * Handles a fiat currency's code that the provider quotes a market in. It is mapped to the
+   * currency, or the currency is made an asset.
+   */
   private fun decideFiat(named: Named): Decision {
     val asset = draft.asset(named.name)
     return when {
@@ -443,9 +457,10 @@ private class Consolidator(
   }
 
   /**
-   * The name is that of assets its provider already has under other names. A rule never gives an
-   * asset a second name on a provider: it is asked, as another name of the asset where the price is
-   * that of the provider's own name of it, and as a collision where it is not.
+   * Handles a name that matches only assets its provider already has under other names. A rule
+   * never gives an asset a second name on a provider, so the name is put to review. It is a
+   * possible other name if its price agrees with that of the provider's own name for the asset, and
+   * a collision if not.
    */
   private fun taken(named: Named, taken: List<Asset>): Decision.Ask {
     val same = taken.firstOrNull { hasPriceOfOwnName(named, it) }
@@ -463,19 +478,21 @@ private class Consolidator(
     )
   }
 
-  /** Whether [named]'s price agrees with that of a name its own provider has of [asset]. */
+  /** Whether the price of [named] agrees with that of any name its own provider has for [asset]. */
   private fun hasPriceOfOwnName(named: Named, asset: Asset): Boolean =
       asset.names[named.provider].orEmpty().any {
         compared(named, Named(named.provider, it))?.let(::agree) == true
       }
 
-  /** The name is an identifier, or a name some provider uses for an asset: one of [found]. */
+  /**
+   * Handles a name that matches the assets in [found], by identifier or by some provider's name.
+   */
   private fun decideFound(named: Named, found: List<Asset>): Decision {
     val free = found.filterNot { named.provider in it.names }
     if (free.isEmpty()) return taken(named, found)
     val only = free.singleOrNull()
     if (only != null && only.category == AssetCategory.STABLECOIN) {
-      // A stablecoin's price says nothing, and the catalogue already says what the name is.
+      // A stablecoin's price proves nothing, and the catalogue already says what the name is.
       return Decision.MapTo(only.id, Outcome.MAPPED_STABLECOIN)
     }
     val checks = free.associateWith { priceCheck(named, it) }
@@ -511,10 +528,10 @@ private class Consolidator(
   }
 
   /**
-   * The name's price against [asset]'s on the other providers the catalogue names it on, all of
-   * which it has to agree with. An asset with no price yet, as every asset is before the first run,
-   * is compared through the other providers that use the same name and have no verdict for it: the
-   * name agrees where it agrees with one of them.
+   * Compares the name's price with [asset]'s on the other providers that the catalogue names it on.
+   * It has to agree with all of them. An asset may have no price yet, as before the first run. The
+   * name is then compared with the same name on other providers where it is not settled, and it is
+   * enough to agree with one of them.
    */
   private fun priceCheck(named: Named, asset: Asset): PriceCheck {
     if (price(named) == null) return PriceCheck.NOTHING_TO_COMPARE
@@ -535,8 +552,8 @@ private class Consolidator(
   }
 
   /**
-   * The name is found by nothing: a possible token of what is not crypto, a possible stablecoin, a
-   * possible other name of an asset, or a new asset.
+   * Handles a name that matches no asset. It is a possible token of something that is not crypto, a
+   * possible stablecoin, a possible other name for an asset, or a new asset.
    */
   private fun decideUnknown(named: Named): Decision {
     decideTokenOfNotCrypto(named)?.let {
@@ -558,8 +575,8 @@ private class Consolidator(
       )
     }
     if (own != null) {
-      // An asset the provider already has a name for is one this could be a second name of only
-      // where one name begins with the other, as RAYSOL does with RAY.
+      // If the provider already has a name for an asset, this can be a second name for it only when
+      // one of the two names begins with the other, as RAYSOL begins with RAY.
       val priced =
           draft
               .assets()
@@ -582,8 +599,8 @@ private class Consolidator(
               }
               .sortedWith(compareBy({ it.second }, { it.first.id }))
               .map { it.first }
-      // One refresh is a moment, and two coins can share a price for one. Only an asset that had
-      // the name's price and its day's change at an earlier refresh too is asked of.
+      // Two coins can share a price for a moment, so one refresh is not enough. An asset is put to
+      // review only if it also had the name's price and change over the day at an earlier refresh.
       sighted[named] = priced.map { it.id }
       val twice = priced.filter { wasSighted(named, it.id) }
       if (twice.isNotEmpty()) {
@@ -606,28 +623,29 @@ private class Consolidator(
   }
 
   private companion object {
-    /** The most candidates a possible other name is shown with. */
+    /** The most candidates shown for a possible other name. */
     const val MOST_CANDIDATES = 3
   }
 }
 
-/** What the rules say of one name, as the catalogue stands. */
+/** What the rules decide about one name, given the present catalogue. */
 private sealed interface Decision {
-  /** A decision that is carried out, with what it is counted as. */
+  /** A decision that is carried out, with the outcome it is counted under. */
   sealed interface Done : Decision {
     val outcome: Outcome
   }
 
   data class Leave(val reason: String, override val outcome: Outcome) : Done
 
-  /** The name is the provider's name of the asset whose identifier is [asset]. */
+  /** The name is the provider's name for the asset with the identifier [asset]. */
   data class MapTo(val asset: String, override val outcome: Outcome) : Done
 
   data class Make(val asset: Asset, override val outcome: Outcome) : Done
 
   /**
-   * The name has the price of an asset it could be another name of, at this refresh only. It is
-   * neither made an asset nor asked of until the next refresh says whether it still has.
+   * The name has the price of an asset that it could be another name for, but so far at this
+   * refresh only. It is not made an asset or put to review until the next refresh shows whether the
+   * prices still match.
    */
   data object Wait : Decision
 

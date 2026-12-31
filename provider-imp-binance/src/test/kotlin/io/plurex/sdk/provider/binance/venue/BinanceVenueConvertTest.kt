@@ -26,8 +26,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 /**
- * Binance's market data as the venue's, each read through the client from an answer recorded from
- * Binance's production, and asked for as the request says.
+ * Checks how Binance's market data is converted to the venue's model. Each test reads a response
+ * recorded from Binance's production API through the client, and most also check the request.
  */
 class BinanceVenueConvertTest {
   private val now = Instant.parse("2026-12-03T00:00:00Z")
@@ -58,7 +58,7 @@ class BinanceVenueConvertTest {
   @Test
   fun `a futures symbol's mark, index and indicated funding are one read`() {
     val linear = read("live-f-premium.json") { getPremiumIndex(BinanceProduct.usdm, "BTCUSDT") }!!
-    // COIN-M answers a symbol with a list.
+    // COIN-M returns a list even for a single symbol.
     val inverse =
         read("live-d-premium.json") { getPremiumIndex(BinanceProduct.coinm, "BTCUSD_PERP") }!!
 
@@ -100,11 +100,11 @@ class BinanceVenueConvertTest {
     assertThat(ofSpot.volumeBase).isNumber("36443.30816")
     assertThat(ofSpot.volumeQuote).isNumber("2116814411.7527096")
     assertThat(spot.toTradedPrice(now).price).isNumber("56183.95")
-    // A futures API says no close before the window.
+    // The futures APIs do not send the close before the window.
     val ofLinear = linear.toMarketStatistics(market(BinanceProduct.usdm, "BTC-USDT-PERP"), now)
     assertThat(ofLinear.previousClose).isNull()
     assertThat(ofLinear.volumeBase).isNumber("317022.803")
-    // 9,106,437 contracts of 100 USD, which were 15,771.5 BTC.
+    // 9,106,437 contracts of 100 USD, which equal 15,771.5 BTC.
     val ofInverse = inverse.toMarketStatistics(market(BinanceProduct.coinm, "BTC-USD-PERPINV"), now)
     assertThat(ofInverse.volumeBase).isNumber("15771.5")
     assertThat(ofInverse.volumeQuote).isNumber("910643700")
@@ -113,7 +113,7 @@ class BinanceVenueConvertTest {
   @Test
   fun `recent trades are oldest first, with the side that took`() {
     val spot = read("live-spot-trades.json") { getRecentTrades(BinanceProduct.spot, "BTCUSDT", 3) }
-    // A futures API's stream is of trades put together by taker order, so its reads are too.
+    // A futures API streams aggregate trades, so the reads use aggregate trades too.
     val linear =
         read("live-f-aggTrades.json") { getRecentTrades(BinanceProduct.usdm, "BTCUSDT", 3) }
     val inverse =
@@ -123,7 +123,7 @@ class BinanceVenueConvertTest {
     assertThat(first.id).isEqualTo("6947607943")
     assertThat(first.price).isNumber("56188.44")
     assertThat(first.size).isNumber("0.0001")
-    // The buyer made, so the seller took.
+    // The buyer was the maker, so the seller was the taker.
     assertThat(first.takerSide).isEqualTo(OrderSide.SELL)
     assertThat(first.observedAt).isEqualTo(Instant.fromEpochMilliseconds(1796287446273))
     assertThat(asked.drop(1))

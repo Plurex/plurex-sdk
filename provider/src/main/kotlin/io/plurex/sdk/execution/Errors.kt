@@ -13,16 +13,17 @@ data class ExecutionError(
     val nativeCode: String? = null,
     /** The host's own words, when the host refused and gave them. */
     val nativeDescription: String? = null,
-    /** What is wrong, one entry per fault, when the code is one that lists faults. */
+    /** What is wrong, with one entry for each fault, when the code is one that lists faults. */
     val issues: List<Issue> = emptyList(),
     /**
-     * How long the host asks for before it is called again, for [ErrorCodes.RATE_LIMITED]; null
-     * when it does not say. A host can ban an address that goes on calling.
+     * How long the host asks the caller to wait before calling again, for
+     * [ErrorCodes.RATE_LIMITED]. Null when the host does not say. A host can ban an address that
+     * keeps calling.
      */
     val retryAfter: Duration? = null,
     /**
-     * The instruments a venue's stream was refused for. When the venue refused several together and
-     * did not say which is at fault, all of them. Empty for any other failure.
+     * The instruments that made a venue refuse a stream. If the venue refused several together and
+     * did not say which is at fault, all of them are listed. Empty for any other failure.
      */
     val instruments: List<Instrument> = emptyList(),
 ) {
@@ -30,13 +31,13 @@ data class ExecutionError(
   data class Issue(val path: String?, val message: String)
 }
 
-/** A call that was refused or failed, with [error] saying why. */
+/** Thrown when a call is refused or fails. [error] says why. */
 class ExecutionHostException(val error: ExecutionError, cause: Throwable? = null) :
     Exception("${error.code}: ${error.message}", cause)
 
 /**
- * The codes an [ExecutionError] carries, as the contract lists them in `errors.proto`. A code that
- * is not here was added later: handle it as a failure with no known cause.
+ * The codes an [ExecutionError] carries, as the contract lists them in `errors.proto`. A newer host
+ * can send a code that is not here. Handle it as a failure with no known cause.
  */
 object ErrorCodes {
   const val INVALID_REQUEST = "INVALID_REQUEST"

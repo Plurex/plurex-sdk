@@ -31,13 +31,15 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 
-/** Binance, as a failure to reach it names it. */
+/** The name used for Binance in connection errors. */
 private const val BINANCE = "Binance"
 
-/** How long a signed request stays good after its timestamp, in milliseconds. */
+/** How long a signed request stays valid after its timestamp, in milliseconds. */
 private const val RECV_WINDOW = "5000"
 
-/** How often a read that timed out is asked again. A request that changes anything never is. */
+/**
+ * How many times a read is attempted if it times out. A request that changes anything is sent once.
+ */
 private const val READ_ATTEMPTS = 3
 
 internal val BINANCE_JSON = Json {
@@ -48,8 +50,8 @@ internal val BINANCE_JSON = Json {
 }
 
 /**
- * Binance's REST APIs and streams, for all three products. A request is one exchange with one
- * product's API at [endpoints], and nothing is kept between requests.
+ * Binance's REST APIs and streams, for all three products. Each request is one HTTP call to one
+ * product's API at [endpoints]. Nothing is kept between requests.
  */
 class BinanceClient(
     private val endpoints: BinanceEndpoints = BinanceEndpoints(),
@@ -67,11 +69,11 @@ class BinanceClient(
     client.close()
   }
 
-  // Market data, which takes no key.
+  // Market data, which needs no API key.
 
   /**
-   * Spot's answer is asked for without the permission sets of each symbol, which nothing here
-   * reads: they are eleven of its eighteen megabytes (measured 2026-12-22).
+   * For spot, the request leaves out the permission sets of each symbol, because this plugin does
+   * not use them. They are eleven megabytes of an eighteen megabyte response (measured 2026-12-22).
    */
   override suspend fun getExchangeInfo(product: BinanceProduct): BinanceExchangeInfo =
       publicGet(
@@ -101,8 +103,9 @@ class BinanceClient(
       publicGet(product, "depth", "symbol" to symbol, "limit" to limit.toString()).answer()
 
   /**
-   * Spot's own read of the best bid and ask carries no number to order it by, so spot's is read as
-   * a book of one level, which does; a futures product numbers its best bid and ask.
+   * Spot's best bid and ask endpoint sends no update ID, so there is nothing to order the result
+   * by. For spot, this reads an order book of one level instead, which does have one. The futures
+   * products send an update ID with their best bid and ask.
    */
   override suspend fun getTop(product: BinanceProduct, symbol: String): BinanceTop =
       if (product == BinanceProduct.spot) {
@@ -144,7 +147,7 @@ class BinanceClient(
               .map { BinancePublicTrade(it.id, it.price, it.qty, it.time, it.isBuyerMaker) }
               .sortedBy { it.id }
 
-  /** Spot and USDⓈ-M answer for one symbol with one ticker; COIN-M with a list of one. */
+  /** For one symbol, spot and USDⓈ-M return a single ticker, and COIN-M returns a list of one. */
   override suspend fun getTicker(product: BinanceProduct, symbol: String): BinanceTicker? =
       publicGet(product, "ticker/24hr", "symbol" to symbol)
           .oneOrListed<BinanceTicker>()
@@ -213,7 +216,7 @@ class BinanceClient(
       protocol: StreamProtocol<T>,
   ): Flow<T> = client.publicStream(endpoints.publicStreamUrl(product, channel), protocol)
 
-  // An account's calls, each signed with its key.
+  // Account calls, each made with the account's key.
 
   override suspend fun signedGet(
       credential: Credential.ApiKey,
@@ -221,7 +224,7 @@ class BinanceClient(
       path: List<String>,
       parameters: List<Pair<String, String?>>,
   ): JsonElement {
-    // A read changes nothing, so one that was not answered in time is asked again.
+    // A read changes nothing, so it is retried if it times out.
     var attempt = 1
     while (true) {
       try {
@@ -289,8 +292,8 @@ class BinanceClient(
   }
 
   /**
-   * One read of a product's public market data, which is not signed: [path] is under the version of
-   * the product's API, as `ticker/24hr`.
+   * Reads a product's public market data, without a signature. [path] comes after the version in
+   * the URL, such as `ticker/24hr`.
    */
   private suspend fun publicGet(
       product: BinanceProduct,
@@ -306,7 +309,7 @@ class BinanceClient(
   private fun address(product: BinanceProduct, path: List<String>): String =
       "${endpoints.rest(product)}/${product.api}/${path.joinToString("/")}"
 
-  /** An answer that is one object where one symbol was asked for, or a list of them. */
+  /** Reads a response that can be either one object or a list of them. */
   private suspend inline fun <reified T> HttpResponse.oneOrListed(): List<T> =
       when (val answer = answer<JsonElement>()) {
         is JsonArray -> answer.map { json.decodeFromJsonElement<T>(it) }
@@ -318,9 +321,9 @@ class BinanceClient(
       }
 
   /**
-   * What Binance answered, read as [T]; a refusal throws as what it means. Binance answers a
-   * request it took with 200 and whatever was asked for, and one it refused with another status and
-   * its code and words.
+   * Reads Binance's response as [T], or throws the matching error if Binance refused the request.
+   * Binance answers 200 with the data on success. On a refusal it sends another status, with its
+   * error code and message.
    */
   private suspend inline fun <reified T> HttpResponse.answer(): T {
     val text = bodyAsText()
@@ -349,20 +352,20 @@ class BinanceClient(
   }
 }
 
-/** A level of a book from its row: a price, then the size at it. */
+/** Converts a row of an order book to a price and the size at that price. */
 internal fun List<BigDecimal>.toLevel(): Pair<BigDecimal, BigDecimal> {
   if (size < 2)
       throw binanceError(ErrorCodes.UPSTREAM_FAILURE, "A level in Binance's order book has no size")
   return this[0] to this[1]
 }
 
-/** A side Binance reports with no size is a side with no order. */
+/** Binance reports a side with no orders as a size of zero, which becomes null. */
 private fun Pair<BigDecimal, BigDecimal>?.resting(): Pair<BigDecimal, BigDecimal>? =
     this?.takeIf { it.second.signum() > 0 }
 
 /**
- * A candle from its row: open time, open, high, low, close, a volume, close time and another
- * volume, the times as numbers and the rest as strings.
+ * Converts a row to a candle. The values are the open time, open, high, low, close, volume, close
+ * time and a second volume. The times are numbers and the rest are strings.
  */
 internal fun JsonArray.toKline(): BinanceKline {
   fun text(at: Int): String? = (getOrNull(at) as? JsonPrimitive)?.content
@@ -386,8 +389,9 @@ internal fun JsonArray.toKline(): BinanceKline {
 }
 
 /**
- * The parameters of a request as its query, in the order given and without those that are null.
- * Every value is percent-encoded, which is what Binance signs a name outside ASCII as.
+ * Builds the query string from the parameters, in the order given and without those that are null.
+ * Every value is percent-encoded. Binance expects the signature of a name outside ASCII to be made
+ * over its percent-encoded form.
  */
 internal fun binanceQuery(parameters: List<Pair<String, String?>>): String =
     parameters
@@ -395,9 +399,9 @@ internal fun binanceQuery(parameters: List<Pair<String, String?>>): String =
         .joinToString("&")
 
 /**
- * The query of a signed request: [parameters], then how long the request stays good and when it was
- * made, then the signature, which is the HMAC-SHA256 of all before it under the key's secret, in
- * hex. Every parameter of a request is sent in its query, so the query is all that is signed.
+ * Builds the query string of a signed request: [parameters], then `recvWindow` and the timestamp,
+ * then the signature. The signature is the HMAC-SHA256, in hex, of everything before it, made with
+ * the key's secret. All parameters are sent in the query, so nothing else needs to be signed.
  */
 internal fun signedQuery(
     secret: String,
@@ -412,9 +416,9 @@ internal fun signedQuery(
 }
 
 /**
- * What a request on spot's WebSocket API is signed with: the HMAC-SHA256, under the key's secret
- * and in hex, of its parameters by name, which for the subscription to an account's user data are
- * the key and when the request was made.
+ * The signature for a request on spot's WebSocket API. It is the HMAC-SHA256, in hex, of the
+ * parameters sorted by name, made with the key's secret. For the user data subscription, the
+ * parameters are the API key and the timestamp.
  */
 internal fun spotWsSignature(credential: Credential.ApiKey, timestamp: Long): String =
     hmacHex(HMAC_SHA256, credential.secret, "apiKey=${credential.key}&timestamp=$timestamp")
@@ -427,5 +431,5 @@ private fun percentEncoded(value: String): String = buildString {
   }
 }
 
-/** The code of Binance's refusal to answer about a symbol it does not list. */
+/** The error code that Binance sends for a symbol it does not list. */
 private const val NO_SUCH_SYMBOL = "-1121"

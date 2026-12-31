@@ -18,9 +18,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/**
- * The environment variables, as a run reads them: a variable's value, or null when it is not set.
- */
+/** Reads an environment variable: returns its value, or null when it is not set. */
 typealias Environment = (String) -> String?
 
 /** A variable's value, or null when it is not set or is blank. */
@@ -46,36 +44,36 @@ fun Environment.wholeNumber(name: String, least: Long): Long? {
 }
 
 /**
- * The settings a run against a real exchange reads from the environment, apart from its host's own
- * credential. With nothing set, the run is the careful one: no order may trade, the suite picks the
- * markets, every scope is run, the account is taken to be the run's alone, and it may hold no
- * position.
+ * The settings of a host's run against a real exchange, read from the environment. The host's
+ * credential is not one of them. With nothing set, the run is a careful one. No order may trade,
+ * and the run does not start on an account that holds a position. The suite picks the markets and
+ * runs every scope, and the run assumes that nobody else uses the account.
  */
 data class LiveRun(
     val allowOrdersToTrade: Boolean = false,
-    /** The markets to check in; empty leaves the suite to pick them. */
+    /** The markets to check in. If empty, the suite picks them. */
     val markets: List<Instrument> = emptyList(),
     val scopes: Set<CheckScope> = CheckScope.entries.toSet(),
     val exclusiveAccount: Boolean = true,
     val allowOpenPositions: Boolean = false,
     val patience: Duration = DEFAULTS.patience,
     val pause: Duration = DEFAULTS.pause,
-    /** The kinds of instrument a market is picked for; null leaves them as the suite has them. */
+    /** The kinds of instrument to pick a market for. Null uses the suite's default. */
     val instrumentTypes: Set<InstrumentType>? = null,
 ) {
-  /** The checks of the scopes asked for. */
+  /** Whether the check is in one of the scopes to run. */
   fun select(check: Check): Boolean = check.scope in scopes
 
   /**
-   * The suite's configuration for this run on [host]. Each named market is read from the host; a
-   * market the host does not list fails here, before anything is done on the account.
+   * The suite's configuration for this run on [host]. Each named market is read from the host. If
+   * the host does not list one of them, this fails before anything is done on the account.
    */
   suspend fun config(
       host: ExecutionHost,
       badCredential: Credential?,
       missingOrderId: String?,
   ): ConformanceConfig {
-    // A host has no markets to read until it is asked to load them.
+    // A host has no markets until it is asked to load them.
     if (markets.isNotEmpty()) host.refreshMarkets(Duration.INFINITE)
     val listed =
         markets.map { instrument ->
@@ -97,7 +95,7 @@ data class LiveRun(
         badCredential = badCredential,
         missingOrderId = missingOrderId,
         patience = patience,
-        // A stream is given at least as long as a read is.
+        // Wait for a stream for at least as long as for a read.
         streamPatience = maxOf(DEFAULTS.streamPatience, patience),
         pause = pause,
     )
@@ -112,10 +110,13 @@ data class LiveRun(
     const val PATIENCE_SECONDS = "PLUREX_CONFORMANCE_PATIENCE_SECONDS"
     const val PAUSE_MILLIS = "PLUREX_CONFORMANCE_PAUSE_MILLIS"
 
-    /** The suite's own defaults, which a variable that is not set leaves as they are. */
+    /** The suite's defaults, used for each variable that is not set. */
     private val DEFAULTS = ConformanceConfig()
 
-    /** The run [env] asks for. A value that cannot be read fails, naming its variable. */
+    /**
+     * Reads the run's settings from [env]. A value that cannot be read fails, and the error names
+     * its variable.
+     */
     fun from(env: Environment): LiveRun =
         LiveRun(
             allowOrdersToTrade = env.flag(TRADE, false),
@@ -148,10 +149,10 @@ data class LiveRun(
 }
 
 /**
- * The credential, held by no account, that a run gives the suite as a bad one: [key] and [secret],
- * each shaped as the exchange shapes one, unless the environment gives another in [keyVariable] or
- * [secretVariable]. It must not be the key the run trades with, or the suite's orders would be
- * placed for real.
+ * The credential, which belongs to no account, that a run gives the suite as a bad one. It uses
+ * [key] and [secret], which have the format of the exchange's own, unless the environment sets
+ * [keyVariable] or [secretVariable]. It must not be the key of [account], because the suite's
+ * orders would then really be placed.
  */
 fun Environment.badCredential(
     providerId: String,
@@ -159,18 +160,18 @@ fun Environment.badCredential(
     secretVariable: String,
     key: String,
     secret: String,
-    account: Credential,
+    account: Credential.ApiKey,
 ): Credential.ApiKey {
   val bad = Credential.ApiKey(providerId, text(keyVariable) ?: key, text(secretVariable) ?: secret)
   require(bad.key != account.key) {
-    "$keyVariable is the key of the account under test: it must be a key that no " + "account has"
+    "$keyVariable is the key of the account under test: it must be a key that no account has"
   }
   return bad
 }
 
 /**
- * The ID of an order the host has never held, which a run gives the suite: [default], unless the
- * environment gives another in [variable]. It must still read as the ID of an order in a market.
+ * The ID of an order that the host has never had, which a run gives the suite. It is [default],
+ * unless the environment sets [variable]. It must still have the format of an order ID in a market.
  */
 fun Environment.missingOrderId(variable: String, default: String): String {
   val id = text(variable) ?: default
@@ -182,11 +183,12 @@ fun Environment.missingOrderId(variable: String, default: String): String {
 }
 
 /**
- * Where a run's report is written, under the directory the tests run in, which is the module's own.
+ * The directory for a run's report, relative to the directory that the tests run in, which is the
+ * module's own.
  */
 val REPORTS: Path = Path.of("build", "reports", "conformance")
 
-/** Prints the report, writes it to [directory] as `<host>.txt`, and says where it was written. */
+/** Prints the report, writes it to `<host>.txt` in [directory], and prints where it was written. */
 fun ConformanceReport.publish(directory: Path = REPORTS): Path {
   val text = format()
   println(text)
@@ -197,7 +199,7 @@ fun ConformanceReport.publish(directory: Path = REPORTS): Path {
   return file
 }
 
-/** Fails, naming each check and each fixture that failed, unless the host conforms. */
+/** Fails unless the host conforms. The error names each check and each fixture that failed. */
 fun ConformanceReport.requireConforms(reportAt: Path? = null) {
   if (conforms) return
   val checks = failed.map { it.check.name }

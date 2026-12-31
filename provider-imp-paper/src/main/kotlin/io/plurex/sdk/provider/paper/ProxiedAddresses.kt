@@ -17,12 +17,13 @@ import java.net.UnknownHostException
 import java.util.concurrent.Executor
 
 /**
- * The addresses of [host] for a channel that leaves by [proxies]: one for each way listed, in their
- * order. The channel connects to the first it can reach, so the next is tried only when the one
- * before was not reached. A way whose name does not resolve is one that is not reached.
+ * The addresses of [host] for a channel that uses [proxies]. There is one for each listed route, in
+ * the listed order. The channel connects to the first address that it can reach, and tries the next
+ * only if the one before fails. A route whose name does not resolve is skipped.
  *
- * gRPC goes through an HTTP proxy or through none. A SOCKS proxy is left out, and when nothing else
- * is listed the channel fails and says so: it never leaves by a way that was not given.
+ * gRPC can use an HTTP proxy or a direct connection, so a SOCKS proxy is left out. If no other
+ * route is listed, the channel fails with an error that says so. It never uses a route that was not
+ * listed.
  */
 internal class ProxiedAddresses(
     private val host: String,

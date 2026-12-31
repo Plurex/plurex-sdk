@@ -19,40 +19,40 @@ import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 
 /**
- * One slice, set up to be run: the environment variables the provider plugin reads its settings
- * from, which name the slice's exchange environment and components as a gateway's would, and the
- * key for that environment.
+ * One slice that is ready to run. It has the key for the slice's environment, and the environment
+ * variables that the provider plugin reads its settings from. Those name the exchange environment
+ * and components of the slice, in the same way as a gateway's settings do.
  */
 class SliceSetUp(
     val slice: Slice,
     /**
-     * The process's environment variables, on top of those in the environment's keys file, with the
-     * slice's settings.
+     * The variables of the process and those in the environment's keys file, with the slice's
+     * settings. The slice's settings come first, then the process's variables, then the file.
      */
     val env: Environment,
     val settings: ProviderSettings,
-    /** The key the run uses; null for a venue that takes none. */
+    /** The key the run uses. Null for a venue that takes none. */
     val credential: Credential.ApiKey?,
 )
 
 /**
- * How a provider plugin is checked against its real exchange: its plan of slices, and the code that
- * turns a set-up slice into a run of the suite on the plugin's own host and venue.
+ * How a provider plugin is checked against its real exchange. It has the plugin's plan of slices,
+ * and the code that runs the suite on the plugin's own host and venue for one slice.
  */
 class ProviderConformance(
     val plan: ConformancePlan,
-    /** Whether the venue is called with the key, as it is when it takes a credential. */
+    /** Whether to call the venue with the key. True for a venue that takes a credential. */
     val venueTakesKey: Boolean = false,
     /**
-     * The keys its slices are run with, by environment. Its part of each environment's keys file is
-     * written from them, and a slice's key is looked up through them.
+     * The keys that the plugin's slices need, by environment. The plugin's part of each keys file
+     * is written from this list, and every environment with a slice that needs a key must be in it.
      */
     val keys: List<ProviderKeys>,
     val host: suspend (SliceSetUp, LiveRun) -> ConformanceReport,
     val venue: suspend (SliceSetUp, VenueLiveRun) -> VenueConformanceReport,
 ) {
   init {
-    // A slice that takes a key is of an environment the provider says it has a key in.
+    // Every slice that needs a key must be on an environment that the provider lists a key for.
     plan.slices
         .filter { it.target == SliceTarget.HOST || venueTakesKey }
         .forEach { slice ->
@@ -109,13 +109,13 @@ class ProviderConformance(
  * a stream that has reset (default 30).
  */
 object SliceRuns {
-  /** Set only by the Gradle entry; a build without it runs nothing against an exchange. */
+  /** Set only by the Gradle entry. A build without it runs nothing against an exchange. */
   const val RUN = "PLUREX_CONFORMANCE_RUN"
-  /** The value of [RUN] that makes the keys files and runs no slice. */
+  /** The value of [RUN] that creates the keys files and runs no slice. */
   const val BOOTSTRAP = "bootstrap"
   const val SLICE = "PLUREX_CONFORMANCE_SLICE"
   const val ENV = "PLUREX_CONFORMANCE_ENV"
-  /** The directory the keys files are in: the repository's root. */
+  /** The variable for the directory of the keys files, which is the repository's root. */
   const val ROOT = "PLUREX_CONFORMANCE_ROOT"
 
   fun run(
@@ -127,7 +127,7 @@ object SliceRuns {
       records: Path = if (reports == REPORTS) RECORDS else reports,
   ) {
     val plan = provider.plan
-    // A run made from a module's directory has the repository's root above it.
+    // A run normally starts in a module's directory, so the repository's root is its parent.
     val root = Path.of(process.text(ROOT) ?: "..")
     if (process.text(RUN) == BOOTSTRAP) {
       bootstrapKeysFiles(root, plan.providerId, provider.keys, say)
@@ -176,7 +176,7 @@ object SliceRuns {
           try {
             setUp(plan.providerId, slice, provider.venueTakesKey, process, root)
           } catch (e: IllegalArgumentException) {
-            // One slice asked for by name is the run: without its key there is none.
+            // A slice that was asked for by name cannot be left out, so fail if its key is missing.
             if (named != null) throw e
             leftOut += "${slice.name}: ${e.message}"
             continue
@@ -195,7 +195,8 @@ object SliceRuns {
   }
 
   /**
-   * The slice with its environment's keys and the settings that point the provider plugin at it.
+   * The slice, with its environment's keys and the settings that the provider plugin needs to run
+   * it.
    */
   internal fun setUp(
       providerId: String,
@@ -213,7 +214,8 @@ object SliceRuns {
             naming.variable(ProviderEnvironment.SETTING) to slice.environment.setting,
             naming.variable("components") to slice.components.joinToString(","),
             LiveRun.TRADE to slice.trade.toString())
-    // What the slice states is not the environment's to change; the process's own is over the file.
+    // The slice's own settings cannot be overridden. The process's variables override those in the
+    // file.
     val env: Environment = { name -> says[name] ?: process.text(name) ?: kept[name] }
     val credential =
         if (slice.target == SliceTarget.HOST || venueTakesKey)
@@ -264,7 +266,7 @@ object SliceRuns {
     Files.createDirectories(reports)
     val file = reports.resolve(if (narrowed) "${slice.name}-narrowed.txt" else "${slice.name}.txt")
     Files.writeString(file, text)
-    // A run of fewer scopes than the slice has is not the slice's result.
+    // A run that covers only some of the slice's scopes does not count as the slice's result.
     if (narrowed)
         say(
             "This run covered only some of the slice's scopes, so it does not replace " +
@@ -279,9 +281,10 @@ object SliceRuns {
   }
 
   /**
-   * Where a slice's last result is kept: `conformance/<slice>.tsv`, under the directory the tests
-   * run in, which is the module's own. The file is committed, so the plan shows the same on every
-   * checkout. It holds each check's ID and its outcome, and nothing about the account.
+   * The directory for each slice's last result, `conformance/<slice>.tsv`. It is relative to the
+   * directory that the tests run in, which is the module's own. The files are committed, so the
+   * plan shows the same results in every checkout. They hold each check's ID and outcome, and
+   * nothing about the account.
    */
   val RECORDS: Path = Path.of("conformance")
 

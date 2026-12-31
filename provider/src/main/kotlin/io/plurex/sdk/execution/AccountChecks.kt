@@ -3,10 +3,10 @@ package io.plurex.sdk.execution
 import java.math.BigDecimal
 
 /*
- * What a host that calls an exchange itself checks before it reads or sets a market setting, lists
- * the transactions or opens a stream: that the host declares the call, that the market has the
- * setting, and that a value to set is one the market accepts. A call that fails here has sent
- * nothing to the exchange.
+ * Checks for a host that calls an exchange itself. The host makes them before it reads or sets a
+ * market setting, lists the transactions or opens a stream. They check that the host declares the
+ * call, that the market has the setting, and that the market accepts a value to set. When a check
+ * fails, nothing has been sent to the exchange.
  */
 
 /** Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not list transactions. */
@@ -25,8 +25,8 @@ fun HostCapabilities.requireSubscribeToTransactions() {
 }
 
 /**
- * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not read leverage, or [market] has no
- * leverage that can be read.
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not read leverage, or when the leverage
+ * of [market] cannot be read.
  */
 fun HostCapabilities.requireGetMarketLeverage(market: Market) {
   if (!supportsGetMarketLeverage) notSupported("reading a market's leverage")
@@ -35,9 +35,9 @@ fun HostCapabilities.requireGetMarketLeverage(market: Market) {
 }
 
 /**
- * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not set leverage, or [market] has no
- * leverage that can be set, and with [ErrorCodes.VALIDATION_FAILED] when [leverage] is not one the
- * market accepts.
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not set leverage, or when the leverage
+ * of [market] cannot be set. Throws with [ErrorCodes.VALIDATION_FAILED] when the market does not
+ * accept [leverage].
  */
 fun HostCapabilities.requireSetMarketLeverage(market: Market, leverage: BigDecimal) {
   if (!supportsSetMarketLeverage) notSupported("setting a market's leverage")
@@ -52,8 +52,8 @@ fun HostCapabilities.requireSetMarketLeverage(market: Market, leverage: BigDecim
 }
 
 /**
- * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not read the position mode, or [market]
- * has no position mode that can be read.
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not read the position mode, or when the
+ * position mode of [market] cannot be read.
  */
 fun HostCapabilities.requireGetMarketPositionMode(market: Market) {
   if (!supportsGetMarketPositionMode) notSupported("reading a market's position mode")
@@ -62,9 +62,9 @@ fun HostCapabilities.requireGetMarketPositionMode(market: Market) {
 }
 
 /**
- * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not set the position mode, or [market]
- * has no position mode that can be set, and with [ErrorCodes.VALIDATION_FAILED] when [mode] is not
- * one the market offers.
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not set the position mode, or when the
+ * position mode of [market] cannot be set. Throws with [ErrorCodes.VALIDATION_FAILED] when the
+ * market does not offer [mode].
  */
 fun HostCapabilities.requireSetMarketPositionMode(market: Market, mode: PositionMode) {
   if (!supportsSetMarketPositionMode) notSupported("setting a market's position mode")
@@ -84,7 +84,7 @@ fun HostCapabilities.requireSetMarketPositionMode(market: Market, mode: Position
 fun MarketLeverageSpec.accepts(leverage: BigDecimal): Boolean =
     leverage >= min &&
         leverage <= max &&
-        // A step that is not above zero is no rule, and nothing can be a multiple of it.
+        // A step of zero or less sets no rule, because nothing can be a multiple of it.
         (step.signum() <= 0 || (leverage - min).remainder(step).signum() == 0)
 
 private fun invalid(path: String, message: String): Nothing =

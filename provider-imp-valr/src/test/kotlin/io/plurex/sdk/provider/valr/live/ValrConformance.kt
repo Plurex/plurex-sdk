@@ -18,9 +18,9 @@ import io.plurex.sdk.provider.valr.ValrProviderFactory
 import kotlin.time.Duration.Companion.minutes
 
 /*
- * VALR's conformance: the slices it is made of, and the glue from a slice to a run of the suite on
- * VALR's host and venue. VALR is uniform and has production alone, so every slice is there, on real
- * funds, and its venue's slice takes a key too: the venue makes every read with one.
+ * VALR's conformance slices, and the code that runs a slice of the suite on VALR's host and venue.
+ * VALR has only production, so every slice runs there with real funds. The venue slice also needs a
+ * key, because it makes every read with one.
  */
 
 private val TYPES = setOf(InstrumentType.SPOT, InstrumentType.PERP)
@@ -32,13 +32,13 @@ private const val KEY =
 private const val ONLY = "VALR has no other environment"
 
 /**
- * The markets the slice that trades is run in. A trigger fires when somebody trades at it, and of
- * VALR's spot markets USDT/ZAR trades the most often: every minute or so, where the BTC/USDT the
- * suite would pick can go ten minutes without a trade.
+ * The markets of the slice that trades. A trigger fires only when somebody trades at its price.
+ * USDT/ZAR trades most often of VALR's spot markets, about once a minute. The suite would otherwise
+ * pick BTC/USDT, which can go ten minutes without a trade.
  */
 private val TRADE_MARKETS = listOf(Instrument.Spot("USDT", "ZAR"), Instrument.Perp("BTC", "USDT"))
 
-/** How long a trigger is given to fire: VALR's markets trade less often than most. */
+/** How long to wait for a trigger to fire. VALR's markets trade less often than most. */
 private val TRIGGER_PATIENCE = 10.minutes
 
 private fun host(name: String, trade: Boolean, markets: List<Instrument> = emptyList()) =
@@ -64,7 +64,10 @@ private fun host(name: String, trade: Boolean, markets: List<Instrument> = empty
                   "no order may trade in this slice: a slice with trading on covers this check")
         }
 
-/** The slices, in the order to run them: what only reads, then no trade, then a trade. */
+/**
+ * The slices, in the order to run them: first the one that only reads, then the one that places
+ * orders without trading, and then the one that trades.
+ */
 internal val VALR_PLAN =
     ConformancePlan(
         VALR_ID,
@@ -82,7 +85,7 @@ internal val VALR_PLAN =
             host("prod-host-trade", trade = true, TRADE_MARKETS),
         ))
 
-/** The key VALR's slices are run with, and how it is had. */
+/** The key that VALR's slices need, and how to get it. */
 internal val VALR_KEYS =
     listOf(
         ProviderKeys(
@@ -103,21 +106,21 @@ internal val VALR_KEYS =
                     "A perpetual: some of its settlement or quote asset, and enough collateral " +
                     "for the smallest order with a fifth to spare."))
 
-/** VALR's plan, and a slice of it run on VALR's own host and venue. */
+/** VALR's plan, and the code that runs a slice of it on VALR's host and venue. */
 internal val VALR_CONFORMANCE =
     ProviderConformance(
         VALR_PLAN,
         venueTakesKey = true,
         keys = VALR_KEYS,
         host = { setUp, run ->
-          // Everything the environment says is read before VALR is called at all.
+          // All environment variables are read before the first call to VALR.
           val account = checkNotNull(setUp.credential)
           val bad = setUp.env.valrBadCredential(account)
           val missing = setUp.env.valrMissingOrderId()
           val provider = ValrProviderFactory().create(setUp.settings, proxies = null)
           try {
             ValrTopOfBook().use { topOfBook ->
-              // Every answer and stream message is held to the contract's rules as well.
+              // Checks every answer and stream message against the contract's rules as well.
               val host = ContractCheckingExecutionHost(provider.hosts().single())
               val config = run.config(host, bad, missing).copy(triggerPatience = TRIGGER_PATIENCE)
               Conformance.assess(host, account, topOfBook, config, run::select)

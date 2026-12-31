@@ -6,7 +6,7 @@ import io.plurex.sdk.provider.lib.ws.StreamProtocol
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonElement
 
-/** How a request that changes something is sent. */
+/** The HTTP method of a request that changes something. */
 enum class BinanceSend(internal val http: HttpMethod) {
   POST(HttpMethod.Post),
   PUT(HttpMethod.Put),
@@ -14,13 +14,13 @@ enum class BinanceSend(internal val http: HttpMethod) {
 }
 
 /**
- * An account's calls on Binance, each made with the account's key. A request names its product, the
- * path under that product's API, as `v3/order` or `v1/positionRisk`, and its parameters, of which
- * one that is null is not sent. What Binance answered is returned as it sent it, and a refusal
- * throws as what it means.
+ * Binance's account API. Each call is made with the account's key. A request gives its product, its
+ * path under that product's API, such as `v3/order` or `v1/positionRisk`, and its parameters.
+ * Parameters that are null are not sent. The response is returned as Binance sent it. If Binance
+ * refuses the request, the call throws the matching error.
  */
 interface BinanceClientApi {
-  /** A signed read. One that is not answered in time is asked again, since it changes nothing. */
+  /** A signed read. It is retried if it times out, which is safe because it changes nothing. */
   suspend fun signedGet(
       credential: Credential.ApiKey,
       product: BinanceProduct,
@@ -28,7 +28,7 @@ interface BinanceClientApi {
       parameters: List<Pair<String, String?>> = emptyList(),
   ): JsonElement
 
-  /** A signed request that changes something, which is sent once. */
+  /** A signed request that changes something. It is sent once and never retried. */
   suspend fun signedSend(
       method: BinanceSend,
       credential: Credential.ApiKey,
@@ -38,8 +38,8 @@ interface BinanceClientApi {
   ): JsonElement
 
   /**
-   * A request that carries the key and no signature, which is how a futures product's listen key is
-   * made, kept alive and closed.
+   * A request that carries the API key but no signature. Binance uses these to create, keep alive
+   * and close the listen key of a futures product.
    */
   suspend fun keyed(
       method: BinanceSend,
@@ -50,8 +50,8 @@ interface BinanceClientApi {
   ): JsonElement
 
   /**
-   * One connection to the user data of a futures account, by the [listenKey] it was given, spoken
-   * by [protocol]. It ends with an error, never without one, and does not connect again.
+   * Opens one connection to the user data stream of a futures account, using its [listenKey].
+   * [protocol] handles the messages. The flow always ends with an error, and does not reconnect.
    */
   fun <T> userStream(
       product: BinanceProduct,
@@ -60,8 +60,8 @@ interface BinanceClientApi {
   ): Flow<T>
 
   /**
-   * One connection to spot's WebSocket API, where [protocol] subscribes to an account's user data.
-   * It ends with an error, never without one, and does not connect again.
+   * Opens one connection to spot's WebSocket API, where [protocol] subscribes to an account's user
+   * data. The flow always ends with an error, and does not reconnect.
    */
   fun <T> spotUserStream(protocol: StreamProtocol<T>): Flow<T>
 }

@@ -127,10 +127,11 @@ class OrderChecksTest {
     assertThat(market.pathsOf(order(limit(price = "50000.001"))))
         .containsExactly("order.limit.price")
     assertThat(market.pathsOf(order(limit(size = "0.00105")))).containsExactly("order.limit.size")
-    // Under the least size and under the least value, which is a fault of no one field.
+    // The order is below the minimum size and below the minimum value. The second fault belongs to
+    // no single field.
     assertThat(market.pathsOf(order(limit(size = "0.0001", price = "100"))))
         .containsExactly("order.limit.size", null)
-    // On the increment whatever the scale it is written to.
+    // The values are multiples of the increment, whatever scale they are written with.
     assertThat(market.issuesWith(order(limit(size = "0.010000", price = "5E+4")))).isEmpty()
   }
 
@@ -150,7 +151,7 @@ class OrderChecksTest {
     assertThat(linear.quoteValue(instrument, bd("50000"), bd("2"))).isEqualTo(bd("10000.0"))
     assertThat(inverse.quoteValue(instrument, bd("50000"), bd("2"))).isEqualTo(bd("200"))
     assertThat(quanto.quoteValue(instrument, bd("50000"), bd("2"))).isNull()
-    // A value that cannot be worked out is not held to the least value.
+    // When a value cannot be worked out, it is not checked against the minimum.
     val unvalued = market.copy(contractDetails = quanto)
     assertThat(unvalued.issuesWith(order(limit(size = "0.001", price = "1")))).isEmpty()
   }
@@ -369,7 +370,10 @@ class OrderChecksTest {
   private val inMarket = OrdersScope.ByInstrument(instrument)
   private val at = kotlin.time.Instant.fromEpochMilliseconds(0)
 
-  /** Every variant of every call the checks cover, bar reading and cancelling one order by ID. */
+  /**
+   * Every variant of every call that the checks cover, except reading and cancelling one order by
+   * ID.
+   */
   private fun variants(capabilities: HostCapabilities): Map<String, () -> Unit> =
       with(capabilities) {
         val closed =

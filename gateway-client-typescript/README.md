@@ -11,6 +11,10 @@ is a thin layer over that code. The thin layer does two things:
 
 It needs Node.js 22.18 or later. It does not run in a browser.
 
+The documentation is at [docs.plurex.io](https://docs.plurex.io). Start with the
+[gateway quickstart](https://docs.plurex.io/quickstart/gateway). The
+[API reference](https://docs.plurex.io/api-reference/overview) has every call and type.
+
 ## Install
 
 ```
@@ -48,7 +52,7 @@ connection.
 |---|---|
 | `gateway.hosts` | the hosts, and the markets of each |
 | `gateway.venues` | the venues, their markets and their market data |
-| `gateway.venuesWith(credential)` | the same as `gateway.venues`, for a venue that takes an API key |
+| `gateway.venue(id, credential)` | one venue: its markets and its market data. The credential is optional |
 | `gateway.account(credential)` | reading and trading one account |
 | `gateway.paperAccount(credential)` | adding and removing the funds of a paper account, and choosing its fees |
 | `gateway.assets` | the asset catalogue: which asset a host's name stands for, and what another host calls it |
@@ -70,9 +74,8 @@ as `Instrument` and `ErrorDetail`, are in `@plurex/sdk/common/v1`.
 
 ## The credential
 
-A credential has three parts: an API key, its secret, and the ID of the provider that the key is held with, such as
-`bybit`. A call on an account carries the credential of that account. You keep the credential. The gateway does not
-store it.
+A credential has three parts: an API key, its secret, and the ID of the provider that the key is for, such as `bybit`. A
+call on an account carries the credential of that account. You keep the credential. The gateway does not store it.
 
 ```typescript
 import { ApiKeyCredential } from "@plurex/sdk";
@@ -91,8 +94,8 @@ for (const wallet of (await account.listWallets({})).items) {
 
 - The provider of the credential chooses the host. The key chooses the account. Each host says in `providerId` which
   provider's keys it takes.
-- For a paper account, make a `PaperApiKeyCredential` instead of an `ApiKeyCredential`. A paper API key starts with
-  `plxp_`.
+- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which starts
+  with `plxp_`.
 - You cannot make a credential when its key or secret is missing. The constructor throws an error that names the missing
   part.
 - When you print a credential, the secret is left out.
@@ -106,7 +109,10 @@ and a message. Your program acts on the code. A person reads the message.
 import { ErrorCodes, errorDetail } from "@plurex/sdk";
 
 try {
-  await gateway.hosts.listMarkets({ hostId: "no-such-host" });
+  await gateway.hosts.getMarket({
+    hostId: "bybit",
+    instrument: { base: "NOSUCHCOIN", quote: "USDT", type: { case: "spot", value: {} } },
+  });
 } catch (failed) {
   const error = errorDetail(failed);
   if (error?.code !== ErrorCodes.NOT_FOUND) throw failed;

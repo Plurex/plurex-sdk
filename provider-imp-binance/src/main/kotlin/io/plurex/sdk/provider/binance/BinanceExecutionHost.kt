@@ -90,23 +90,27 @@ import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Binance as an execution host, over the three APIs an account of Binance's trades on: spot, and
- * the perpetuals of USDⓈ-M and of COIN-M. It has the markets, an account's wallets, positions and
- * margin, its orders and fills, its leverage and position mode in a futures market, the postings to
- * its futures wallets, and its orders as they change.
+ * Binance as an execution host. It covers the three APIs that a Binance account trades on: spot,
+ * USDⓈ-M perpetuals and COIN-M perpetuals. It provides:
+ * - the markets
+ * - an account's wallets, positions and margin
+ * - its orders and fills, and a stream of its order updates
+ * - its leverage and position mode in the futures markets
+ * - the transactions of its futures wallets
  *
- * The three are accounts apart, each with a wallet and a key permission of its own, so a host is
- * made for the [products] its accounts trade, and for all three unless it is told otherwise: what
- * it lists of an account is what each of them holds, and it fails where one of them refuses the
- * key.
+ * Spot, USDⓈ-M and COIN-M are separate accounts. Each has its own wallet and its own API key
+ * permission. A host is therefore created for the [products] that its accounts trade, which is all
+ * three by default. A listing for an account combines all of those products, and fails if any one
+ * of them refuses the key.
  *
- * What Binance cannot do the capabilities say, and each is refused as not supported:
- * - It finds an order by a client's ID, lists closed orders and lists fills only within a symbol,
- *   so those are of one market and never of the account.
- * - Its account streams push changes to balances that no listing can be matched to, so there is no
- *   transaction stream.
+ * The capabilities declare what Binance cannot do, and the host refuses those calls as not
+ * supported:
+ * - Binance finds an order by client order ID, lists closed orders and lists fills only within one
+ *   symbol. The host therefore offers these for one market, and not for the whole account.
+ * - Binance's account streams push balance changes that cannot be matched to the entries of a
+ *   listing, so there is no transaction stream.
  *
- * It is of the APIs its [markets] are of, which whoever makes it closes.
+ * The host uses the same APIs as its [markets]. The caller creates that object and closes it.
  */
 class BinanceExecutionHost(
     client: BinanceClientApi,
@@ -315,8 +319,8 @@ class BinanceExecutionHost(
   }
 
   /**
-   * The credential is checked when this is called, and Binance is called when the stream is
-   * collected.
+   * The credential is checked when this function is called. Binance is called only when the stream
+   * is collected.
    */
   override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> {
     val account = apiKey(credential)
@@ -325,8 +329,8 @@ class BinanceExecutionHost(
   }
 
   /**
-   * Binance's account streams push a change to a balance with nothing that names the posting a
-   * listing would show for it, so there is no stream of the postings the listing holds.
+   * Not supported. Binance's account streams push balance changes, but give nothing that identifies
+   * the matching entry in the transaction listing.
    */
   override fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage> {
     apiKey(credential)
@@ -334,13 +338,16 @@ class BinanceExecutionHost(
     error("A transaction stream is declared and Binance has none")
   }
 
-  /** The credential as Binance's client takes it, refused before any call when it is not one. */
+  /**
+   * Returns the API key that Binance's client needs. Any other credential is refused before Binance
+   * is called.
+   */
   private fun apiKey(credential: Credential): Credential.ApiKey = host.requireApiKey(credential)
 
   /**
-   * The market a call names, asked of the catalogue before Binance is asked anything about it: a
-   * kind of instrument this host has none of is not supported, and a market it does not list is not
-   * found.
+   * The market of [instrument], checked against the catalogue before any call to Binance about it.
+   * It fails with `NOT_SUPPORTED` if this host does not have that type of instrument, and with
+   * `NOT_FOUND` if it does not list the market.
    */
   private fun listed(instrument: Instrument): Market {
     requireOfThisHost(instrument)
@@ -348,8 +355,8 @@ class BinanceExecutionHost(
   }
 
   /**
-   * As [listed], for a call about orders already made, which may name no market and needs no more
-   * than its name.
+   * Like [listed], but for calls about existing orders. Such a call may name no market, and it
+   * needs only the market's name.
    */
   private fun known(instrument: Instrument?) {
     if (instrument == null) return
@@ -364,14 +371,14 @@ class BinanceExecutionHost(
   }
 
   private companion object {
-    /** Binance's listings are given newest first. */
+    /** The host returns Binance's listings newest first. */
     val NEWEST_FIRST = CursorQueryCapability(true, CursorResultOrdering.REVERSE_CHRONOLOGICAL)
     val NONE = CursorQueryCapability.NOT_SUPPORTED
 
     /**
-     * What the host of [products] does. A setting is declared for a host that has futures markets,
-     * and each market says in its own specs whether it has the setting. Transactions are the
-     * postings to the futures wallets, so a host of spot alone lists none.
+     * The capabilities of a host for [products]. The leverage and position mode settings are
+     * declared if the host has futures markets, and each market's own specs say whether it has
+     * them. Transactions come only from the futures wallets, so a host for spot alone lists none.
      */
     fun capabilities(products: Set<BinanceProduct>): HostCapabilities {
       val futures = products.any { it != BinanceProduct.spot }
@@ -422,17 +429,20 @@ class BinanceExecutionHost(
 }
 
 /**
- * The provider plugin for Binance: one host, the exchange itself, and one venue, its public market
- * data.
+ * The provider plugin for Binance. It has one host, which is the exchange itself, and one venue,
+ * which is the exchange's public market data.
  *
- * [BinanceProviderFactory] makes it for a gateway, with its settings and its way out. `env` says
- * which Binance it trades on and reads, production with nothing set, and `components` which of the
- * three APIs it is of, every one the environment has with nothing set. It has a client of its own
- * that it closes when it is closed. Making it calls nobody. Given clients, it leaves them to
- * whoever made them.
+ * A gateway creates it through [BinanceProviderFactory], with its settings and its proxies. The
+ * `env` setting selects the Binance environment, and defaults to production. The `components`
+ * setting selects which of the three APIs to use, and defaults to all that the environment has.
+ * Creating the plugin makes no network calls.
  *
- * It lists its host and its venue at once, with no market loaded. The markets of each are loaded by
- * its `refreshMarkets`, and from then on refreshed in the background until the plugin is closed.
+ * A plugin created from settings makes its own client, and closes it when the plugin is closed. If
+ * clients are passed in, the caller must close them.
+ *
+ * The host and the venue are listed at once, before any markets are loaded. Each loads its markets
+ * when its `refreshMarkets` is called. After that, they are refreshed in the background until the
+ * plugin is closed.
  */
 class BinanceProvider
 private constructor(
@@ -443,14 +453,15 @@ private constructor(
     private val owned: BinanceClient?,
 ) : Provider {
   /**
-   * The plugin as [settings] say: its environment, which of the APIs it is of, and where each is
-   * reached. An environment or a component Binance does not have there is refused.
+   * Creates the plugin from [settings], which give its environment, its APIs and their addresses.
+   * It throws if Binance does not have that environment, or if the environment does not have one of
+   * the components.
    */
   constructor(
       settings: ProviderSettings,
       proxies: ProxySelector? = null,
   ) : this(
-      // The components are read first: they refuse what the environment does not have.
+      // The components are read first, because reading them throws if the environment lacks one.
       BinanceProduct.from(settings),
       BinanceProduct.environment(settings),
       settings,
@@ -498,7 +509,7 @@ private constructor(
   }
 }
 
-/** What a gateway finds the plugin for Binance by. */
+/** The factory through which a gateway finds the Binance plugin. */
 class BinanceProviderFactory : ProviderFactory {
   override val providerId = BINANCE_ID
 

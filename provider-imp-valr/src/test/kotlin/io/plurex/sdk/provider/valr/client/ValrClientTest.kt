@@ -33,7 +33,10 @@ import org.junit.jupiter.api.Test
 class ValrClientTest {
   private val credential = Credential.ApiKey(VALR_ID, "test-key", "test-secret")
 
-  /** The expected signature was computed apart from this code, over a secret that is no one's. */
+  /**
+   * The expected signature was computed outside this code, with a secret that belongs to no
+   * account.
+   */
   @Test
   fun `signRequest produces correct signature`() {
     val apiKeySecret = "not-a-real-secret"
@@ -448,7 +451,7 @@ class ValrClientTest {
         assertThat(client.symbolsToInstrumentsCovering(listOf("BTCZAR"))).isEqualTo(expected)
         assertThat(loads).isEqualTo(1)
 
-        // An unknown symbol asks for one reload, which the reload interval holds back.
+        // An unknown symbol asks for a reload, which the minimum reload interval prevents.
         val error = errorOf { client.symbolsToInstrumentsCovering(listOf("BTCZAR", "ETHZAR")) }
         assertThat(error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
         assertThat(errorOf { expected.valrInstrument("ETHZAR") }.code)
@@ -530,7 +533,7 @@ class ValrClientTest {
         runBlocking {
           val host = provider.hosts().single()
           host.refreshMarkets(Duration.INFINITE)
-          // VALR's list goes away with the host's first call still to come.
+          // VALR's listing stops answering before the host's first call.
           listed = false
           asked.clear()
 

@@ -10,14 +10,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 
 /*
- * What VALR says of its markets to anyone: the answers of its market data routes, and the frames of
- * its trade socket.
+ * VALR's public market data: the answers of its market data routes, and the frames of its trade
+ * socket.
  */
 
 /**
- * A pair's book with the orders at one price added up, the best levels of each side: asks from the
- * lowest price up and bids from the highest down. The routes and the socket's
- * `AGGREGATED_ORDERBOOK_UPDATE` give it in this one shape, whole every time.
+ * The best levels of a pair's book, with the orders at each price added together. Asks go from the
+ * lowest price up, and bids from the highest price down. The REST routes and the socket's
+ * `AGGREGATED_ORDERBOOK_UPDATE` use the same format, and always send the whole book.
  */
 @Serializable
 data class ValrOrderBook(
@@ -31,8 +31,8 @@ data class ValrOrderBook(
 @Serializable data class ValrOrderBookLevel(val price: BigDecimal, val quantity: BigDecimal)
 
 /**
- * One trade of a pair, as the routes give it and as the socket's `NEW_TRADE` sends it. [id] is
- * VALR's own ID of the trade, the same in both.
+ * One trade of a pair, from a REST route or from the socket's `NEW_TRADE`. [id] is VALR's ID of the
+ * trade, and is the same in both.
  */
 @Serializable
 data class ValrTrade(
@@ -41,14 +41,14 @@ data class ValrTrade(
     val currencyPair: String,
     /** When it happened, in ISO-8601. */
     val tradedAt: String,
-    /** The side that took: `buy` or `sell`. */
+    /** The side of the taker: `buy` or `sell`. */
     val takerSide: String? = null,
     val id: String? = null,
     val sequenceId: Long? = null,
 )
 
 /**
- * What VALR says of one perpetual now: the rate it expects of the next funding and when that falls,
+ * VALR's current data for one perpetual: the expected next funding rate, the time of that funding
  * in milliseconds, and the open interest in the base asset.
  */
 @Serializable
@@ -60,8 +60,8 @@ data class ValrFuturesInfo(
 )
 
 /**
- * One candle of a pair's trades. An interval nothing traded in is flat at the last traded price,
- * with no volume.
+ * One candle of a pair's trades. If nothing traded in the interval, the candle is flat at the last
+ * traded price and has no volume.
  */
 @Serializable
 data class ValrBucket(
@@ -79,7 +79,7 @@ data class ValrBucket(
     val quoteVolume: BigDecimal? = null,
 )
 
-/** One finalized funding rate of a perpetual, and when it was applied, in ISO-8601. */
+/** One final funding rate of a perpetual, and when it was applied, in ISO-8601. */
 @Serializable
 data class ValrFundingRate(
     val currencyPair: String,
@@ -88,8 +88,8 @@ data class ValrFundingRate(
 )
 
 /**
- * The events of VALR's trade socket this client subscribes to, each by the name VALR gives it. A
- * frame of an event has the same name as its type.
+ * The events of VALR's trade socket that this client subscribes to. Each has the name that VALR
+ * uses, which is also the type of its frames.
  */
 enum class ValrTradeStreamEvent {
   AGGREGATED_ORDERBOOK_UPDATE,
@@ -97,7 +97,7 @@ enum class ValrTradeStreamEvent {
   MARKET_SUMMARY_UPDATE,
 }
 
-/** The types of the frames of VALR's trade socket that are not an event's. */
+/** The other frame types of VALR's trade socket, which are not events. */
 internal object ValrTradeStreamFrame {
   const val AUTHENTICATED = "AUTHENTICATED"
   const val SUBSCRIBED = "SUBSCRIBED"
@@ -107,7 +107,7 @@ internal object ValrTradeStreamFrame {
   const val PING = "PING"
 }
 
-/** What subscribes a trade socket: the whole set of pairs of each event it names. */
+/** Subscribes a trade socket. For each event it gives the complete set of pairs. */
 @Serializable
 data class ValrSubscribeRequest(
     val subscriptions: List<ValrSubscription>,
@@ -118,11 +118,13 @@ data class ValrSubscribeRequest(
 
 @Serializable data class ValrPong(val type: String = "PONG")
 
-/** One thing a trade socket said of one of the pairs it was opened for. */
+/** One message of a trade socket about one of its pairs. */
 sealed interface ValrTradeStreamMessage {
   val pair: Instrument
 
-  /** VALR took the subscription of [pair]. It comes before anything else of the pair. */
+  /**
+   * VALR accepted the subscription of [pair]. This comes before any other message about the pair.
+   */
   data class Subscribed(override val pair: Instrument) : ValrTradeStreamMessage
 
   data class OrderBook(override val pair: Instrument, val book: ValrOrderBook) :

@@ -13,11 +13,7 @@ namespace Plurex.Tests;
 public sealed class GatewayClientTest : IAsyncLifetime
 {
     private static readonly ApiKeyCredential Live = new("bybit", "live-public", "live-secret");
-    private static readonly PaperApiKeyCredential Paper = new(
-        "bybit-paper",
-        "plxp_abc",
-        "paper-secret"
-    );
+    private static readonly ApiKeyCredential Paper = new("bybit-paper", "plxp_abc", "paper-secret");
 
     private static readonly Credential LiveAsSent = new()
     {
@@ -27,11 +23,7 @@ public sealed class GatewayClientTest : IAsyncLifetime
     private static readonly Credential PaperAsSent = new()
     {
         ProviderId = "bybit-paper",
-        PaperApiKey = new Credential.Types.PaperApiKey
-        {
-            Key = "plxp_abc",
-            Secret = "paper-secret",
-        },
+        ApiKey = new Credential.Types.ApiKey { Key = "plxp_abc", Secret = "paper-secret" },
     };
 
     private static readonly Instrument BtcPerp = FakeGateway.BtcPerp;
@@ -106,16 +98,33 @@ public sealed class GatewayClientTest : IAsyncLifetime
         await _client.Venues.ListVenuesAsync(new(), cancellationToken: Stop);
         Assert.Null(_gateway.Credential("ListVenues"));
 
-        await _client.VenuesWith(Live).ListVenuesAsync(new(), cancellationToken: Stop);
+        await _client.Venue("bybit").ListVenuesAsync(new(), cancellationToken: Stop);
+        Assert.Null(_gateway.Credential("ListVenues"));
+
+        await _client.Venue("bybit", Live).ListVenuesAsync(new(), cancellationToken: Stop);
         Assert.Equal(LiveAsSent, _gateway.Credential("ListVenues"));
+    }
+
+    [Fact]
+    public void A_venues_client_refuses_a_request_that_names_another_venue()
+    {
+        var request = MarkPrices.Clone();
+        request.VenueId = "valr";
+
+        var refused = Assert.Throws<ArgumentException>(() =>
+            _client.Venue("bybit").SubscribeToPrices(request, cancellationToken: Stop)
+        );
+        Assert.StartsWith("The request names the venue valr, not bybit", refused.Message);
     }
 
     [Fact]
     public async Task A_stream_carries_its_credential()
     {
+        var request = MarkPrices.Clone();
+        request.VenueId = "";
         using var stream = _client
-            .VenuesWith(Live)
-            .SubscribeToPrices(MarkPrices, cancellationToken: Stop);
+            .Venue("bybit", Live)
+            .SubscribeToPrices(request, cancellationToken: Stop);
         var prices = await stream.ResponseStream.ReadAllAsync(Stop).ToListAsync(Stop);
 
         Assert.Equal([BtcPerp], prices.Select(price => price.Instrument));
@@ -194,7 +203,7 @@ public sealed class GatewayClientTest : IAsyncLifetime
             new ApiKeyCredential("bybit", unset, "s")
         );
         Assert.Throws<ArgumentNullException>("secret", () =>
-            new PaperApiKeyCredential("bybit-paper", "plxp_abc", unset)
+            new ApiKeyCredential("bybit-paper", "plxp_abc", unset)
         );
     }
 
@@ -202,7 +211,7 @@ public sealed class GatewayClientTest : IAsyncLifetime
     public void A_credential_is_printed_without_its_secret()
     {
         Assert.Equal("ApiKeyCredential(bybit, live-public, ***)", $"{Live}");
-        Assert.Equal("PaperApiKeyCredential(bybit-paper, plxp_abc, ***)", $"{Paper}");
+        Assert.Equal("ApiKeyCredential(bybit-paper, plxp_abc, ***)", $"{Paper}");
     }
 
     [Fact]

@@ -13,13 +13,7 @@
 
 import assert from "node:assert/strict";
 // region setup
-import {
-  ApiKeyCredential,
-  create,
-  createGrpcTransport,
-  GatewayClient,
-  PaperApiKeyCredential,
-} from "@plurex/sdk";
+import { ApiKeyCredential, create, createGrpcTransport, GatewayClient } from "@plurex/sdk";
 import { InstrumentSchema } from "@plurex/sdk/common/v1";
 
 const address = process.env.PLUREX_GATEWAY ?? "localhost:7070";
@@ -64,7 +58,7 @@ for (const wallet of (await account.listWallets({})).items) {
 // endregion
 
 // region paper
-const paper = new PaperApiKeyCredential(
+const paper = new ApiKeyCredential(
   "bybit-paper",
   process.env.PLUREX_PAPER_KEY,
   process.env.PLUREX_PAPER_SECRET,

@@ -20,7 +20,7 @@ import kotlin.time.Duration.Companion.seconds
 import org.junit.jupiter.api.Test
 
 class GrpcErrorsTest {
-  /** Each code with the gRPC status it comes with, read from the table in `errors.proto`. */
+  /** Each code with its gRPC status, read from the table in `errors.proto`. */
   private val listed: Map<String, Status.Code> =
       Files.readAllLines(Path.of("../gateway-api/src/main/proto/plurex/common/v1/errors.proto"))
           .mapNotNull { Regex("^//   ([A-Z_]+) +([A-Z_]+) ").find(it) }

@@ -20,7 +20,10 @@ class OrderBookL1FromL2Test {
 
   private fun at(millis: Long) = Instant.fromEpochMilliseconds(millis)
 
-  /** A book message's value at [time]: observed then, and received five milliseconds on. */
+  /**
+   * The value of a book message at [time]. It was observed at that time and received five
+   * milliseconds later.
+   */
   private fun l2(
       time: Long,
       bids: List<OrderBookLevel> = emptyList(),
@@ -113,7 +116,8 @@ class OrderBookL1FromL2Test {
             VenueStreamMessage.Reset(btc, twoEachSide),
             VenueStreamMessage.Update(btc, l2(2, bids = listOf(level("100.5", "1")))),
             VenueStreamMessage.Reset(btc, twoEachSide.copy(observedAt = at(3), receivedAt = at(8))),
-            // The level the first book gained is gone with it.
+            // The level that was added to the first book is gone, because the second reset replaced
+            // that book.
             VenueStreamMessage.Update(btc, l2(4, bids = listOf(level("100.5", "0")))),
         )
 

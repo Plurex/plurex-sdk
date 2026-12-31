@@ -11,6 +11,10 @@ things:
 
 It needs .NET 10 or later.
 
+The documentation is at [docs.plurex.io](https://docs.plurex.io). Start with the
+[gateway quickstart](https://docs.plurex.io/quickstart/gateway). The
+[API reference](https://docs.plurex.io/api-reference/overview) has every call and type.
+
 ## Install
 
 ```
@@ -51,7 +55,7 @@ connection.
 |---|---|
 | `gateway.Hosts` | the hosts, and the markets of each |
 | `gateway.Venues` | the venues, their markets and their market data |
-| `gateway.VenuesWith(credential)` | the same, for a venue that takes an API key |
+| `gateway.Venue(id, credential)` | one venue: its markets and its market data. The credential is optional |
 | `gateway.Account(credential)` | reading and trading one account |
 | `gateway.PaperAccount(credential)` | adding and removing the funds of a paper account, and choosing its fees |
 | `gateway.Assets` | the asset catalogue: which asset a host's name stands for, and what another host calls it |
@@ -67,7 +71,7 @@ The requests and responses are in `Plurex.Execution.Hosts.V1`, `Plurex.Execution
 
 ## The credential
 
-A credential is an API key, its secret, and the ID of the provider the key is held with, such as `bybit`. A call on an
+A credential is an API key, its secret, and the ID of the provider that the key is for, such as `bybit`. A call on an
 account carries the credential of that account. You keep the credential. The gateway does not store it.
 
 ```csharp
@@ -84,8 +88,8 @@ foreach (var wallet in (await account.ListWalletsAsync(new ListWalletsRequest())
 
 - The provider of the credential chooses the host, and the key chooses the account. Each host says which provider's
   keys it takes, in `ProviderId`.
-- For a paper account, make a `PaperApiKeyCredential` in place of an `ApiKeyCredential`. A paper API key starts with
-  `plxp_`.
+- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which starts
+  with `plxp_`.
 - Printing a credential leaves out its secret.
 
 ## Reading an error
@@ -95,10 +99,22 @@ for your program to act on, and a message for a person to read.
 
 ```csharp
 using Grpc.Core;
+using Plurex.Common.V1;
 
 try
 {
-    await gateway.Hosts.ListMarketsAsync(new ListMarketsRequest { HostId = "no-such-host" });
+    await gateway.Hosts.GetMarketAsync(
+        new GetMarketRequest
+        {
+            HostId = "bybit",
+            Instrument = new Instrument
+            {
+                Base = "NOSUCHCOIN",
+                Quote = "USDT",
+                Spot = new Instrument.Types.Spot(),
+            },
+        }
+    );
 }
 catch (RpcException failed) when (failed.GetErrorDetail()?.Code == ErrorCodes.NotFound)
 {

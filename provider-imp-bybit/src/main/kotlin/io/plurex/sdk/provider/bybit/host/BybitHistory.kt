@@ -12,15 +12,15 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 /*
- * What the listings of an account's history share. Bybit serves history a window of days at a
- * time, so a listing walks windows back from now through what Bybit retains, and its cursor says
- * where the walk stands.
+ * Code shared by the listings of an account's history. Bybit serves history in windows of a few
+ * days, so a listing reads windows backwards from now through what Bybit retains. Its cursor holds
+ * the position it has reached.
  */
 
-/** The most windows one page looks through before it is returned empty, with a cursor. */
+/** The most windows that one page reads before it is returned empty, with a cursor. */
 internal const val MAX_WINDOWS_PER_PAGE = 8
 
-/** The most history Bybit serves in one request. */
+/** The longest period of history that Bybit serves in one request. */
 internal val HISTORY_WINDOW = 7.days
 
 /** How far back Bybit keeps history. */
@@ -30,10 +30,11 @@ private const val RATE_LIMIT_RETRIES = 3
 private val RATE_LIMIT_WAIT = 1.seconds
 
 /**
- * One page of a walk back through history from [start]. [window] reads the window a cursor stands
- * at, and returns what it holds and the cursor of what is older, null when nothing is. A window
- * that holds nothing is stepped over, up to [MAX_WINDOWS_PER_PAGE] of them: a long gap in the
- * history is a page that is empty and has a cursor, and not the end of the walk.
+ * Reads one page of history backwards from [start]. [window] reads the window at a cursor. It
+ * returns the items of that window and the cursor of the next older one, or null if there is
+ * nothing older. Empty windows are skipped, up to [MAX_WINDOWS_PER_PAGE] of them. After a long gap
+ * in the history a page can therefore be empty and still have a cursor, which means that the
+ * listing has not ended.
  */
 internal suspend fun <CURSOR, ITEM> walkWindows(
     start: CURSOR,
@@ -50,8 +51,9 @@ internal suspend fun <CURSOR, ITEM> walkWindows(
 }
 
 /**
- * Bybit's limits reset each second and walking windows can reach them, so a hit waits it out. One
- * that Bybit says lasts longer, as when it has stopped answering an address, is thrown at once.
+ * Retries when a rate limit is hit. Bybit's limits reset each second, and reading many windows can
+ * reach them. If Bybit asks for a longer wait, for example because it has blocked the address, the
+ * error is thrown at once.
  */
 internal suspend fun <RESULT> waitingOutRateLimit(fetch: suspend () -> RESULT): RESULT {
   repeat(RATE_LIMIT_RETRIES) {
@@ -66,13 +68,13 @@ internal suspend fun <RESULT> waitingOutRateLimit(fetch: suspend () -> RESULT): 
   return fetch()
 }
 
-/** Where a walk stands, as the cursor a listing gives out. */
+/** Encodes the position in a listing as the cursor that is returned to the caller. */
 internal inline fun <reified CURSOR> CURSOR.encodeCursor(): String =
     Base64.getUrlEncoder()
         .withoutPadding()
         .encodeToString(Json.encodeToString(this).toByteArray(Charsets.UTF_8))
 
-/** The cursor read back, refused with [ErrorCodes.INVALID_REQUEST] when the listing gave none. */
+/** Decodes a cursor. One that no listing issued is refused with [ErrorCodes.INVALID_REQUEST]. */
 internal inline fun <reified CURSOR> String.decodeCursor(): CURSOR =
     try {
       Json.decodeFromString(String(Base64.getUrlDecoder().decode(this), Charsets.UTF_8))

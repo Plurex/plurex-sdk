@@ -8,13 +8,14 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /*
- * Bybit's public market data as it sends it, over REST and on its public streams.
+ * Bybit's public market data in the format that Bybit sends, over REST and on its public streams.
  */
 
 /**
- * A book, or the levels of one that changed: each level is a price and the total size at it, and in
- * a change a size of zero is a level that is gone. [u] counts the messages of one depth of one
- * stream, and is 1 on the book Bybit sends after it restarts. [seq] orders books across depths.
+ * A whole book, or the levels of a book that changed. Each level is a price and the total size at
+ * that price. In a change, a size of zero means that the level is gone. [u] numbers the messages of
+ * a stream at one depth, and is 1 on the book that Bybit sends after a restart. [seq] orders books
+ * across depths.
  */
 @Serializable
 data class BybitV5Book(
@@ -23,9 +24,11 @@ data class BybitV5Book(
     val a: List<List<@Serializable(with = BigDecimalSerializer::class) BigDecimal>>,
     val u: Long? = null,
     val seq: Long? = null,
-    /** When the matching engine produced the book, in milliseconds. A read carries it here. */
+    /**
+     * When the matching engine produced the book, in milliseconds. Set here only in a REST answer.
+     */
     val cts: Long? = null,
-    /** When Bybit sent the book, in milliseconds. A read carries it here. */
+    /** When Bybit sent the book, in milliseconds. Set here only in a REST answer. */
     val ts: Long? = null,
 )
 
@@ -39,7 +42,7 @@ data class BybitV5BookPush(
     val cts: Long? = null,
 )
 
-/** One public trade as recent-trade lists it. */
+/** One public trade from the recent-trade endpoint. */
 @Serializable
 data class BybitV5PublicTrade(
     val execId: String,
@@ -50,7 +53,7 @@ data class BybitV5PublicTrade(
     val time: String,
 )
 
-/** One public trade as the `publicTrade` topic pushes it, under Bybit's one-letter names. */
+/** One public trade from the `publicTrade` topic, which uses one-letter field names. */
 @Serializable
 data class BybitV5TradePushed(
     @SerialName("i") val id: String,
@@ -64,9 +67,9 @@ data class BybitV5TradePushed(
 @Serializable data class BybitV5TradePush(val topic: String, val data: List<BybitV5TradePushed>)
 
 /**
- * A market's ticker. A field Bybit does not report of the market, or reports as an empty string, is
- * null: a spot ticker has no mark, index, funding or open interest, and one pushed on the stream
- * has no best bid and ask either.
+ * A market's ticker. A field is null if Bybit does not report it for the market, or reports it as
+ * an empty string. A spot ticker has no mark price, index price, funding or open interest. A spot
+ * ticker from the stream has no best bid and ask either.
  */
 @Serializable
 data class BybitV5Ticker(
@@ -93,12 +96,12 @@ data class BybitV5Ticker(
     @Serializable(with = LongEmptyStringSerializer::class) val nextFundingTime: Long? = null,
 )
 
-/** The answer to a read of one ticker: [time] is when Bybit answered, in milliseconds. */
+/** The answer to a read of one ticker. [time] is when Bybit answered, in milliseconds. */
 data class BybitV5TickerAnswer(val time: Long?, val ticker: BybitV5Ticker?)
 
 /**
- * One candle. [volume] and [turnover] are null on a candle of the mark or the index price, which
- * has no trades.
+ * One candle. [volume] and [turnover] are null on a candle of the mark or index price, which has no
+ * trades.
  */
 data class BybitV5Kline(
     val start: Long,
@@ -110,10 +113,10 @@ data class BybitV5Kline(
     val turnover: BigDecimal? = null,
 )
 
-/** The candles of one read, each a row: start, open, high, low, close, then volume and turnover. */
+/** The candles of one read. Each row is start, open, high, low, close, then volume and turnover. */
 @Serializable data class BybitV5KlineRows(val list: List<List<String>>)
 
-/** A candle as a `kline` topic pushes it: the candle now forming, or one as it closed. */
+/** A candle from a `kline` topic. It is either still forming or has just closed. */
 @Serializable
 data class BybitV5KlinePushed(
     val start: Long,
@@ -129,7 +132,9 @@ data class BybitV5KlinePushed(
 
 @Serializable data class BybitV5KlinePush(val topic: String, val data: List<BybitV5KlinePushed>)
 
-/** The rate a perpetual was funded at, at [fundingRateTimestamp], in milliseconds. */
+/**
+ * A past funding rate of a perpetual. [fundingRateTimestamp] is when it applied, in milliseconds.
+ */
 @Serializable
 data class BybitV5FundingRate(
     val symbol: String,
@@ -138,8 +143,8 @@ data class BybitV5FundingRate(
 )
 
 /**
- * A subscription to topics of a public stream. Bybit answers a frame as a whole and echoes [reqId],
- * which is how its answer is tied to the topics the frame asked for.
+ * A subscription to topics of a public stream. Bybit sends one answer for each frame and echoes its
+ * [reqId], which shows which topics the answer is about.
  */
 @Serializable
 data class BybitV5PublicSubRequest(

@@ -6,7 +6,10 @@ import io.plurex.sdk.execution.ExecutionHost
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.gateway.extension.GatewayCore
 
-/** A gateway's own parts as an extension is given them: what [hosts] and [venues] hold now. */
+/**
+ * The hosts and venues of a gateway, in the form an extension receives them. It always gives what
+ * [offeredHosts] and [offeredVenues] hold now.
+ */
 internal class Core(
     private val offeredHosts: GatewayHosts,
     private val offeredVenues: GatewayVenues
@@ -19,10 +22,11 @@ internal class Core(
 }
 
 /**
- * The services the extensions of [plugins] add, each asked once with [core], in the order of the
- * plugins. [say] is told which services each plugin adds. An extension that throws, one that adds
- * nothing, and a service with the name of one of the gateway's own or of another that is added,
- * each stop the gateway, with the plugin named.
+ * The services that the extensions of [plugins] add, in the order of the plugins. Each extension is
+ * asked once, with [core]. [say] receives a message with the services each plugin adds. The gateway
+ * does not start, and the error names the plugin, in any of these cases: an extension throws, a
+ * plugin's extensions add no service, or a service has the name of one of the gateway's own
+ * services or of another added one.
  */
 internal fun addedServices(
     plugins: List<Plugin>,

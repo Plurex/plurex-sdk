@@ -41,7 +41,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
-/** The host's markets, from exchange information recorded from Binance's production. */
+/** Tests the host's markets, with exchange information recorded from Binance's production API. */
 class BinanceMarketsTest {
   private val binance = FakeBinanceExchangeInfo()
   private val markets = runBlocking { BinanceMarkets(binance).load() }
@@ -103,7 +103,7 @@ class BinanceMarketsTest {
         .containsExactly(MarketOrderSizingType.SIZE, MarketOrderSizingType.NOTIONAL)
     assertThat(spec.sizingSupport.sell)
         .containsExactly(MarketOrderSizingType.SIZE, MarketOrderSizingType.NOTIONAL)
-    // The market lot states no step of its own, so the limit order's is the market order's.
+    // The market order filter has no step, so the step for limit orders applies.
     assertThat(spec.size!!.increment).isNumber("0.00001")
     assertThat(spec.size!!.min).isNumber("0.00001")
     assertThat(spec.notional!!.increment).isNumber("0.00000001")
@@ -139,7 +139,7 @@ class BinanceMarketsTest {
     assertThat(limit.price.increment).isNumber("0.1")
     assertThat(limit.size.increment).isNumber("0.001")
     assertThat(limit.value.min).isNumber("50")
-    // Good till a date is Binance's alone, and is not offered.
+    // Binance also has good till date, but the SDK does not, so it is not offered.
     assertThat(limit.options.supportedTimeInForce)
         .containsExactly(LimitOrderTif.GTC, LimitOrderTif.IOC, LimitOrderTif.FOK)
     assertThat(limit.options.supportsPostOnly).isTrue()
@@ -179,7 +179,8 @@ class BinanceMarketsTest {
       val market = market(name)
       val leverage = market.settingSpecs.leverage!!
       assertThat(leverage.min).isNumber("1")
-      // The highest Binance has: a symbol's own is told to an account alone.
+      // This is the highest maximum of any Binance symbol. A symbol's own maximum is sent only to
+      // an account.
       assertThat(leverage.max).isNumber("150")
       assertThat(leverage.setEffectScope).isEqualTo(MarketSettingEffectScope.MARKET)
       val mode = market.settingSpecs.positionMode!!
@@ -236,7 +237,7 @@ class BinanceMarketsTest {
       assertThat(testObj.named(BinanceProduct.usdm, "BTCUSDT_261225")).isNull()
       assertThat(testObj.named(BinanceProduct.spot, "A COINUSDT")).isNull()
     }
-    // Binance lists both, so it is asked about neither.
+    // Binance lists both symbols, so no further request is made for either.
     assertThat(binance.spotAskedAbout).isEmpty()
   }
 

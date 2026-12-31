@@ -9,8 +9,9 @@ import kotlin.time.Clock
 import kotlinx.coroutines.runBlocking
 
 /**
- * The providers that are observed, each by the name its file has, with the read of every market its
- * exchange lists. Each reads production's public market data, which takes no key.
+ * The providers that can be observed. The key is the provider's name, which is also the name of its
+ * file. The value reads every market the exchange lists, from the public market data of production,
+ * which needs no key.
  */
 internal val OBSERVERS: Map<String, suspend () -> List<ObservedMarket>> =
     mapOf(
@@ -35,12 +36,13 @@ internal val OBSERVERS: Map<String, suspend () -> List<ObservedMarket>> =
             },
     )
 
-/** Where the observations are written, from the module's directory. */
+/** Where the observations are written, relative to the module's directory. */
 private val OBSERVED: Path = Path.of("workspace", "observed")
 
 /**
- * Observes the providers named, or every provider where none is, and writes one file for each. A
- * provider that cannot be read is said and the others are still written; the exit is then 1.
+ * Observes the providers named in [args], or every provider when none is named, and writes one file
+ * for each. If a provider cannot be read, its error is printed, the others are still written, and
+ * the exit code is 1.
  */
 fun main(args: Array<String>) {
   val unknown = args.filterNot { it in OBSERVERS }
@@ -61,6 +63,6 @@ fun main(args: Array<String>) {
       System.err.println("$provider: not observed. $e")
     }
   }
-  // The clients' threads do not keep the run alive once every file is written.
+  // Exit explicitly, because the clients' threads would otherwise keep the process alive.
   exitProcess(if (failed) 1 else 0)
 }

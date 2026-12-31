@@ -17,59 +17,62 @@ plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 // The contract, as .proto files, and the code generated from it.
 include("gateway-api")
 
-// What a provider is written against: the contract's calls in Kotlin, as the interface ExecutionHost and its
-// model, and what a host is built with.
+// What a provider plugin is written against: the interface ExecutionHost, which has the contract's
+// calls in Kotlin, its model, and helpers for building a host.
 include("provider")
 
-// The checks a provider's host is held to, written against ExecutionHost.
+// The checks that a provider's host must pass, written against ExecutionHost.
 include("provider-conformance")
 
-// What providers share that brings kotlinx-serialization with it: the serializers an exchange's JSON needs.
+// Shared code for providers that needs kotlinx-serialization: serializers for the JSON that
+// exchanges send.
 include("provider-lib-json")
 
-// What providers share that brings ktor's websockets with it: the private stream of an account.
+// Shared code for providers that needs ktor's websockets: an exchange's private and public streams.
 include("provider-lib-ws")
 
-// What providers share that brings ktor's HTTP client with it: a request's signature and how sending one fails.
+// Shared code for providers that needs ktor's HTTP client: the client itself, request signatures,
+// and the errors for a request that fails.
 include("provider-lib-http")
 
-// What providers and the gateway share that brings gRPC with it: the contract to and from the model, an
-// error as a gRPC status, and a host reached over the contract.
+// Shared code for providers and the gateway that needs gRPC. It converts between the contract and
+// the model, turns errors into gRPC statuses, and reaches a host over the contract.
 include("provider-lib-grpc")
 
-// The provider for Binance, from its REST clients up.
+// The provider plugin for Binance, with its REST clients.
 include("provider-imp-binance")
 
-// The provider for Bybit, from its V5 REST client up.
+// The provider plugin for Bybit, with its V5 REST client.
 include("provider-imp-bybit")
 
-// The provider for VALR, from its REST client up.
+// The provider plugin for VALR, with its REST client.
 include("provider-imp-valr")
 
-// The provider plugin for paper: Plurex Cloud's paper hosts, reached over the contract.
+// The provider plugin for paper accounts. It reaches Plurex Cloud's paper hosts over the contract.
 include("provider-imp-paper")
 
-// A provider plugin of an exchange in memory, which the clients' examples are run against. It is
-// published nowhere.
+// A provider plugin for an exchange that exists only in memory. The clients' examples run against
+// it. It is not published.
 include("provider-fake")
 
-// The asset catalogue: one identifier for an asset on every exchange, and each provider's name for it.
+// The asset catalogue: one identifier for each asset, the same on every exchange, and each
+// provider's name for it.
 include("assets")
 
-// The refresh of the asset catalogue: it observes every market each exchange lists, under the
-// exchange's own names, through the providers' clients, and consolidates the names into the
-// catalogue. It is published nowhere.
+// The refresh of the asset catalogue. It uses the providers' clients to read every market that each
+// exchange lists, under the exchange's own names, and combines the names into the catalogue. It is
+// not published.
 include("assets-refresh")
 
-// What a plugin that extends a gateway's API is written against: the services it adds, and the
-// gateway's own parts they are built on.
+// What a plugin that extends a gateway's API is written against: the interface for the services it
+// adds, and access to the gateway's hosts and venues.
 include("gateway-extension")
 
-// The plugin that adds the asset catalogue to a gateway's API: which asset a host's name is, and
-// what another host calls it.
+// The plugin that adds the asset catalogue to a gateway's API. It says which asset a host's name
+// stands for, and what another host calls that asset.
 include("gateway-extension-assets")
 
-// The gateway: every host from every provider, served as the contract.
+// The gateway. It serves the hosts and venues of every provider through the contract.
 include("gateway")
 
 // The Kotlin client of a gateway.

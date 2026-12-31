@@ -52,23 +52,24 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Binance's public market data in memory: the symbols recorded from its three APIs, and for each a
- * book, a ticker, trades, candles and funding rates that the reads answer from and the public
- * streams push, as Binance's documents say them.
+ * An in-memory version of Binance's public market data. It has the symbols recorded from the three
+ * APIs, each with a book, a ticker, trades, candles and funding rates. Both the reads and the
+ * public streams use this data, in the way that Binance's documentation describes.
  *
- * A market moves when [tick] is called, as a busy one does. A stream is one connection: it answers
- * a subscription and says nothing of a market's state, and then pushes what a tick changed. A
- * stream it does not have, or that is asked of the endpoint that does not serve it, is accepted and
- * never pushed. What Binance pushes every 100 milliseconds or every second is pushed here sooner.
+ * A market moves when [tick] is called, and trades each time, as a busy market does. A stream is
+ * one connection. It answers a subscription without sending the market's state, and then pushes
+ * what each tick changed. If a stream does not exist, or is requested from the wrong endpoint, the
+ * subscription is accepted but nothing is ever pushed. Streams that Binance pushes every 100
+ * milliseconds or every second are pushed more often here.
  */
 internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
     BinanceMarketDataApi {
 
-  /** The product and endpoint of each connection opened, in the order they were. */
+  /** The product and endpoint of each connection, in the order in which they were opened. */
   val connections = CopyOnWriteArrayList<Pair<BinanceProduct, BinanceStreamChannel>>()
   private val open = AtomicInteger()
 
-  /** How many connections are open now. */
+  /** How many connections are open. */
   fun streams(): Int = open.get()
 
   private val markets: Map<BinanceProduct, Map<String, Market>> =
@@ -76,7 +77,7 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
         fakeListing(product, clock).associate { it.symbol to Market(product, it) }
       }
 
-  /** Every market that is trading moves once: its book and its prices change, and it trades. */
+  /** Moves every trading market once, which changes its book and its prices and adds a trade. */
   fun tick() = markets.values.flatMap { it.values }.filter { it.trading }.forEach { it.move() }
 
   /** The best bid and ask of [symbol] now. */
@@ -158,7 +159,7 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
           symbol = symbol,
           markPrice = market.mark,
           indexPrice = market.index,
-          // A dated contract says no rate, and a next funding time of zero.
+          // A dated contract has no funding rate, and its next funding time is zero.
           lastFundingRate = market.fundingRate(),
           nextFundingTime = market.nextFunding() ?: 0,
           time = now(),
@@ -180,7 +181,7 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
       limit: Int,
       endTime: Long?,
   ): List<BinanceKline> {
-    // The index is of the pair, and is the same in every contract of it.
+    // The index belongs to the `pair`, and is the same for every contract of that pair.
     val market =
         if (series == BinanceKlineSeries.INDEX)
             markets.getValue(product).values.firstOrNull { it.trading && it.listed.pair == name }
@@ -249,7 +250,7 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
                 -4108, "Symbol is on delivering or delivered or settling or closed or pre-trading.")
       }
 
-  /** One symbol's market: where it is, and what it has done since it was made. */
+  /** One symbol's market: its current prices, and its history since it was created. */
   private inner class Market(val product: BinanceProduct, val listed: BinanceSymbol) {
     private val spot = product == BinanceProduct.spot
     val trading = listed.state == BinanceSymbolStatus.TRADING
@@ -257,7 +258,7 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
     private val tick = listed.filter(BinanceFilterType.PRICE_FILTER)!!.tickSize!!
     private val step = listed.filter(BinanceFilterType.LOT_SIZE)!!.stepSize!!
 
-    /** The price it stays about, on the market's own grid. */
+    /** The price that the market stays close to, rounded to the market's price step. */
     val reference: BigDecimal =
         referencePrice(listed).divide(tick, 0, RoundingMode.HALF_UP).multiply(tick)
     val opened: BigDecimal = reference - tick * BigDecimal(50)
@@ -269,7 +270,10 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
           perpetual
         }
 
-    /** The start of the day it was listed on: no candle and no funding is from before it. */
+    /**
+     * The start of the day on which it was listed. It has no candles and no funding before this
+     * time.
+     */
     val listedSince: Long =
         if (spot || perpetual) LISTED_SINCE
         else
@@ -288,7 +292,7 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
     val last: BigDecimal
       get() = synchronized(this) { trades.last().price }
 
-    /** The mark and the index price, which are finer than the grid orders are priced on. */
+    /** The mark and index prices. They can fall between two price steps of the market. */
     val mark: BigDecimal
       get() = reference + tick * BigDecimal(moves % 7).movePointLeft(1)
 
@@ -298,7 +302,7 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
     @Synchronized
     fun move() {
       moves++
-      // The taker of an even trade sold, at the best bid, and of an odd one bought, at the ask.
+      // On even moves the taker sells at the best bid. On odd moves the taker buys at the best ask.
       val sold = moves % 2 == 0
       val price = if (sold) bids.first() else asks.first()
       val size = size(1 + moves % 3)
@@ -317,8 +321,9 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
     fun lastUpdate(): Long = updateAfter(moves)
 
     /**
-     * The number of the last change made in [move]. Spot numbers the changes of a symbol one after
-     * another; the futures products number those of all symbols together, so a symbol's skip.
+     * The ID of the last update made in [move]. Spot numbers the updates of each symbol
+     * consecutively. The futures products number the updates of all symbols together, so the IDs
+     * for one symbol have gaps.
      */
     fun updateAfter(move: Int): Long = FIRST_UPDATE + move * CHANGES_A_MOVE
 
@@ -329,7 +334,10 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
 
     fun askLevels(): List<List<BigDecimal>> = asks.map { listOf(it, size(20)) }
 
-    /** The sizes at the best bid and at the one below move, and nothing else of the book. */
+    /**
+     * The size of a bid level. Only the two best bids change, and the rest of the book stays the
+     * same.
+     */
     fun bidSize(level: Int): BigDecimal =
         when (level) {
           0 -> size(10 + moves % 5)
@@ -361,8 +369,8 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
     fun nextFunding(): Long? = fundedEvery?.let { (now() / it + 1) * it }
 
     /**
-     * The candle that starts at [start]: of the minutes it traded in since this Binance was made,
-     * and before them of a market that traded at its reference price.
+     * The candle that starts at [start]. It is built from the minutes in which the market moved.
+     * The time before this fake was created is filled in as steady trading at the reference price.
      */
     @Synchronized
     fun candle(series: BinanceKlineSeries, start: Long, length: Long): BinanceKline {
@@ -388,7 +396,9 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
       )
     }
 
-    /** What [size] is worth in the asset it is not in: contracts in the base asset on COIN-M. */
+    /**
+     * The value of [size] in the other asset. On COIN-M this converts contracts to the base asset.
+     */
     private fun other(size: BigDecimal, price: BigDecimal): BigDecimal =
         if (product == BinanceProduct.coinm)
             size.multiply(listed.contractSize!!).divide(price, 8, RoundingMode.DOWN)
@@ -419,7 +429,9 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
     var otherVolume: BigDecimal = ZERO
   }
 
-  /** One public connection: the streams it is subscribed to and what it has pushed of each. */
+  /**
+   * One public connection, with the streams it is subscribed to and what it has pushed for each.
+   */
   private inner class Connection(
       private val product: BinanceProduct,
       private val channel: BinanceStreamChannel,
@@ -460,7 +472,10 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
       }
     }
 
-    /** The stream of that name, or null where this endpoint has none, which Binance never says. */
+    /**
+     * The stream called [name], or null if this endpoint does not have it. Binance does not report
+     * that.
+     */
     private fun follow(name: String): Followed? {
       val named = name.substringBefore('@')
       val kind = name.substringAfter('@')
@@ -501,7 +516,10 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
     fun events(): List<String>
   }
 
-  /** A stream pushed when its market has moved: [said] of the moves it made since the last push. */
+  /**
+   * A stream that pushes when its market has moved. [said] gives the messages for the moves since
+   * the last push.
+   */
   private class OnMove(
       private val market: Market,
       private val said: (before: Int, move: Int) -> List<String>,
@@ -516,7 +534,10 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
         }
   }
 
-  /** A stream pushed whether or not its market moved: each second at Binance, sooner here. */
+  /**
+   * A stream that pushes at a fixed interval, even if its market has not moved. Binance pushes
+   * these each second, and this fake pushes them more often.
+   */
   private class EverySecond(private val said: () -> String) : Followed {
     private var pushed: TimeMark? = null
 
@@ -527,7 +548,10 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
     }
   }
 
-  /** The candle now forming as it changes, and once more, closed, when the next has begun. */
+  /**
+   * Pushes the candle that is still forming when it changes, and pushes it once more, as closed,
+   * when the next one starts.
+   */
   private inner class Candles(
       private val market: Market,
       private val series: BinanceKlineSeries,
@@ -551,9 +575,9 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
   }
 
   /**
-   * The levels that moves changed, or a futures market's best levels [whole], which are said in the
-   * same way: numbered from the first change in it to the last, and on the futures products by the
-   * last of the event before.
+   * A depth event. It has either the levels that changed or, if [whole] is set for a futures
+   * market, all of the best levels. Both have the same format: the IDs of the first and last
+   * updates and, on the futures products, the ID of the last update in the previous event.
    */
   private fun depth(market: Market, before: Int, move: Int, whole: Boolean): String {
     val bids = if (whole) market.bidLevels() else market.bidLevels().take(2)
@@ -566,7 +590,7 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
         """"b":${levels(bids)},"a":${levels(asks)}}"""
   }
 
-  /** Spot's best levels name no symbol and no time. */
+  /** Spot's message with the best levels has no symbol and no time. */
   private fun spotTop(market: Market): String =
       """{"lastUpdateId":${market.lastUpdate()},"bids":${levels(market.bidLevels())},""" +
           """"asks":${levels(market.askLevels())}}"""
@@ -634,13 +658,16 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
     val ZERO: BigDecimal = BigDecimal.ZERO
     val MINUTE = 1.minutes.inWholeMilliseconds
 
-    /** The depths a futures product reads a book to; spot reads any up to its most. */
+    /**
+     * The depths that a futures product accepts for a book. Spot accepts any depth up to its
+     * maximum.
+     */
     val FUTURES_DEPTHS = setOf(5, 10, 20, 50, 100, 500, 1000)
     const val FIRST_TRADE = 7_000_000L
     const val FIRST_UPDATE = 12_000_000_000L
     const val CHANGES_A_MOVE = 10L
 
-    /** 2020-01-01, for a market that has no end. */
+    /** 2020-01-01, for a market that never expires. */
     const val LISTED_SINCE = 1_577_836_800_000
 
     fun lengthOf(interval: String): Long? {
@@ -656,8 +683,8 @@ internal class FakeBinanceMarketData(private val clock: Clock = Clock.System) :
 }
 
 /**
- * The symbols recorded of [product], with each dated contract as the one that is delivered next
- * from now: on the last Friday of a quarter at 08:00 UTC, which its symbol is named for.
+ * The recorded symbols of [product]. Each dated contract is changed to the next one to be
+ * delivered, on the last Friday of a quarter at 08:00 UTC. Its symbol includes that date.
  */
 internal fun fakeListing(product: BinanceProduct, clock: Clock): List<BinanceSymbol> {
   val delivery = nextDelivery(clock)
@@ -670,7 +697,9 @@ internal fun fakeListing(product: BinanceProduct, clock: Clock): List<BinanceSym
   }
 }
 
-/** About what a symbol's base asset is worth in its quote asset, off its grid of prices. */
+/**
+ * A rough price of the symbol's base asset in its quote asset, not yet rounded to its price step.
+ */
 private fun referencePrice(listed: BinanceSymbol): BigDecimal =
     when {
       listed.quoteAsset == "BTC" -> BigDecimal("0.05")
@@ -680,7 +709,9 @@ private fun referencePrice(listed: BinanceSymbol): BigDecimal =
       else -> BigDecimal.ONE
     }
 
-/** The next quarter's last Friday that is a month away or more, so that no run is on its day. */
+/**
+ * The last Friday of a quarter, at least a month from now, so that no test runs on a delivery day.
+ */
 internal fun nextDelivery(clock: Clock): LocalDate {
   val today =
       Instant.ofEpochMilli(clock.now().toEpochMilliseconds()).atZone(ZoneOffset.UTC).toLocalDate()

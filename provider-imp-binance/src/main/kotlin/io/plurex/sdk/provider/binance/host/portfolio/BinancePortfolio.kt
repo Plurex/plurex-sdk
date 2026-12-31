@@ -31,17 +31,17 @@ import io.plurex.sdk.provider.binance.host.settings.BinanceSettings
 import io.plurex.sdk.provider.binance.pairOf
 import java.math.BigDecimal
 
-/** The asset the totals of a USDⓈ-M account that margins its assets together are valued in. */
+/** The asset that Binance uses to value the totals of a USDⓈ-M account with multi-assets margin. */
 private const val USD = "USD"
 
 /**
- * An account's wallets, positions and margin on Binance. Spot, USDⓈ-M and COIN-M are three accounts
- * with a wallet each, and what is read is of the [products] the host is made for.
+ * Reads an account's wallets, positions and margin on Binance. Spot, USDⓈ-M and COIN-M are three
+ * accounts with separate wallets. Only the host's [products] are read.
  *
- * A futures account's margin is its assets': COIN-M margins each coin on its own, and so does
- * USDⓈ-M each asset it settles in, unless the account margins its assets together, when it is one
- * group valued in USD. A position that is margined on its own, and not across its asset, is still
- * counted in its asset's totals, as Binance counts it.
+ * A futures account normally has separate margin for each asset. That is always so on COIN-M. On
+ * USDⓈ-M it is so unless the account uses multi-assets margin, and then the whole account is one
+ * margin group, valued in USD. A position with isolated margin is still included in the totals of
+ * its asset, as Binance does.
  */
 class BinancePortfolio(
     private val client: BinanceClientApi,
@@ -50,7 +50,10 @@ class BinancePortfolio(
     private val products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
 ) {
 
-  /** One wallet for each asset an account holds any of, named for the account it is in. */
+  /**
+   * One wallet for each asset that the account holds. Its ID and name are those of the product it
+   * belongs to.
+   */
   suspend fun wallets(credential: Credential.ApiKey): List<Wallet> =
       BinanceProduct.entries
           .filter { it in products }
@@ -74,7 +77,8 @@ class BinancePortfolio(
           }
 
   /**
-   * The markets the account has a position in, but for what the host leaves out, as a dated future.
+   * The markets in which the account has a position. Markets that the host leaves out, such as
+   * dated futures, are not included.
    */
   suspend fun openPositions(credential: Credential.ApiKey): List<MarketPosition> =
       BinanceProduct.entries
@@ -82,14 +86,17 @@ class BinancePortfolio(
           .flatMap { product ->
             positions(credential, product)
                 .groupBy { it.symbol }
-                // Binance also answers with contracts the account has nothing in.
+                // Binance also returns contracts in which the account has no position.
                 .filterValues { sides -> sides.any { it.positionAmt.signum() != 0 } }
                 .mapNotNull { (symbol, sides) ->
                   markets.named(product, symbol)?.let { sides.toMarketPosition(it) }
                 }
           }
 
-  /** One group for each asset a futures account margins, or one for a USDⓈ-M account as a whole. */
+  /**
+   * One margin group for each asset of a futures account, or a single group for a USDⓈ-M account
+   * with multi-assets margin.
+   */
   suspend fun marginStates(credential: Credential.ApiKey): List<MarginState> =
       BinanceProduct.entries
           .filter { it in products && it != BinanceProduct.spot }
@@ -165,7 +172,7 @@ class BinancePortfolio(
               listOf("omitZeroBalances" to "true"))
           .read()
 
-  /** USDⓈ-M's account is read at the version that lists only what the account holds. */
+  /** For USDⓈ-M, this uses the version of the endpoint that returns only what the account holds. */
   private suspend fun account(
       credential: Credential.ApiKey,
       product: BinanceProduct,
@@ -185,8 +192,8 @@ class BinancePortfolio(
           .multiAssetsMargin
 
   /**
-   * The account's positions on a futures API, or those of one symbol. COIN-M is asked by the pair,
-   * and answers with every contract of it.
+   * The account's positions on a futures API, or only those of one symbol. COIN-M filters by `pair`
+   * and not by symbol, so it returns every contract of that pair.
    */
   private suspend fun positions(
       credential: Credential.ApiKey,
@@ -222,7 +229,7 @@ private fun BinanceProduct.wallet(asset: String, total: BigDecimal, available: B
         available = available,
     )
 
-/** A USDⓈ-M account that margins its assets together, as the one group it is, valued in USD. */
+/** Converts a USDⓈ-M account with multi-assets margin to its single margin group, valued in USD. */
 private fun BinanceFuturesAccount.asOne(group: String): MarginState {
   val collateral = totalMarginBalance.stated("margin balance")
   val maintenance = totalMaintMargin.stated("maintenance margin")
@@ -242,10 +249,11 @@ private fun BigDecimal?.stated(what: String): BigDecimal =
             ErrorCodes.UPSTREAM_FAILURE, "Binance gave no total $what for the account")
 
 /**
- * The position Binance lists for a symbol: one row for both sides when the account is not hedged,
- * its amount under zero when it is short, and a row a side when it is. COIN-M lists the row for
- * both sides, which is empty, beside those of a hedged account, so a row for a side is what says
- * that it is hedged. The mode is none when Binance lists no row.
+ * Converts the rows that Binance returns for one symbol to a position. If the account is not hedged
+ * there is one row, and its amount is negative for a short position. If the account is hedged there
+ * is one row for each side. COIN-M also returns the row for both sides, which is empty for a hedged
+ * account. A row for a single side is therefore the sign that the account is hedged. If Binance
+ * returns no rows, the mode is null.
  */
 internal fun List<BinancePositionRisk>.toMarketPosition(market: NamedSymbol): MarketPosition {
   var long: Position? = null
@@ -275,8 +283,9 @@ internal fun List<BinancePositionRisk>.toMarketPosition(market: NamedSymbol): Ma
 }
 
 /**
- * One side of a position, or null when it has no size. An entry price or a liquidation price of
- * zero is none: no price liquidates the position.
+ * Converts one side of a position, or returns null if its size is zero. Binance sends zero for a
+ * missing entry price or liquidation price. A missing liquidation price means that no price would
+ * liquidate the position.
  */
 private fun BinancePositionRisk.toPosition(settlementAsset: String?): Position? =
     if (positionAmt.signum() == 0) null

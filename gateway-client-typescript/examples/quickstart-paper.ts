@@ -13,7 +13,7 @@
 
 import assert from "node:assert/strict";
 // region setup
-import { create, createGrpcTransport, GatewayClient, PaperApiKeyCredential } from "@plurex/sdk";
+import { ApiKeyCredential, create, createGrpcTransport, GatewayClient } from "@plurex/sdk";
 import { InstrumentSchema, OrderSide } from "@plurex/sdk/common/v1";
 import { LimitOrderTif, OrderState } from "@plurex/sdk/execution/hosts/v1";
 import { Decimal } from "decimal.js";
@@ -27,7 +27,7 @@ function plurexCloud() {
   return transport;
 }
 
-// PLUREX_GATEWAY is set where the examples are checked, to call a gateway instead.
+// The tests of these examples set PLUREX_GATEWAY, to call a gateway instead.
 const other = process.env.PLUREX_GATEWAY;
 const transport = other ? createGrpcTransport({ baseUrl: `http://${other}` }) : plurexCloud();
 
@@ -63,7 +63,7 @@ console.log("size step", limit.size.increment, "min size", limit.size.min);
 assert.equal(market?.status?.status.case, "open");
 
 // region submit
-const credential = new PaperApiKeyCredential(
+const credential = new ApiKeyCredential(
   "bybit-paper",
   process.env.PLUREX_PAPER_KEY,
   process.env.PLUREX_PAPER_SECRET,

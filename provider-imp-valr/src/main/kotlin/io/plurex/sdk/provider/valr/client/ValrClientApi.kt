@@ -2,7 +2,6 @@ package io.plurex.sdk.provider.valr.client
 
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
-import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.NativeFeedSignal
 import kotlin.time.Instant
@@ -19,8 +18,9 @@ interface ValrClientPublicApi {
   suspend fun orderTypes(): List<ValrMarketOrderTypes>
 
   /**
-   * Instruments by symbol, from the last time [currencyPairs] was read. The pairs are read here
-   * only when they never were: a host's markets are loaded, and refreshed, by reading them.
+   * Instruments by symbol, from the last time [currencyPairs] was read. This function reads the
+   * pairs only if they have never been read, because loading and refreshing the host's markets
+   * reads them.
    */
   suspend fun symbolsToInstruments(): Map<String, Instrument>
 
@@ -29,9 +29,9 @@ interface ValrClientPublicApi {
 }
 
 /**
- * Instruments covering [symbols], reloading the cache once when one is unknown. A symbol VALR still
- * does not list is an [ExecutionHostException] with [ErrorCodes.UPSTREAM_FAILURE]; instruments are
- * never reconstructed from symbols.
+ * Instruments by symbol, including every one of [symbols]. Reloads the cache once if a symbol is
+ * unknown. Throws [ErrorCodes.UPSTREAM_FAILURE] if VALR still does not list it. An instrument is
+ * never rebuilt from its symbol.
  */
 suspend fun ValrClientPublicApi.symbolsToInstrumentsCovering(
     symbols: Collection<String>
@@ -155,9 +155,9 @@ interface ValrClientPrivateApi {
 
   /**
    * The account's order, trade and transaction pushes, over an account stream that is opened when
-   * this is collected: each push after a [NativeFeedSignal.Live], which is sent once VALR has
-   * authenticated the socket. Each collection is a socket of its own. It ends with an error, never
-   * without one, and does not connect again.
+   * the flow is collected. It first sends [NativeFeedSignal.Live], once VALR has authenticated the
+   * socket, and then each push. Each collection opens a separate socket. The flow always ends with
+   * an error, and it does not reconnect.
    */
   fun subscribeToAccount(
       credential: Credential.ApiKey

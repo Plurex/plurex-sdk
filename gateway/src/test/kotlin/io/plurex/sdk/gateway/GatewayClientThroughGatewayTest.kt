@@ -42,7 +42,6 @@ import io.plurex.sdk.execution.venues.v1.listVenuesRequest
 import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.ErrorCodes
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 import io.plurex.sdk.gateway.client.errorDetail
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -53,8 +52,8 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
 /**
- * The Kotlin client against a gateway, with the calls a program makes as `GatewayExamples` in the
- * client's tests writes them.
+ * Tests the Kotlin client against a gateway, with the same calls that `GatewayExamples` in the
+ * client's tests shows a program making.
  */
 class GatewayClientThroughGatewayTest {
   private val fake = FakeExecutionHost()
@@ -128,7 +127,8 @@ class GatewayClientThroughGatewayTest {
       suspend fun GatewayClient.venueIds(): List<String> =
           venues.listVenues(listVenuesRequest {}).itemsList.map { it.id }
 
-      // A gateway with the host's plugin alone lists no venue, and the market still names its own.
+      // A gateway that has only the host's plugin lists no venue, but the market still names its
+      // venue.
       val alone = client.hostMarket()
       assertThat(client.hosts.listHosts(listHostsRequest {}).itemsList.single().venueIdsList)
           .containsExactly(FakeExecutionVenue.ID)
@@ -162,7 +162,7 @@ class GatewayClientThroughGatewayTest {
     val following = launch {
       account.subscribeToOrders(subscribeToOrdersRequest {}).take(3).toList(stream)
     }
-    // The reset is the stream's first word: the order is placed once it has come.
+    // The reset is the stream's first message. Place the order once it has arrived.
     withTimeout(5_000) { while (stream.isEmpty()) kotlinx.coroutines.delay(10) }
 
     val placed =
@@ -229,17 +229,5 @@ class GatewayClientThroughGatewayTest {
     assertThat(error.issuesList.map { it.path })
         .containsExactlyInAnyOrder("order.type", "order.side", "order.reduce_only")
     assertThat(gateway.onHostThread { fake.submitted.toList() }).isEmpty()
-  }
-
-  @Test
-  fun `a paper key is refused by a host that takes an exchange's, through the client too`() {
-    val paper = client.account(PaperApiKeyCredential(FakeExecutionHost.ID, "plxp_key", "secret"))
-
-    val refused =
-        runCatching { runBlocking { paper.listWallets(listWalletsRequest {}) } }.exceptionOrNull()
-            as StatusException
-
-    assertThat(refused.status.code).isEqualTo(Status.Code.UNAUTHENTICATED)
-    assertThat(refused.errorDetail!!.code).isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
   }
 }

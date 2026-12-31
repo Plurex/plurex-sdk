@@ -63,7 +63,7 @@ public sealed class FakeGateway : IAsyncLifetime
         await _app.DisposeAsync();
     }
 
-    /// <summary>The credential the call arrived with; null where it carried none.</summary>
+    /// <summary>The credential the call arrived with; null if it carried none.</summary>
     internal Credential? Credential(string method) =>
         Metadata[method].GetValueBytes(GatewayClient.CredentialMetadataKey) is { } sent
             ? Common.V1.Credential.Parser.ParseFrom(sent)
@@ -174,6 +174,7 @@ public sealed class FakeGateway : IAsyncLifetime
         )
         {
             gateway.Asked("SubscribeToPrices", context);
+            Assert.Equal("bybit", request.VenueId);
             await prices.WriteAsync(
                 new SubscribeToPricesResponse { Instrument = request.Instruments[0] }
             );

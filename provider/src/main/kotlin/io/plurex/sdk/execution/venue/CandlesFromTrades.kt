@@ -19,14 +19,14 @@ import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.takeWhile
 
 /*
- * Candles of the traded price made from trades, for a market whose venue streams trades and no
- * candles. A candle is exactly its trades, so nothing is estimated, and the market declares the
- * stream as emulated.
+ * Makes candles of the traded price from trades, for a market whose venue streams trades but not
+ * candles. A candle is fully determined by its trades, so nothing is estimated. The market declares
+ * the stream as emulated.
  */
 
 /**
- * How a candle made from trades opens. Set it to the venue's own convention, the one its listed
- * candles follow, so that a candle made here is the candle the venue would list.
+ * The price at which a candle made from trades opens. Choose the convention that the venue's own
+ * listed candles follow, so that a candle made here is the same as the one the venue would list.
  */
 enum class TradeCandleOpen {
   /** At the price of its first trade. */
@@ -37,34 +37,35 @@ enum class TradeCandleOpen {
 }
 
 /**
- * A stream of candles of one [interval], made from a stream of trades, for [markets], the markets
- * of the trade stream. For each market it keeps only the candle now forming, and drops it when the
+ * Makes a stream of candles of one [interval] from a stream of trades. [markets] are the markets of
+ * the trade stream. For each market it keeps only the candle now forming, and drops it when the
  * flow ends.
  *
  * Whenever a market's trades are reset, [seed] is called for that market's recent candles, oldest
- * first and ending with the one now forming, which your provider plugin reads from the venue: some
- * trades of the forming candle came before the stream, and only the venue has them. The reset sent
- * is those candles, followed by the candles made from the reset's trades that come after the last
- * of them. An exception from [seed] ends the stream. For a market the venue has no candle of yet,
- * the seed is empty, and its candles are made from its trades alone.
+ * first and ending with the one now forming. Your provider plugin reads them from the venue,
+ * because some trades of the forming candle came before the stream, and only the venue has them.
+ * The reset that is sent holds those candles, followed by candles made from the reset's trades that
+ * come after the last of them. An exception from [seed] ends the stream. If the venue has no candle
+ * for a market yet, return an empty seed, and the candles are made from the trades alone.
  *
- * Each update after that carries the candles its trades changed, oldest first: the forming candle
- * as it now is, or the next one, which means the one before is complete. A trade from before the
- * forming candle is ignored. No promise is made about a trade in the forming candle that arrives
- * while the seed is being read: it can be counted both in the seed and from the stream. From the
- * next candle on, each candle is made exactly from its own trades.
+ * Each update after that carries the candles that its trades changed, oldest first. This is the
+ * forming candle as it now is, or the next candle, which means the one before is complete. A trade
+ * from before the forming candle is ignored. A trade in the forming candle that arrives while the
+ * seed is being read can be counted twice: once in the seed and once from the stream. From the next
+ * candle on, each candle is made exactly from its own trades.
  *
- * A candle opens as [open] says. Volume and turnover are filled in only in the unit the seed's
- * forming candle reports them in, and only where a trade's size is known in that unit: the asset a
- * contract is sized in, and, on a spot or linear market, the quote asset, as price times size. In
- * any other unit, and for a market whose seed was empty, they are absent.
+ * [open] says how a candle opens. Volume and turnover are each given only in the unit that the
+ * seed's forming candle reports it in, and only if a trade's size is known in that unit. The known
+ * units are the asset a contract is sized in and, on a spot or linear market sized in the base
+ * asset, the quote asset, as price times size. In any other unit, and for a market whose seed was
+ * empty, they are absent.
  *
- * When [tickAfter] is given, an interval with no trade by the time it is [tickAfter] old is sent as
- * a flat candle at the previous close, with no volume. On a quiet market, this shows the candle
- * before it completing on time. It is for a venue whose own candles fill a quiet interval this way.
- * The first trade in such an interval opens it again, as [open] says. No flat candle is made for a
- * market that has no candle yet. When [tickAfter] is null, a candle is sent only when a trade
- * arrives.
+ * [tickAfter] is for a venue whose own candles fill a quiet interval with a flat candle. When an
+ * interval reaches the age [tickAfter] and has had no trade, a flat candle is sent for it at the
+ * previous close, with zero volume. On a quiet market, this shows on time that the candle before it
+ * is complete. The first trade in such an interval opens the candle again, as [open] says. No flat
+ * candle is made for a market that has no candle yet. When [tickAfter] is null, a candle is sent
+ * only when a trade arrives.
  */
 fun Flow<VenueStreamMessage<List<Trade>>>.toCandles(
     markets: List<VenueMarket>,
@@ -78,8 +79,8 @@ fun Flow<VenueStreamMessage<List<Trade>>>.toCandles(
   val trades =
       this@toCandles.map<VenueStreamMessage<List<Trade>>, Event> { Event.Trades(it) }
           .onCompletion { if (it == null) emit(Event.End) }
-          // A failure of the trades takes its place after the trades before it, so that what they
-          // made is sent before the stream ends with it.
+          // A failure of the trades is passed on as an event, in its place after the trades before
+          // it. The candles from those trades are then sent before the stream fails.
           .catch { emit(Event.Failed(it)) }
   val ticks = if (tickAfter == null) emptyFlow() else intervalStarts(interval, tickAfter, clock)
   merge(trades, ticks)
@@ -120,16 +121,19 @@ fun Flow<VenueStreamMessage<List<Trade>>>.toCandles(
 private sealed interface Event {
   data class Trades(val message: VenueStreamMessage<List<Trade>>) : Event
 
-  /** The interval that starts at [startAt] is old enough to be sent though it has no trade. */
+  /**
+   * The interval that starts at [startAt] has reached the age at which a candle is sent for it even
+   * without a trade.
+   */
   data class Tick(val startAt: Instant) : Event
 
-  /** The trades ended with [cause]. */
+  /** The stream of trades failed with [cause]. */
   data class Failed(val cause: Throwable) : Event
 
   data object End : Event
 }
 
-/** The start of each interval, [after] it begins. */
+/** Emits the start of each interval, [after] the interval begins. */
 private fun intervalStarts(interval: CandleInterval, after: Duration, clock: Clock): Flow<Event> =
     flow {
       while (true) {
@@ -140,7 +144,7 @@ private fun intervalStarts(interval: CandleInterval, after: Duration, clock: Clo
       }
     }
 
-/** One market's forming candle, and how its trades are folded into it. */
+/** One market's forming candle, and the logic that adds trades to it. */
 private class FormingCandle(
     val market: VenueMarket,
     private val interval: CandleInterval,
@@ -148,10 +152,13 @@ private class FormingCandle(
 ) {
   private val details = market.contractDetails
 
-  /** The asset a trade's size is an amount of, counted in whole units and not in contracts. */
+  /** The asset that a trade's size is measured in, once multiplied by the contract size. */
   private val sizeAsset = details.contractSizeAsset
 
-  /** The asset price times size is an amount of, where the market's kind makes it one. */
+  /**
+   * The asset that price times size is measured in, or null when the market's type of contract
+   * gives no such value.
+   */
   private val valueAsset =
       market.instrument.quote.takeIf {
         sizeAsset == market.instrument.base &&
@@ -165,13 +172,17 @@ private class FormingCandle(
   private var current: Candle? = null
 
   /**
-   * Whether [current] is a flat candle of an interval with no trade, which a trade opens afresh.
+   * Whether [current] is a flat candle for an interval with no trade. The first trade in the
+   * interval replaces it.
    */
   private var currentIsFlat = false
   private var volumeAsset: String? = null
   private var turnoverAsset: String? = null
 
-  /** The candles a reset carries: [seed], and those of [recent] that fall after it. */
+  /**
+   * The candles that a reset carries: [seed], and then the candles made from the trades of [recent]
+   * that come after it.
+   */
   fun reset(seed: List<Candle>, recent: List<Trade>): List<Candle> {
     val last = seed.lastOrNull()
     volumeAsset = last?.volume?.asset?.takeIf { it in knownUnits }
@@ -181,7 +192,7 @@ private class FormingCandle(
     return seed + add(recent.filter { last == null || it.observedAt >= last.endAt })
   }
 
-  /** Folds [trades], oldest first, and returns every candle they touched, oldest first. */
+  /** Adds [trades], oldest first, and returns every candle they changed, oldest first. */
   fun add(trades: List<Trade>): List<Candle> {
     val touched = mutableListOf<Candle>()
     for (trade in trades) {
@@ -197,9 +208,9 @@ private class FormingCandle(
   }
 
   /**
-   * Flat candles for the intervals after the forming one that have had no trade, up to and
-   * including the one that starts at [through]. No more than [MAX_FLAT_CANDLES] are made at once:
-   * after a longer quiet the oldest of them are left out.
+   * Makes flat candles for the intervals after the forming one that have had no trade, up to and
+   * including the one that starts at [through]. At most [MAX_FLAT_CANDLES] are made at once. After
+   * a longer quiet time, the oldest are left out.
    */
   fun fill(through: Instant): List<Candle> {
     var last = current ?: return emptyList()

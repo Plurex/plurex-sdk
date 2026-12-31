@@ -51,9 +51,7 @@ data class GatewaySettings(
     const val TLS_CERT_CHAIN = "PLUREX_GATEWAY_TLS_CERT_CHAIN"
     const val TLS_PRIVATE_KEY = "PLUREX_GATEWAY_TLS_PRIVATE_KEY"
 
-    /**
-     * The settings as [env] gives them. A variable that is not set, or is empty, is its default.
-     */
+    /** Reads the settings from [env]. A variable that is not set, or is empty, gets its default. */
     fun from(env: (String) -> String? = System::getenv): GatewaySettings {
       fun set(name: String): String? = env(name)?.trim()?.takeIf { it.isNotEmpty() }
       val defaults = GatewaySettings()
@@ -73,7 +71,8 @@ data class GatewaySettings(
 }
 
 /**
- * A gateway that is serving. Closing it stops it, and the asking of its plugins, and closes them.
+ * A gateway that is running. Closing it stops the server, stops asking plugins for their hosts and
+ * venues, and closes the plugins.
  */
 class RunningGateway
 internal constructor(
@@ -83,7 +82,10 @@ internal constructor(
     private val sources: GatewaySources,
     private val say: (String) -> Unit,
 ) : AutoCloseable {
-  /** The port it listens on, which is the one it was given unless that was 0. */
+  /**
+   * The port it listens on. It is the port from the settings, unless that was 0, which lets the
+   * system choose one.
+   */
   val port: Int = server.port
 
   val hosts: GatewayHosts
@@ -95,9 +97,9 @@ internal constructor(
   private var closed = false
 
   /**
-   * Stops taking calls, gives those under way [grace] to end, a stream among them, and then ends
-   * them; then stops asking the plugins that have not answered, and closes each plugin, and with it
-   * its providers.
+   * Stops the gateway. It takes no new calls, and gives the calls and streams under way [grace] to
+   * finish before it ends them. Then it stops asking the plugins that have not answered, and closes
+   * each plugin and its providers.
    */
   @Synchronized
   fun close(grace: Long, unit: TimeUnit) {
@@ -124,13 +126,14 @@ internal constructor(
 }
 
 /**
- * Starts a gateway: finds its plugins, asks each for its hosts and venues and for the services it
- * adds, and serves. It waits a short time for the plugins' first answers. It does not wait longer
- * for a plugin that has not answered by then, or that has failed: it serves what it has, goes on
- * asking, and adds that plugin's hosts and venues when it answers, as [GatewaySources] says. Throws
- * [GatewayStartException], with nothing left running, when a plugin or a setting is at fault, or
- * there is no plugin to ask. [say] is given what a gateway reports of itself as it starts and
- * stops, and [warn] its problems.
+ * Starts a gateway. It finds the plugins, asks each for its hosts and venues and for the services
+ * it adds, and starts serving. It waits a short time for the plugins' first answers. If a plugin
+ * has failed or has not answered by then, the gateway serves what it has and keeps asking. It adds
+ * that plugin's hosts and venues when it answers, as [GatewaySources] describes.
+ *
+ * Throws [GatewayStartException], with nothing left running, when a plugin or a setting is at
+ * fault, or when there is no plugin to ask. [say] receives the messages about starting and
+ * stopping, and [warn] receives the problems.
  */
 fun startGateway(
     settings: GatewaySettings,
@@ -139,10 +142,10 @@ fun startGateway(
 ): RunningGateway = startGateway(settings, Plugin.find(settings.plugins), say, warn)
 
 /**
- * Starts a gateway over [plugins], which it closes when it is closed or does not start. [context]
- * is what the plugins are asked in, [wait] waits between two tries, [tryLimit] is how long one try
- * has, [startLimit] is how long the first answers are waited for, and [jitter] shortens a wait,
- * each as [GatewaySources] takes it.
+ * Starts a gateway with [plugins]. It closes them when the gateway is closed or does not start. The
+ * other parameters are passed to [GatewaySources]. [context] is the coroutine context in which the
+ * plugins are asked. [wait] waits between two attempts. [tryLimit] is how long one attempt has.
+ * [startLimit] is how long to wait for the first answers. [jitter] shortens a wait at random.
  */
 internal fun startGateway(
     settings: GatewaySettings,
@@ -168,8 +171,8 @@ internal fun startGateway(
             "No execution host, execution venue or extension of the API was found. Put a " +
                 "plugin in ${settings.plugins}")
     for (plugin in plugins) {
-      // Where each provider is pointed comes first, so that a demo or a test account is never
-      // taken for a real one.
+      // Print each provider's environment first, so that nobody mistakes a demo or a test account
+      // for a real one.
       plugin.providers
           .mapNotNull { it.target }
           .forEach { say("Provider ${it.providerId} from ${plugin.name}: $it") }
@@ -177,7 +180,8 @@ internal fun startGateway(
       val read = venues.all.filter { it.plugin == plugin.name }.map { it.described.id }
       if (offered.isNotEmpty()) say("Hosts from ${plugin.name}: ${offered.joinToString()}")
       if (read.isNotEmpty()) say("Venues from ${plugin.name}: ${read.joinToString()}")
-      // A plugin that has yet to answer is said when it does, or when it is found not ready.
+      // A plugin that has not answered yet is reported later, when it answers or when it is found
+      // not ready.
       if (offered.isEmpty() &&
           read.isEmpty() &&
           plugin.providers.isNotEmpty() &&
@@ -201,10 +205,10 @@ internal fun startGateway(
     val builder =
         gateway.serveOn(
             NettyServerBuilder.forAddress(InetSocketAddress(address, settings.port))
-                // A client pings to notice a connection that went silent, which a quiet stream does
-                // not tell. gRPC's own limit is five minutes, and closes the connection of one that
-                // asks sooner. Five seconds leaves room for one that asks every ten, the least most
-                // clients allow.
+                // A client sends pings to notice a dead connection, which looks the same as a quiet
+                // stream. By default gRPC closes the connection of a client that pings more often
+                // than every five minutes. A limit of five seconds leaves room for clients that
+                // ping every ten seconds, the shortest interval most clients allow.
                 .permitKeepAliveTime(5, TimeUnit.SECONDS))
     if (settings.tlsCertChain != null && settings.tlsPrivateKey != null) {
       val chain = readable(GatewaySettings.TLS_CERT_CHAIN, settings.tlsCertChain)
@@ -252,7 +256,10 @@ internal fun startGateway(
   }
 }
 
-/** The file [path] that the setting [name] gives, which has to be there and be readable. */
+/**
+ * The file at [path], which the setting [name] gives. Throws when the file is missing or cannot be
+ * read.
+ */
 private fun readable(name: String, path: Path): File {
   if (!Files.isRegularFile(path) || !Files.isReadable(path))
       throw GatewayStartException("$name names a file that cannot be read: $path")
@@ -260,8 +267,8 @@ private fun readable(name: String, path: Path): File {
 }
 
 /**
- * Asks the gateway these settings describe whether it is serving, through the standard gRPC health
- * service, from the machine it runs on. It sends no credential, so over TLS it takes whatever
+ * Asks the gateway with these settings whether it is serving, through the standard gRPC health
+ * service, from the machine it runs on. It sends no credential, so over TLS it accepts any
  * certificate the gateway shows.
  */
 fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
@@ -291,18 +298,21 @@ fun isServing(settings: GatewaySettings, port: Int = settings.port): Boolean {
 }
 
 /**
- * What gRPC's own library logs that a gateway does not print: the warning, with a stack trace, that
- * a channel writes each time the name of the server it calls cannot be resolved. A provider plugin
- * that calls over gRPC, as the paper plugin does, fails its call for the same reason, and the
- * gateway says so in a line of its own, once. Nothing else that library logs is held back.
+ * Hides one warning of the gRPC library. A gRPC channel logs it, with a stack trace, each time the
+ * name of the server it calls cannot be resolved. A provider plugin that calls over gRPC, as the
+ * paper plugin does, fails its call for the same reason, and the gateway already reports that once,
+ * in one line. Nothing else that the library logs is hidden.
  */
 internal object QuietNameResolution {
-  /** The logger of a gRPC channel, held here so that what is set on it stays set. */
+  /**
+   * The logger of a gRPC channel. It is held here because Java can otherwise discard the logger,
+   * and the filter with it.
+   */
   val logger: Logger = Logger.getLogger("io.grpc.internal.ManagedChannelImpl")
 
   private const val UNRESOLVED = "[{0}] Failed to resolve name."
 
-  /** Sets it, once: a second call changes nothing. */
+  /** Adds the filter to the logger. A second call changes nothing. */
   @Synchronized
   fun set() {
     val before = logger.filter
@@ -343,24 +353,25 @@ internal object QuietNameResolution {
  *
  * **Plugins.** A provider plugin is a jar in the plugins directory, or a directory of jars there.
  * It names its `ProviderFactory` in `META-INF/services/io.plurex.sdk.execution.ProviderFactory`; in
- * a directory, one jar names it. The gateway loads each plugin once, when it starts, and has its
- * factory make its provider. It does not start in any of these cases: a plugin cannot be loaded or
- * names no factory; two hosts or two venues have the same ID; or it has no host, no venue and no
- * extension, and no plugin that has yet to answer. It says what is at fault and exits with
- * status 1. The gateway gives each plugin its settings, which are the gateway's environment
- * variables named `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, such as
- * `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`. If you set none of them, it trades on its exchange's
- * production environment. `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`, `test` or `demo`; a value the
- * exchange does not have stops the gateway from starting. The paper plugin gets its paper hosts
- * from Plurex Cloud, with a request that carries no key; a gateway without it never calls Plurex
- * Cloud.
+ * a directory, one jar names it. The gateway loads each plugin once, when it starts, and calls its
+ * factory to make its provider. The gateway does not start if a plugin cannot be loaded or names no
+ * factory and no extension, if two hosts or two venues have the same ID, or if two hosts take the
+ * credentials of the same provider. It also does not start if it has no host, no venue and no
+ * extension, and every plugin has answered. It then prints what is wrong and exits with status 1.
+ * The gateway gives each plugin its settings, which are the gateway's environment variables named
+ * `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`, such as `PLUREX_PROVIDER_BINANCE_SPOT_REST_URL`. If you
+ * set none of them, it trades on its exchange's production environment.
+ * `PLUREX_PROVIDER_<PROVIDER>_ENV` is `prod`, `test` or `demo`; a value the exchange does not have
+ * stops the gateway from starting. The paper plugin gets its paper hosts from Plurex Cloud, with a
+ * request that carries no key; a gateway without it never calls Plurex Cloud.
  *
  * **Plugins that extend the API.** A plugin need not be a provider. One that names a
  * `GatewayExtension` in `META-INF/services/io.plurex.sdk.gateway.extension.GatewayExtension` adds
- * gRPC services of its own, which the gateway serves beside the contract and answers for in its
- * health service. The gateway asks the extension for them once, when it starts, and gives it the
- * hosts and venues it offers to build on. It does not start when an extension cannot make its
- * services, adds none, or adds one with the name of a service the gateway already has.
+ * extra gRPC services. The gateway serves them beside the contract, and its health service reports
+ * on them too. The gateway asks the extension for its services once, when it starts, and gives it
+ * access to the hosts and venues that the gateway offers. The gateway does not start when an
+ * extension cannot make its services, adds none, or adds one with the name of a service the gateway
+ * already has.
  *
  * **Starting.** An exchange's plugin lists its host and its venue once it has read the exchange's
  * list of markets. The gateway waits up to 15 seconds for its plugins to answer, and then takes
@@ -424,14 +435,15 @@ fun main(args: Array<String>) {
         exitProcess(1)
       }
   Runtime.getRuntime().addShutdownHook(Thread({ running.close() }, "gateway-shutdown"))
-  // The server's threads are daemons: the gateway runs until it is told to stop.
+  // The server's threads are daemon threads, so this wait keeps the gateway running until it is
+  // told to stop.
   Thread.currentThread().join()
 }
 
 /**
- * Stops SLF4J from warning that it has no logger to write to. The libraries a provider plugin holds
- * log through SLF4J, and the gateway has no log of theirs to keep: what a user has to know of a
- * failure, the gateway says itself. A setting of the user's own is left as it is.
+ * Stops SLF4J from warning that it has no logger. The libraries in provider plugins log through
+ * SLF4J, and the gateway does not keep those logs. The gateway itself reports what a user needs to
+ * know about a failure. If the user has already set this property, it is left as it is.
  */
 internal fun quietLogging() {
   if (System.getProperty(SLF4J_VERBOSITY) == null) System.setProperty(SLF4J_VERBOSITY, "ERROR")

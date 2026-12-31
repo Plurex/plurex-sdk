@@ -48,20 +48,23 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 /**
- * A venue that is served somewhere else, reached over the contract: each of its functions makes the
- * contract's call of the same name on [channel], which you own and close. [venue] is the venue this
- * stands in for, as its server describes it.
+ * A venue that another server provides, reached over the contract. Each function makes the
+ * contract's call of the same name on [channel]. The caller creates the channel and closes it.
+ * [venue] is the venue's description, as its server gives it.
  *
  * If a call is given a credential and [venue] accepts one, the credential is sent in the call's
  * metadata, never in a message. A credential that [venue] does not accept is refused here with
- * [ErrorCodes.INVALID_CREDENTIAL], and so is a call without one where one is required; in both
- * cases nothing is sent. A venue that accepts no credential at all is sent none, even if one was
- * given. A call that fails throws [ExecutionHostException] with the error its status carried.
+ * [ErrorCodes.INVALID_CREDENTIAL]. So is a call without a credential, when the venue requires one.
+ * In both cases nothing is sent. If a venue accepts no credential at all, none is sent, even if one
+ * was given. A call that fails throws [ExecutionHostException] with the error that its status
+ * carried.
  */
 class RemoteExecutionVenue(channel: Channel, override val venue: Venue) : ExecutionVenue {
   private val venues = VenueServiceCoroutineStub(channel)
 
-  /** The stub a call is made on: with [credential] in its metadata, where the venue takes it. */
+  /**
+   * The stub to make a call on. It puts [credential] in the call's metadata if the venue takes one.
+   */
   private fun with(credential: Credential?): VenueServiceCoroutineStub {
     val taken = venue.requireCredential(credential) ?: return venues
     val headers = Metadata()
@@ -69,14 +72,17 @@ class RemoteExecutionVenue(channel: Channel, override val venue: Venue) : Execut
     return venues.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
   }
 
-  /** A stream of the venue, each message as the model has it, failing as a call does. */
+  /**
+   * One stream of the venue, with each message converted to the model. It fails in the same way as
+   * a call does.
+   */
   private fun <P, M> following(
       credential: Credential?,
       open: (VenueServiceCoroutineStub) -> Flow<P>,
       convert: (P) -> M,
   ): Flow<M> = flow { call { open(with(credential)).collect { emit(convert(it)) } } }
 
-  /** The server holds the markets, and is asked for them each time. */
+  /** Does nothing, because the server holds the markets and every call asks it for them. */
   override suspend fun refreshMarkets(maxAge: Duration) {}
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<VenueMarket> = call {

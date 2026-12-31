@@ -17,12 +17,12 @@ import kotlinx.coroutines.flow.Flow
 private const val TRANSACTION_PAGE_SIZE = 100
 
 /**
- * The postings to an account's balances on VALR: those there are from its transaction history, and
- * those to come from its account stream, which pushes each record as the history then lists it.
+ * The postings to an account's balances on VALR. Past ones come from the transaction history. New
+ * ones come from the account stream, which pushes each record in the same format as the history.
  */
 class ValrAccountTransactions(private val client: ValrClientApi) {
 
-  /** Newest first, a page of VALR's records at a time. */
+  /** Newest first. Each page covers one page of VALR's records. */
   suspend fun list(credential: Credential.ApiKey, cursor: String?): Page<Transaction> {
     val start = PAGES.start(cursor)
     val records =
@@ -40,8 +40,9 @@ class ValrAccountTransactions(private val client: ValrClientApi) {
   }
 
   /**
-   * The postings as VALR makes them, on an account stream of their own. A record is read as [list]
-   * reads it, with the same instruments, so a posting is the same in the stream and in the history.
+   * New postings as VALR makes them, over a separate account stream. A record is converted in the
+   * same way as in [list], with the same instruments, so a posting is the same in the stream and in
+   * the history.
    */
   fun subscribe(credential: Credential.ApiKey): Flow<TransactionStreamMessage> =
       transactionStream(
@@ -53,9 +54,9 @@ class ValrAccountTransactions(private val client: ValrClientApi) {
           })
 
   /**
-   * The instruments of the pairs [records] name, reloaded once when one is not known. A pair VALR
-   * still does not list, as one it has delisted, is left out: its postings then have no instrument,
-   * which a transaction can be without, and the page is not lost to it.
+   * The instruments of the pairs in [records]. The cache is reloaded once if a pair is unknown. A
+   * pair that VALR still does not list, such as a delisted one, is left out. Its postings then have
+   * no instrument, so that one unknown pair does not fail the whole page.
    */
   private suspend fun instrumentsFor(
       records: List<ValrTransactionRecord>
@@ -70,7 +71,7 @@ class ValrAccountTransactions(private val client: ValrClientApi) {
   companion object {
     private val PAGES = ValrNewestFirst("transactions")
 
-    /** Every type [toTransactions] can give a posting. */
+    /** Every transaction type that [toTransactions] can produce. */
     val SUPPORTED_TYPES =
         listOf(
             TransactionType.TRADING_FEE,

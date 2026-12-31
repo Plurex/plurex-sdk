@@ -5,5 +5,5 @@ export { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 export { Code, ConnectError } from "@connectrpc/connect";
 export { createGrpcTransport } from "@connectrpc/connect-node";
 export { CREDENTIAL_METADATA_KEY, GatewayClient } from "./client.js";
-export { type AccountCredential, ApiKeyCredential, PaperApiKeyCredential } from "./credentials.js";
+export { type AccountCredential, ApiKeyCredential } from "./credentials.js";
 export { ErrorCodes, errorDetail } from "./errors.js";

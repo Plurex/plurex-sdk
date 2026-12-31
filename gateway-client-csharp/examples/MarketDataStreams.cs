@@ -1,7 +1,7 @@
 // Follow a venue's trades and candles, then keep an order book from its stream.
 //
-// It runs until it is stopped: it keeps the book for as long as it is left to, and opens the stream
-// again when it ends.
+// It runs until it is stopped. It keeps the book up to date, and opens the stream again when the
+// stream ends.
 //
 // Start a gateway that has a venue's plugin first. This example needs no API key, because the venue
 // bybit takes none.
@@ -31,14 +31,14 @@ var btcPerp = new Instrument
     Perp = new Instrument.Types.Perp(),
 };
 
-// A decimal is text, written with a point whatever the language of the machine.
+// A decimal is text, with a point in it whatever the machine's language is.
 static decimal Parse(string text) =>
     decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
 
 // endregion
 
-// The page shows the order book first. It is last here, because it never ends: each of the two
-// streams before it is left once it has had an update.
+// The order book comes last because its stream never ends. The program leaves each of the two
+// streams before it after one update.
 
 // region trades
 var recent = new List<Trade>(); // the market's recent trades, oldest first
@@ -50,11 +50,11 @@ await foreach (var message in trades.ResponseStream.ReadAllAsync())
 {
     switch (message.MessageCase)
     {
-        // The recent trades: they replace what was held.
+        // The recent trades: they replace the ones you have.
         case SubscribeToTradesResponse.MessageOneofCase.Reset:
             recent = [.. message.Reset.Trades_];
             break;
-        // New trades: add each one not already held.
+        // New trades: add each one you do not have.
         case SubscribeToTradesResponse.MessageOneofCase.Update:
             var held = recent.Where(trade => trade.HasId).Select(trade => trade.Id).ToHashSet();
             recent.AddRange(message.Update.Trades_.Where(trade => !held.Contains(trade.Id)));
@@ -88,7 +88,7 @@ await foreach (var message in minutes.ResponseStream.ReadAllAsync())
 {
     switch (message.MessageCase)
     {
-        // The recent candles: they replace what was held.
+        // The recent candles: they replace the ones you have.
         case SubscribeToCandlesResponse.MessageOneofCase.Reset:
             candles = [.. message.Reset.Candles_];
             break;
@@ -96,9 +96,9 @@ await foreach (var message in minutes.ResponseStream.ReadAllAsync())
             foreach (var candle in message.Update.Candles_)
             {
                 if (candles.Count > 0 && candles[^1].StartAt.Equals(candle.StartAt))
-                    candles[^1] = candle; // the candle now forming, changed
+                    candles[^1] = candle; // an update of the candle now forming
                 else
-                    candles.Add(candle); // the next one: the one before it is complete
+                    candles.Add(candle); // a new candle: the one before it is complete
             }
             break;
     }
@@ -144,10 +144,10 @@ static void Apply(SortedDictionary<decimal, decimal> side, RepeatedField<OrderBo
     }
 }
 
-// The first of a side's prices, where the side has any.
+// The first price of a side, if it has any.
 static string Best(IEnumerable<decimal> prices) => prices.Any() ? $"{prices.First()}" : "none";
 
-// Statuses that opening the stream again does not change.
+// With one of these statuses, opening the stream again does not help.
 StatusCode[] final =
 [
     StatusCode.InvalidArgument,
@@ -171,7 +171,7 @@ while (true)
             };
             if (change is null)
                 continue;
-            if (message.Reset is not null) // the whole book: drop what was held
+            if (message.Reset is not null) // the whole book: drop the one you have
             {
                 bids.Clear();
                 asks.Clear();

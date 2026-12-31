@@ -26,10 +26,10 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 /**
- * The whole conformance suite, run against a host that is reached through a gateway: the suite
- * calls a [RemoteExecutionHost], which calls a gateway over gRPC, which calls the fake. What the
- * suite finds is held to what it finds of the fake itself. So the conversion both ways, the
- * credential's path, the errors' and both streams are held to everything the suite checks.
+ * Runs the whole conformance suite against a host that is reached through a gateway. The suite
+ * calls a [RemoteExecutionHost], which calls a gateway over gRPC, which calls the fake host. The
+ * results must be the same as when the suite runs against the fake directly. This checks the
+ * conversion in both directions, both streams, and how the credential and the errors are passed on.
  */
 class ConformanceThroughGatewayTest {
   private val book = TopOfBookSource { TopOfBook(BigDecimal("60000"), BigDecimal("60001")) }
@@ -48,7 +48,7 @@ class ConformanceThroughGatewayTest {
 
   private fun namesOf(records: List<CheckRecord>) = records.map { it.check.name }
 
-  /** What is left on the fake's account, which is nothing when a run has cleaned up. */
+  /** What is left on the fake's account. It is empty when a run has cleaned up. */
   private fun leftOn(fake: FakeExecutionHost): List<Any> =
       fake.working() +
           fake.positions().entries +
@@ -60,8 +60,8 @@ class ConformanceThroughGatewayTest {
 
   private fun run(slow: Boolean) {
     val direct = FakeExecutionHost(slow = slow)
-    // The gateway passes a host's answers on unchecked, so the host itself is where they are held
-    // to the contract's rules: every answer and stream message of the fake, as the suite runs.
+    // The gateway does not check a host's answers. So the direct run checks every answer and stream
+    // message of the fake against the contract's rules.
     val expected = assess(ContractCheckingExecutionHost(direct), direct.account)
     assertThat(expected.conforms, name = expected.format()).isTrue()
 
@@ -87,19 +87,19 @@ class ConformanceThroughGatewayTest {
       assertThat(report.notes).isEqualTo(expected.notes)
       assertThat(report.fixtures.map { it.name }).isEqualTo(expected.fixtures.map { it.name })
 
-      // Nothing is left behind, on the account or in the gateway: a stream the suite stopped
-      // following is one the gateway has stopped following the host's for.
+      // Nothing is left on the account or in the gateway. When the suite stops following a stream,
+      // the gateway stops following the host's stream too.
       eventually { assertThat(gateway.onHostThread { fake.streams() }).isEqualTo(0) }
       assertThat(gateway.onHostThread { leftOn(fake) }).isEmpty()
       assertThat(leftOn(direct)).isEmpty()
-      // The same orders were placed, and the same of them traded.
+      // The same orders were placed, and the same number of them traded.
       val traded = { host: FakeExecutionHost ->
         host.accepted().count { it.sizeTraded.signum() > 0 }
       }
       assertThat(gateway.onHostThread { fake.accepted().size }).isEqualTo(direct.accepted().size)
       assertThat(gateway.onHostThread { traded(fake) }).isEqualTo(traded(direct))
-      // Each order reached the host as the suite wrote it, bar the client order ID, which the
-      // suite makes anew for each run.
+      // Each order reached the host as the suite wrote it. Only the client order ID differs,
+      // because the suite makes a new one for each run.
       val orders = { host: FakeExecutionHost ->
         host.submitted.map { it.copy(clientOrderId = it.clientOrderId?.let { "one" }) }
       }
@@ -116,7 +116,10 @@ class ConformanceThroughGatewayTest {
   @Test fun `and of a host that accepts before its reads show it`() = run(slow = true)
 }
 
-/** Holds [check] to pass within two seconds: what a cancelled call leaves is cleared soon after. */
+/**
+ * Repeats [check] until it passes, for up to two seconds, because a cancelled call is cleaned up a
+ * short time later.
+ */
 fun eventually(check: () -> Unit) {
   val until = System.nanoTime() + 2_000_000_000L
   while (true) {

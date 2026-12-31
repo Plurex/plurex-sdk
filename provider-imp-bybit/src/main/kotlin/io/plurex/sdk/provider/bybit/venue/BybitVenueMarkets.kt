@@ -37,47 +37,50 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.time.Duration.Companion.minutes
 
-/** The products whose markets the venue lists. Each has a public stream of its own. */
+/** The products whose markets the venue lists. Each product has a separate public stream. */
 internal val BYBIT_VENUE_PRODUCTS =
     listOf(BybitProductType.spot, BybitProductType.linear, BybitProductType.inverse)
 
 /**
- * One stream group for each product, since a public stream is a connection to one product's
- * endpoint. Bybit documents no most to the markets of a connection, only a most to the length of
- * what one subscribes to, which a stream is held to when it is opened: [requireTopicsFit].
+ * One stream group for each product, because a public stream connects to the endpoint of one
+ * product. Bybit documents no limit on the number of markets on a connection. It limits only the
+ * length of the subscription, which [requireTopicsFit] checks when a stream is opened.
  */
 internal val BYBIT_STREAM_GROUPS = BYBIT_VENUE_PRODUCTS.map { StreamGroup(it.name) }
 
-/** How deep a book is read: the most Bybit reads a spot book to, taken for every product. */
+/**
+ * The depth of a book that is read. It is Bybit's limit for spot, and is used for every product.
+ */
 internal const val BYBIT_BOOK_READ_DEPTH = 200
 
-/** How deep a book is followed: the depth of Bybit's `orderbook.50` topic. */
+/** The depth of a book that is streamed: that of Bybit's `orderbook.50` topic. */
 internal const val BYBIT_BOOK_STREAM_DEPTH = 50
 
-/** The intervals Bybit has candles of, read and pushed, that the model names. */
+/** The candle intervals that both Bybit and the model have, for reads and for streams. */
 internal val BYBIT_CANDLE_INTERVALS = CandleInterval.entries.toList()
 
 /**
- * Bybit's markets as a venue lists them, from its instruments info: spot, the linear and inverse
- * perpetuals, and the linear and inverse dated futures. A market is listed whatever its status:
- * those trading or not yet open, those in their pre-market, those being delivered, and those Bybit
- * has closed and still describes.
+ * The markets that the venue lists, from Bybit's instruments info: spot, the linear and inverse
+ * perpetuals, and the linear and inverse dated futures. A market is listed whatever its status.
+ * That includes markets that are trading, not yet open, in their pre-market or being delivered, and
+ * closed markets that Bybit still describes.
  */
 internal class BybitVenueMarkets(private val client: BybitV5MarketDataApi) {
 
   /**
-   * Every market Bybit lists that an instrument can name. Bybit lists a product's markets by
-   * status, so each status is asked for, and a market it gives twice is taken as it was first
-   * given. An option, and an entry with no increment or no delivery date to name it by, is left
-   * out.
+   * Every market of Bybit that the model has an instrument for. Bybit lists markets by status, so
+   * each status is asked for in turn. If a market appears twice, the first entry is used. Options
+   * are left out, and so is an entry without a price or size increment, or a dated one without a
+   * delivery date.
    *
-   * The products are asked for at once, and each one's statuses in turn. An HTTP client sends five
-   * requests to an exchange at a time and queues the rest, so nine at once would hold up an order
-   * sent on the same client.
+   * The products are read in parallel, and the statuses of each product one after another. The HTTP
+   * client sends at most five requests at a time to an exchange and queues the rest. Nine parallel
+   * requests would therefore delay an order sent on the same client.
    */
   suspend fun load(): List<VenueMarket> =
       BYBIT_VENUE_PRODUCTS.allAtOnce { product ->
-            // Spot has one listing, of what is trading, whatever status is asked for.
+            // Spot has one listing, of the trading markets. It is the same for every status asked
+            // for.
             val statuses = if (product == BybitProductType.spot) listOf(null) else LISTED_STATUSES
             statuses
                 .flatMap { client.getInstruments(product, it) }
@@ -88,7 +91,7 @@ internal class BybitVenueMarkets(private val client: BybitV5MarketDataApi) {
           .distinctBy { it.instrument }
 
   private companion object {
-    /** No status is Bybit's own listing: what is trading, and what is not yet open. */
+    /** With no status, Bybit lists the markets that are trading and those that are not yet open. */
     val LISTED_STATUSES =
         listOf(
             null,
@@ -100,9 +103,9 @@ internal class BybitVenueMarkets(private val client: BybitV5MarketDataApi) {
 }
 
 /**
- * Whether a market is trading, from Bybit's word for it. A dated contract that is being delivered
- * is settling, and a market Bybit has closed is delisted. Every other word is kept as Bybit's own,
- * the pre-market's among them, and none is read as trading.
+ * The market's trading status, from Bybit's status text. A dated contract that is being delivered
+ * is settling, and a market that Bybit has closed is delisted. Any other status, including the
+ * pre-market one, is passed on as Bybit wrote it and does not count as trading.
  */
 internal fun bybitVenueStatus(word: String?): VenueMarketStatus =
     when (word) {
@@ -112,7 +115,7 @@ internal fun bybitVenueStatus(word: String?): VenueMarketStatus =
       else -> VenueMarketStatus.Other(word?.takeIf { it.isNotBlank() } ?: "not given")
     }
 
-/** The instrument an entry of [product] lists, or null for one no instrument names. */
+/** The instrument of an entry of [product], or null if the model has no instrument for it. */
 internal fun BybitInstrument.toVenueInstrument(product: BybitProductType): Instrument? {
   fun expiry(): LocalDate? =
       deliveryTime
@@ -139,9 +142,9 @@ internal fun BybitInstrument.toVenueInstrument(product: BybitProductType): Instr
 }
 
 /**
- * The venue's market of an entry of [product], or null for one that cannot be named or has no grid
- * to quote on. Its increments and contract details are those of the host's market of the same
- * instrument.
+ * The venue's market for an entry of [product]. Null if the model has no instrument for it, or if
+ * the entry lacks a price increment, a size increment or a contract's settlement coin. The
+ * increments and contract details are the same as those of the host's market for that instrument.
  */
 internal fun BybitInstrument.toVenueMarket(product: BybitProductType): VenueMarket? {
   val instrument = toVenueInstrument(product) ?: return null
@@ -167,16 +170,16 @@ internal fun BybitInstrument.toVenueMarket(product: BybitProductType): VenueMark
 }
 
 /**
- * Whether Bybit serves the market's data now: it does of a market that is trading and of one in its
- * pre-market, and has none of one it has closed. Of any other status it is not known, and the
- * market is taken as one it does not serve.
+ * Whether Bybit serves the market's data now. It does for a market that is trading or in its
+ * pre-market, and does not for one it has closed. For any other status this is not known, and the
+ * market is treated as not served.
  */
 private fun BybitInstrument.isServed(): Boolean =
     status == BybitV5InstrumentStatus.Trading || status == BybitV5InstrumentStatus.PreLaunch
 
 /**
- * How a perpetual is funded now. Bybit gives the interval in minutes and both limits of the rate,
- * and gives each as zero where it has none.
+ * The current funding terms of a perpetual. Bybit gives the interval in minutes, and an upper and a
+ * lower limit of the rate. It gives zero for a value that it does not have.
  */
 private fun BybitInstrument.fundingTerms(): FundingTerms =
     FundingTerms(
@@ -197,7 +200,7 @@ private val BOOK =
         subscribeDepth = BYBIT_BOOK_STREAM_DEPTH,
     )
 
-/** Bybit has a book of one level, read and pushed, with the size at each side. */
+/** Bybit has a book of one level, with the size on each side. It can be read and streamed. */
 private val TOP = OrderBookL1Spec(getSource = NATIVE, subscribeSource = NATIVE)
 
 private val TRADES =
@@ -225,7 +228,7 @@ private val STATISTICS =
         subscribeSource = NATIVE,
     )
 
-/** Candles of trades are listed and pushed, at every interval. */
+/** Candles of trades can be listed and streamed, at every interval. */
 private val TRADED_CANDLES =
     CandleSeriesSpec(
         listByInstrument = NEWEST_FIRST,
@@ -235,9 +238,7 @@ private val TRADED_CANDLES =
         supportedSubscribeIntervals = BYBIT_CANDLE_INTERVALS,
     )
 
-/**
- * Candles of the mark and of the index price are listed, and Bybit has no topic that pushes them.
- */
+/** Candles of the mark and index price can be listed. Bybit has no topic that streams them. */
 private val PRICE_CANDLES =
     CandleSeriesSpec(
         listByInstrument = NEWEST_FIRST,
@@ -251,15 +252,15 @@ private val OPEN_INTEREST =
 private val FUNDING_PERIODS = FundingPeriodsSpec(listByInstrument = NEWEST_FIRST)
 
 /**
- * What a market of [type] has, all of it Bybit's own and none of it made here.
+ * The market data that a market of [type] has. All of it comes from Bybit and nothing is emulated.
  * - A spot market has a book, a best bid and ask, trades, the traded price, statistics and candles
- *   of its trades. Bybit reports no mark, index, funding or open interest of spot.
- * - A perpetual has those, and the mark and the index price with candles of each, the funding
- *   indicated for it, its open interest, and the rates it was funded at.
- * - A dated future has what a perpetual has but funding, and no candles of its index price.
+ *   of its trades. Bybit reports no mark price, index price, funding or open interest for spot.
+ * - A perpetual has all of those. It also has mark and index prices with candles of each,
+ *   indicative funding, open interest and past funding rates.
+ * - A dated future has the same as a perpetual, except funding and candles of the index price.
  *
- * A market Bybit does not serve now ([served] false) has only what outlives it: the rates a
- * perpetual was funded at.
+ * If Bybit does not serve the market now ([served] is false), only the past funding rates of a
+ * perpetual are available.
  */
 internal fun bybitMarketData(type: InstrumentType, served: Boolean): VenueMarketData {
   val perpetual = type == InstrumentType.PERP || type == InstrumentType.PERP_INV

@@ -39,7 +39,7 @@ if host.capabilities.get_order.supports_by_client_order_id:  # read, then branch
 
 # region find-by-client-order-id
 def find_by_client_order_id(host, instrument, client_order_id):
-    """The GetOrderRequest this host takes for a client order ID, or None where it takes none."""
+    """The GetOrderRequest this host takes for a client order ID, or None if it takes none."""
     can = host.capabilities.get_order
     if can.supports_by_client_order_id:
         return GetOrderRequest(

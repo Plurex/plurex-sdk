@@ -137,6 +137,7 @@ impl VenueService for Asked {
         request: Request<venues::SubscribeToPricesRequest>,
     ) -> Result<Response<Prices>, Status> {
         self.note("subscribe_to_prices", &request);
+        assert_eq!(request.get_ref().venue_id, "bybit");
         let prices = request.into_inner().instruments.into_iter().map(|instrument| {
             Ok(venues::SubscribeToPricesResponse { instrument: Some(instrument), ..Default::default() })
         });
@@ -184,8 +185,8 @@ fn live() -> ApiKeyCredential {
     ApiKeyCredential::new("bybit", "live-public", "live-secret").unwrap()
 }
 
-fn paper() -> PaperApiKeyCredential {
-    PaperApiKeyCredential::new("bybit-paper", "plxp_abc", "paper-secret").unwrap()
+fn paper() -> ApiKeyCredential {
+    ApiKeyCredential::new("bybit-paper", "plxp_abc", "paper-secret").unwrap()
 }
 
 fn wallets() -> hosts::ListWalletsRequest {
@@ -199,12 +200,12 @@ async fn an_account_call_carries_its_credential_in_the_metadata() {
     let read = gateway.account(&paper()).list_wallets(wallets()).await.unwrap().into_inner();
 
     assert_eq!(read.items[0].asset, USDT);
-    let paper_api_key = credential::PaperApiKey { key: "plxp_abc".into(), secret: "paper-secret".into() };
+    let api_key = credential::ApiKey { key: "plxp_abc".into(), secret: "paper-secret".into(), passphrase: None };
     assert_eq!(
         asked.credential("list_wallets"),
         Some(Credential {
             provider_id: "bybit-paper".into(),
-            credential: Some(credential::Credential::PaperApiKey(paper_api_key)),
+            credential: Some(credential::Credential::ApiKey(api_key)),
         })
     );
 }
@@ -228,9 +229,9 @@ async fn each_account_is_called_with_its_own_credential() {
 #[tokio::test]
 async fn a_keys_passphrase_is_sent_where_it_has_one_and_only_there() {
     let (gateway, asked) = start().await;
-    let passphrase = || match asked.credential("list_wallets").unwrap().credential.unwrap() {
-        credential::Credential::ApiKey(sent) => sent.passphrase,
-        other => panic!("sent {other:?}"),
+    let passphrase = || {
+        let credential::Credential::ApiKey(sent) = asked.credential("list_wallets").unwrap().credential.unwrap();
+        sent.passphrase
     };
 
     let with_passphrase = ApiKeyCredential::with_passphrase("okx", "key", "secret", "sesame").unwrap();
@@ -256,12 +257,36 @@ async fn a_call_that_is_not_an_accounts_carries_no_credential() {
 }
 
 #[tokio::test]
-async fn a_venue_is_called_with_the_credential_it_takes() {
+async fn a_venue_is_called_without_a_credential() {
     let (gateway, asked) = start().await;
 
-    gateway.venues_with(&live()).list_venues(venues::ListVenuesRequest::default()).await.unwrap();
+    let request = venues::SubscribeToPricesRequest::default();
+    gateway.venue("bybit", None).subscribe_to_prices(request).await.unwrap();
 
-    assert_eq!(asked.credential("list_venues").unwrap().provider_id, "bybit");
+    assert_eq!(asked.credential("subscribe_to_prices"), None);
+}
+
+#[tokio::test]
+async fn a_venues_client_refuses_a_request_that_names_another_venue() {
+    let (gateway, _) = start().await;
+
+    let request = venues::SubscribeToPricesRequest { venue_id: "valr".into(), ..Default::default() };
+    let refused = gateway.venue("bybit", None).subscribe_to_prices(request).await.unwrap_err();
+
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert_eq!(refused.message(), "The request names the venue valr, not bybit");
+}
+
+#[tokio::test]
+async fn a_venues_client_keeps_to_the_message_size_you_set() {
+    let (gateway, _) = start().await;
+    let venue = || gateway.venue("bybit", None);
+    let request = || venues::SubscribeToPricesRequest { instruments: vec![btc_perp()], ..Default::default() };
+
+    let mut within = venue().subscribe_to_prices(request()).await.unwrap().into_inner();
+    assert!(within.message().await.is_ok());
+    let mut beyond = venue().max_decoding_message_size(1).subscribe_to_prices(request()).await.unwrap().into_inner();
+    assert_eq!(beyond.message().await.unwrap_err().code(), Code::OutOfRange);
 }
 
 #[tokio::test]
@@ -273,12 +298,12 @@ async fn a_stream_carries_its_credential_and_a_coin_named_in_another_script() {
         r#type: Some(instrument::Type::Spot(instrument::Spot {})),
     };
     let request = venues::SubscribeToPricesRequest {
-        venue_id: "bybit".into(),
         instruments: vec![instrument.clone()],
         kind: venues::PriceKind::Mark.into(),
+        ..Default::default()
     };
 
-    let stream = gateway.venues_with(&live()).subscribe_to_prices(request).await.unwrap().into_inner();
+    let stream = gateway.venue("bybit", Some(&live())).subscribe_to_prices(request).await.unwrap().into_inner();
     let read: Vec<_> = stream.map(|price| price.unwrap().instrument.unwrap()).collect().await;
 
     assert_eq!(read, [instrument]);
@@ -365,10 +390,7 @@ fn a_credential_with_a_part_missing_is_refused_and_the_part_is_named() {
     for (refused, message) in [
         (ApiKeyCredential::new("", "key", "secret").unwrap_err(), "the credential has no provider"),
         (ApiKeyCredential::new("bybit", "", "secret").unwrap_err(), "the credential of bybit has no key"),
-        (
-            PaperApiKeyCredential::new("bybit-paper", "a", "").unwrap_err(),
-            "the credential of bybit-paper has no secret",
-        ),
+        (ApiKeyCredential::new("bybit-paper", "a", "").unwrap_err(), "the credential of bybit-paper has no secret"),
         (
             ApiKeyCredential::with_passphrase("okx", "key", "secret", "").unwrap_err(),
             "the credential of okx has no passphrase",

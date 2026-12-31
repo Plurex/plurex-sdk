@@ -72,7 +72,7 @@ class ValrOrdersTest {
 
   private fun bd(value: String) = BigDecimal(value)
 
-  /** The cursors of the two listings of fills, to give one as its listing would have. */
+  /** Creates cursors in the format of the listing of all fills. */
   private val everyFill = ListingCursors("fills", 2)
   private val tradedAt = Instant.parse("2025-07-04T08:38:13.407Z")
   private val tradedMillis = tradedAt.toEpochMilliseconds().toString()
@@ -85,7 +85,7 @@ class ValrOrdersTest {
 
   private fun CancelResult.code(): String? = (this as? CancelResult.Failed)?.error?.code
 
-  /** The calls made of VALR since the markets were loaded. */
+  /** The calls made to VALR since the markets were loaded. */
   private fun accountCalls() = client.calls
 
   private val limit =
@@ -105,7 +105,7 @@ class ValrOrdersTest {
                   postOnly = false,
                   trigger = Trigger(bd("50500"), TriggerCondition.REF_PRICE_GTE)))
 
-  /** An order the fake holds, resting unless a test says otherwise. */
+  /** An order that the fake stores. It rests unless a test says otherwise. */
   private fun held(
       id: String,
       pair: String = "BTCUSDT",
@@ -163,7 +163,8 @@ class ValrOrdersTest {
                 sizeTraded = bd("0.0"),
                 clientOrderId = "mine",
                 origin = OrderOrigin.User,
-                // Spot has no reduce only; VALR says nothing of the rest.
+                // Spot has no reduce only, so it is known to be off. VALR does not report the other
+                // options.
                 reduceOnly = false,
                 type = Order.Limit(bd("0.1"), bd("50000"), timeInForce = null, postOnly = null)))
     assertThat(accountCalls()).containsExactly("submitLimitOrder", "orderStatus")
@@ -176,7 +177,7 @@ class ValrOrdersTest {
       testObj.submit(account, limitOrder.copy(type = limit.copy(timeInForce = LimitOrderTif.IOC)))
       val postOnly = testObj.submit(account, limitOrder.copy(type = limit.copy(postOnly = true)))
 
-      // VALR names a post only order's type for it, which is how it is read back.
+      // VALR has a separate order type for post only, and the option is read back from it.
       assertThat((postOnly.type as Order.Limit).postOnly).isEqualTo(true)
       assertThat(
               (testObj.get(account, OrderIdentifier.ById(postOnly.id)).type as Order.Limit)
@@ -197,7 +198,7 @@ class ValrOrdersTest {
       val reducing = testObj.submit(account, perpOrder.copy(reduceOnly = true))
       testObj.submit(account, limitOrder)
 
-      // VALR reports reduce only when it is set, in the type's name, and nothing when it is not.
+      // VALR reports reduce only in the name of the type, and only if it is set.
       assertThat(open.reduceOnly).isNull()
       assertThat(reducing.reduceOnly).isEqualTo(true)
       assertThat(testObj.get(account, OrderIdentifier.ById(reducing.id)).reduceOnly).isEqualTo(true)
@@ -216,7 +217,7 @@ class ValrOrdersTest {
 
     assertThat(error?.code).isEqualTo(ErrorCodes.REJECTED)
     assertThat(error?.nativeDescription).isEqualTo("Post only cancelled as it would have matched")
-    // With no client order ID there is nothing to look for among the open orders.
+    // Without a client order ID there is no need to read the open orders.
     assertThat(accountCalls()).containsExactly("submitLimitOrder", "orderStatus")
   }
 
@@ -259,7 +260,7 @@ class ValrOrdersTest {
         .isEqualTo(ErrorCodes.REJECTED)
     assertThat(codeOf { testObj.submit(account, limitOrder) }).isEqualTo(ErrorCodes.REJECTED)
 
-    // A refusal for want of balance, and a failure that is no refusal, are passed on as they are.
+    // A refusal for lack of balance, and a failure that is not a refusal, are passed on unchanged.
     client.calls.clear()
     for (failure in
         listOf(
@@ -469,7 +470,7 @@ class ValrOrdersTest {
                 stopPrice = bd("50500"),
                 pair = "BTCUSDT",
                 type = ValrStopType.STOP_LOSS_LIMIT,
-                // A stop limit order has no post only, so none is sent.
+                // A stop limit order has no post only option, so none is sent.
                 postOnly = null,
                 customerOrderId = null,
                 timeInForce = ValrTimeInForce.GTC,
@@ -480,7 +481,7 @@ class ValrOrdersTest {
         .isEqualTo(
             Order.TriggerLimit(
                 bd("0.1"), bd("51000"), Trigger(bd("50500"), TriggerCondition.REF_PRICE_GTE)))
-    // Each reads back with the condition it was placed with.
+    // Each order reads back with the condition it was placed with.
     val read = runBlocking { accepted.map { testObj.get(account, OrderIdentifier.ById(it.id)) } }
     assertThat(read.map { (it.type as Order.TriggerLimit).trigger })
         .containsExactly(
@@ -502,9 +503,9 @@ class ValrOrdersTest {
                 ErrorCodes.VALIDATION_FAILED,
             limitOrder.copy(reduceOnly = true) to ErrorCodes.VALIDATION_FAILED,
             limitOrder.copy(positionEffect = PositionEffect.CLOSE) to ErrorCodes.VALIDATION_FAILED,
-            // VALR's perpetuals are sized in the base asset only.
+            // VALR's perpetuals can be sized only in the base asset.
             marketOrder.copy(instrument = perp, type = byNotional) to ErrorCodes.VALIDATION_FAILED,
-            // VALR cannot be told a stop limit order is post only, or what its stop is measured by.
+            // VALR takes no post only option and no reference price for a stop limit order.
             stopOrder.copy(type = stop.copy(postOnly = true)) to ErrorCodes.VALIDATION_FAILED,
             stopOrder.copy(
                 type =
@@ -543,7 +544,7 @@ class ValrOrdersTest {
     client.calls.clear()
     assertThat(codeOf { testObj.get(account, OrderIdentifier.ById("BTC-USDT-SPOT::none")) })
         .isEqualTo(ErrorCodes.ORDER_NOT_FOUND)
-    // The order is in another pair than the ID says.
+    // The order is in a different pair from the one in the ID.
     assertThat(codeOf { testObj.get(account, OrderIdentifier.ById("BTC-ZAR-SPOT::abc")) })
         .isEqualTo(ErrorCodes.ORDER_NOT_FOUND)
     assertThat(accountCalls())
@@ -618,7 +619,7 @@ class ValrOrdersTest {
             }
             .items
 
-    // The status of a working order, the history of a closed one, and each listing.
+    // The status of a working order, the history of a closed order, and each listing.
     assertThat(read("working").updatedAt).isEqualTo(changedAt)
     assertThat(read("closed").updatedAt).isEqualTo(changedAt)
     assertThat(open.single { it.id.endsWith("::working") }.updatedAt).isEqualTo(changedAt)
@@ -670,7 +671,7 @@ class ValrOrdersTest {
             trade("t1", "order-123", price = "50000", quantity = "0.02", fee = "1"),
             trade("t2", "other-order", price = "49000", quantity = "0.5", fee = "9"),
             trade("t3", "order-123", price = "50500", quantity = "0.03", fee = "1.5"),
-            // Before the order was created, so not asked for.
+            // This trade is from before the order was created, so it is not requested.
             trade("t0", "order-123", price = "1", quantity = "1", fee = "1")
                 .copy(tradedAt = (placedAt - 1.minutes).toString()))
 
@@ -750,7 +751,7 @@ class ValrOrdersTest {
       assertThat((thrown as? ExecutionHostException)?.error?.code)
           .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     }
-    // The quantity VALR's stream sends is the order's size where the original quantity is absent.
+    // If the original quantity is absent, the quantity in VALR's stream is the order's size.
     val pushed = open.copy(originalQuantity = null, quantity = bd("0.1")).toOrder(spot)
     assertThat(pushed.type).isEqualTo(Order.Limit(bd("0.1"), bd("50000")))
     assertThat(pushed.sizeTraded).isEqualByComparingTo(bd("0"))
@@ -796,7 +797,7 @@ class ValrOrdersTest {
         .containsExactly("BTC-USDT-PERP::new", "BTC-USDT-SPOT::mid", "BTC-USDT-SPOT::old")
     assertThat(all.items.first().clientOrderId).isEqualTo("mine")
     assertThat(all.items.first().state).isEqualTo(OrderState.LIVE)
-    // An open order rests, so one of a type that is not known is a limit order.
+    // Every open order rests, so an order with an unknown type is read as a limit order.
     assertThat(all.items[1].type).isEqualTo(Order.Limit(bd("0.1"), bd("50000")))
     assertThat(all.items[1].reduceOnly).isNull()
     assertThat(inSpot.items.map { it.id })
@@ -839,8 +840,8 @@ class ValrOrdersTest {
     assertThat(client.historyRequests.map { it.limit }.distinct()).containsExactly(100)
     assertThat(client.historyRequests.first().statuses)
         .isEqualTo(listOf("FILLED", "CANCELLED", "FAILED"))
-    // Every order here was cancelled with nothing traded. VALR lists those when statuses are
-    // given, and refuses its two flags beside them.
+    // Every order here was cancelled with nothing traded. VALR lists those if statuses are given,
+    // and refuses its two flags together with statuses.
     assertThat(
             client.historyRequests
                 .map { it.excludeFailures to it.showZeroVolumeCancels }
@@ -886,7 +887,7 @@ class ValrOrdersTest {
             "1",
             "100:$millis",
             " ",
-            // A count or a time that is none, and a cursor of another listing.
+            // An invalid count or time, and a cursor of another listing.
             closed.encode("-1", millis, "* - -"),
             closed.encode("x", millis, "* - -"),
             closed.encode("100", "x", "* - -"),
@@ -922,7 +923,7 @@ class ValrOrdersTest {
           .isEqualTo(ErrorCodes.INVALID_REQUEST)
     }
     assertThat(accountCalls()).isEmpty()
-    // With its own query it is the next page.
+    // With its own query, the cursor returns the next page.
     assertThat(runBlocking { testObj.listClosed(account, every, issued) }.items).hasSize(50)
   }
 
@@ -947,13 +948,13 @@ class ValrOrdersTest {
     assertThat(fill.size).isEqualTo(bd("0.25"))
     assertThat(fill.fees).containsExactly(AssetValue("BTC", bd("0.0001")))
     assertThat(fill.executedAt).isEqualTo(Instant.parse("2025-07-04T08:38:13.407Z"))
-    // VALR does not say which side of the trade made the market.
+    // VALR does not report who was the maker.
     assertThat(fill.role).isNull()
     assertThat(page.nextCursor).isEqualTo(everyFill.encode(tradedMillis, "101"))
 
     val last = runBlocking { testObj.listFills(account, FillsQuery.Global, page.nextCursor) }
     assertThat(last.items.map { it.id }).containsExactly("trade-100")
-    // A fee of nothing is no fee.
+    // A fee of zero is left out.
     assertThat(last.items.single().fees).isEmpty()
     assertThat(last.nextCursor).isNull()
     assertThat(client.tradesRequests.map { it.endTime to it.skip })
@@ -1015,15 +1016,16 @@ class ValrOrdersTest {
     val inSpot = FillsQuery.ByInstrument(spot)
     val refused =
         listOf(
-            // VALR's own ID of a trade, a blank, and what is no encoding of anything.
+            // VALR's own ID of a trade, a blank text, and a text that is not an encoded cursor.
             every to "trade-99",
             every to " ",
             every to "not a cursor!",
-            // Each listing's cursor in the other, and one market's cursor in another market.
+            // Each listing's cursor used in the other listing, and one market's cursor used in
+            // another market.
             every to ofSpot,
             inSpot to ofEvery,
             FillsQuery.ByInstrument(zar) to ofSpot,
-            // A count that is none, and the cursor given out spelt another way.
+            // An invalid count, and an issued cursor that was changed slightly.
             inSpot to marketFills.encode("BTC-USDT-SPOT", "-1"),
             inSpot to marketFills.encode("BTC-USDT-SPOT", "x"),
             every to "$ofEvery=",
@@ -1113,7 +1115,7 @@ class ValrOrdersTest {
 
     assertThat(client.cancels)
         .containsExactly(ValrOrderRequest(pair = "BTCZAR", customerOrderId = "mine"))
-    // With no pair, VALR cannot be asked about an order that is not open.
+    // Without a pair, VALR cannot be asked about an order that is not open.
     assertThat(codeOf { testObj.cancel(account, OrderIdentifier.ByClientOrderId("closed")) })
         .isEqualTo(ErrorCodes.ORDER_NOT_FOUND)
     assertThat(codeOf { testObj.cancel(account, OrderIdentifier.ByClientOrderId("none")) })
@@ -1189,7 +1191,7 @@ class ValrOrdersTest {
             ErrorCodes.ORDER_ALREADY_CLOSED,
             ErrorCodes.ORDER_NOT_FOUND,
             null)
-    // An identifier given twice is cancelled once.
+    // An identifier that is given twice is cancelled once.
     assertThat(client.cancels.map { it.orderId }.sortedBy { it })
         .containsExactly("order-1", "order-2")
   }
@@ -1217,13 +1219,13 @@ class ValrOrdersTest {
             ErrorCodes.UPSTREAM_TIMEOUT,
             ErrorCodes.ORDER_ALREADY_CLOSED,
             ErrorCodes.ORDER_NOT_FOUND,
-            // Open, and in another market than the one named.
+            // The order is open, but in a different market from the one named.
             ErrorCodes.ORDER_NOT_FOUND)
     assertThat(client.cancels.sortedBy { it.customerOrderId })
         .containsExactly(
             ValrOrderRequest(pair = "BTCUSDT", customerOrderId = "client-1"),
             ValrOrderRequest(pair = "BTCUSDT", customerOrderId = "client-2"))
-    // The open orders are read once, and only an order that is not among them on its own.
+    // The open orders are read once. Only an order that is not among them is read separately.
     assertThat(accountCalls().count { it == "openOrders" }).isEqualTo(1)
     assertThat(accountCalls().count { it == "orderStatusByCustomerOrderId" }).isEqualTo(3)
   }

@@ -40,7 +40,7 @@ fn flat(message: &impl Debug) -> BTreeMap<String, BTreeSet<String>> {
 
 type Differences = BTreeMap<String, [Option<BTreeSet<String>>; 2]>;
 
-/// The fields two messages differ in, with the value of each.
+/// The fields that differ between two messages, with both values.
 fn differences<T: Debug>(on_paper: &T, on_model: &T) -> Differences {
     let (a, b) = (flat(on_paper), flat(on_model));
     a.keys()

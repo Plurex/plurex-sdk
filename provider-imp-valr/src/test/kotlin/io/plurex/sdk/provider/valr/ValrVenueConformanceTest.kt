@@ -17,8 +17,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 /**
- * The venue's conformance suite over VALR's venue, with VALR's market data in memory and every
- * answer held to the contract's rules. The markets move as the suite runs.
+ * Runs the venue conformance suite against VALR's venue. VALR's market data is held in memory, and
+ * every answer is checked against the contract's rules. The markets move while the suite runs.
  */
 class ValrVenueConformanceTest {
   private val valr = FakeValrMarketData().withVenueMarkets()

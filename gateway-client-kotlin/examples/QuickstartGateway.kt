@@ -18,7 +18,6 @@ import io.plurex.sdk.execution.venues.v1.getOrderBookL2Request
 import io.plurex.sdk.execution.venues.v1.listVenuesRequest
 import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 
 suspend fun main() {
   val address = System.getenv("PLUREX_GATEWAY") ?: "localhost:7070"
@@ -67,7 +66,7 @@ suspend fun main() {
 
   // region paper
   val paper =
-      PaperApiKeyCredential(
+      ApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
   val wallets = gateway.account(paper).listWallets(listWalletsRequest {}).itemsList
   // endregion

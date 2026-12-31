@@ -19,9 +19,9 @@ private fun VenueCheckContext.following(market: VenueMarket) =
     Following(market, config, since = config.clock.now())
 
 /**
- * A market's order book reads whole: each side in order of price, not crossed, no deeper than the
- * depth the market declares, and every level on the market's increments. The order book of a market
- * that is trading has both sides.
+ * A market's whole order book can be read. Each side is in order of price, the book is not crossed
+ * and is no deeper than the market declares, and every level fits the market's increments. If the
+ * market is trading, its order book has both sides.
  */
 class OrderBookL2ReadCheck(private val market: VenueMarket) :
     VenueCheck(
@@ -44,8 +44,9 @@ class OrderBookL2ReadCheck(private val market: VenueMarket) :
 }
 
 /**
- * A market's best bid and ask read as the top of an order book, and agree with the order book read
- * alongside them, from which an emulated best bid and ask is made.
+ * A market's best bid and ask can be read, and they are not crossed. If the venue also has the
+ * order book, they agree with its top, read at about the same time. An emulated best bid and ask is
+ * made from that order book.
  */
 class OrderBookL1ReadCheck(private val market: VenueMarket) :
     VenueCheck(
@@ -76,9 +77,8 @@ class OrderBookL1ReadCheck(private val market: VenueMarket) :
 }
 
 /**
- * A market's recent trades read oldest first, each at a price on the market's price increment, each
- * saying which side was the taker, and each with an ID exactly when the market declares that trades
- * have one.
+ * A market's recent trades are read oldest first, and each price is a multiple of the market's
+ * price increment. A trade has the taker's side and an ID exactly when the market declares them.
  */
 class RecentTradesReadCheck(private val market: VenueMarket) :
     VenueCheck(
@@ -98,7 +98,7 @@ class RecentTradesReadCheck(private val market: VenueMarket) :
   }
 }
 
-/** A market's price of one kind reads as a price of that kind. */
+/** A market's price of one kind is returned as that kind of price. */
 class PriceReadCheck(private val market: VenueMarket, private val kind: PriceKind) :
     VenueCheck(
         "The ${kind.name.lowercase()} price of ${market.instrument.name()} is reported " +
@@ -139,8 +139,8 @@ class MarketStatisticsReadCheck(private val market: VenueMarket) :
 }
 
 /**
- * A perpetual's indicated funding reads within the cap and floor its market declares, for a funding
- * that has not yet fallen.
+ * A perpetual's indicative funding rate is within the cap and floor that its market declares, and
+ * its funding time has not passed.
  */
 class IndicativeFundingReadCheck(private val market: VenueMarket) :
     VenueCheck(
@@ -156,7 +156,7 @@ class IndicativeFundingReadCheck(private val market: VenueMarket) :
   }
 }
 
-/** A market's open interest reads in the unit the market declares. */
+/** A market's open interest is in the unit the market declares. */
 class OpenInterestReadCheck(private val market: VenueMarket) :
     VenueCheck(
         "The open interest of ${market.instrument.name()} is read in its declared unit",
@@ -171,15 +171,16 @@ class OpenInterestReadCheck(private val market: VenueMarket) :
   }
 }
 
-/** The finest, a middle and the coarsest of [intervals]: enough to hold every one to its length. */
+/** The shortest, a middle and the longest of [intervals], which is enough of a sample to check. */
 private fun sampled(intervals: List<CandleInterval>): List<CandleInterval> =
     intervals.sorted().let { listOf(it.first(), it[it.size / 2], it.last()).distinct() }
 
 /**
- * A market's candles of one price kind list as declared, at the finest, a middle and the coarsest
- * interval the market takes: each candle starts at a boundary of its interval and spans it, they
- * are in the order the market declares with none twice, the next page carries on from the first,
- * and the candle now forming is not listed.
+ * A market's candles of one price kind are listed as declared. The check reads two pages at the
+ * shortest, a middle and the longest interval that the market supports. Each candle starts on a
+ * boundary of its interval and lasts for one interval. The candles are in the order the market
+ * declares, and none is listed twice, on one page or across both. The candle now forming is not
+ * listed.
  */
 class CandlesListingCheck(private val market: VenueMarket, private val kind: PriceKind) :
     VenueCheck(
@@ -220,8 +221,9 @@ class CandlesListingCheck(private val market: VenueMarket, private val kind: Pri
 }
 
 /**
- * A market's candles before a time are those that had ended by that time. This is tried before now,
- * before the oldest of those candles, and before any market traded, which gives none.
+ * A listing of candles before a given time contains only candles that had ended by then. The check
+ * tries the present time, the start of the oldest candle in that answer, and a time before any
+ * market traded, which must return none.
  */
 class CandlesBeforeListingCheck(private val market: VenueMarket, private val kind: PriceKind) :
     VenueCheck(
@@ -264,15 +266,15 @@ class CandlesBeforeListingCheck(private val market: VenueMarket, private val kin
   }
 
   private companion object {
-    /** Before any market the kit reads had traded. */
+    /** A time before any market in the suite had traded. */
     val DISTANT_PAST = Instant.parse("2005-01-01T00:00:00Z")
   }
 }
 
 /**
- * A perpetual's finalized funding rates list in the order the market declares, each at a time that
- * has passed, with no time twice, and the next page carries on from the first. A period that says
- * what price it was settled at says which kind of price that is.
+ * A perpetual's past funding rates are listed in the order the market declares. The check reads two
+ * pages. Each funding time has passed and none is listed twice. A period that names the kind of its
+ * settlement price also has the price.
  */
 class FundingPeriodsListingCheck(private val market: VenueMarket) :
     VenueCheck(
@@ -320,10 +322,10 @@ class FundingPeriodsListingCheck(private val market: VenueMarket) :
 }
 
 /**
- * A read the venue or a market does not support is refused with NOT_SUPPORTED: each read, on a
- * market that lacks it (one of the markets checked in if there is one, otherwise any the venue
- * lists); each kind of price a market does not have; and candles of a kind, of an interval or
- * before a time, where a market does not list candles so.
+ * A read that the venue or a market does not support is refused with NOT_SUPPORTED. Each read is
+ * tried on a market that does not support it. The check prefers one of the markets the run checks
+ * in, and otherwise uses any market the venue lists. It also tries each kind of price, and candles
+ * by kind, by interval and before a time, on a market that does not support them.
  */
 class UnsupportedVenueReadsCheck :
     VenueCheck(
@@ -378,7 +380,7 @@ class UnsupportedVenueReadsCheck :
         lacking(VenueCall.LIST_CANDLES, kind, minute, before) {
           venue.listCandles(query(it), kind, minute, credential = credential)
         }
-        // An interval a market that lists candles of the kind does not take.
+        // An interval that this market does not support, although it lists candles of this kind.
         for (market in context.markets) {
           val series = market.data.candles.of(kind) ?: continue
           val untaken = (CandleInterval.entries - series.supportedListIntervals.toSet())

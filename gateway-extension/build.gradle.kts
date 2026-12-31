@@ -1,5 +1,5 @@
 dependencies {
   api(project(":provider"))
-  // What a gRPC service is given to a server as.
+  // ServerServiceDefinition, the form in which a gRPC service is added to a server.
   api(libs.grpc.stub)
 }

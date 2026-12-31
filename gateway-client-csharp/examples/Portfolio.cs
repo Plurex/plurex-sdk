@@ -25,9 +25,8 @@ var address = Environment.GetEnvironmentVariable("PLUREX_GATEWAY") ?? "localhost
 using var channel = GrpcChannel.ForAddress($"http://{address}");
 var gateway = new GatewayClient(channel);
 
-// The credential names the provider and holds the key. It is all that says which account a call
-// is for.
-var credential = new PaperApiKeyCredential(
+// The credential names the provider and holds the key. The key decides which account a call is for.
+var credential = new ApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
     Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!
@@ -40,13 +39,13 @@ var btcPerp = new Instrument
     Perp = new Instrument.Types.Perp(),
 };
 
-// A decimal is text, written with a point whatever the language of the machine.
+// A decimal is text, with a point in it whatever the machine's language is.
 static decimal Parse(string text) =>
     decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
 
 // endregion
 
-// Trades two contracts of the market at once, and answers with the order.
+// Trades two contracts of the market at once, and returns the order.
 async Task<Order> MarketOrder(OrderSide side, bool reduceOnly)
 {
     var order = new NewOrder
@@ -68,7 +67,7 @@ var bought = await MarketOrder(OrderSide.Buy, reduceOnly: false);
 
 // region paging
 // Every item of a paged listing. The call reads one page, from a cursor or from the start, and
-// answers with its items and the next cursor, which is null after the last page.
+// returns its items and the next cursor, which is null after the last page.
 static async IAsyncEnumerable<T> Pages<T>(
     Func<string?, Task<(RepeatedField<T> Items, string? Next)>> call
 )
@@ -171,7 +170,8 @@ switch (state.StateCase)
 // endregion
 Debug.Assert(state.Derivative.Position.LongSide.Size == "2");
 
-// The position is closed again: a host can refuse to change a market's settings while it has one.
+// Close the position first, because a host can refuse to change a market's settings while one is
+// open.
 var sold = await MarketOrder(OrderSide.Sell, reduceOnly: true);
 var open = await account.ListOpenPositionsAsync(new ListOpenPositionsRequest());
 Debug.Assert(open.Items.Count == 0);

@@ -23,12 +23,13 @@ interface ExecutionHost {
   val host: Host
 
   /**
-   * Loads the host's markets, unless the ones it holds were loaded no longer ago than [maxAge].
-   * [Duration.INFINITE] loads them only when none are held, and [Duration.ZERO] always. Throws when
-   * they cannot be loaded, and what is held stays as it was. A host that holds its markets in
-   * memory has none to list until this has succeeded once, and then keeps them fresh itself: it
-   * passes this to [MarketCatalogue.refresh]. A host that asks for its markets each time does
-   * nothing here.
+   * Loads the host's markets, unless the markets it holds were loaded within the last [maxAge].
+   * With [Duration.INFINITE] they are loaded only when none are held, and with [Duration.ZERO] they
+   * are always loaded. Throws when they cannot be loaded, and any markets already held are kept.
+   *
+   * A host that holds its markets in memory has none to list until this has succeeded once. After
+   * that it keeps them fresh itself. It implements this by calling [MarketCatalogue.refresh]. A
+   * host that asks for its markets on every call does nothing here.
    */
   suspend fun refreshMarkets(maxAge: Duration)
 
@@ -92,7 +93,10 @@ interface ExecutionHost {
   /** Returns once the host has accepted the cancel. The order may still fill. */
   suspend fun cancelOrder(credential: Credential, order: OrderIdentifier)
 
-  /** Cancels several orders, with a result for each identifier as it was given. */
+  /**
+   * Cancels several orders. There is one result for each identifier, which carries the identifier
+   * exactly as it was given.
+   */
   suspend fun cancelOrders(credential: Credential, orders: OrderIdentifiers): List<CancelResult>
 
   /**
@@ -103,12 +107,14 @@ interface ExecutionHost {
   suspend fun cancelAllOrders(credential: Credential, scope: OrdersScope = OrdersScope.Global)
 
   /**
-   * Sets the account's leverage multiple in one market to [leverage], which must be above zero and
-   * accepted by the market's [MarketLeverageSpec]; any other value is refused with
-   * [ErrorCodes.VALIDATION_FAILED]. It never turns leverage on or off: no value means off, and
-   * where a host has an off setting, it is changed at the host. While the account's setting is
-   * [MarketLeverageSetting.Disabled], the call is refused with [ErrorCodes.REJECTED], and is never
-   * answered with [MarketLeverageSetting.Enabled].
+   * Sets the account's leverage multiple in one market to [leverage]. The value must be above zero
+   * and accepted by the market's [MarketLeverageSpec]. Any other value is refused with
+   * [ErrorCodes.VALIDATION_FAILED].
+   *
+   * This call never turns leverage on or off, and no value means off. If a host has an off setting,
+   * it is changed at the host. While the account's setting is [MarketLeverageSetting.Disabled], the
+   * call is refused with [ErrorCodes.REJECTED], and is never answered with
+   * [MarketLeverageSetting.Enabled].
    */
   suspend fun setMarketLeverage(
       credential: Credential,

@@ -15,7 +15,7 @@ use std::error::Error;
 
 use plurex::common::v1::{Instrument, instrument};
 use plurex::execution::hosts::v1::{GetMarketRequest, ListWalletsRequest, Wallet};
-use plurex::{AccountCredential, ApiKeyCredential, GatewayClient, PaperApiKeyCredential};
+use plurex::{AccountCredential, ApiKeyCredential, GatewayClient};
 
 // endregion
 /// Reads a market of the host and the account's wallets, as a program does on either host.
@@ -44,7 +44,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         // Paper
         let gateway = GatewayClient::at("https://app.plurex.io")?;
         let host_id = "bybit-paper";
-        let credential = PaperApiKeyCredential::new(
+        let credential = ApiKeyCredential::new(
             "bybit-paper",
             &env::var("PLUREX_PAPER_KEY").unwrap_or_default(),
             &env::var("PLUREX_PAPER_SECRET").unwrap_or_default(),
@@ -52,7 +52,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         // endregion
 
         // A client connects at its first call, so nothing is sent to Plurex Cloud. The paper account is read through
-        // the gateway, which is the other address the page gives for it.
+        // the gateway instead.
         drop(gateway);
         assert!(!read(&through_gateway, host_id, &credential).await?.is_empty());
     }

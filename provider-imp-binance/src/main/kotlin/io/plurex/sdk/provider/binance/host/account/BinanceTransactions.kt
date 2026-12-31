@@ -21,10 +21,13 @@ import io.plurex.sdk.provider.binance.host.rowsBetween
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-/** The most rows of income a futures API lists in one answer. */
+/** The most rows of income that a futures API returns in one response. */
 private const val INCOME_PAGE = 1000
 
-/** The kinds of posting Binance's income histories hold, as [transactionType] reads them. */
+/**
+ * The transaction types that can come from Binance's income histories, as [transactionType]
+ * converts them.
+ */
 val BINANCE_TRANSACTION_TYPES =
     listOf(
         TransactionType.TRADING_FEE,
@@ -37,14 +40,14 @@ val BINANCE_TRANSACTION_TYPES =
     )
 
 /**
- * The postings to an account's futures wallets on Binance, from the income history of USDⓈ-M and of
- * COIN-M: fees, funding, what a trade or a delivery realized, rebates, and transfers in and out.
- * Spot has no ledger of the kind under its API, so nothing here is of the spot wallet, and a host
- * made for spot alone lists no transactions and says so.
+ * The transactions of an account's futures wallets, from the income histories of USDⓈ-M and COIN-M.
+ * They cover fees, funding, realized profit and loss from trades and deliveries, rebates, and
+ * transfers in and out. Spot's API has no such history, so spot wallet transactions are not
+ * included. A host for spot alone declares that it lists no transactions.
  *
- * A futures API lists income within a window of seven days, for the three months it keeps, so the
- * histories are followed back a window at a time, each window read whole on each API and the two
- * put together, newest first.
+ * A futures API lists income within a window of seven days, and keeps it for three months. The
+ * histories are therefore read back one window at a time. Each window is read in full on each API,
+ * and the results are merged, newest first.
  */
 class BinanceTransactions(
     private val client: BinanceClientApi,
@@ -96,16 +99,17 @@ class BinanceTransactions(
 }
 
 /**
- * A row's ID as the host gives it. Binance numbers a row within its kind and its API, so both are
- * in it; a row it gave no number is told by what it says.
+ * The transaction ID for a row of income. Binance's row numbers are unique only within one income
+ * type on one API, so the ID includes both. If a row has no number, its time, asset and amount are
+ * used instead.
  */
 internal fun BinanceIncome.id(product: BinanceProduct): String =
     "${product.name}:$incomeType:${tranId?.takeIf { it.isNotBlank() } ?: "$time:$asset:${income.toPlainString()}"}"
 
 /**
- * What a row of income is, from Binance's kind for it. What a position realized when it was
- * reduced, and what a contract paid when it was delivered, are settlements. A kind that is none of
- * these is [TransactionType.OTHER], and keeps Binance's own word for it.
+ * Converts Binance's income type to a transaction type. The realized profit or loss of a reduced
+ * position and the payment from a delivered contract are both settlements. Any type not listed here
+ * becomes [TransactionType.OTHER], and the transaction keeps Binance's own name for it.
  */
 internal fun transactionType(incomeType: String): TransactionType =
     when (incomeType) {
@@ -126,7 +130,10 @@ internal fun transactionType(incomeType: String): TransactionType =
       else -> TransactionType.OTHER
     }
 
-/** A row of income as a posting, in the market its symbol names when the host lists it. */
+/**
+ * Converts a row of income to a transaction. [instrument] is the market of the row's symbol, or
+ * null if the host does not list it.
+ */
 internal fun BinanceIncome.toTransaction(id: String, instrument: Instrument?): Transaction {
   val symbol = symbol?.takeIf { it.isNotBlank() }
   return Transaction(
@@ -135,7 +142,7 @@ internal fun BinanceIncome.toTransaction(id: String, instrument: Instrument?): T
       amount = AssetValue(asset, income),
       type = transactionType(incomeType),
       instrument = instrument,
-      // The fill of a market the host does not list is none the host has.
+      // The host has no fills for a market that it does not list.
       fillId =
           tradeId
               ?.toLongOrNull()

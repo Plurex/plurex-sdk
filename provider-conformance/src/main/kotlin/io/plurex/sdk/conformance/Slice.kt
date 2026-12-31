@@ -12,7 +12,7 @@ enum class SliceTarget {
   VENUE,
   HOST;
 
-  /** Every check there is for this target. */
+  /** Every check that exists for this target. */
   val kinds: List<CheckKind>
     get() = if (this == VENUE) VenueChecks.KINDS else HostChecks.KINDS
 }
@@ -42,24 +42,24 @@ data class AcceptedSkip(
 }
 
 /**
- * One run of the suite against one set-up, and what it is expected to cover. A provider plugin's
+ * One run of the suite with one set-up, and what the run is expected to cover. A provider plugin's
  * conformance is made of slices, and together they cover all of its surface ([ConformancePlan]).
  *
  * Every check selected by the slice's scopes and kinds of instrument is expected to pass. A skip is
- * not a pass: each skip the slice accepts is listed in [accepts], with its reason. A slice passes
- * only when nothing failed and nothing was skipped except those ([judge]).
+ * not a pass: each skip that the slice accepts is listed in [accepts], with its reason. A slice
+ * passes only when nothing failed and every skip was an accepted one ([judge]).
  */
 data class Slice(
     /**
-     * The slice's name, which its report is named after and which you run it by, such as
-     * `test-spot-host`.
+     * The slice's name, such as `test-spot-host`. You run the slice by this name, and its report is
+     * named after it.
      */
     val name: String,
     val target: SliceTarget,
     val environment: ProviderEnvironment,
     /**
-     * The components the slice covers, for an exchange that is split into components; empty for one
-     * that is not.
+     * The components the slice covers, for an exchange that is split into components. Empty for any
+     * other exchange.
      */
     val components: List<String> = emptyList(),
     /** Whether an order may trade. A venue's slice places no orders. */
@@ -72,8 +72,8 @@ data class Slice(
     val scopes: Set<String> = target.kinds.map { it.scope }.toSet(),
     val accepts: List<AcceptedSkip> = emptyList(),
     /**
-     * What the slice needs in order to run and you may not have yet, such as a key, described in
-     * words.
+     * Something the slice needs in order to run that you may not have yet, such as a key, described
+     * in words.
      */
     val needs: String? = null,
     /**
@@ -132,10 +132,14 @@ data class Slice(
 
   /**
    * Whether the slice is meant to cover the check [kind] in a market of [type], as far as can be
-   * known before it runs. It is when the slice is not a confirmation, the slice includes the
-   * check's scope and kind of instrument, the check does not need a trade the slice forbids, and
-   * the slice does not accept a skip of that check by name. A skip accepted because the check does
-   * not apply ([DOES_NOT_APPLY]) is not considered here: only the run can find that.
+   * known before it runs. All of these must be true:
+   * - the slice is not a confirmation;
+   * - it includes the check's scope and kind of instrument;
+   * - it allows trading, if the check needs a trade;
+   * - it does not accept a skip of that check by name.
+   *
+   * A skip that is accepted because the check does not apply ([DOES_NOT_APPLY]) still counts as
+   * covered here, because only the run can find out whether the check applies.
    */
   fun expects(kind: CheckKind, type: InstrumentType?): Boolean =
       !confirmation &&
@@ -211,7 +215,8 @@ data class Slice(
         }
     val faults = buildList {
       fixtures.filter { it.failed }.forEach { add("${it.name}: ${it.outcome}") }
-      // A kind of instrument the slice is of and no market was checked in is not covered at all.
+      // If no market was checked for one of the slice's kinds of instrument, that kind is not
+      // covered.
       val had = checkedIn.map { it.type }.toSet()
       if (fixtures.none { it.failed }) {
         (instrumentTypes - had).forEach { add("No check ran in any $it market") }
@@ -223,13 +228,13 @@ data class Slice(
 }
 
 /**
- * The classes of skip that mean a check does not apply to what was run: what it tests is not
- * declared, or what is declared leaves it nothing to try. A check that does not apply is not a gap
- * in a plugin's coverage; a check skipped for any other reason was not covered.
+ * The classes of skip that mean a check does not apply: what it tests is not declared, or what is
+ * declared leaves it nothing to try. Such a check is not a gap in a plugin's coverage. A check
+ * skipped for any other reason was not covered.
  */
 val DOES_NOT_APPLY: Set<SkipClass> = setOf(SkipClass.NOT_DECLARED, SkipClass.NOTHING_TO_CHECK)
 
-/** The result of one check in a slice. A skip the slice did not accept is an outcome of its own. */
+/** The result of one check in a slice. A skip that the slice does not accept has its own value. */
 enum class Outcome {
   PASSED,
   FAILED,
@@ -254,9 +259,11 @@ data class CheckOutcome(
 )
 
 /**
- * A slice's verdict on its run. It [passes] when the run could be set up and covered every kind of
- * instrument the slice covers, nothing failed, and nothing was skipped that the slice does not
- * accept.
+ * A slice's verdict on its run. The verdict [passes] when all of these are true:
+ * - the run could be set up;
+ * - it checked a market of every kind of instrument in the slice;
+ * - nothing failed;
+ * - every skip was one the slice accepts.
  */
 data class SliceVerdict(
     val slice: Slice,

@@ -32,7 +32,7 @@ class ValrPortfolio(
     private val markets: MarketCatalogue,
 ) {
 
-  /** One wallet for each currency the account holds something of. */
+  /** One wallet for each currency that the account holds. */
   suspend fun wallets(credential: Credential.ApiKey): List<Wallet> =
       client
           .myBalances(credential)
@@ -40,8 +40,8 @@ class ValrPortfolio(
           .map { Wallet(asset = it.currency, total = it.total, available = it.available) }
 
   /**
-   * The markets the account has a position in. A pair VALR lists nowhere fails the listing: a
-   * position is never given an instrument that was guessed from its symbol.
+   * The markets where the account has a position. A pair that VALR does not list fails the listing,
+   * because an instrument is never guessed from its symbol.
    */
   suspend fun openPositions(credential: Credential.ApiKey): List<MarketPosition> {
     val positions = client.openFuturesPositions(credential)
@@ -66,8 +66,9 @@ class ValrPortfolio(
       }
 
   /**
-   * The collateral is the account's: VALR margins every perpetual from the one account. The
-   * leverage is reported exactly when the market has leverage to set.
+   * The state of a perpetual market. VALR margins every perpetual from the one account, so the
+   * collateral is that of the account. The leverage is reported only if the market has a leverage
+   * setting.
    */
   private suspend fun perpMarketState(
       credential: Credential.ApiKey,
@@ -96,8 +97,8 @@ class ValrPortfolio(
   }
 
   /**
-   * VALR's margin on spot is asked for order by order (`allowMargin`) and is no setting of the
-   * market, and this host's orders never borrow, so a spot market is plain spot.
+   * VALR requests margin on spot for each order (`allowMargin`), and not as a setting of the
+   * market. This host's orders never borrow, so a spot market is reported as plain spot.
    */
   private suspend fun spotMarketState(
       credential: Credential.ApiKey,
@@ -111,7 +112,7 @@ class ValrPortfolio(
     )
   }
 
-  /** The account as one margin group, or none when it has neither margin nor futures on. */
+  /** The account as one margin group, or no group if neither margin nor futures is enabled. */
   suspend fun marginStates(credential: Credential.ApiKey): List<MarginState> {
     val status = client.accountMarginStatus(credential)
     if (!status.marginEnabled && !status.futuresEnabled) return emptyList()
@@ -122,7 +123,8 @@ class ValrPortfolio(
             marginGroupId = ACCOUNT_MARGIN_GROUP,
             valueAsset = margin.referenceCurrency,
             collateralValue = margin.totalCollateralValue(),
-            // What open orders reserve is margin in use, beside what positions require.
+            // The margin in use includes what open orders reserve, as well as what positions
+            // require.
             initialMargin = margin.initialRequiredInReference + margin.tradeReservedInReference,
             maintenanceMargin = null,
             maintenanceMarginUsage = margin.maintenanceMarginUsage(),
@@ -139,9 +141,9 @@ private fun ValrAccountMarginInformation.totalCollateralValue(): BigDecimal =
         totalUnrealisedFuturesPnlInReference - totalBorrowedInReference
 
 /**
- * Measured against `autoCloseMarginFraction`, VALR's stated close point, not the higher
- * `maintenanceMarginFraction` it reports beside it, though no open position has confirmed that.
- * VALR leaves `marginFraction` out while flat.
+ * Measures usage against `autoCloseMarginFraction`, which VALR describes as its close point. VALR
+ * also reports a higher `maintenanceMarginFraction`, which is not used. No open position has
+ * confirmed this choice. VALR leaves out `marginFraction` if the account has no position.
  */
 private fun ValrAccountMarginInformation.maintenanceMarginUsage(): BigDecimal? =
     when {
@@ -158,7 +160,7 @@ private fun ValrAccountMarginInformation.nothingOpen(): Boolean =
             tradeReservedInReference)
         .all { it.signum() == 0 }
 
-/** VALR keeps one net position in a market: its side says which side of the market it is. */
+/** VALR keeps one net position in each market. Its side shows whether it is long or short. */
 private fun List<ValrPosition>.toMarketPosition(
     instrument: Instrument,
     markPrice: BigDecimal?,
@@ -173,8 +175,8 @@ private fun List<ValrPosition>.toMarketPosition(
     )
 
 /**
- * One side of a position, or null when it has no size. VALR's perpetuals settle in the quote asset.
- * It reports no liquidation price, and an entry price of zero is none.
+ * One side of a position, or null if its size is zero. VALR's perpetuals settle in the quote asset.
+ * VALR reports no liquidation price. An entry price of zero is read as none.
  */
 private fun ValrPosition.toPosition(instrument: Instrument, markPrice: BigDecimal?): Position? =
     if (quantity.signum() == 0) null

@@ -181,17 +181,14 @@ class OrderNamingTest {
     assertThat(host.requireApiKey(own) === own).isTrue()
     assertThat(codeOf { host.requireApiKey(Credential.ApiKey("another", "key", "secret")) })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
-    // The host's own ID is not what a credential names.
+    // A credential names the host's provider, not the host's own ID.
     assertThat(codeOf { host.requireApiKey(Credential.ApiKey("an-exchange", "key", "secret")) })
-        .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
-    assertThat(
-            codeOf { host.requireApiKey(Credential.PaperApiKey("a-provider", "plxp_k", "secret")) })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
     assertThat(OrderState.LIVE.isClosed()).isFalse()
   }
 }
 
-/** A host's capabilities with nothing declared, for a test that does not read them. */
+/** A host's capabilities with nothing declared, for a test that does not use them. */
 internal object HostCapabilitiesFixture {
   fun none(): HostCapabilities {
     val no = CursorQueryCapability.NOT_SUPPORTED

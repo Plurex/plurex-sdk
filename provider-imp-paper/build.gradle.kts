@@ -13,12 +13,12 @@ dependencies {
   testRuntimeOnly(libs.junit.jupiter.engine)
 }
 
-// The plugin: the one jar a user mounts into a gateway. It holds the provider and nothing else:
-// the model, the contract, how a host is reached over it and gRPC's own transport are all the
-// gateway's, which serves the same contract over the same transport, so they are its classes here
-// as well.
+// The plugin: the one jar a user mounts into a gateway. It holds only the provider. The
+// gateway supplies the rest, because it serves the same contract over gRPC: the model, the
+// contract,
+// the library that calls a host over it, and gRPC's transport.
 tasks.shadowJar {
-  // The jar keeps the name a user knows it by, whatever the module is called.
+  // The name of the jar that a user downloads. It does not depend on the module's name.
   archiveBaseName = "plurex-${project.name}"
   archiveClassifier = "plugin"
   mergeServiceFiles()

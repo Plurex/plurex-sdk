@@ -64,20 +64,21 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 
 /**
- * VALR as a venue: what it reports of its spot pairs and its perpetuals, read and followed.
+ * VALR as an execution venue. It reads and streams the market data of VALR's spot pairs and
+ * perpetuals.
  *
- * A read is one request to VALR. A stream is one trade socket of its own, subscribed once as it
- * opens to the markets it was asked for, and ended when its collector goes or VALR ends it. Nothing
- * is shared between streams and nothing outlasts one, so what each market's stream holds, such as
- * the book it last told, is held for that stream alone. A stream does not connect again: it ends
- * with an error, and following on is its caller's to do.
+ * A read makes one request to VALR. A stream opens its own trade socket, and subscribes once to all
+ * of its markets as the socket opens. It ends when the collector stops or when VALR closes it.
+ * Streams share nothing, and the state of a stream, such as its last book, is lost when it ends. A
+ * stream does not reconnect. It ends with an error, and the caller must open a new one.
  *
- * VALR's market data needs no key, so the venue takes one and does not require it. With one, a book
- * and recent trades are read from the routes VALR keeps for a key, which it does not cache, and a
- * stream's socket is signed. Without one they are read from its public routes, which it caches for
- * up to half a minute, and VALR closes a stream's socket fifteen minutes after it opened.
+ * VALR's market data needs no API key, so a key is optional. With a key, a book and recent trades
+ * are read from VALR's authenticated routes, which are not cached, and a stream's socket is signed.
+ * Without a key they are read from the public routes, which VALR caches for up to half a minute,
+ * and VALR closes a stream's socket fifteen minutes after it opened.
  *
- * The markets are VALR's pairs, read from [markets], which whoever makes the venue closes.
+ * The markets are VALR's pairs, read from [markets]. The caller creates that catalogue and closes
+ * it.
  */
 class ValrExecutionVenue(
     private val client: ValrMarketDataApi,
@@ -94,7 +95,7 @@ class ValrExecutionVenue(
                   providerId = VALR_ID,
                   supportedCredentialTypes = listOf(CredentialType.API_KEY),
                   required = false),
-          // VALR documents no limit to the pairs of one socket.
+          // VALR documents no limit on the number of pairs on one socket.
           streamGroups = listOf(StreamGroup(VALR_STREAM_GROUP)))
 
   override suspend fun refreshMarkets(maxAge: Duration) = markets.refresh(maxAge)
@@ -109,7 +110,7 @@ class ValrExecutionVenue(
       credential: Credential?
   ): OrderBookL2 = book(VenueCall.GET_ORDER_BOOK_L2, instrument, credential)
 
-  /** The top of the book, which is read as the book is. */
+  /** The top of the book, taken from a read of the whole book. */
   override suspend fun getOrderBookL1(
       instrument: Instrument,
       credential: Credential?
@@ -134,11 +135,12 @@ class ValrExecutionVenue(
     return recentTrades(market.instrument, key)
   }
 
-  /** The latest trades VALR gives of a pair, a hundred at most, oldest first. */
+  /** The latest trades of a pair, oldest first. VALR returns at most a hundred. */
   private suspend fun recentTrades(pair: Instrument, key: Credential.ApiKey?): List<Trade> {
     val trades = client.recentTrades(pair, key)
     val receivedAt = clock.now()
-    // VALR gives them newest first, and trades of one moment keep the order they happened in.
+    // VALR sends them newest first. Reversing them first keeps trades with the same time in the
+    // order they happened.
     return trades.asReversed().map { it.toTrade(receivedAt) }.sortedBy { it.observedAt }
   }
 
@@ -179,7 +181,7 @@ class ValrExecutionVenue(
     return futuresInfo(market).toOpenInterest(clock.now())
   }
 
-  /** VALR gives what it says of its perpetuals in one answer, of all of them. */
+  /** VALR returns the data of all its perpetuals in one answer. */
   private suspend fun futuresInfo(market: VenueMarket): ValrFuturesInfo =
       client.futuresInfo().firstOrNull { it.currencyPair == market.symbol }
           ?: throw valrError(
@@ -187,9 +189,9 @@ class ValrExecutionVenue(
               "VALR's futures information does not include ${market.instrument.name()}")
 
   /**
-   * One page of candles, newest first, a hundred at most. VALR counts the candle now forming among
-   * its candles, and it is left out: a candle is listed once it has ended. A page is asked for by
-   * the time its candles end at or before, which is what a cursor carries.
+   * One page of candles, newest first, at most a hundred. VALR includes the candle that is still
+   * forming, but it is left out here, because only ended candles are listed. A cursor carries the
+   * time that the candles of its page must end at or before.
    */
   override suspend fun listCandles(
       query: CandlesQuery,
@@ -220,7 +222,7 @@ class ValrExecutionVenue(
             })
   }
 
-  /** The candles of [market] that end at or before [before], newest first, one page of them. */
+  /** One page of [market]'s candles that end at or before [before], newest first. */
   private suspend fun candlesBefore(
       market: VenueMarket,
       kind: PriceKind,
@@ -228,15 +230,15 @@ class ValrExecutionVenue(
       before: Instant,
   ): List<Candle> {
     val seconds = VALR_CANDLE_SECONDS.getValue(interval)
-    // The start of the newest candle that has ended by then.
+    // The start of the newest candle that has ended by that time.
     val newest =
         Instant.fromEpochSeconds(Math.floorDiv(before.epochSeconds, seconds.toLong()) * seconds) -
             interval.length
     val buckets =
         when (kind) {
-          // VALR lists the candles that start at or before the time it is asked with.
+          // For the traded price, VALR lists the candles that start at or before the given time.
           PriceKind.TRADED -> client.buckets(market.instrument, seconds, newest, CANDLES_PAGE)
-          // And of the mark price, those that start before it.
+          // For the mark price, VALR lists the candles that start before the given time.
           PriceKind.MARK ->
               client.markPriceBuckets(market.instrument, seconds, newest + interval.length)
           PriceKind.INDEX ->
@@ -249,8 +251,8 @@ class ValrExecutionVenue(
   }
 
   /**
-   * One page of the rates VALR applied to a perpetual, newest first, a hundred at most. A page is
-   * asked for by the time its rates were applied before, which is what a cursor carries.
+   * One page of the funding rates of a perpetual, newest first, at most a hundred. A cursor carries
+   * the time that the rates of its page were applied before.
    */
   override suspend fun listFundingPeriods(
       instrument: Instrument,
@@ -290,7 +292,7 @@ class ValrExecutionVenue(
   ): Flow<VenueStreamMessage<OrderBookL2>> =
       books(VenueCall.SUBSCRIBE_TO_ORDER_BOOK_L2S, instruments, credential)
 
-  /** The top of each book of a book stream of its own. */
+  /** The top of each book, from a separate book stream. */
   override fun subscribeToOrderBookL1s(
       instruments: List<Instrument>,
       credential: Credential?
@@ -324,7 +326,9 @@ class ValrExecutionVenue(
         recentTrades(it, key)
       }
 
-  /** VALR sends a pair's last traded price and its mark price in its summary, which has a time. */
+  /**
+   * VALR sends a pair's last traded price and mark price in its market summary, which has a time.
+   */
   override fun subscribeToPrices(
       instruments: List<Instrument>,
       kind: PriceKind,
@@ -357,7 +361,7 @@ class ValrExecutionVenue(
   private fun summaries(markets: List<VenueMarket>, key: Credential.ApiKey?) =
       client.tradeStream(ValrTradeStreamEvent.MARKET_SUMMARY_UPDATE, markets.pairs(), key)
 
-  /** VALR has no stream of what it expects of a funding: no market has this. */
+  /** VALR has no stream of indicative funding, so no market supports this. */
   override fun subscribeToIndicativeFundings(
       instruments: List<Instrument>,
       credential: Credential?
@@ -366,7 +370,7 @@ class ValrExecutionVenue(
         error("No market of VALR has a stream of indicative funding")
       }
 
-  /** VALR has no stream of open interest: no market has this. */
+  /** VALR has no stream of open interest, so no market supports this. */
   override fun subscribeToOpenInterests(
       instruments: List<Instrument>,
       credential: Credential?
@@ -376,10 +380,10 @@ class ValrExecutionVenue(
       }
 
   /**
-   * Candles of a trade stream of its own, each made from the trades that fall in it. VALR sends a
-   * candle only once it is complete, so the one now forming is made here: it starts from the
-   * candles VALR lists, the forming one among them, and opens at its first trade as VALR's do. An
-   * interval nothing trades in is told flat at the close before it, as VALR lists it.
+   * Candles built from a separate trade stream. VALR sends a candle only once it is complete, so
+   * the forming candle is built here from the trades. The stream starts from the candles that VALR
+   * lists, including the forming one. A new candle opens at its first trade, as VALR's candles do.
+   * An interval with no trades gets a flat candle at the previous close, as in VALR's listing.
    */
   override fun subscribeToCandles(
       instruments: List<Instrument>,
@@ -402,9 +406,8 @@ class ValrExecutionVenue(
       }
 
   /**
-   * One stream of [call] on [instruments]: the credential and the request are held to what the
-   * venue takes and to what one stream carries, when the stream is collected and before anything is
-   * opened. Then it is what [open] makes of the markets.
+   * One stream of [call] on [instruments]. The credential and the request are checked when the
+   * stream is collected, before anything is opened. The stream itself then comes from [open].
    */
   private fun <T> stream(
       call: VenueCall,
@@ -419,11 +422,16 @@ class ValrExecutionVenue(
     emitAll(open(markets, key))
   }
 
-  /** The key a call was made with, once it is one the venue takes. None is no key. */
+  /**
+   * The API key of a call, or null if there is none. Throws if the venue does not accept the
+   * credential.
+   */
   private fun keyOf(credential: Credential?): Credential.ApiKey? =
       venue.requireCredential(credential) as Credential.ApiKey?
 
-  /** The market of [instrument], once it has [call] on the terms asked. */
+  /**
+   * The market of [instrument]. Throws if the market does not support [call] with these arguments.
+   */
   private suspend fun market(
       call: VenueCall,
       instrument: Instrument,
@@ -462,13 +470,16 @@ class ValrExecutionVenue(
             supportsListFundingPeriods = true,
         )
 
-    /** The candles of one page. VALR gives no more than this of the mark price in one answer. */
+    /**
+     * The number of candles on one page. For the mark price, VALR returns no more than this at
+     * once.
+     */
     const val CANDLES_PAGE = 100
 
-    /** The candles a candle stream's reset starts from, the forming one among them. */
+    /** The number of candles in a candle stream's reset, including the forming one. */
     const val SEED_CANDLES = 100
 
-    /** The most rates VALR gives in one answer. */
+    /** The most funding rates that VALR returns in one answer. */
     const val FUNDING_PAGE = 100
 
     val CANDLE_CURSORS = ListingCursors("valr-candles", size = 4)

@@ -13,7 +13,8 @@ import os
 import grpc
 
 from plurex import ErrorCodes, GatewayClient, error_detail
-from plurex.execution.hosts.v1.host_service_pb2 import ListHostsRequest, ListMarketsRequest
+from plurex.common.v1.common_pb2 import Instrument
+from plurex.execution.hosts.v1.host_service_pb2 import GetMarketRequest, ListHostsRequest
 from plurex.execution.venues.v1.venue_service_pb2 import ListVenuesRequest
 
 address = os.environ.get("PLUREX_GATEWAY", "localhost:7070")
@@ -36,8 +37,8 @@ with grpc.insecure_channel(address) as channel:
 
     print("Hosts:")
     for host in hosts:
-        # A provider is the company or service an API key is held with.
-        # provider_id names the provider whose API keys work on this host.
+        # A provider is the company or service that an API key is for. provider_id names the
+        # provider whose API keys work on this host.
         print(f"  {host.id} (takes the API keys of {host.provider_id})")
 
     # A venue is where a market trades and its price forms. You read market data from it.
@@ -48,12 +49,17 @@ with grpc.insecure_channel(address) as channel:
     # A call that fails raises grpc.RpcError. The gateway puts an error in it, with a code your
     # program can act on and a message for a person to read.
     try:
-        gateway.hosts.ListMarkets(ListMarketsRequest(host_id="no-such-host"))
+        gateway.hosts.GetMarket(
+            GetMarketRequest(
+                host_id="bybit",
+                instrument=Instrument(base="NOSUCHCOIN", quote="USDT", spot=Instrument.Spot()),
+            )
+        )
     except grpc.RpcError as failed:
         error = error_detail(failed)
         if error is None:
             # No error came with the failure, for example because the gateway is not running.
             raise
-        print(f"Listing the markets of no-such-host failed: {error.code}: {error.message}")
+        print(f"Reading NOSUCHCOIN-USDT on bybit failed: {error.code}: {error.message}")
         if error.code == ErrorCodes.NOT_FOUND:
-            print("This gateway has no host with that ID.")
+            print("The host has no such market.")

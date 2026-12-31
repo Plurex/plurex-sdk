@@ -300,8 +300,8 @@ message MarketLeverageSetting {
   }
 }
 
-// Whether a host takes orders on a market, as the host reports it for the accounts it holds. Whether the market is
-// trading on its venue is for the venue to say.
+// Whether a host takes orders on a market, as the host reports it for the accounts it holds. The venue
+// reports whether the market is trading there.
 message MarketStatus {
   oneof status {
     option (buf.validate.oneof).required = true;
@@ -345,8 +345,8 @@ message UntradedClosedOrdersListed {
   // Such an order is gone from the listings as soon as it closes.
   message Never {}
 
-  // Such an order is listed when it closes, and may drop off later. When it does is the exchange's to choose: it can
-  // depend on when the order was placed, so one that rested for long can be gone soon after it closes.
+  // Such an order is listed when it closes, and may drop off later. The exchange decides when. It can depend on when
+  // the order was placed, so an order that rested for a long time can be gone soon after it closes.
   message Temporarily {}
 }
 

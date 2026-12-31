@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
-/** What Binance's host says of itself, and what it refuses before Binance is asked anything. */
+/** What the Binance host declares about itself, and what it refuses before calling Binance. */
 class BinanceExecutionHostTest {
   private val binance = FakeBinanceClient()
   private val marketData = FakeBinanceExchangeInfo()
@@ -150,7 +150,8 @@ class BinanceExecutionHostTest {
       testObj.listFills(ACCOUNT, FillsQuery.ByInstrument(given.instrument), null)
       testObj.cancelOrder(ACCOUNT, byClientId)
       testObj.cancelAllOrders(ACCOUNT, market)
-      // A new order is held to the market's rules, which come with the next list of markets.
+      // Placing an order needs the market's rules, which the host gets only at the next market
+      // refresh.
       assertThat(codeOf { testObj.getMarketState(ACCOUNT, given.instrument) })
           .isEqualTo(ErrorCodes.NOT_FOUND)
     }

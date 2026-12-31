@@ -26,8 +26,8 @@ import io.plurex.sdk.execution.hosts.v1.listFillsRequest
 import io.plurex.sdk.execution.hosts.v1.listMarketsRequest
 import io.plurex.sdk.execution.hosts.v1.listOpenOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.subscribeToOrdersRequest
+import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 import java.math.BigDecimal
 import java.time.Instant
 import kotlinx.coroutines.flow.first
@@ -38,7 +38,7 @@ suspend fun main() {
   val gateway = GatewayClient(channel)
 
   val credential =
-      PaperApiKeyCredential(
+      ApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
   val account = gateway.account(credential)
   val btcSpot = instrument {
@@ -96,7 +96,7 @@ suspend fun main() {
   // endregion
   check(request.hasByClientOrderId())
 
-  // The variant named global, which Python cannot write as a name, is set as any other here.
+  // The variant named global is set like any other.
   account.listOpenOrders(listOpenOrdersRequest { global = ListOpenOrdersRequestKt.global {} })
 
   val fills =

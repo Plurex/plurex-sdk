@@ -41,7 +41,10 @@ import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
-/** An account's orders, against a Binance in memory that answers as the real one was recorded. */
+/**
+ * Tests an account's orders, with an in-memory Binance that returns responses like those recorded
+ * from the real one.
+ */
 class BinanceOrdersTest {
   private val now = Instant.fromEpochMilliseconds(1_796_300_000_000)
   private val clock =
@@ -225,13 +228,14 @@ class BinanceOrdersTest {
     val (netted, hedged) = binance.asked.map { it.parameters }
     assertThat(netted["positionSide"]).isEqualTo("BOTH")
     assertThat(netted["reduceOnly"]).isEqualTo("true")
-    // A buy that closes is of the short side, and Binance takes no reduce only with a side.
+    // A buy that closes applies to the short side. Binance does not accept reduce only together
+    // with a side.
     assertThat(hedged["positionSide"]).isEqualTo("SHORT")
     assertThat("reduceOnly" in hedged).isFalse()
     assertThat(plain.id).isEqualTo("BTC-USDT-PERP::9")
     assertThat(plain.state).isEqualTo(OrderState.PENDING)
     assertThat(plain.createdAt).isEqualTo(now)
-    // Binance's answer here has no time, and the order none of its last change.
+    // Binance's response has no time here, so the order has no time of its last change.
     assertThat(plain.updatedAt).isNull()
     assertThat(plain.reduceOnly).isEqualTo(true)
     assertThat((plain.type as Order.Limit).size).isEqualTo(BigDecimal("0.002"))
@@ -283,7 +287,7 @@ class BinanceOrdersTest {
         .isEqualTo(ErrorCodes.ORDER_NOT_FOUND)
     assertThat(errorOf { testObj.get(ACCOUNT, OrderIdentifier.ById("not-an-id")) }?.code)
         .isEqualTo(ErrorCodes.ORDER_NOT_FOUND)
-    // The second was never asked of Binance.
+    // No request was sent to Binance for the second one.
     assertThat(binance.asked.size).isEqualTo(1)
     val several = runBlocking {
       testObj.getSeveral(ACCOUNT, OrderIdentifiers.ByIds(listOf("BTC-USDT-SPOT::1", "nonsense")))
@@ -339,7 +343,7 @@ class BinanceOrdersTest {
   fun `the open orders of the account are those of each API, newest first, in the host's markets`() {
     binance.on("GET", BinanceProduct.spot, "v3/openOrders") { "[${order(1, 100, "NEW")}]" }
     binance.on("GET", BinanceProduct.usdm, "v1/openOrders") {
-      // One in a dated future, which is none of the host's markets.
+      // One of the orders is in a dated future, which is not one of the host's markets.
       """[${order(2, 300, "NEW")},${order(3, 200, "NEW").replace("BTCUSDT", "BTCUSDT_261225")}]"""
     }
     binance.on("GET", BinanceProduct.coinm, "v1/openOrders") { "[]" }
@@ -442,7 +446,7 @@ class BinanceOrdersTest {
     assertThat(partly?.issues?.size).isEqualTo(2)
     assertThat(binance.asked("DELETE", "v3/openOrders").size).isEqualTo(1)
 
-    // Where none can be listed, nothing was cancelled, and why is what Binance said.
+    // If no listing can be read, nothing is cancelled, and Binance's error is thrown.
     binance.on("GET", BinanceProduct.spot, "v3/openOrders") {
       refuse(-2015, "Invalid API-key, IP, or permissions for action.", 401)
     }
@@ -467,7 +471,7 @@ class BinanceOrdersTest {
 
   @Test
   fun `spot's closed orders are followed back a page at a time, the open ones left out`() {
-    // 1500 orders, one a second, of which the newest is still open.
+    // 1500 orders, created one second apart. The newest is still open.
     val all = (1L..1500L).map { it to now.toEpochMilliseconds() - (1500 - it) * 1000 }
     binance.on("GET", BinanceProduct.spot, "v3/allOrders") { asked ->
       val to = asked.parameters.getValue("endTime").toLong()
@@ -540,7 +544,7 @@ class BinanceOrdersTest {
     }
 
     assertThat(first.items.single().id).isEqualTo("BTC-USD-PERPINV::4")
-    // COIN-M lists a hundred orders at most, and no window is longer than a week.
+    // COIN-M returns at most a hundred orders, and no window is longer than a week.
     assertThat(binance.asked.map { it.parameters.getValue("limit") }.distinct())
         .containsExactly("100")
     assertThat(
@@ -632,7 +636,7 @@ class BinanceOrdersTest {
             "v3/openOrders {symbol=BTCUSDT}",
             "v1/algoOpenOrders {symbol=BTCUSDT}",
             "v1/allOpenOrders {symbol=BTCUSDT}",
-            // Any that is on its way from the one to the other.
+            // This finds any order that is moving from the algo service to the matching engine.
             "v1/openAlgoOrders {algoType=CONDITIONAL, symbol=BTCUSDT}")
   }
 
@@ -678,7 +682,7 @@ class BinanceOrdersTest {
     assertThat(partly?.code).isEqualTo(ErrorCodes.CANCEL_ALL_FAILED)
     assertThat(binance.asked("DELETE", "v1/allOpenOrders").size).isEqualTo(1)
 
-    // Where neither would, why is what Binance said.
+    // If both cancels fail, Binance's error is thrown.
     binance.on("DELETE", BinanceProduct.usdm, "v1/allOpenOrders") {
       refuse(-1001, "Internal error.")
     }

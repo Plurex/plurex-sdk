@@ -1,5 +1,9 @@
 # The Plurex SDK
 
+[![Check](https://github.com/Plurex/plurex-sdk/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Plurex/plurex-sdk/actions/workflows/check.yml?query=branch%3Amain)
+[![Docs](https://img.shields.io/badge/docs-docs.plurex.io-blue)](https://docs.plurex.io)
+[![Licence](https://img.shields.io/badge/licence-Apache%202.0-blue)](LICENSE)
+
 Plurex is one trading API for many exchanges and brokers. You write your program against the API once. It then trades
 on every exchange that has a provider plugin, and you write no code for any single exchange. A provider plugin is the
 code that connects a gateway to one exchange.
@@ -14,12 +18,27 @@ trading, clients for Python, TypeScript, C#, Go, Rust and Kotlin, and the confor
 checked against. It is for people who write their own trading programs.
 
 - **Your keys stay with you.** Each call carries its own credential: an API key, its secret and the ID of the provider
-  the key is held with, such as `bybit`. The gateway keeps none, and your exchange keys are never sent to Plurex Cloud.
+  that the key is for, such as `bybit`. The gateway keeps none, and your exchange keys are never sent to Plurex Cloud.
 - **Each exchange says how it differs.** Exchanges differ in the orders they accept, how you look up an order later,
   what their streams report and which settings you can change. Each exchange, and each of its markets, says what it
   supports. What it says is called its capabilities. Your program reads the capabilities and branches on them.
 - **You call a paper account in the same way as a real one.** The difference is the credential: its provider chooses
   the exchange or the paper model of one, and its key chooses the account.
+
+## Documentation
+
+The documentation is at [docs.plurex.io](https://docs.plurex.io).
+
+| To | Read |
+|---|---|
+| start a gateway and make your first calls | [Gateway quickstart](https://docs.plurex.io/quickstart/gateway) |
+| learn what hosts, venues, credentials and capabilities are | [How Plurex works](https://docs.plurex.io/how-plurex-works) |
+| place orders, read an account and follow its streams | [Place and manage orders](https://docs.plurex.io/guides/orders), [Read an account](https://docs.plurex.io/guides/portfolio) and [Follow an account](https://docs.plurex.io/guides/account-streams) |
+| read market data | [Read market data](https://docs.plurex.io/guides/market-data) and [Follow market data](https://docs.plurex.io/guides/market-data-streams) |
+| set up the gateway and its plugins | [Run the gateway](https://docs.plurex.io/gateway/run) and [Provider plugins](https://docs.plurex.io/gateway/providers) |
+| install a client, or generate your own | [Clients](https://docs.plurex.io/gateway/clients) |
+| add an exchange | [Write a provider plugin](https://docs.plurex.io/gateway/write-a-provider) |
+| look up a call or a type | [The API](https://docs.plurex.io/api-reference/overview) |
 
 ## A first call
 
@@ -48,19 +67,19 @@ Venues:
   binance
   bybit
   valr
-Listing the markets of no-such-host failed: NOT_FOUND: This gateway offers no host no-such-host
-This gateway has no host with that ID.
+Reading NOSUCHCOIN-USDT on bybit failed: NOT_FOUND: The host has no market NOSUCHCOIN-USDT-SPOT
+The host has no such market.
 ```
 
 - A **host** is the exchange or broker that holds an account and executes its orders.
 - A **venue** is where a market trades and its price forms. You read market data from it. An exchange is often both a
   host and a venue.
-- A **provider** is the company a key is held with, such as Bybit, and the ID that names it.
+- A **provider** is the company or service that a key is for, such as Bybit, and the ID that names it.
 - A **paper host** is a host that Plurex Cloud serves for paper trading, modelled on a real exchange. The gateway asks
   Plurex Cloud for the paper hosts when it starts. Once Plurex Cloud answers, the list of hosts also has them, such as
-  `bybit-paper`. Until it answers, the call that fails reports `UNAVAILABLE` in place of `NOT_FOUND`.
+  `bybit-paper`.
 
-The current version is 0.10.0.
+The current version is 0.11.0. Until 1.0.0, a new minor version can break a program: see [Releasing](#releasing).
 
 To do the same from source, you need JDK 17 in place of Docker:
 
@@ -84,13 +103,13 @@ and an account's wallets. A call with an API key that you made at the exchange i
 Each exchange's plugin adds the exchange to a gateway twice: as a host, for your account there, and as a venue, for
 its market data.
 
-| Provider | Orders on | Environments | Recorded conformance |
-|---|---|---|---|
-| [`binance`](provider-imp-binance/README.md) | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` | [Fully covered](provider-imp-binance/CONFORMANCE.md) |
-| [`bybit`](provider-imp-bybit/README.md) | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | [Fully covered](provider-imp-bybit/CONFORMANCE.md) |
-| [`valr`](provider-imp-valr/README.md) | spot and perpetuals | `prod` | [Fully covered](provider-imp-valr/CONFORMANCE.md) |
+| Provider | Orders on | Environments | API key for market data | Recorded conformance |
+|---|---|---|---|---|
+| [`binance`](provider-imp-binance/README.md) | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` | not used | [Fully covered](provider-imp-binance/CONFORMANCE.md) |
+| [`bybit`](provider-imp-bybit/README.md) | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | not used | [Fully covered](provider-imp-bybit/CONFORMANCE.md) |
+| [`valr`](provider-imp-valr/README.md) | spot and perpetuals | `prod` | [optional](provider-imp-valr/README.md#market-data-with-an-api-key), and gives fresher data | [Fully covered](provider-imp-valr/CONFORMANCE.md) |
 
-- Each provider's page says how to set it up, and what to know before you trade there.
+- Each provider's README, linked from its name, says how to set it up, and what to know before you trade there.
 - **Environments.** `prod` is the exchange itself, with real funds. `demo` has pretend funds, with the prices, order
   books and rules of `prod`. `test` has pretend funds, on a separate exchange with its own order books.
 - A plugin uses `prod` unless you set `PLUREX_PROVIDER_<PROVIDER>_ENV`, such as `PLUREX_PROVIDER_BYBIT_ENV=demo`. Use
@@ -293,11 +312,11 @@ its checksum. Then run the image that holds no plugin, with the directory mounte
 
 ```
 mkdir plugins && cd plugins
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.10.0/plurex-provider-imp-bybit-0.10.0-plugin.jar
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.10.0/plurex-provider-imp-bybit-0.10.0-plugin.jar.sha256
-sha256sum -c plurex-provider-imp-bybit-0.10.0-plugin.jar.sha256
+curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.11.0/plurex-provider-imp-bybit-0.11.0-plugin.jar
+curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.11.0/plurex-provider-imp-bybit-0.11.0-plugin.jar.sha256
+sha256sum -c plurex-provider-imp-bybit-0.11.0-plugin.jar.sha256
 cd ..
-docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" ghcr.io/plurex/gateway:0.10.0
+docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" ghcr.io/plurex/gateway:0.11.0
 ```
 
 The gateway ignores the `.sha256` files in the directory. To add a plugin to the `-all` image, mount its jar as a
@@ -324,7 +343,7 @@ A gateway does not need every provider to be reachable, either when it starts or
   plugin and gives the reason. The gateway prints it once, and again only if the reason changes:
 
   ```
-  The provider plugin plurex-provider-imp-paper-0.10.0-plugin.jar cannot list its hosts yet and will be asked again: UNAVAILABLE: Plurex Cloud cannot be reached at app.plurex.io:443
+  The provider plugin plurex-provider-imp-paper-0.11.0-plugin.jar cannot list its hosts yet and will be asked again: UNAVAILABLE: Plurex Cloud cannot be reached at app.plurex.io:443
   ```
 
 - It asks that plugin again after one second, then after longer waits, never more than one minute apart. When the plugin
@@ -432,6 +451,15 @@ and crates.io come after that.
   the version after it. Choose `patch` then, unless you want to skip a minor or a major version.
 - If a run fails after the GitHub release, the version is released, and the places that come later lack it. Publish it
   there by hand, from the packages kept with the run, or make the next release.
+
+Until 1.0.0, a version means this:
+
+- **Minor**, such as 0.11.0 to 0.12.0: something changed that can break a program, a provider plugin or a setting.
+- **Patch**, such as 0.11.0 to 0.11.1: fixes, and additions that break nothing.
+
+So choose `minor` for a change that can break something, and `patch` for any other. By default npm and Cargo take a new
+patch version of the package you installed, and not a new minor version. In other languages, name the range yourself, such
+as `plurex~=0.11.0` for pip.
 
 Every release publishes these:
 

@@ -47,8 +47,8 @@ func main() {
 	defer conn.Close()
 	gateway := plurex.NewGatewayClient(conn)
 
-	// The credential names the provider and holds the key. It is all that says which account a call is for.
-	credential, err := plurex.NewPaperAPIKeyCredential(
+	// The credential names the provider and holds the key. The key decides which account a call is for.
+	credential, err := plurex.NewAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	if err != nil {
 		log.Fatal(err)
@@ -133,7 +133,7 @@ func main() {
 	// endregion
 	check(read.GetState().GetDerivative().GetPosition().GetLongSide().GetSize() == "2", "the market has the position")
 
-	// The position is closed again: a host can refuse to change a market's settings while it has one.
+	// Close the position first, because a host can refuse to change a market's settings while one is open.
 	sold := marketOrder(ctx, account, btcPerp, commonv1.OrderSide_ORDER_SIDE_SELL, true)
 
 	// region leverage-and-position-mode
@@ -261,7 +261,7 @@ func pages[T any, PAGE page[T]](call func(cursor *string) (PAGE, error)) iter.Se
 
 // endregion
 
-// marketOrder trades two contracts of the market at once, and answers with the order.
+// marketOrder trades two contracts of the market at once, and returns the order.
 func marketOrder(
 	ctx context.Context, account hostsv1.AccountServiceClient,
 	instrument *commonv1.Instrument, side commonv1.OrderSide, reduceOnly bool,
@@ -281,9 +281,9 @@ func marketOrder(
 	return submitted.GetOrder()
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

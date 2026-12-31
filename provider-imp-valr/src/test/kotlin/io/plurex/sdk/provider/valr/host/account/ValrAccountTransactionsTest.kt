@@ -44,7 +44,7 @@ class ValrAccountTransactionsTest {
   }
   private val effectiveAt = "2025-01-01T00:00:00Z"
 
-  /** The listing's own cursors, to give it one as it would have given it out. */
+  /** Creates cursors in the format of this listing. */
   private val cursors = ListingCursors("transactions", 2)
   private val effectiveMillis = Instant.parse(effectiveAt).toEpochMilliseconds().toString()
 
@@ -117,7 +117,7 @@ class ValrAccountTransactionsTest {
     assertThat(debit.effectiveAt).isEqualTo(Instant.parse(effectiveAt))
     assertThat(debit.groupId).isEqualTo("valr-tx-1")
     assertThat(debit.instrument).isEqualTo(Instrument.Spot("BTC", "ZAR"))
-    // The order's ID is the one the host gives the order.
+    // The order ID is the same as the one that the host gives the order.
     assertThat(debit.orderId).isEqualTo("BTC-ZAR-SPOT::valr-ord-1")
     assertThat(debit.positionId).isEqualTo("pos-1")
     assertThat(debit.nativeType).isEqualTo("LIMIT_BUY")
@@ -151,7 +151,7 @@ class ValrAccountTransactionsTest {
   @Test
   fun `records of one time that lie across pages are each listed once`() {
     val start = Instant.parse(effectiveAt)
-    // 90 of a time each, 220 of one time, and 45 of a time each.
+    // 90 records with different times, then 220 with the same time, then 45 with different times.
     val seconds = (1..90).toList() + List(220) { 91 } + (92..136)
     client.transactions =
         seconds.mapIndexed { i, second ->
@@ -184,16 +184,17 @@ class ValrAccountTransactionsTest {
     client.transactionStarts.clear()
     val notIssued =
         listOf(
-            // VALR's own ID, a blank, and what is no encoding of anything.
+            // VALR's own ID, a blank text, and a text that is not an encoded cursor.
             "tx-100",
             " ",
             "not a cursor!",
-            // Another listing's cursor for the same place, and a time and a count that are none.
+            // Another listing's cursor for the same position, and cursors with an invalid time or
+            // count.
             ListingCursors("fills", 2).encode(effectiveMillis, "100"),
             ListingCursors("transactions", 1).encode("tx-100"),
             cursors.encode("x", "100"),
             cursors.encode(effectiveMillis, "-1"),
-            // The cursor given out, spelt another way.
+            // The issued cursor, changed slightly.
             "$issued=",
             issued.drop(1))
 
@@ -467,7 +468,7 @@ class ValrAccountTransactionsTest {
 
     assertThat(sent.first()).isEqualTo(TransactionStreamMessage.Opened)
     val posted = sent.drop(1).map { (it as TransactionStreamMessage.Posted).transaction }
-    // The same IDs, instruments and order IDs as the listing gives.
+    // The IDs, instruments and order IDs are the same as in the listing.
     assertThat(posted).isEqualTo(listed)
     val paid = posted.first()
     assertThat(paid.id).isEqualTo("ws-tx-1:debit")
@@ -477,7 +478,7 @@ class ValrAccountTransactionsTest {
     assertThat(paid.positionId).isEqualTo("pos-1")
     assertThat(posted[1].orderId).isEqualTo("BTC-ZAR-SPOT::valr-ord-1")
     assertThat(client.calls.first()).isEqualTo("subscribeToAccount")
-    // VALR's feed ended, and a stream that stops ends with an error.
+    // VALR's feed ended, and the end of a stream is always an error.
     assertThat(code).isEqualTo(ErrorCodes.UNAVAILABLE)
   }
 

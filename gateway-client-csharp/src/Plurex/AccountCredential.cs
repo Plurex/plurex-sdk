@@ -4,17 +4,13 @@ using Plurex.Common.V1;
 namespace Plurex;
 
 /// <summary>
-/// A key and its secret, and the provider they belong to: an exchange, or a paper host. You call an
-/// account with it, on the host that takes that provider's credentials; a venue that names that
-/// provider is called with it too. You keep it. Printing it never shows its secret.
+/// A key and its secret, and the provider they belong to: an exchange, or a paper host. Use it to
+/// call your account with that provider, and that provider's venue if the venue takes a key.
+/// Neither the client nor a gateway stores it. Printing it never shows its secret.
 /// </summary>
-/// <remarks>
-/// An exchange's key and a paper account's key have separate types, <see cref="ApiKeyCredential"/>
-/// and <see cref="PaperApiKeyCredential"/>, so that one is never mistaken for the other.
-/// </remarks>
 public abstract class AccountCredential : IEquatable<AccountCredential>
 {
-    // The message as the contract has it, secret and all. Its own ToString prints the secret.
+    // The contract's message, with the secret in it. Its ToString prints the secret.
     private readonly Credential _message;
 
     private protected AccountCredential(Credential message, string key)
@@ -23,13 +19,14 @@ public abstract class AccountCredential : IEquatable<AccountCredential>
         Key = key;
     }
 
-    /// <summary>The provider the key is held with, such as <c>bybit</c> or <c>bybit-paper</c>.</summary>
+    /// <summary>The provider that the key is for, such as <c>bybit</c> or
+    /// <c>bybit-paper</c>.</summary>
     public string ProviderId => _message.ProviderId;
 
     /// <summary>The key, without its secret.</summary>
     public string Key { get; }
 
-    // An environment variable that is not set gives null, so the part that is missing is named.
+    // An environment variable that is not set gives null, so the error names the missing part.
     private protected static void ThrowIfMissing(string providerId, string key, string secret)
     {
         ArgumentNullException.ThrowIfNull(providerId);
@@ -53,11 +50,11 @@ public abstract class AccountCredential : IEquatable<AccountCredential>
     public sealed override int GetHashCode() => _message.GetHashCode();
 }
 
-/// <summary>An exchange's API key, as made at the exchange, for a host that trades real money.</summary>
+/// <summary>An API key: an exchange's, or a paper account's.</summary>
 public sealed class ApiKeyCredential : AccountCredential
 {
-    /// <summary>A key made at an exchange.</summary>
-    /// <param name="providerId">The exchange the key was made at, such as <c>bybit</c>.</param>
+    /// <summary>An API key and the provider that it is for.</summary>
+    /// <param name="providerId">The provider, such as <c>bybit</c> or <c>bybit-paper</c>.</param>
     /// <param name="key">The key.</param>
     /// <param name="secret">Its secret.</param>
     /// <param name="passphrase">For an exchange that gives a key a passphrase as well as a
@@ -78,30 +75,5 @@ public sealed class ApiKeyCredential : AccountCredential
         if (passphrase is not null)
             apiKey.Passphrase = passphrase;
         return new Credential { ProviderId = providerId, ApiKey = apiKey };
-    }
-}
-
-/// <summary>
-/// A paper account's API key, as issued by Plurex, for a paper host. Its key starts with
-/// <c>plxp_</c>.
-/// </summary>
-public sealed class PaperApiKeyCredential : AccountCredential
-{
-    /// <summary>A key made for a paper account.</summary>
-    /// <param name="providerId">The paper host's provider, such as <c>bybit-paper</c>.</param>
-    /// <param name="key">The key, which starts with <c>plxp_</c>.</param>
-    /// <param name="secret">Its secret.</param>
-    /// <exception cref="ArgumentNullException">A part is missing.</exception>
-    public PaperApiKeyCredential(string providerId, string key, string secret)
-        : base(Message(providerId, key, secret), key) { }
-
-    private static Credential Message(string providerId, string key, string secret)
-    {
-        ThrowIfMissing(providerId, key, secret);
-        return new Credential
-        {
-            ProviderId = providerId,
-            PaperApiKey = new Credential.Types.PaperApiKey { Key = key, Secret = secret },
-        };
     }
 }

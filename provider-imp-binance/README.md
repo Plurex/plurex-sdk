@@ -5,6 +5,7 @@ The provider plugin for Binance. It adds Binance to a gateway as the host `binan
 
 - **Orders:** spot, and the perpetuals of USDⓈ-M and COIN-M.
 - **Market data:** the same markets, and the dated futures.
+- **API key for market data:** not used. The market data is public, and a key sent with a call is ignored.
 - **Conformance:** [CONFORMANCE.md](CONFORMANCE.md).
 
 ## Environments

@@ -34,7 +34,10 @@ import org.junit.jupiter.api.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PublicStreamTest {
-  /** A small exchange's market data: it subscribes its markets unasked, and delivers the rest. */
+  /**
+   * The market data protocol of a simple exchange. It subscribes to its markets as soon as the
+   * socket opens, and delivers every other message.
+   */
   private class Protocol(private val markets: List<String>) : StreamProtocol<String> {
     override suspend fun opened(sender: TextSender) =
         sender.send("subscribe " + markets.joinToString())
@@ -55,8 +58,8 @@ class PublicStreamTest {
   }
 
   /**
-   * One public stream on a socket with nothing behind it, read through a buffer of [buffer]. Its
-   * collector takes nothing while [held] is not completed.
+   * One public stream on a socket with no exchange behind it, read through a buffer of [buffer]
+   * items. Its collector takes nothing until [held] is completed.
    */
   private class Stream(scope: TestScope, buffer: Int = 4, val held: CompletableDeferred<Unit>?) {
     val incoming = Channel<Frame>(Channel.UNLIMITED)
@@ -158,7 +161,8 @@ class PublicStreamTest {
     }
     runCurrent()
 
-    // The socket was read and pinged all the while, though nothing was taken from the stream.
+    // The socket was read and pinged the whole time, though the collector took nothing from the
+    // stream.
     assertThat(stream.done).isFalse()
     assertThat(stream.sent.count { it == "ping" }).isEqualTo(5)
 
@@ -172,7 +176,7 @@ class PublicStreamTest {
   fun `what arrives while its collector is busy is held for it, in order`() = runTest {
     val held = CompletableDeferred<Unit>()
     val stream = Stream(this, buffer = 4, held = held)
-    // One is with the collector, and four are held.
+    // The collector has one item, and four are held.
     listOf("a", "b", "c", "d", "e").forEach { stream.arrives(it) }
     runCurrent()
     held.complete(Unit)
@@ -187,7 +191,8 @@ class PublicStreamTest {
   fun `a burst longer than the buffer is delivered to a collector that takes it in its turn`() =
       runTest {
         val stream = Stream(this, buffer = 4, held = null)
-        // All of it has arrived before the collector, on the same thread, has had a turn.
+        // All the messages arrive before the collector, which runs on the same thread, has had a
+        // turn.
         listOf("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k").forEach { stream.arrives(it) }
         runCurrent()
 
@@ -209,10 +214,11 @@ class PublicStreamTest {
         held.complete(Unit)
         runCurrent()
 
-        // What was held is delivered, and then the stream ends: nothing is left out in the middle.
+        // The items held are delivered, and then the stream ends. Nothing is left out in the
+        // middle.
         assertThat(stream.delivered).containsExactly("a", "b", "c", "d", "e")
         assertThat(stream.ended?.error?.code).isEqualTo(ErrorCodes.SLOW_CONSUMER)
-        // The socket is let go at once: no ping is sent to it afterwards.
+        // The socket is closed at once, so no ping is sent to it afterwards.
         advanceTimeBy(60.seconds)
         runCurrent()
         assertThat(stream.sent).containsExactly("subscribe BTCUSDT, ETHUSDT")

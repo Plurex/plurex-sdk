@@ -40,20 +40,24 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.onEach
 
 /**
- * A venue that holds every answer of [wrapped] to the contract's rules, for a test: each answer and
- * each stream message is converted to the contract's message, as a gateway converts it, and
- * validated with protovalidate. [venue] and the markets are held to them as well. One that breaks a
+ * A venue for tests that checks every answer of [wrapped] against the contract's rules. Each answer
+ * and each stream message is converted to the contract's message, as a gateway converts it, and
+ * validated with protovalidate. [venue] and the markets are checked too. An answer that breaks a
  * rule throws [AnswerBreaksContract].
  *
- * It changes nothing: an answer that keeps the rules is returned as [wrapped] gave it, and what
- * [wrapped] throws is thrown as it was. A gateway does not check a venue's answers while it serves,
- * so this is where a provider plugin's are checked: in its tests and its conformance runs.
+ * It changes nothing. An answer that keeps the rules is returned as [wrapped] gave it, and an
+ * exception from [wrapped] is passed on unchanged. A gateway does not check a venue's answers while
+ * it serves, so a provider plugin's answers are checked with this class, in its tests and its
+ * conformance runs.
  */
 class ContractCheckingExecutionVenue(
     private val wrapped: ExecutionVenue,
     private val validator: Validator = ValidatorFactory.newBuilder().build(),
 ) : ExecutionVenue {
-  /** The description last found to keep the rules, so that one venue is checked once. */
+  /**
+   * The last description that was found to keep the rules. It is kept so that the same description
+   * is not checked again.
+   */
   @Volatile private var described: Venue? = null
 
   override val venue: Venue
@@ -68,13 +72,15 @@ class ContractCheckingExecutionVenue(
 
   private fun check(call: String, answer: Message) = validator.hold("venue", call, answer)
 
-  /** The answer, once the response a gateway would send it as keeps the rules. */
+  /** Returns this answer after checking the response that a gateway would send for it. */
   private inline fun <T> T.checked(call: String, response: (T) -> Message): T {
     check(call, response(this))
     return this
   }
 
-  /** The stream, each message held to the rules as the response a gateway would send it as. */
+  /**
+   * This stream, with each message checked in the form of the response that a gateway would send.
+   */
   private fun <T> Flow<T>.eachChecked(call: String, response: (T) -> Message): Flow<T> = onEach {
     check(call, response(it))
   }
@@ -110,7 +116,9 @@ class ContractCheckingExecutionVenue(
         getOrderBookL1Response { orderBook = it.toContract() }
       }
 
-  /** A gateway says when it had the answer; here that is when the answer is checked. */
+  /**
+   * A gateway adds the time at which it received the answer. Here that is the time of the check.
+   */
   override suspend fun getRecentTrades(
       instrument: Instrument,
       credential: Credential?

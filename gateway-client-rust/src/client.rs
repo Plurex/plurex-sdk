@@ -7,11 +7,12 @@ use tonic::transport::{self, Channel, Endpoint};
 use tonic::{Request, Status};
 
 use crate::assets::v1::asset_service_client::AssetServiceClient;
-use crate::credentials::{AccountCredential, PaperApiKeyCredential};
+use crate::credentials::AccountCredential;
 use crate::execution::hosts::v1::account_service_client::AccountServiceClient;
 use crate::execution::hosts::v1::host_service_client::HostServiceClient;
 use crate::execution::venues::v1::venue_service_client::VenueServiceClient;
 use crate::paper::v1::paper_account_service_client::PaperAccountServiceClient;
+use crate::venue::VenueClient;
 
 /// The metadata entry a credential is sent in, as a serialized `plurex.common.v1.Credential`.
 pub const CREDENTIAL_METADATA_KEY: &str = "plurex-credential-bin";
@@ -19,17 +20,14 @@ pub const CREDENTIAL_METADATA_KEY: &str = "plurex-credential-bin";
 /// The calls on one account, each with the account's credential.
 pub type AccountClient = AccountServiceClient<InterceptedService<Channel, Carrying>>;
 
-/// The calls on the venues, each with a credential.
-pub type VenuesClient = VenueServiceClient<InterceptedService<Channel, Carrying>>;
-
 /// The calls only a paper account has, each with the account's credential.
 pub type PaperAccountClient = PaperAccountServiceClient<InterceptedService<Channel, Carrying>>;
 
 /// A client of one gateway, or of Plurex Cloud. Plurex Cloud serves the same contract for its paper hosts.
 ///
 /// Reading the hosts and their markets needs no credential. You read a venue's market data through
-/// [`venues`](Self::venues), or through [`venues_with`](Self::venues_with) if the venue takes a credential. You read and
-/// trade an account through [`account`](Self::account), with its credential, which you keep: neither this client nor a
+/// [`venues`](Self::venues), or one venue's through [`venue`](Self::venue), which takes a credential if the venue has a
+/// use for one. You read and trade an account through [`account`](Self::account), with its credential, which you keep: neither this client nor a
 /// gateway stores one. You fund a paper account, and choose its fees, through [`paper_account`](Self::paper_account).
 /// You find which asset a host's name stands for, and what another host calls that asset, through
 /// [`assets`](Self::assets).
@@ -76,42 +74,45 @@ impl GatewayClient {
         VenueServiceClient::new(self.channel.clone())
     }
 
-    /// The asset catalogue: which asset a host's name stands for, and the name another host uses for the same asset. A
-    /// host gives every asset under its own name, so use this where your program works across hosts. It needs no
+    /// The asset catalogue: which asset a host's name stands for, and the name another host uses for the same asset.
+    /// Each host has its own names for assets, so use this when your program works with more than one host. It needs no
     /// credential. A gateway serves it when it has the asset catalogue's plugin, which the image `-all` holds; where it
     /// is not served, each call fails with [`Code::Unimplemented`](tonic::Code::Unimplemented).
     pub fn assets(&self) -> AssetServiceClient<Channel> {
         AssetServiceClient::new(self.channel.clone())
     }
 
-    /// The same as [`venues`](Self::venues), with `credential` carried on every call. A venue says which provider's key
-    /// it takes, and the credential names that provider. A venue that takes none ignores it.
-    pub fn venues_with(&self, credential: &(impl AccountCredential + ?Sized)) -> VenuesClient {
-        VenueServiceClient::with_interceptor(self.channel.clone(), Carrying(credential.sent()))
+    /// One venue: its markets and its market data. The venue's ID is put in every request, so you leave `venue_id` out.
+    ///
+    /// The credential is optional: give `None` for none. If you give one, every call carries it. A venue says whether it
+    /// takes one, whether it requires one, and which provider's key it is. A venue that takes none ignores it.
+    pub fn venue(&self, venue_id: impl Into<String>, credential: Option<&dyn AccountCredential>) -> VenueClient {
+        let carrying = Carrying(credential.map(|credential| credential.sent()));
+        VenueClient::new(venue_id.into(), VenueServiceClient::with_interceptor(self.channel.clone(), carrying))
     }
 
     /// The account that `credential` is the key to, on the host of the provider it names. Every call on what this
     /// returns carries the credential in its metadata, never in a message.
     pub fn account(&self, credential: &(impl AccountCredential + ?Sized)) -> AccountClient {
-        AccountServiceClient::with_interceptor(self.channel.clone(), Carrying(credential.sent()))
+        AccountServiceClient::with_interceptor(self.channel.clone(), Carrying(Some(credential.sent())))
     }
 
     /// The calls only a paper account has, for the account that `credential` is the key to: adding and removing its
-    /// simulated funds, and choosing the fees it is charged. The type of `credential` stops an exchange's key from being
-    /// sent here.
-    pub fn paper_account(&self, credential: &PaperApiKeyCredential) -> PaperAccountClient {
-        use crate::credentials::sealed::Sent;
-        PaperAccountServiceClient::with_interceptor(self.channel.clone(), Carrying(credential.sent()))
+    /// simulated funds, and choosing the fees it is charged.
+    pub fn paper_account(&self, credential: &(impl AccountCredential + ?Sized)) -> PaperAccountClient {
+        PaperAccountServiceClient::with_interceptor(self.channel.clone(), Carrying(Some(credential.sent())))
     }
 }
 
 /// Puts a credential beside the caller's own metadata on every call. A [`GatewayClient`] makes it.
 #[derive(Clone)]
-pub struct Carrying(MetadataValue<Binary>);
+pub struct Carrying(Option<MetadataValue<Binary>>);
 
 impl Interceptor for Carrying {
     fn call(&mut self, mut request: Request<()>) -> Result<Request<()>, Status> {
-        request.metadata_mut().insert_bin(CREDENTIAL_METADATA_KEY, self.0.clone());
+        if let Some(credential) = &self.0 {
+            request.metadata_mut().insert_bin(CREDENTIAL_METADATA_KEY, credential.clone());
+        }
         Ok(request)
     }
 }

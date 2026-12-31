@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 
-/** One trade socket the fake was asked for. */
+/** One trade socket that was requested from the fake. */
 data class FakeValrSocket(
     val event: ValrTradeStreamEvent,
     val pairs: List<String>,
@@ -39,45 +39,47 @@ data class FakeValrSocket(
 )
 
 /**
- * VALR's market data in memory: the pairs it lists, and for each a book, a summary, trades, candles
- * and funding rates that the reads answer from and the trade socket sends.
+ * VALR's market data, held in memory. For each pair it has a book, a summary, trades, candles and
+ * funding rates, which the reads return and the trade socket sends.
  *
- * A pair's state moves when [tick] is called, as a busy pair's does. A trade socket answers a
- * subscription as VALR does: it takes each pair, sends the book or the summary of each at once, and
- * then sends what each tick changed. [scripted], when set, is what a socket sends instead. Every
- * time it gives is the clock's.
+ * A pair changes when [tick] is called. A trade socket answers a subscription as VALR does: it
+ * accepts each pair, sends its book or summary at once, and then sends the changes of each tick. If
+ * [scripted] is set, a socket sends that instead. All times come from the clock.
  */
 class FakeValrMarketData(private val clock: Clock = Clock.System) : ValrMarketDataApi {
   var pairs: List<ValrCurrencyPair> = emptyList()
 
-  /** The types of order each active pair takes. A pair not named takes limit and market orders. */
+  /**
+   * The order types of each active pair. A pair that is not listed here takes limit and market
+   * orders.
+   */
   val orderTypesOf: MutableMap<String, List<String>> = ConcurrentHashMap()
 
-  /** Pairs VALR has no market summary of. An inactive pair has none either. */
+  /** Pairs without a market summary. An inactive pair has none either. */
   val unsummarised: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-  /** Pairs VALR lists and refuses to send an event of. */
+  /** Pairs that VALR lists but refuses to send events for. */
   val refused: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-  /** The reads made, each as its name, the pair it was of, and what else it was asked with. */
+  /** The reads made. Each entry is the name of the read, its pair and its other parameters. */
   val calls = CopyOnWriteArrayList<String>()
 
-  /** Every socket asked for, in the order they were. */
+  /** Every socket requested, in order. */
   val sockets = CopyOnWriteArrayList<FakeValrSocket>()
 
-  /** What a socket sends in place of the fake's own market, when set. */
+  /** If set, what a socket sends instead of the fake's own market data. */
   var scripted: ((FakeValrSocket) -> Flow<ValrTradeStreamMessage>)? = null
 
   private val open = AtomicInteger()
 
-  /** How many sockets are open now. */
+  /** The number of open sockets. */
   fun streams(): Int = open.get()
 
   private val started = clock.now()
   private val moves = MutableStateFlow(0)
   private val traded = ConcurrentHashMap<String, List<Pair<Int, ValrTrade>>>()
 
-  /** Every active pair moves once: its book and its summary change, and it trades. */
+  /** Changes every active pair once: its book and its summary change, and it has a trade. */
   fun tick() {
     val move = moves.value + 1
     for (pair in pairs.filter { it.active }) {
@@ -104,7 +106,7 @@ class FakeValrMarketData(private val clock: Clock = Clock.System) : ValrMarketDa
 
   private fun listed(pair: Instrument) = listed(pair.toValrSymbol())
 
-  /** The last traded price after [move] moves: it wanders inside the spread. */
+  /** The last traded price after [move] moves. It alternates inside the spread. */
   private fun last(pair: ValrCurrencyPair, move: Int) = BASE + pair.tickSize * BigDecimal(move % 2)
 
   private fun trades(pair: ValrCurrencyPair): List<Pair<Int, ValrTrade>> =
@@ -121,7 +123,7 @@ class FakeValrMarketData(private val clock: Clock = Clock.System) : ValrMarketDa
 
   private fun book(pair: ValrCurrencyPair): ValrOrderBook {
     val move = moves.value
-    // An active pair nobody quotes has an empty book, as an inactive one has.
+    // An active pair that takes no orders has an empty book, and so does an inactive pair.
     val quoted = pair.active && orderTypes(pair).isNotEmpty()
     fun side(sign: Int) =
         if (!quoted) emptyList()
@@ -221,7 +223,7 @@ class FakeValrMarketData(private val clock: Clock = Clock.System) : ValrMarketDa
         }
   }
 
-  /** The start of the candle of [seconds] that [time] is in. */
+  /** The start time of the candle that contains [time]. The candle is [seconds] long. */
   private fun startOf(time: Instant, seconds: Int) =
       Math.floorDiv(time.epochSeconds, seconds.toLong()) * seconds
 
@@ -237,7 +239,9 @@ class FakeValrMarketData(private val clock: Clock = Clock.System) : ValrMarketDa
           volume = BigDecimal(10).takeIf { volumes },
           quoteVolume = (BigDecimal(10) * BASE).takeIf { volumes })
 
-  /** The candles VALR has start no earlier than this many candles before the fake was made. */
+  /**
+   * The oldest candle start that VALR has, which is [HISTORY] candles before the fake was created.
+   */
   private fun firstStart(seconds: Int) = startOf(started, seconds) - HISTORY * seconds
 
   override suspend fun buckets(
@@ -249,7 +253,7 @@ class FakeValrMarketData(private val clock: Clock = Clock.System) : ValrMarketDa
     calls += "buckets ${pair.toValrSymbol()} $periodSeconds ${endTime ?: "newest"} $limit"
     val listed = listed(pair)
     val forming = startOf(clock.now(), periodSeconds)
-    // With no time VALR gives the forming candle and as many again as it was asked for.
+    // Without a time, VALR returns the forming candle and, before it, as many as were asked for.
     val newest = endTime?.let { minOf(startOf(it, periodSeconds), forming) } ?: forming
     val count = if (endTime == null) limit + 1 else limit
     return (0 until count)
@@ -266,7 +270,7 @@ class FakeValrMarketData(private val clock: Clock = Clock.System) : ValrMarketDa
     calls += "markPriceBuckets ${pair.toValrSymbol()} $periodSeconds ${endTime ?: "newest"}"
     val listed = listed(pair)
     val forming = startOf(clock.now(), periodSeconds)
-    // The candles that start before the time, where one is given.
+    // With a time, only the candles that start before it.
     val newest = endTime?.let { minOf(startOf(it - 1.seconds, periodSeconds), forming) } ?: forming
     return (0 until 100)
         .map { newest - it.toLong() * periodSeconds }
@@ -319,7 +323,7 @@ class FakeValrMarketData(private val clock: Clock = Clock.System) : ValrMarketDa
                 nativeDescription =
                     "Channel ${event.name}, pair ${pair.toValrSymbol()} combination invalid")
         emit(ValrTradeStreamMessage.Subscribed(pair))
-        // VALR sends a pair's book and its summary as it is subscribed to, and no trade.
+        // VALR sends a pair's book or summary when the pair is subscribed to, but no trade.
         state(event, pair, listed)?.let { emit(it) }
       }
       while (true) {
@@ -353,10 +357,12 @@ class FakeValrMarketData(private val clock: Clock = Clock.System) : ValrMarketDa
       }
 
   companion object {
-    /** The price every pair of the fake is quoted about. */
+    /** The price that every pair of the fake is quoted around. */
     val BASE = BigDecimal(60_000)
 
-    /** How many candles, and how many hours of funding, VALR has from before the fake was made. */
+    /**
+     * How many candles, and how many hours of funding, VALR has from before the fake was created.
+     */
     const val HISTORY = 250
   }
 }
@@ -387,10 +393,12 @@ fun valrPair(
         marginTradingAllowed = false)
 
 /**
- * The fake with a pair of each state VALR has one in: spot pairs and perpetuals that trade, a pair
- * VALR offers only its simple buy and sell on, an active pair that takes no order and has no
- * summary, an inactive spot pair, an inactive perpetual, and a pair of a kind the venue cannot
- * name.
+ * Adds a pair in each state that VALR has:
+ * - spot pairs and perpetuals that trade;
+ * - a pair with only VALR's simple buy and sell;
+ * - an active pair that takes no orders and has no summary;
+ * - an inactive spot pair and an inactive perpetual;
+ * - a pair of a kind that the venue has no instrument for.
  */
 fun FakeValrMarketData.withVenueMarkets(): FakeValrMarketData {
   pairs =

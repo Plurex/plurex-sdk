@@ -41,7 +41,7 @@ class ValrPortfolioTest {
   private val spot = Instrument.Spot("BTC", "USDT")
 
   private val client = FakeValrClient().apply { withMarkets() }
-  /** Made at its first call, with the markets the test has given VALR by then. */
+  /** Created on first use, with the markets that the test has set by then. */
   private val testObj by lazy { ValrPortfolio(client, warmMarkets(client)) }
 
   private fun bd(value: String) = BigDecimal(value)

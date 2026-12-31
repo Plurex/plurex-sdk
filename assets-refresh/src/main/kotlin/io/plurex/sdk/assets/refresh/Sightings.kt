@@ -4,11 +4,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * A refresh at which [name], which [provider] uses and no asset is found by, had the price and the
- * day's change of the asset [asset]. [observedAt] is when the provider was observed at the first
- * refresh that saw it so. One refresh is not enough to say a name is another name of an asset: two
- * coins can share a price for a moment. A name is put to review only when a later refresh sees the
- * same.
+ * Records that [provider]'s name [name], which matches no asset, had the same price and the same
+ * change over the day as the asset [asset]. [observedAt] is when the provider was observed at the
+ * first refresh that saw this. One refresh is not enough to say that the name is another name for
+ * the asset, because two coins can share a price for a moment. The name is put to review only when
+ * a later refresh sees the same match.
  */
 @Serializable
 data class Sighting(

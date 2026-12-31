@@ -19,20 +19,20 @@ class Rested(val submitted: NewOrder, val order: Order) {
 }
 
 /**
- * A check that places orders. Every order it places is cancelled by its [rollback] unless the check
- * saw it closed, so that a check that fails halfway leaves nothing working.
+ * A check that places orders. Its [rollback] cancels every order it placed, unless the check saw
+ * the order closed. A check that fails halfway therefore leaves no order open.
  */
 abstract class OrderPlacingCheck(name: String, scope: CheckScope = CheckScope.ORDERS) :
     Check(name, scope) {
-  /** The orders placed that may still be working. */
+  /** The orders placed that may still be open. */
   protected val working = mutableListOf<String>()
 
   protected suspend fun CheckContext.submit(order: NewOrder): Order =
       host.submitOrder(credential, order).also { working += it.id }
 
   /**
-   * Places the smallest limit order [market] takes, priced a fifth from the top of book so that it
-   * rests, and holds what the host accepted to being that order.
+   * Places the smallest limit order that [market] accepts, priced a fifth away from the top of book
+   * so that it rests. Checks that the host accepted it with the right market and side.
    */
   protected suspend fun CheckContext.rest(
       market: Market,
@@ -72,13 +72,15 @@ abstract class OrderPlacingCheck(name: String, scope: CheckScope = CheckScope.OR
     return Rested(submitted, accepted)
   }
 
-  /** Cancels a resting order, waits for the host to show it cancelled, and records its life. */
+  /**
+   * Cancels a resting order, waits for the host to show it as cancelled, and adds it to the ledger.
+   */
   protected suspend fun CheckContext.cancelRested(rested: Rested): Order {
     host.cancelOrder(credential, OrderIdentifier.ById(rested.id))
     return cancelled(rested)
   }
 
-  /** Waits for the host to show a resting order cancelled, and records its life. */
+  /** Waits for the host to show a resting order as cancelled, and adds it to the ledger. */
   protected suspend fun CheckContext.cancelled(rested: Rested): Order {
     val cancelled = awaitCancelled(rested.id)
     working -= rested.id
@@ -89,7 +91,7 @@ abstract class OrderPlacingCheck(name: String, scope: CheckScope = CheckScope.OR
   override suspend fun rollback(context: CheckContext) = context.cancelLeft(working)
 }
 
-/** The scopes the host lists open orders in, of those that hold the orders of [instrument]. */
+/** The scopes that the host can list open orders in and that include the orders of [instrument]. */
 internal fun Host.openOrderScopes(instrument: Instrument): List<OrdersScope> =
     listOfNotNull(
         OrdersScope.ByInstrument(instrument).takeIf {
@@ -101,7 +103,9 @@ internal fun Host.openOrderScopes(instrument: Instrument): List<OrdersScope> =
 internal suspend fun CheckContext.openOrders(scope: OrdersScope): List<Order> =
     host.listEvery { host.listOpenOrders(credential, scope, it) }
 
-/** Holds the open orders of every scope the host lists to holding, or not holding, an order. */
+/**
+ * Requires [order] to be in every listing of open orders the host has, or in none if not [listed].
+ */
 internal suspend fun CheckContext.ensureListedOpen(order: Order, listed: Boolean) {
   for (scope in host.host.openOrderScopes(order.instrument)) {
     val open =
@@ -121,9 +125,9 @@ internal suspend fun CheckContext.ensureListedOpen(order: Order, listed: Boolean
 }
 
 /**
- * Holds the time of an order's last change, where the host reports one, to being no earlier than
- * when the order was created, and no earlier than the one [before] it, which is the same order as
- * the host reported it earlier. A host that reports none is held to nothing.
+ * Checks the time of an order's last change, if the host reports one. It must not be earlier than
+ * the order's creation, or than the last change in [before], which is the same order as the host
+ * reported it earlier.
  */
 internal fun ensureLastChange(order: Order, where: String, before: Order? = null) {
   val updatedAt = order.updatedAt ?: return
@@ -139,12 +143,12 @@ internal fun ensureLastChange(order: Order, where: String, before: Order? = null
 }
 
 /**
- * A limit order priced to rest is accepted as it was submitted, found by every read the host
- * declares, cancelled, and then found closed. Where the host reports when the order last changed,
- * that time is never before the order was created, and never goes back from one read to the next.
+ * A limit order priced to rest is accepted as it was submitted and found by every read the host
+ * declares. It is then cancelled and found closed. If the host reports when the order last changed,
+ * that time is never before the order was created and never goes back from one read to the next.
  *
- * The closed orders of a market that never lists an order that closed with nothing traded are for
- * [ClosedOrdersListingCheck].
+ * Some markets never list an order that closed with nothing traded. [ClosedOrdersListingCheck]
+ * covers their closed orders.
  */
 class RestingLimitOrderCheck(private val market: Market) :
     OrderPlacingCheck("A limit order rests and is cancelled in ${market.instrument}") {
@@ -215,12 +219,13 @@ private val Market.neverListsUntraded: Boolean
   get() = untradedClosedOrdersListed == UntradedClosedOrdersListed.Never
 
 /**
- * A cancelled order is among the closed orders of every listing the host declares: across all
- * markets and in its own market, and in each listing bounded by a time, set a minute either side of
- * when the order was created. A listing that runs from a time onward is followed to its end.
+ * A cancelled order is in every listing of closed orders the host declares: across all markets, in
+ * its own market, and in each listing bounded by a time. The bounds are a minute before and a
+ * minute after the order was created. A listing of the orders after a time is followed to its end.
  *
- * Where the market says that it never lists an order that closed with nothing traded, the order is
- * in none of them, for as long as the run is patient: a history can trail the cancel by a moment.
+ * If the market declares that it never lists an order that closed with nothing traded, the order
+ * must be in none of the listings. They are read until the run's patience runs out, because a
+ * history can show a cancel a moment late.
  */
 class ClosedOrdersListingCheck(private val market: Market) :
     OrderPlacingCheck(
@@ -284,7 +289,10 @@ class ClosedOrdersListingCheck(private val market: Market) :
     val what = "The closed orders of ${query.scope}${query.bound?.let { ", $it" }.orEmpty()}"
   }
 
-  /** Every listing is read a few times over the run's patience, and holds the order in none. */
+  /**
+   * Reads every listing several times within the run's patience, and requires the order to be in
+   * none.
+   */
   private suspend fun CheckContext.ensureNeverListed(order: Order, listings: List<Listing>) {
     val started = TimeSource.Monotonic.markNow()
     while (true) {
@@ -303,9 +311,10 @@ class ClosedOrdersListingCheck(private val market: Market) :
   }
 
   /**
-   * A listing that runs back in time has passed the order once it reaches one created well before
-   * it. Following it further would walk the account's whole history on every read, and a history
-   * that trails the cancel by a moment is only seen by reading again.
+   * Reads [listing] until [order] is found. In a listing that runs newest first, reading also stops
+   * at an order created well before this one. Reading further would go through the account's whole
+   * history every time. If the history has not caught up with the cancel yet, only reading it again
+   * finds the order.
    */
   private suspend fun CheckContext.read(listing: Listing, order: Order): List<Order> {
     val toItsEnd = listing.query.bound is TimeBound.After
@@ -331,8 +340,9 @@ class ClosedOrdersListingCheck(private val market: Market) :
 }
 
 /**
- * Several orders are read in one call, by each kind of identifier the host declares, both while
- * open and after they are cancelled, and an order the host does not know is left out of the answer.
+ * Several orders can be read in one call, by each kind of identifier the host declares, while they
+ * are open and after they are cancelled. An order that the host does not know is left out of the
+ * answer.
  */
 class GetOrdersCheck(private val market: Market) :
     OrderPlacingCheck("Several orders are read at once in ${market.instrument}") {
@@ -396,8 +406,8 @@ class GetOrdersCheck(private val market: Market) :
 
 /**
  * A trigger limit order whose trigger price is away from the market is accepted as it was
- * submitted, found working and among the open orders, and cancelled. Its limit price is on the side
- * that does not trade, so that if the trigger fires, the order rests.
+ * submitted. It is found live and among the open orders, and is then cancelled. Its limit price is
+ * on the side that does not trade, so the order rests if its trigger fires.
  */
 class TriggerLimitOrderCheck(private val market: Market) :
     OrderPlacingCheck("A trigger limit order rests and is cancelled in ${market.instrument}") {
@@ -476,9 +486,9 @@ class TriggerLimitOrderCheck(private val market: Market) :
 }
 
 /**
- * Puts the account's position mode in [market] to hedging for a check, and says what it was, for
- * the check to put back: null when it was hedging already. Skips where the market has no hedging,
- * or the mode is another and cannot be both read and set.
+ * Sets the account's position mode in [market] to hedging for a check. Returns the mode it had, for
+ * the check to restore, or null if it was already hedging. Skips the check if the market has no
+ * hedging, or if the mode has to be changed but cannot be both read and set.
  */
 internal suspend fun CheckContext.enterHedging(market: Market): PositionMode? {
   val instrument = market.instrument
@@ -502,8 +512,9 @@ internal suspend fun CheckContext.enterHedging(market: Market): PositionMode? {
 }
 
 /**
- * With the account in hedge mode, a limit order that opens a long and one that opens a short each
- * rest, are reported with the position effect they were submitted with, and are cancelled.
+ * With the account in hedge mode, a limit order that opens a long and one that opens a short both
+ * rest. They are reported with the position effect they were submitted with, and are then
+ * cancelled.
  */
 class HedgeModeLimitOrderCheck(private val market: Market) :
     OrderPlacingCheck(
@@ -538,9 +549,9 @@ class HedgeModeLimitOrderCheck(private val market: Market) :
 }
 
 /**
- * Several resting orders are cancelled in one call, which gives a result for each identifier
- * exactly as it was given: accepted for each order, and not found for an order ID the host does not
- * know.
+ * Several resting orders are cancelled in one call. The host returns a result for each identifier,
+ * exactly as it was given. The result is accepted for each order, and not found for an order ID
+ * that the host does not know.
  */
 class CancelOrdersCheck(private val market: Market, private val by: By) :
     OrderPlacingCheck("Several orders are cancelled ${by.words} in ${market.instrument}") {
@@ -606,10 +617,7 @@ class CancelOrdersCheck(private val market: Market, private val by: By) :
   }
 }
 
-/**
- * Every open order in one market is cancelled in one call, and an order in another market is left
- * working.
- */
+/** One call cancels every open order in one market. An order in another market stays open. */
 class CancelAllOrdersInMarketCheck(private val market: Market) :
     OrderPlacingCheck("Every open order in ${market.instrument} is cancelled at once") {
   override suspend fun perform(context: CheckContext): String {
@@ -644,7 +652,9 @@ class CancelAllOrdersInMarketCheck(private val market: Market) :
   }
 }
 
-/** Every open order of the account, one in each market checked, is cancelled in one call. */
+/**
+ * One call cancels every open order of the account. The check places one in each of its markets.
+ */
 class CancelAllOrdersCheck : OrderPlacingCheck("Every open order is cancelled at once") {
   override suspend fun perform(context: CheckContext): String {
     val host = context.host
@@ -668,10 +678,7 @@ class CancelAllOrdersCheck : OrderPlacingCheck("Every open order is cancelled at
   }
 }
 
-/**
- * A resting order is cancelled by its client order ID, in each way of naming it so the host
- * declares.
- */
+/** A resting order is cancelled by its client order ID, in each way that the host declares. */
 class CancelByClientOrderIdCheck(private val market: Market) :
     OrderPlacingCheck("An order is cancelled by its client order ID in ${market.instrument}") {
   override suspend fun perform(context: CheckContext): String {
@@ -704,7 +711,7 @@ class CancelByClientOrderIdCheck(private val market: Market) :
   }
 }
 
-/** An order the host has never held is reported as not found, not as a closed order. */
+/** An order that the host has never had is reported as not found, not as closed. */
 class MissingOrderCheck : Check("An order that does not exist is not found", CheckScope.ORDERS) {
   override suspend fun perform(context: CheckContext): String {
     val missing =

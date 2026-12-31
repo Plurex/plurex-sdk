@@ -10,7 +10,8 @@
 use std::env;
 use std::error::Error;
 
-use plurex::execution::hosts::v1::{ListHostsRequest, ListMarketsRequest};
+use plurex::common::v1::{Instrument, instrument};
+use plurex::execution::hosts::v1::{GetMarketRequest, ListHostsRequest};
 use plurex::execution::venues::v1::ListVenuesRequest;
 use plurex::{GatewayClient, error_codes, error_detail};
 
@@ -33,8 +34,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     println!("Hosts:");
     for host in hosts {
-        // A provider is the company or service an API key is held with.
-        // provider_id names the provider whose API keys work on this host.
+        // A provider is the company or service that an API key is for. provider_id names the provider whose API keys
+        // work on this host.
         println!("  {} (takes the API keys of {})", host.id, host.provider_id);
     }
 
@@ -46,13 +47,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // A call that fails returns a Status. The gateway puts an error in it, with a code your program can act on and a
     // message for a person to read.
-    let request = ListMarketsRequest { host_id: "no-such-host".into(), ..Default::default() };
-    if let Err(failed) = gateway.hosts().list_markets(request).await {
+    let instrument = Instrument {
+        base: "NOSUCHCOIN".into(),
+        quote: "USDT".into(),
+        r#type: Some(instrument::Type::Spot(instrument::Spot {})),
+    };
+    let request = GetMarketRequest { host_id: "bybit".into(), instrument: Some(instrument) };
+    if let Err(failed) = gateway.hosts().get_market(request).await {
         // No error came with the failure, for example because the gateway is not running.
         let Some(error) = error_detail(&failed) else { return Err(failed.into()) };
-        println!("Listing the markets of no-such-host failed: {}: {}", error.code, error.message);
+        println!("Reading NOSUCHCOIN-USDT on bybit failed: {}: {}", error.code, error.message);
         if error.code == error_codes::NOT_FOUND {
-            println!("This gateway has no host with that ID.");
+            println!("The host has no such market.");
         }
     }
     Ok(())

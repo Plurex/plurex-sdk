@@ -87,12 +87,12 @@ import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Bybit as an execution host, over its V5 API: the markets, an account's portfolio, its orders and
- * fills, its leverage and position mode in a market, its transactions, and its orders as they
- * change. Bybit has no feed of an account's transactions, so that stream is refused as not
- * supported, and the description says so.
+ * Bybit as an execution host, over its V5 API. It covers the markets, and for an account its
+ * portfolio, orders, fills, transactions, order stream, and the leverage and position mode of a
+ * market. Bybit has no feed of an account's transactions, so [subscribeToTransactions] is refused
+ * as not supported, and the host's capabilities say so.
  *
- * It reads its markets from [markets], which whoever makes it closes.
+ * It reads its markets from [markets]. The caller creates that catalogue and closes it.
  */
 class BybitExecutionHost(
     client: BybitV5ClientApi,
@@ -282,7 +282,7 @@ class BybitExecutionHost(
   }
 
   /**
-   * The credential is checked when this is called, and Bybit is called when the stream is
+   * The credential is checked when this function is called. Bybit is called only when the stream is
    * collected.
    */
   override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> {
@@ -291,27 +291,30 @@ class BybitExecutionHost(
     return orderStream.subscribe(account)
   }
 
-  /** Bybit pushes no postings to an account's balances, so there is nothing to follow. */
+  /** Always refused: Bybit has no feed of the postings to an account's balances. */
   override fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage> {
     apiKey(credential)
     CAPABILITIES.requireSubscribeToTransactions()
     error("A transaction stream is declared and Bybit has none")
   }
 
-  /** The credential as Bybit's client takes it, refused before any call when it is not one. */
+  /**
+   * The credential as an API key, which Bybit's client needs. Any other kind is refused before any
+   * call.
+   */
   private fun apiKey(credential: Credential): Credential.ApiKey = host.requireApiKey(credential)
 
   /**
-   * The market a call names, asked of the catalogue before Bybit is asked anything about it: a kind
-   * of instrument this host has none of is not supported, and a market it does not list is not
-   * found.
+   * Looks up the market of a call in the catalogue, before anything is sent to Bybit. An instrument
+   * of a kind that this host does not have is refused as not supported. A market that the host does
+   * not list is refused as not found.
    */
   private fun listed(instrument: Instrument): Market {
     instrument.category()
     return markets.get(instrument)
   }
 
-  /** As [listed], for a call that may name no market. */
+  /** The same check as [listed], for a call where the market is optional. */
   @JvmName("listedOrNone")
   private fun listed(instrument: Instrument?) {
     if (instrument != null) listed(instrument)
@@ -322,8 +325,9 @@ class BybitExecutionHost(
     val NEWEST_FIRST = CursorQueryCapability(true, CursorResultOrdering.REVERSE_CHRONOLOGICAL)
 
     /**
-     * Everything but a transaction stream, which Bybit has no feed for. A setting is declared here
-     * for the host, and each market says in its own specs whether it has the setting.
+     * Everything is supported except a transaction stream, which Bybit has no feed for. A setting
+     * is declared here for the whole host. The specs of each market say whether that market has the
+     * setting.
      */
     val CAPABILITIES =
         HostCapabilities(
@@ -372,16 +376,17 @@ class BybitExecutionHost(
 }
 
 /**
- * The provider plugin for Bybit: one host, the exchange itself, and one venue, its public market
- * data.
+ * The provider plugin for Bybit. It has one host, which is the exchange itself, and one venue,
+ * which is the exchange's public market data.
  *
- * [BybitProviderFactory] makes it for a gateway, with its settings and its way out. `env` says
- * which Bybit it trades on and reads, production with nothing set. It has a client of its own that
- * it closes when it is closed. Making it calls nobody. Given clients, it leaves them to whoever
- * made them.
+ * [BybitProviderFactory] creates it for a gateway, with its settings and proxies. The setting `env`
+ * chooses the Bybit environment, and the default is production. A plugin created from settings
+ * makes its own client and closes it in [close]. A plugin that is given clients does not close
+ * them. Creating the plugin sends no request.
  *
- * It lists its host and its venue at once, with no market loaded. The markets of each are loaded by
- * its `refreshMarkets`, and from then on refreshed in the background until the plugin is closed.
+ * The host and the venue are listed at once, before any market is loaded. The first
+ * `refreshMarkets` call on each loads its markets. After that they are refreshed in the background
+ * until the plugin is closed.
  */
 class BybitProvider
 private constructor(
@@ -390,7 +395,7 @@ private constructor(
     environment: ProviderEnvironment,
     private val owned: BybitV5Client?,
 ) : Provider {
-  /** The plugin as [settings] say. An environment Bybit does not have is refused. */
+  /** Creates the plugin from [settings]. An environment that Bybit does not have is refused. */
   constructor(
       settings: ProviderSettings,
       proxies: ProxySelector? = null,
@@ -430,7 +435,7 @@ private constructor(
   }
 }
 
-/** What a gateway finds the plugin for Bybit by. */
+/** The factory through which a gateway finds the Bybit plugin. */
 class BybitProviderFactory : ProviderFactory {
   override val providerId = BYBIT_ID
 

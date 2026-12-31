@@ -17,9 +17,8 @@ import io.plurex.sdk.provider.bybit.toBybitSymbol
 import java.math.BigDecimal
 
 /**
- * An account's leverage and position mode in one of Bybit's contract markets. Whether a market has
- * the setting, and what it accepts for it, is for whoever calls to have checked against the market:
- * nothing here asks.
+ * An account's leverage and position mode in one of Bybit's contract markets. The caller must first
+ * check that the market has the setting and accepts the value. This class does not check either.
  */
 class BybitSettings(private val client: BybitV5ClientApi) {
 
@@ -34,9 +33,10 @@ class BybitSettings(private val client: BybitV5ClientApi) {
   }
 
   /**
-   * Sets the leverage of both sides of the market's position to [leverage]. Bybit answers a set
-   * with nothing, so the answer is what it accepted. Bybit itself refuses the set of a portfolio
-   * margined account (110038), whose leverage reads disabled, and that is the refusal passed on.
+   * Sets the leverage of both sides of the market's position to [leverage]. Bybit's answer is
+   * empty, so this returns the value that Bybit accepted. On a portfolio margin account Bybit
+   * refuses the change (110038), and that error is passed on. The leverage of such an account reads
+   * as disabled.
    */
   suspend fun setLeverage(
       credential: Credential.ApiKey,
@@ -54,10 +54,10 @@ class BybitSettings(private val client: BybitV5ClientApi) {
   }
 
   /**
-   * A one-way position is Bybit's position 0, and the two sides of a hedged one are 1 and 2. Bybit
-   * lists a market's position whether or not one is held; should it list none, the mode is the one
-   * mode the market [offers], and where the market offers more than one it is not known, which is
-   * an answer that cannot be used.
+   * Reads the position mode from Bybit's position numbers: 0 is a one-way position, and 1 and 2 are
+   * the two sides of a hedged one. Bybit lists a market's position even if none is held. If it
+   * lists none, the mode is the only one that the market [offers]. If the market offers several,
+   * the mode is unknown and this throws.
    */
   suspend fun positionMode(
       credential: Credential.ApiKey,
@@ -75,7 +75,7 @@ class BybitSettings(private val client: BybitV5ClientApi) {
     return if (positionIdx == 0) PositionMode.NETTING else PositionMode.HEDGING
   }
 
-  /** Bybit answers a set with nothing, so the answer is what it accepted. */
+  /** Bybit's answer is empty, so this returns the mode that Bybit accepted. */
   suspend fun setPositionMode(
       credential: Credential.ApiKey,
       instrument: Instrument,
@@ -95,13 +95,14 @@ class BybitSettings(private val client: BybitV5ClientApi) {
   }
 }
 
-/** Bybit's own numbers for the two position modes. */
+/** Bybit's numbers for the two position modes. */
 private const val MERGED_SINGLE = 0
 private const val BOTH_SIDES = 3
 
 /**
- * A market's leverage as the leverage query and the market state both report it. Bybit refuses
- * leverage on a portfolio margined account (110038), whatever its positions still carry.
+ * A market's leverage, for both the leverage query and the market state. It is disabled on a
+ * portfolio margin account, where Bybit refuses leverage (110038), even if the positions still
+ * carry a value.
  */
 internal fun List<BybitV5Position>.leverageSetting(
     marginMode: BybitV5MarginMode

@@ -83,7 +83,10 @@ class BybitExecutionHostTest {
   private val order =
       NewOrder(instrument = btcSpot, side = OrderSide.BUY, reduceOnly = false, type = limit)
 
-  /** A small Bybit: four markets, a cross margined account, a hedged long in the USDT perp. */
+  /**
+   * A small Bybit: four markets, and a cross margin account with a hedged long in the USDT
+   * perpetual.
+   */
   private val client =
       FakeBybitV5Client().apply {
         withMarkets()
@@ -113,7 +116,7 @@ class BybitExecutionHostTest {
         }
       }
 
-  /** One market a page, so that the listing has to be followed to its end. */
+  /** One market on each page, so that a listing must be read to its end. */
   private val testObj = BybitExecutionHost(client, warmMarkets(client, pageSize = 1))
 
   private fun codeOf(call: suspend () -> Any?): String? =
@@ -134,7 +137,7 @@ class BybitExecutionHostTest {
     assertThat(host.supportedCredentialTypes).containsExactly(CredentialType.API_KEY)
     assertThat(host.supportedInstrumentTypes)
         .containsExactly(InstrumentType.SPOT, InstrumentType.PERP, InstrumentType.PERP_INV)
-    // Every instrument type the host lists is one the conversion to Bybit takes.
+    // Every instrument type that the host lists can be converted to a Bybit product type.
     host.supportedInstrumentTypes.forEach { it.toBybitProductType() }
 
     assertThat(host.capabilities)
@@ -173,14 +176,14 @@ class BybitExecutionHostTest {
     val specs = markets.associate { it.instrument to it.settingSpecs }
     val market = MarketSettingEffectScope.MARKET
 
-    // Spot has neither setting; every contract has leverage that is read and set.
+    // Spot has neither setting. The leverage of every contract can be read and set.
     assertThat(specs.getValue(btcSpot)).isEqualTo(MarketSettingSpecs())
     for (contract in listOf(btcPerp, btcUsdcPerp, btcPerpInv)) {
       val leverage = specs.getValue(contract).leverage!!
       assertThat(leverage.supportsGet to leverage.setEffectScope).isEqualTo(true to market)
       assertThat(specs.getValue(contract).positionMode!!.supportsGet).isEqualTo(true)
     }
-    // Only the USDT perpetuals hold both sides, so only theirs is a mode that can be set.
+    // Only USDT perpetuals can hold both sides, so only their position mode can be set.
     assertThat(specs.getValue(btcPerp).positionMode)
         .isEqualTo(
             MarketPositionModeSpec(
@@ -251,12 +254,12 @@ class BybitExecutionHostTest {
         .isEqualTo(ErrorCodes.NOT_FOUND)
     assertThat(codeOf { testObj.listMarkets(cursor = "not a cursor") })
         .isEqualTo(ErrorCodes.INVALID_REQUEST)
-    // The markets are held: Bybit is asked once for each of its three categories.
+    // The markets are cached, so reading them sends nothing to Bybit.
     assertThat(client.calls).isEmpty()
   }
 
   @Test
-  fun `the portfolio is read in the kit's shapes, each listing as one page`() {
+  fun `the portfolio is read as the SDK's types, each listing as one page`() {
     runBlocking {
       val wallets = testObj.listWallets(account)
       assertThat(wallets.nextCursor).isNull()
@@ -289,12 +292,7 @@ class BybitExecutionHostTest {
 
   @Test
   fun `a credential that is not this host's API key is refused before Bybit is called`() {
-    val refused =
-        listOf(
-            Credential.ApiKey("another-exchange", "key", "secret"),
-            Credential.PaperApiKey(BYBIT_ID, "plxp_key", "secret"),
-        )
-    for (credential in refused) {
+    for (credential in listOf(Credential.ApiKey("another-exchange", "key", "secret"))) {
       val calls =
           listOf<suspend () -> Any?>(
               { testObj.listWallets(credential) },
@@ -447,7 +445,7 @@ class BybitExecutionHostTest {
 
   private val book = FakeBook(bid = BigDecimal("60000"), ask = BigDecimal("60001"))
 
-  /** One run of the suite: what it reported, the account it ran on, and what that held before. */
+  /** One run of the suite: its report, the account it ran on, and what the account held before. */
   private class Assessed(
       val report: ConformanceReport,
       val account: FakeBybitAccount,
@@ -456,9 +454,9 @@ class BybitExecutionHostTest {
   )
 
   /**
-   * Runs the whole suite against the host over a Bybit that trades at [book], on an account that
-   * holds USDT and USDC and, a month ago, bought on spot the BTC it holds: an order old enough, and
-   * charged a fee, for the histories to be followed back to.
+   * Runs the whole suite against the host, with a fake Bybit that trades at [book]. The account
+   * holds USDT and USDC, and BTC that it bought on spot a month ago. That order is old enough to
+   * test reading back through the histories, and it was charged a fee.
    */
   private fun assess(allowOrdersToTrade: Boolean): Assessed {
     client.accountKey = account.key
@@ -488,7 +486,7 @@ class BybitExecutionHostTest {
           .containsExactly(btcSpot, btcUsdcPerp, btcPerp, btcPerpInv)
       val report =
           Conformance.assess(
-              // Every answer and stream message is held to the contract's rules as well.
+              // Checks every answer and stream message against the contract's rules as well.
               host = ContractCheckingExecutionHost(testObj),
               credential = account,
               topOfBook = { TopOfBook(book.bid, book.ask) },
@@ -508,10 +506,10 @@ class BybitExecutionHostTest {
       assertThat(report.conforms).isEqualTo(true)
       assertThat(report.records.map { it.check.scope }.toSet())
           .isEqualTo(CheckScope.entries.toSet())
-      // Every check of the suite ran: none is left out.
+      // Every check of the suite ran, and none was left out.
       assertThat(report.records.map { it.check.name })
           .isEqualTo(Conformance.checks(markets).map { it.name })
-      // No order is left working, no position is held, and every setting is as it was.
+      // No order is still working, no position is held, and every setting has its original value.
       assertThat(client.working()).isEmpty()
       assertThat(traded.flat()).isEqualTo(true)
       assertThat(traded.settings())
@@ -521,7 +519,7 @@ class BybitExecutionHostTest {
     }
   }
 
-  /** The checks a report skipped, each with the reason it gave. */
+  /** The checks that a report skipped, each with its reason. */
   private fun ConformanceReport.skips(): Map<String, String> =
       skipped.associate { it.check.name to (it.result as CheckResult.Skipped).reason }
 
@@ -532,11 +530,13 @@ class BybitExecutionHostTest {
   private val contracts = listOf(usdcPerp, usdtPerp, inverse)
 
   /**
-   * What the suite skips of Bybit whether or not orders may trade, each with why: what Bybit, or
-   * one of these markets, does not have. Spot has no leverage and no position mode; only the USDT
-   * perpetual holds both sides of a position, and it offers both modes; each contract's least size
-   * is its size increment; the inverse contract has no least value; and Bybit has no feed of an
-   * account's transactions.
+   * The checks that the suite skips for Bybit whether or not orders may trade, each with its
+   * reason. They need something that Bybit, or one of these markets, does not have:
+   * - Spot has no leverage and no position mode.
+   * - Only the USDT perpetual can hold both sides of a position, and it offers both modes.
+   * - The minimum size of each contract is its size increment.
+   * - The inverse contract has no minimum value.
+   * - Bybit has no feed of an account's transactions.
    */
   private val alwaysSkipped: Map<String, String> =
       mapOf(
@@ -570,7 +570,8 @@ class BybitExecutionHostTest {
     val assessed = assess(allowOrdersToTrade = false)
     val report = assessed.report
 
-    // Beside what is always skipped, the seven checks of each market that let an order trade.
+    // On top of the checks that are always skipped, the seven checks of each market that let an
+    // order trade.
     assertThat(report.skips(), name = report.format())
         .isEqualTo(
             alwaysSkipped +
@@ -585,7 +586,7 @@ class BybitExecutionHostTest {
                       "The fills of the orders that traded in $it are listed" to TRADING_OFF)
                 })
     assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(44 to 85)
-    // No order of the run traded: each was cancelled, and the account holds what it held.
+    // No order of the run traded. Each was cancelled, and the account holds what it held before.
     val placed = client.orders.drop(1)
     assertThat(placed.filter { it.orderStatus != BybitV5OrderStatus.Cancelled }).isEmpty()
     assertThat(placed.isNotEmpty()).isEqualTo(true)
@@ -597,7 +598,8 @@ class BybitExecutionHostTest {
     val assessed = assess(allowOrdersToTrade = true)
     val report = assessed.report
 
-    // Beside what is always skipped, the hedged position where a market holds no two sides.
+    // On top of the checks that are always skipped, the hedged position check in markets that
+    // cannot hold both sides.
     assertThat(report.skips(), name = report.format())
         .isEqualTo(
             alwaysSkipped +
@@ -608,9 +610,9 @@ class BybitExecutionHostTest {
                     "A hedged $inverse holds a long and a short at once" to
                         "$inverse does not declare a position effect on an order that trades"))
     assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(19 to 110)
-    // Orders traded in every market, each was traded back, and what the account holds is what it
-    // held less the fees and the spread it paid: a coin is never more, and the whole is worth
-    // under a dollar less.
+    // Orders traded in every market, and each was traded back. The account holds what it held
+    // before, less the fees and the spread. No coin balance is higher, and the total value is less
+    // than a dollar lower.
     val filled = client.orders.drop(1).filter { it.orderStatus == BybitV5OrderStatus.Filled }
     assertThat(filled.map { it.category to it.symbol }.toSet())
         .isEqualTo(

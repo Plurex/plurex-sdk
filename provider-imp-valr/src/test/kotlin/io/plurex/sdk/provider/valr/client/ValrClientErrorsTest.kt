@@ -25,7 +25,7 @@ class ValrClientErrorsTest {
   private val credential = Credential.ApiKey(VALR_ID, "test-key", "test-secret")
 
   @Test
-  fun `each status VALR refuses with is the kit's code for what it means`() {
+  fun `each status VALR refuses with becomes the SDK's error code for it`() {
     val codes =
         mapOf(
             401 to ErrorCodes.CREDENTIAL_REJECTED,
@@ -36,7 +36,7 @@ class ValrClientErrorsTest {
             409 to ErrorCodes.UPSTREAM_FAILURE,
             500 to ErrorCodes.UPSTREAM_FAILURE,
             503 to ErrorCodes.UPSTREAM_FAILURE,
-            // A success the call does not answer with.
+            // A success status that the call does not expect.
             202 to ErrorCodes.UPSTREAM_FAILURE)
     codes.forEach { (status, code) ->
       val error = valrStatusError(status, """{"code":-93,"message":"native words"}""").error
@@ -147,7 +147,7 @@ class ValrClientErrorsTest {
               "" to HttpStatusCode.Created,
               "<html>hello</html>" to HttpStatusCode.Created,
               """{"id":{"not":"an id"}}""" to HttpStatusCode.Created,
-              // The order calls answer 201; a 200 is not theirs.
+              // The order calls expect a 201, so a 200 is an error.
               """{"id":"order-1"}""" to HttpStatusCode.OK,
               """{"code":-1,"message":"Internal error"}""" to HttpStatusCode.InternalServerError)
       responses.forEach { (body, status) ->
@@ -226,7 +226,7 @@ class ValrClientErrorsTest {
         assertThat(created.anyId).isEqualTo("order-1")
       }
       assertThat(signatures.size).isEqualTo(3)
-      // The timestamp is signed, so a request sent later has a signature of its own.
+      // The timestamp is part of the signature, so each later request has a different signature.
       assertThat(signatures.distinct().size).isEqualTo(3)
     }
   }

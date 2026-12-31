@@ -7,9 +7,10 @@ import java.math.BigDecimal
 import kotlin.time.Duration
 
 /**
- * Where a market's read or stream comes from. A trading program uses both kinds the same way. An
- * emulated one is made by the venue's provider plugin from something the venue does have, which
- * determines it exactly: the best bid and ask from a book, a candle from trades.
+ * Where a market's read or stream comes from. A trading program uses both kinds the same way. The
+ * venue itself provides a native one. The provider plugin makes an emulated one from something else
+ * the venue provides, and only when the result is exact: the best bid and ask from a book, or a
+ * candle from trades.
  */
 enum class DataSource {
   NATIVE,
@@ -38,14 +39,14 @@ sealed interface VenueMarketStatus {
 }
 
 /**
- * The increments a venue quotes a market in, for reading its book. They are not the rules an order
- * must follow.
+ * The increments a venue quotes a market in. Use them to read its book. They are not the rules an
+ * order must follow.
  */
 data class MarketIncrements(val price: BigDecimal, val size: BigDecimal)
 
 /**
- * How a perpetual is funded, as its venue reports it now. Each field is null where the venue
- * publishes none. A rate is a fraction of position value for one funding, positive when longs pay
+ * How a perpetual is funded, as its venue reports it now. A field is null when the venue does not
+ * publish it. A rate is a fraction of position value for one funding, positive when longs pay
  * shorts.
  */
 data class FundingTerms(
@@ -79,7 +80,10 @@ data class TradesSpec(
 
 data class PriceSpec(val getSource: DataSource? = null, val subscribeSource: DataSource? = null)
 
-/** The kinds of price a market has. A null kind is one the venue does not report for it. */
+/**
+ * The kinds of price a market has. A kind is null when the venue does not report it for this
+ * market.
+ */
 data class PricesSpec(
     val traded: PriceSpec? = null,
     val mark: PriceSpec? = null,
@@ -120,7 +124,9 @@ data class CandleSeriesSpec(
     val supportedSubscribeIntervals: List<CandleInterval> = emptyList(),
 )
 
-/** The kinds of price a market has candles of. A null kind is one the venue has no candles of. */
+/**
+ * The kinds of price a market has candles of. A kind is null when the venue has no candles of it.
+ */
 data class CandlesSpec(
     val traded: CandleSeriesSpec? = null,
     val mark: CandleSeriesSpec? = null,
@@ -137,8 +143,8 @@ data class CandlesSpec(
 data class FundingPeriodsSpec(val listByInstrument: CursorQueryCapability)
 
 /**
- * Which reads and streams one market has, and on what terms. A null data type means the market does
- * not have it. No data type is certain to be on every market.
+ * Which reads and streams one market has, and the details of each. A data type is null when the
+ * market does not have it. No data type is certain to be on every market.
  */
 data class VenueMarketData(
     val orderBookL2: OrderBookL2Spec? = null,
@@ -153,8 +159,8 @@ data class VenueMarketData(
 )
 
 /**
- * A market of a venue: what trades there, and what the venue reports about it. How it can be traded
- * is described on the market of a host that trades it.
+ * A market of a venue: the instrument that trades there, and what the venue reports about it. To
+ * see how it can be traded, read the market of a host that trades it.
  */
 data class VenueMarket(
     val instrument: Instrument,
@@ -165,7 +171,9 @@ data class VenueMarket(
     val increments: MarketIncrements,
     /** Null on a market that is not a perpetual. */
     val fundingTerms: FundingTerms? = null,
-    /** The [StreamGroup] this market is in. One stream takes markets of one group only. */
+    /**
+     * The [StreamGroup] this market is in. All the markets of one stream must be in the same group.
+     */
     val streamGroup: String,
     val data: VenueMarketData,
 )

@@ -20,10 +20,11 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
 /*
- * Binance's conformance: the slices it is made of, and the glue from a slice to a run of the suite
- * on Binance's host and venue. Conformance is run off production wherever it can be: spot's host is
- * covered on the test network, the futures' on Demo Trading, and the host on production only
- * confirms them. The venue is read on production, whose market data takes no key.
+ * The conformance slices for Binance, and the code that runs a slice on Binance's host and venue.
+ *
+ * Conformance runs outside production wherever it can. The spot host is covered on the test
+ * network, and the futures host on Demo Trading. The production run of the host only confirms those
+ * results. The venue is read on production, because its market data needs no key.
  */
 
 private val SPOT = setOf(InstrumentType.SPOT)
@@ -56,7 +57,10 @@ private fun venue(
             whyProduction = whyProduction)
         .accepting(SkipClass.NOT_DECLARED, "the venue takes no credential")
 
-/** A host's slice. One on production says why, and only confirms what the others cover. */
+/**
+ * A slice for a host. A production slice gives the reason that it is needed, and only confirms what
+ * the other slices cover.
+ */
 private fun host(
     name: String,
     environment: ProviderEnvironment,
@@ -94,7 +98,10 @@ private fun host(
 private val FUTURES_MARKETS =
     listOf(Instrument.Perp("BTC", "USDT"), Instrument.PerpInv("BTC", "USD"))
 
-/** The slices, in the order to run them: off production first, and no trade before a trade. */
+/**
+ * The slices, in the order in which to run them. Slices outside production come first, and slices
+ * without trades come before those that trade.
+ */
 internal val BINANCE_PLAN =
     ConformancePlan(
         BINANCE_ID,
@@ -163,8 +170,8 @@ private const val OWN_KEY =
         "_SECRET. A component's own key is used in place of this one."
 
 /**
- * The keys Binance's slices are run with, and how each is had. What Binance's own pages could not
- * be made to confirm says so.
+ * The keys that Binance's slices need, and how to get each one. Anything that Binance's own pages
+ * did not confirm is marked as not confirmed.
  */
 internal val BINANCE_KEYS =
     listOf(
@@ -222,26 +229,27 @@ internal val BINANCE_KEYS =
             notes = listOf(OWN_KEY)),
     )
 
-/** Binance's plan, and a slice of it run on Binance's own host and venue. */
+/** Binance's plan, and how to run a slice of it on Binance's host and venue. */
 internal val BINANCE_CONFORMANCE =
     ProviderConformance(
         BINANCE_PLAN,
         keys = BINANCE_KEYS,
         host = { setUp, run ->
-          // Everything the environment says is read before Binance is called at all.
+          // All environment variables are read before the first call to Binance.
           val account = checkNotNull(setUp.credential)
           val products = BinanceProduct.from(setUp.settings)
           val bad = setUp.env.binanceBadCredential(account)
           val missing = setUp.env.binanceMissingOrderId(products)
           val provider = BinanceProviderFactory().create(setUp.settings, proxies = null)
           try {
-            // The suite prices its orders from the book of the same Binance the orders go to.
+            // The suite prices its orders from the book of the same Binance environment that
+            // receives them.
             val prices = provider.venues().single()
             prices.refreshMarkets(Duration.INFINITE)
             val topOfBook = BinanceTopOfBook(prices)
-            // Every answer and stream message is held to the contract's rules as well.
+            // Every response and stream message is also checked against the contract's rules.
             val host = ContractCheckingExecutionHost(provider.hosts().single())
-            // Demo Trading's COIN-M can go minutes without a trade at the touch.
+            // On Demo Trading, COIN-M can go for minutes without a trade at the best price.
             val config = run.config(host, bad, missing).copy(triggerPatience = 10.minutes)
             Conformance.assess(host, account, topOfBook, config, run::select)
           } finally {

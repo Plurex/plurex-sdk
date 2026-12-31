@@ -19,11 +19,11 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
 /**
- * What a remote venue does itself: what it refuses of a credential before anything is sent. Its
- * calls are made through a gateway in `gateway`'s tests.
+ * Tests what a remote venue does itself: which credentials it refuses before anything is sent. The
+ * tests of `gateway` make its calls through a gateway.
  */
 class RemoteExecutionVenueTest {
-  /** A channel to nobody: a call that is sent fails with UNAVAILABLE. */
+  /** A channel with no server, so a call that is sent fails with UNAVAILABLE. */
   private val nobody: ManagedChannel = InProcessChannelBuilder.forName("nobody-serves-this").build()
 
   private val market = Instrument.Spot("BTC", "USDT")
@@ -52,14 +52,13 @@ class RemoteExecutionVenueTest {
   }
 
   @Test
-  fun `a credential of another provider, or of a kind the venue does not take, is refused`() {
+  fun `a credential of another provider is refused`() {
     val venue = venue(VenueCredential("valr", listOf(CredentialType.API_KEY), required = false))
     val elsewhere = Credential.ApiKey("bybit", "key", "secret")
-    val paper = Credential.PaperApiKey("valr", "plxp_key", "secret")
 
     assertThat(codeOf { venue.getPrice(market, PriceKind.MARK, elsewhere) })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
-    assertThat(codeOf { venue.listFundingPeriods(market, credential = paper) })
+    assertThat(codeOf { venue.listFundingPeriods(market, credential = elsewhere) })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
     assertThat(codeOf { venue.subscribeToOrderBookL1s(listOf(market), elsewhere).first() })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)

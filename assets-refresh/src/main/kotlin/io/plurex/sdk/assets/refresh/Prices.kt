@@ -4,8 +4,9 @@ import io.plurex.sdk.assets.MarketKind as KindOfMarket
 import java.math.BigDecimal
 
 /**
- * A name's price on one provider, the market it was read from, and how far that market's price
- * moved over the last 24 hours, as a fraction, where the exchange says.
+ * A name's price on one provider, and the market it was read from. [dayChange] is how far that
+ * market's price moved over the last 24 hours, as a fraction. It is null when the exchange does not
+ * say.
  */
 internal data class ReferencePrice(
     val price: BigDecimal,
@@ -14,15 +15,16 @@ internal data class ReferencePrice(
 )
 
 /**
- * Whether two prices moved alike over the last 24 hours, by [RefreshSettings.DAY_CHANGE_TOLERANCE].
- * Where either exchange gives no change there is nothing to tell them apart by, and they do.
+ * Whether two prices moved by a similar amount over the last 24 hours, within
+ * [RefreshSettings.DAY_CHANGE_TOLERANCE]. If either exchange gives no change, there is nothing to
+ * compare and the answer is true.
  */
 internal fun movedAlike(a: ReferencePrice, b: ReferencePrice): Boolean =
     a.dayChange == null ||
         b.dayChange == null ||
         (a.dayChange - b.dayChange).abs() <= RefreshSettings.DAY_CHANGE_TOLERANCE
 
-/** What one provider's observation says of its names. */
+/** What one provider's observation says about its names. */
 internal class ObservedNames(
     val provider: String,
     val observedAt: String,
@@ -30,26 +32,30 @@ internal class ObservedNames(
     val all: Set<String>,
     /** The names in at least one market that is trading and has a price. */
     val considered: Set<String>,
-    /** The considered names that such a market is quoted in. */
+    /** The considered names that are the quote of at least one such market. */
     val quotes: Set<String>,
     /** The reference price of each name that has one. */
     val prices: Map<String, ReferencePrice>,
-    /** The price of each name in each kind of market it has one in, by [MarketKind]. */
+    /**
+     * The price of each name in each kind of market where it has one. The inner key is a
+     * [MarketKind].
+     */
     val pricesByKind: Map<String, Map<String, ReferencePrice>>,
     /**
-     * For each considered name, every word the exchange has for what a trading market is of that
-     * the name is the base of. A name the exchange has no word for is not here.
+     * For each considered name, the exchange's words for what the name is, taken from the live
+     * markets where the name is the base. A name is missing when the exchange has no word for it.
      */
     val underlyings: Map<String, Set<String>>,
     /**
-     * For each considered name, the kinds of trading market the exchange uses it in, as a base, a
-     * quote or what a market settles in. A market of a kind the catalogue has no word for is not
-     * counted.
+     * For each considered name, the kinds of live market where the exchange uses it as the base,
+     * the quote or the settlement asset. Kinds that the catalogue has no word for are not included.
      */
     val kinds: Map<String, Set<KindOfMarket>>,
 )
 
-/** The catalogue's word for each kind of market an observation has, where it has one. */
+/**
+ * Converts a kind of market in an observation to the catalogue's kind, where the catalogue has one.
+ */
 private val KINDS: Map<String, KindOfMarket> =
     mapOf(
         MarketKind.SPOT to KindOfMarket.SPOT,
@@ -63,9 +69,9 @@ internal fun ObservedMarket.isLive(): Boolean =
     status in RefreshSettings.TRADING_STATUSES && lastPrice != null
 
 /**
- * The price of each name in each kind of market it has one in: the last price of a live market of
- * that kind the name is the base of, whose quote is one of [RefreshSettings.PRICE_QUOTES]. The
- * quotes are taken in their order, and then the first symbol.
+ * The price of each name in each kind of market where it has one. It is the last price of a live
+ * market of that kind with the name as its base and one of [RefreshSettings.PRICE_QUOTES] as its
+ * quote. If there are several, the earliest quote in that list is used, and then the first symbol.
  */
 internal fun pricesByKind(markets: List<ObservedMarket>): Map<String, Map<String, ReferencePrice>> =
     markets
@@ -92,8 +98,8 @@ internal fun pricesByKind(markets: List<ObservedMarket>): Map<String, Map<String
         }
 
 /**
- * The reference price of each name: its price in the first kind of market it has one in, a spot
- * market before a perpetual.
+ * The reference price of each name. It is the spot price if the name has one, and otherwise the
+ * perpetual price.
  */
 internal fun referencePrices(markets: List<ObservedMarket>): Map<String, ReferencePrice> =
     pricesByKind(markets).mapValues { (_, byKind) ->
@@ -101,9 +107,9 @@ internal fun referencePrices(markets: List<ObservedMarket>): Map<String, Referen
     }
 
 /**
- * The prices two names are compared by: each one's price in the first kind of market both have a
- * price in, so that a spot price is held against a spot price. Where they share no kind it is each
- * one's reference price. Null where either has no price.
+ * The two prices to use when comparing two names. Both come from the first kind of market where
+ * both names have a price, so that a spot price is compared with a spot price. If they have no kind
+ * in common, each name's reference price is used. Null when either name has no price.
  */
 internal fun comparable(
     a: Map<String, ReferencePrice>?,
@@ -117,7 +123,7 @@ internal fun comparable(
   else reference(a) to reference(b)
 }
 
-/** What [observation] says of its provider's names. */
+/** Collects what [observation] says about its provider's names. */
 internal fun observedNames(observation: Observation): ObservedNames {
   fun names(markets: List<ObservedMarket>) =
       markets.flatMap { listOfNotNull(it.base, it.quote, it.settlement) }.toSet()
@@ -146,14 +152,16 @@ internal fun observedNames(observation: Observation): ObservedNames {
   )
 }
 
-/** Whether the larger of two prices is no more than [tolerance], a fraction, above the smaller. */
+/**
+ * Whether the larger price is above the smaller by no more than [tolerance], which is a fraction.
+ */
 internal fun within(a: BigDecimal, b: BigDecimal, tolerance: BigDecimal): Boolean =
     a.max(b) <= a.min(b) * (BigDecimal.ONE + tolerance)
 
-/** Whether two prices agree, as the price check has it. */
+/** Whether two prices are close enough to pass the price check. */
 internal fun agree(a: BigDecimal, b: BigDecimal): Boolean =
     within(a, b, RefreshSettings.PRICE_TOLERANCE)
 
-/** Whether a price is as close to 1 as a stablecoin's is. */
+/** Whether a price is close enough to 1 to be that of a stablecoin. */
 internal fun isNearOne(price: BigDecimal): Boolean =
     (price - BigDecimal.ONE).abs() <= RefreshSettings.STABLECOIN_BAND

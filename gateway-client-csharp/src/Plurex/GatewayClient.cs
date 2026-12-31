@@ -13,8 +13,8 @@ namespace Plurex;
 /// </summary>
 /// <remarks>
 /// <para>Reading the hosts and their markets needs no credential. You read a venue's market data
-/// through <see cref="Venues"/>, or through <see cref="VenuesWith"/> if the venue takes a
-/// credential. You read and trade an account through <see cref="Account"/>, with its credential,
+/// through <see cref="Venues"/>, or one venue's through <see cref="Venue"/>, which
+/// takes a credential if the venue has a use for one. You read and trade an account through <see cref="Account"/>, with its credential,
 /// which you keep: neither this client nor a gateway stores one. You fund a paper account, and
 /// choose its fees, through <see cref="PaperAccount"/>. You find which asset a host's name stands
 /// for, and what another host calls that asset, through <see cref="Assets"/>.</para>
@@ -58,20 +58,30 @@ public sealed class GatewayClient
 
     /// <summary>
     /// The asset catalogue: which asset a host's name stands for, and the name another host uses
-    /// for the same asset. A host gives every asset under its own name, so use this where your
-    /// program works across hosts. It needs no credential. A gateway serves it when it has the
+    /// for the same asset. Each host has its own names for assets, so use this when your program
+    /// works with more than one host. It needs no credential. A gateway serves it when it has the
     /// asset catalogue's plugin, which the image <c>-all</c> holds; where it is not served, each
     /// call fails with <see cref="StatusCode.Unimplemented"/>.
     /// </summary>
     public AssetService.AssetServiceClient Assets { get; }
 
     /// <summary>
-    /// The same as <see cref="Venues"/>, with <paramref name="credential"/> carried on every call.
-    /// A venue says which provider's key it takes, and the credential names that provider. A venue
-    /// that takes none ignores it.
+    /// One venue: its markets and its market data. The venue's ID is put in every request, so you
+    /// leave <c>VenueId</c> out. A request that names another venue throws an
+    /// <see cref="ArgumentException"/> and is not sent.
     /// </summary>
-    public VenueService.VenueServiceClient VenuesWith(AccountCredential credential) =>
-        new(Carrying(credential));
+    /// <param name="venueId">The venue's ID, such as <c>bybit</c>.</param>
+    /// <param name="credential">
+    /// Carried on every call, if you give one. A venue says whether it takes one, whether it
+    /// requires one, and which provider's key it is. A venue that takes none ignores it.
+    /// </param>
+    public VenueService.VenueServiceClient Venue(
+        string venueId,
+        AccountCredential? credential = null
+    ) =>
+        new(
+            (credential is null ? _calls : Carrying(credential)).Intercept(new VenueCalls(venueId))
+        );
 
     /// <summary>
     /// The account that <paramref name="credential"/> is the key to, on the host of the provider it
@@ -84,10 +94,9 @@ public sealed class GatewayClient
     /// <summary>
     /// The calls only a paper account has, for the account that <paramref name="credential"/> is
     /// the key to: adding and removing its simulated funds, and choosing the fees it is charged.
-    /// The type of <paramref name="credential"/> stops an exchange's key from being sent here.
     /// </summary>
     public PaperAccountService.PaperAccountServiceClient PaperAccount(
-        PaperApiKeyCredential credential
+        AccountCredential credential
     ) => new(Carrying(credential));
 
     private CallInvoker Carrying(AccountCredential credential) =>

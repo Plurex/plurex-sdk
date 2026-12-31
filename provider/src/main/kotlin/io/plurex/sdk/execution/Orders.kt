@@ -100,7 +100,7 @@ data class Order(
   ) : Type
 }
 
-/** An order to submit. It states everything: nothing is left to a host's default. */
+/** An order to submit. It states every option, so nothing is left to a host's default. */
 data class NewOrder(
     val instrument: Instrument,
     val side: OrderSide,
@@ -135,7 +135,7 @@ data class NewOrder(
   ) : Type
 }
 
-/** One execution of an order. [id] is null when the host gives a fill no ID. */
+/** One execution of an order. [id] is null when the host does not give its fills IDs. */
 data class Fill(
     val id: String? = null,
     val orderId: String,
@@ -183,7 +183,7 @@ sealed interface OrdersScope {
   data class ByInstrument(val instrument: Instrument) : OrdersScope
 }
 
-/** A bound on when an order closed, by the host's own time. It is approximate. */
+/** A bound on when an order closed, measured by the host's own time. It is approximate. */
 sealed interface TimeBound {
   data class Before(val before: Instant) : TimeBound
 
@@ -211,7 +211,7 @@ sealed interface CancelResult {
   /** The host accepted the cancel. The order may still fill. */
   data class Accepted(override val identifier: String) : CancelResult
 
-  /** The cancel failed, as a single cancel of this identifier would have. */
+  /** The cancel failed, with the error that cancelling this one order alone would have given. */
   data class Failed(override val identifier: String, val error: ExecutionError) : CancelResult
 }
 

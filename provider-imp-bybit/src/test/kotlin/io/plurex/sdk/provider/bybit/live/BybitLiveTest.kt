@@ -27,7 +27,7 @@ import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder
 import org.junit.platform.launcher.core.LauncherFactory
 import org.junit.platform.launcher.listeners.SummaryGeneratingListener
 
-/** The parts of the live run that need no network. */
+/** Tests the parts of the live run that need no network. */
 class BybitLiveTest {
   private fun env(vararg set: Pair<String, String>): Environment = { name -> set.toMap()[name] }
 
@@ -35,7 +35,7 @@ class BybitLiveTest {
 
   private val account = Credential.ApiKey(BYBIT_ID, "the-account", "its-secret")
 
-  /** A ticker as Bybit's documentation gives one, cut to a few fields, with [fields] of its own. */
+  /** A ticker from Bybit's documentation, cut to a few fields, with [fields] added. */
   private fun tickers(category: String, symbol: String, fields: String) =
       """
       {
@@ -138,7 +138,7 @@ class BybitLiveTest {
         .isEqualTo("Bybit's ticker gives bid1Price as -1")
   }
 
-  /** Over a mock engine: where the source asks, in the provider's own symbols. */
+  /** Uses a mock engine to check which address and symbols the source requests. */
   @Test
   fun `the top of book is asked of the Bybit the run is against, by category and symbol`() {
     val asked = mutableListOf<String>()
@@ -185,8 +185,8 @@ class BybitLiveTest {
   }
 
   /**
-   * In an ordinary build the live test is skipped: it neither runs nor fails. Run from the Gradle
-   * entry that switches it on, this test stands aside, so that the run is not made twice.
+   * An ordinary build skips the live test, so it neither runs nor fails. This test is disabled when
+   * the Gradle task switches the live test on, so that the live run does not happen twice.
    */
   @Test
   @DisabledIfEnvironmentVariable(named = SliceRuns.RUN, matches = ".+")

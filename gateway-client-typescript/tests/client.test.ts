@@ -20,7 +20,6 @@ import {
   ErrorCodes,
   errorDetail,
   GatewayClient,
-  PaperApiKeyCredential,
 } from "@plurex/sdk";
 import { AssetCategory, AssetService } from "@plurex/sdk/assets/v1";
 import {
@@ -34,7 +33,7 @@ import { PriceKind, VenueService } from "@plurex/sdk/execution/venues/v1";
 import { PaperAccountService } from "@plurex/sdk/paper/v1";
 
 const LIVE = new ApiKeyCredential("bybit", "live-public", "live-secret");
-const PAPER = new PaperApiKeyCredential("bybit-paper", "plxp_abc", "paper-secret");
+const PAPER = new ApiKeyCredential("bybit-paper", "plxp_abc", "paper-secret");
 const BTC_PERP = create(InstrumentSchema, {
   base: "BTC",
   quote: "USDT",
@@ -105,6 +104,7 @@ before(async () => {
           },
           async *subscribeToPrices(request, context) {
             note(context);
+            assert.equal(request.venueId, "bybit");
             const [instrument] = request.instruments;
             yield instrument ? { instrument } : {};
           },
@@ -148,7 +148,7 @@ test("an account call carries its credential in the metadata", async () => {
   );
   const sent = credentialOf("ListWallets");
   assert.equal(sent?.providerId, "bybit-paper");
-  assert(sent.credential.case === "paperApiKey");
+  assert(sent.credential.case === "apiKey");
   assert.equal(sent.credential.value.key, "plxp_abc");
   assert.equal(sent.credential.value.secret, "paper-secret");
 });
@@ -158,9 +158,9 @@ test("each account is called with its own credential", async () => {
   const onLive = client.account(LIVE);
 
   await onLive.listWallets({});
-  assert.equal(keyOf("ListWallets")?.case, "apiKey");
+  assert.equal(credentialOf("ListWallets")?.providerId, "bybit");
   await onPaper.listWallets({});
-  assert.equal(keyOf("ListWallets")?.case, "paperApiKey");
+  assert.equal(credentialOf("ListWallets")?.providerId, "bybit-paper");
 });
 
 test("a key's passphrase is sent where it has one, and only there", async () => {
@@ -190,14 +190,28 @@ test("a venue is called without a credential, or with the one it takes", async (
   assert(asked.has("ListVenues"));
   assert.equal(credentialOf("ListVenues"), undefined);
 
-  await client.venuesWith(LIVE).listVenues({});
+  await client.venue("bybit").listVenues({});
+  assert.equal(credentialOf("ListVenues"), undefined);
+
+  await client.venue("bybit", LIVE).listVenues({});
   assert.equal(credentialOf("ListVenues")?.providerId, "bybit");
+});
+
+test("a venue's client refuses a request that names another venue", async () => {
+  const refused = {
+    code: Code.InvalidArgument,
+    rawMessage: "The request names the venue valr, not bybit",
+  };
+  await assert.rejects(client.venue("bybit").listMarkets({ venueId: "valr" }), refused);
+  await assert.rejects(async () => {
+    for await (const _ of client.venue("bybit").subscribeToPrices({ venueId: "valr" }));
+  }, refused);
 });
 
 test("a stream carries its credential", async () => {
   const seen = [];
-  const request = { venueId: "bybit", instruments: [BTC_PERP], kind: PriceKind.MARK };
-  for await (const price of client.venuesWith(LIVE).subscribeToPrices(request)) {
+  const request = { instruments: [BTC_PERP], kind: PriceKind.MARK };
+  for await (const price of client.venue("bybit", LIVE).subscribeToPrices(request)) {
     seen.push(price.instrument);
   }
 
@@ -211,7 +225,7 @@ test("a coin named in another script is sent and read", async () => {
     quote: "USDT",
     type: { case: "spot", value: {} },
   } as const;
-  const request = { venueId: "binance", instruments: [instrument], kind: PriceKind.TRADED };
+  const request = { venueId: "bybit", instruments: [instrument], kind: PriceKind.TRADED };
   for await (const price of client.venues.subscribeToPrices(request)) {
     assert.equal(price.instrument?.base, "币安人生");
   }
@@ -233,9 +247,7 @@ test("a paper account is funded with its key", async () => {
     .deposit({ amount: { asset: "USDT", value: "1000" } });
 
   assert.equal(funded.wallet?.total, "1000");
-  assert.equal(keyOf("Deposit")?.case, "paperApiKey");
-  // @ts-expect-error An exchange's key is not a paper account's.
-  client.paperAccount(LIVE);
+  assert.equal(credentialOf("Deposit")?.providerId, "bybit-paper");
 });
 
 test("the error of a failed call is read from its status", async () => {
@@ -281,7 +293,7 @@ test("a credential never shows its secret", () => {
 
 test("a credential with a part missing is refused, and the part is named", () => {
   assert.throws(() => new ApiKeyCredential("bybit", undefined, "secret"), /bybit has no key/);
-  assert.throws(() => new PaperApiKeyCredential("bybit-paper", "plxp_a", ""), /has no secret/);
+  assert.throws(() => new ApiKeyCredential("bybit-paper", "plxp_a", ""), /has no secret/);
   assert.throws(() => new ApiKeyCredential("", "key", "secret"), /has no provider/);
   assert.throws(() => new ApiKeyCredential("okx", "key", "secret", ""), /okx has no passphrase/);
 });

@@ -28,11 +28,11 @@ import java.math.BigDecimal
 import kotlin.time.Instant
 
 /*
- * What VALR says of a market, as the venue's values. Each takes the time the provider plugin had
- * it, and keeps VALR's own time where VALR gives one.
+ * Converts VALR's market data into the venue's model. Each value has the time when the plugin
+ * received it, and VALR's own time if VALR gives one.
  */
 
-/** A time as VALR writes it, in ISO-8601. One that does not read is a failure of VALR's. */
+/** Parses a time from VALR, in ISO-8601. A time that cannot be read is an upstream failure. */
 internal fun valrTime(text: String): Instant =
     try {
       Instant.parse(text)
@@ -44,8 +44,8 @@ internal fun valrTime(text: String): Instant =
     }
 
 /**
- * The book to the depth the venue declares, bids from the highest price down and asks from the
- * lowest up. Its time is when VALR says it last changed.
+ * The book, cut to the depth that the venue declares. Bids go from the highest price down and asks
+ * from the lowest price up. Its time is when VALR says the book last changed.
  */
 internal fun ValrOrderBook.toOrderBookL2(receivedAt: Instant): OrderBookL2 =
     OrderBookL2(
@@ -56,10 +56,7 @@ internal fun ValrOrderBook.toOrderBookL2(receivedAt: Instant): OrderBookL2 =
 
 private fun ValrOrderBookLevel.toLevel() = OrderBookLevel(price = price, size = quantity)
 
-/**
- * The trade, with VALR's ID of it and the side that took. A trade VALR gives no ID of, or names no
- * taker of, cannot be told.
- */
+/** The trade, with VALR's ID and the taker's side. Throws if VALR gives no ID or no known side. */
 internal fun ValrTrade.toTrade(receivedAt: Instant): Trade =
     Trade(
         id =
@@ -81,12 +78,12 @@ internal fun ValrTrade.toTrade(receivedAt: Instant): Trade =
         observedAt = valrTime(tradedAt),
         receivedAt = receivedAt)
 
-/** VALR writes a price it does not have as zero, which is told as none. */
+/** VALR sends zero for a price that it does not have. That is read as none. */
 private fun BigDecimal?.orNoPrice(): BigDecimal? = this?.takeIf { it.signum() > 0 }
 
 /**
- * The pair's last traded price or its mark price, as of when VALR made the summary. VALR reports no
- * index price.
+ * The pair's last traded price or mark price, at the time of VALR's summary. VALR reports no index
+ * price.
  */
 internal fun ValrMarketSummary.toPrice(kind: PriceKind, receivedAt: Instant): Price =
     Price(
@@ -101,8 +98,8 @@ internal fun ValrMarketSummary.toPrice(kind: PriceKind, receivedAt: Instant): Pr
         receivedAt = receivedAt)
 
 /**
- * The pair's day up to when VALR made the summary. VALR's previous close is the price a day before,
- * and is told as that and not as an open.
+ * The pair's statistics for the 24 hours before VALR's summary. VALR's previous close is the price
+ * a day before. It is reported as the previous close and not as the open.
  */
 internal fun ValrMarketSummary.toMarketStatistics(receivedAt: Instant): MarketStatistics =
     MarketStatistics(
@@ -115,7 +112,7 @@ internal fun ValrMarketSummary.toMarketStatistics(receivedAt: Instant): MarketSt
         observedAt = created?.let { valrTime(it) },
         receivedAt = receivedAt)
 
-/** What VALR expects of the perpetual's next funding. VALR gives no time for it. */
+/** VALR's estimate of the perpetual's next funding rate. VALR gives no time for the estimate. */
 internal fun ValrFuturesInfo.toIndicativeFunding(receivedAt: Instant): IndicativeFunding =
     IndicativeFunding(
         rate = estimatedFundingRate,
@@ -123,7 +120,9 @@ internal fun ValrFuturesInfo.toIndicativeFunding(receivedAt: Instant): Indicativ
         observedAt = null,
         receivedAt = receivedAt)
 
-/** The perpetual's open interest, which VALR counts in the base asset and gives no time for. */
+/**
+ * The perpetual's open interest, which VALR counts in the base asset. VALR gives no time for it.
+ */
 internal fun ValrFuturesInfo.toOpenInterest(receivedAt: Instant): OpenInterest =
     OpenInterest(
         amount = openInterest,
@@ -132,9 +131,9 @@ internal fun ValrFuturesInfo.toOpenInterest(receivedAt: Instant): OpenInterest =
         receivedAt = receivedAt)
 
 /**
- * The candle of [market], [interval] long. Its volume is in the base asset and its turnover in the
- * quote asset, where VALR gives them: a candle of the mark price has neither. A candle that does
- * not start on the interval is a failure of VALR's.
+ * The candle of [market], which is [interval] long. Its volume is in the base asset and its
+ * turnover in the quote asset. A candle of the mark price has neither. Throws if the candle does
+ * not start at a multiple of the interval.
  */
 internal fun ValrBucket.toCandle(market: VenueMarket, interval: CandleInterval): Candle {
   val startAt = valrTime(startTime)
@@ -156,7 +155,8 @@ internal fun ValrBucket.toCandle(market: VenueMarket, interval: CandleInterval):
 }
 
 /**
- * The rate VALR applied at the end of one hour. It reports neither the hour nor a price with it.
+ * The funding rate that VALR applied at the end of one hour. VALR reports neither the length of the
+ * period nor a price with it.
  */
 internal fun ValrFundingRate.toFundingPeriod(): FundingPeriod =
     FundingPeriod(fundingTime = valrTime(fundingTime), rate = fundingRate)

@@ -49,7 +49,18 @@ string? found = null;
 // region read-error
 try
 {
-    await gateway.Hosts.ListMarketsAsync(new ListMarketsRequest { HostId = "no-such-host" });
+    await gateway.Hosts.GetMarketAsync(
+        new GetMarketRequest
+        {
+            HostId = "bybit",
+            Instrument = new Instrument
+            {
+                Base = "NOSUCHCOIN",
+                Quote = "USDT",
+                Spot = new Instrument.Types.Spot(),
+            },
+        }
+    );
 }
 catch (RpcException failed)
 {
@@ -68,7 +79,7 @@ Debug.Assert(found == ErrorCodes.NotFound);
 Order? submitted = null;
 
 // region submit-order
-var paper = new PaperApiKeyCredential(
+var paper = new ApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
     Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!

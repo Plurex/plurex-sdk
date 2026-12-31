@@ -63,9 +63,9 @@ func main() {
 	check(len(refusal.GetIssues()) == 1 && refusal.GetIssues()[0].GetPath() == "instrument.base", "it names the field")
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

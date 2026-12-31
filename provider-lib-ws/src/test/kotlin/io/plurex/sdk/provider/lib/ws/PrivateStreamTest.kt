@@ -34,7 +34,10 @@ import org.junit.jupiter.api.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PrivateStreamTest {
-  /** A small exchange's protocol: it logs in, subscribes when let in, and delivers the rest. */
+  /**
+   * The protocol of a simple exchange. It logs in, subscribes once the login is accepted, and
+   * delivers every other message.
+   */
   private open class Protocol : PrivateStreamProtocol<String> {
     override suspend fun opened(sender: TextSender) = sender.send("login")
 
@@ -51,7 +54,7 @@ class PrivateStreamTest {
     override fun ping() = "ping"
   }
 
-  /** An exchange that refuses a credential at the handshake, or by closing the socket. */
+  /** An exchange that refuses a credential in the handshake, or by closing the socket. */
   private class RefusingProtocol : Protocol() {
     override fun refused(cause: Exception) =
         ExecutionHostException(
@@ -61,7 +64,9 @@ class PrivateStreamTest {
         ExecutionHostException(ExecutionError(ErrorCodes.ACCESS_DENIED, "The socket was closed"))
   }
 
-  /** One socket with nothing behind it: what is sent is kept, and a test says what arrives. */
+  /**
+   * One socket with no exchange behind it. It records what is sent, and a test sets what arrives.
+   */
   private class Socket(scope: TestScope, protocol: Protocol = Protocol()) {
     val incoming = Channel<Frame>(Channel.UNLIMITED)
     val sent = mutableListOf<String>()
@@ -85,7 +90,7 @@ class PrivateStreamTest {
       )
     }
 
-    /** Collects the stream beside the test, until it ends or the test cancels it. */
+    /** Collects the stream in the background, until the stream ends or the test cancels it. */
     val collecting: Job =
         scope.launch {
           try {
@@ -144,7 +149,7 @@ class PrivateStreamTest {
     socket.arrives("a")
     advanceTimeBy(20.seconds)
     runCurrent()
-    // Quiet for less than the limit: a ping is sent, and nothing answers it.
+    // The socket has been quiet for less than the limit. A ping was sent, and nothing answered it.
     assertThat(socket.sent).containsExactly("login", "ping")
     assertThat(socket.done).isFalse()
 
@@ -187,7 +192,7 @@ class PrivateStreamTest {
     assertThat(clean.endedWith).isEqualTo(ErrorCodes.UNAVAILABLE)
     assertThat(broken.endedWith).isEqualTo(ErrorCodes.UNAVAILABLE)
     assertThat(broken.ended?.cause?.message).isEqualTo("Connection reset")
-    // Nothing is left running: no ping is sent once the stream has ended.
+    // Nothing is left running, so no ping is sent once the stream has ended.
     advanceTimeBy(60.seconds)
     runCurrent()
     assertThat(clean.sent).containsExactly("login")
@@ -214,7 +219,8 @@ class PrivateStreamTest {
     runCurrent()
     onPing.failSends = IOException("Broken pipe")
     advanceTimeBy(20.seconds)
-    // A failed write waits a moment to see whether the exchange had closed the socket.
+    // After a write fails, the stream waits a moment to see whether the exchange had closed the
+    // socket.
     advanceTimeBy(2.seconds)
     runCurrent()
 
@@ -258,7 +264,8 @@ class PrivateStreamTest {
             }
             .exceptionOrNull()
 
-    // Not turned into the stream's own failure: it is the collector's, of the kind it threw.
+    // The exception came from the collector. It keeps its type, and is not turned into a failure of
+    // the stream.
     assertThat(caught is IllegalStateException).isTrue()
   }
 

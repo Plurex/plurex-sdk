@@ -21,31 +21,34 @@ import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 
 /**
- * The plugin for Bybit when Bybit cannot be reached: nobody listens where its requests go. It is
- * made all the same. It lists its host and its venue, and to load their markets fails with
- * `UNAVAILABLE` and does not hang. A host that has its markets still reads them while Bybit is
- * away, and a call or a stream on an account fails with `UNAVAILABLE`.
+ * Tests the Bybit plugin when Bybit cannot be reached, because nothing listens at the address that
+ * its requests go to. The plugin can still be created, and it lists its host and its venue. Loading
+ * their markets fails with `UNAVAILABLE` and does not hang. A host that has already loaded its
+ * markets can still list them. A call or a stream on an account fails with `UNAVAILABLE`.
  *
- * These are tests of the plugin and not checks of the conformance suite: the suite's checks run
- * against the exchange itself, which cannot be made to go away.
+ * These are tests of the plugin and not checks of the conformance suite. The suite runs against the
+ * real exchange, which cannot be made unreachable.
  */
 class BybitUnreachableTest {
-  /** A port of this machine that nothing listens on. */
+  /** A port on this machine that nothing listens on. */
   private val closed = ServerSocket(0).use { it.localPort }
 
   /**
-   * A way out by a proxy at the closed port: Bybit's address is not a setting, and this is how a
-   * request to it finds nobody.
+   * A proxy at the closed port. Bybit's address is not a setting, so this is how the test makes
+   * requests to it fail.
    */
   private val nowhere = ProxySelector.of(InetSocketAddress("127.0.0.1", closed))
 
-  /** The plugin as a gateway makes it, with settings and a way out of its own. */
+  /** The plugin as a gateway creates it, with settings and a proxy. */
   private fun provider(): Provider =
       BybitProviderFactory().create(ProviderSettings(BYBIT_ID) { null }, nowhere)
 
   private val account = Credential.ApiKey(BYBIT_ID, "a-key", "a-secret")
 
-  /** The code [call] fails with. It is given a quarter of a minute, and takes a moment. */
+  /**
+   * The error code that [call] fails with. The time limit is 15 seconds, but it should fail much
+   * sooner.
+   */
   private fun codeOf(call: suspend () -> Any?): String? = runBlocking {
     withTimeout(15.seconds) {
       (runCatching { call() }.exceptionOrNull() as? ExecutionHostException)?.error?.code

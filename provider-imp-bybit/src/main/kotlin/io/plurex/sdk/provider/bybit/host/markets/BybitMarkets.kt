@@ -42,14 +42,15 @@ import io.plurex.sdk.provider.bybit.toInstrument
 import java.math.BigDecimal
 
 /**
- * Bybit's markets, from its instruments info: spot, and the linear and inverse perpetuals. Each
- * trades on Bybit's own venue.
+ * Bybit's markets, from its instruments info: spot, and the linear and inverse perpetuals. Each one
+ * trades on Bybit itself.
  */
 class BybitMarkets(private val client: BybitV5ClientApi) {
 
   /**
-   * Every market of Bybit's own listing, which is what is trading and what is not yet open, each
-   * with its status. A market Bybit has closed has left that listing, and is not a market here.
+   * Every market in Bybit's default listing, with its status. That listing holds the markets that
+   * are trading and those that are not yet open. A market that Bybit has closed is no longer in it,
+   * so it is not returned.
    */
   suspend fun load(): List<Market> =
       listed(BybitProductType.spot, contractType = null) +
@@ -67,10 +68,11 @@ class BybitMarkets(private val client: BybitV5ClientApi) {
 }
 
 /**
- * Whether the host takes orders on a market, from Bybit's word for the instrument. It does on one
- * that is trading, and on none that is being delivered or that Bybit has closed. Every other word
- * is kept as Bybit's own, the pre-market's among them, where whether an order is taken turns on a
- * phase this word does not say; none is read as open. The venue reads the same words in
+ * Whether the host takes orders on a market, from Bybit's status text for the instrument. A market
+ * is open when it is trading. It is closed when it is being delivered or when Bybit has closed it.
+ * Any other status is passed on as Bybit wrote it and does not count as open. That includes the
+ * pre-market status, where Bybit takes orders only in some phases and the status does not say which
+ * phase it is. The venue reads the same text in
  * [io.plurex.sdk.provider.bybit.venue.bybitVenueStatus].
  */
 internal fun bybitHostStatus(word: String?): MarketStatus =
@@ -86,7 +88,7 @@ private fun BybitInstrument.toMarket(productType: BybitProductType): Market {
       toInstrument(productType) ?: throw unusable("is not the kind of market it is listed as")
   val isSpot = instrument.type == InstrumentType.SPOT
   val isDerivative = !isSpot
-  // Only the USDT perpetuals can hold both sides of a position at once.
+  // Only USDT perpetuals can hold a long and a short position at the same time.
   val canHedge = instrument.type == InstrumentType.PERP && quoteCoin == "USDT"
 
   val sizeIncrement =
@@ -137,7 +139,7 @@ private fun BybitInstrument.toMarket(productType: BybitProductType): Market {
   return Market(
       instrument = instrument,
       symbol = symbol,
-      // Bybit lists one for a day, when it was placed within the week.
+      // Bybit lists such an order for one day, if it was placed within the last week.
       untradedClosedOrdersListed = UntradedClosedOrdersListed.Temporarily,
       contractDetails = contractDetails(productType),
       orderTypes =
@@ -178,7 +180,9 @@ private fun BybitInstrument.toMarket(productType: BybitProductType): Market {
   )
 }
 
-/** What one contract of the instrument is, which a host's market and a venue's say alike. */
+/**
+ * What one contract of the instrument is. The host's market and the venue's market both use this.
+ */
 internal fun BybitInstrument.contractDetails(productType: BybitProductType): ContractDetails =
     when (productType) {
       BybitProductType.spot ->
@@ -205,6 +209,6 @@ internal fun BybitInstrument.contractDetails(productType: BybitProductType): Con
       BybitProductType.option -> throw unusable("is an option, and this host lists no options")
     }
 
-/** A market Bybit lists without what a market has: an answer that cannot be used. */
+/** The error for a listed market that lacks a required field, so that the answer cannot be used. */
 private fun BybitInstrument.unusable(why: String) =
     bybitError(ErrorCodes.UPSTREAM_FAILURE, "Bybit's market $symbol $why")

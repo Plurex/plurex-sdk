@@ -11,6 +11,10 @@ two things:
 
 It needs Python 3.11 or later.
 
+The documentation is at [docs.plurex.io](https://docs.plurex.io). Start with the
+[gateway quickstart](https://docs.plurex.io/quickstart/gateway). The
+[API reference](https://docs.plurex.io/api-reference/overview) has every call and type.
+
 ## Install
 
 ```
@@ -46,7 +50,7 @@ each call.
 |---|---|
 | `gateway.hosts` | the hosts, and the markets of each |
 | `gateway.venues` | the venues, their markets and their market data |
-| `gateway.venues_with(credential)` | the same, for a venue that takes an API key |
+| `gateway.venue(id, credential)` | one venue: its markets and its market data. The credential is optional |
 | `gateway.account(credential)` | reading and trading one account |
 | `gateway.paper_account(credential)` | adding and removing the funds of a paper account, and choosing its fees |
 | `gateway.assets` | the asset catalogue: which asset a host's name stands for, and what another host calls it |
@@ -56,7 +60,7 @@ The requests and responses are in `plurex.execution.hosts.v1`, `plurex.execution
 
 ## The credential
 
-A credential is an API key, its secret, and the ID of the provider the key is held with, such as `bybit`. A call on an
+A credential is an API key, its secret, and the ID of the provider that the key is for, such as `bybit`. A call on an
 account carries the credential of that account. You keep the credential. The gateway does not store it.
 
 ```python
@@ -79,7 +83,7 @@ for wallet in account.ListWallets(ListWalletsRequest()).items:
 
 - The provider of the credential chooses the host, and the key chooses the account. Each host says which provider's
   keys it takes, in `provider_id`.
-- For a paper account, set `paper_api_key=Credential.PaperApiKey(...)` in place of `api_key`. A paper API key starts
+- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which starts
   with `plxp_`.
 - Printing a `Credential` shows its secret. Do not log a credential.
 
@@ -92,10 +96,16 @@ for your program to act on, and a message for a person to read.
 import grpc
 
 from plurex import ErrorCodes, error_detail
-from plurex.execution.hosts.v1.host_service_pb2 import ListMarketsRequest
+from plurex.common.v1.common_pb2 import Instrument
+from plurex.execution.hosts.v1.host_service_pb2 import GetMarketRequest
 
 try:
-    gateway.hosts.ListMarkets(ListMarketsRequest(host_id="no-such-host"))
+    gateway.hosts.GetMarket(
+        GetMarketRequest(
+            host_id="bybit",
+            instrument=Instrument(base="NOSUCHCOIN", quote="USDT", spot=Instrument.Spot()),
+        )
+    )
 except grpc.RpcError as failed:
     error = error_detail(failed)
     if error is not None and error.code == ErrorCodes.NOT_FOUND:

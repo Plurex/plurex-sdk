@@ -56,7 +56,7 @@ class BybitVenueMarketsTest {
             "ETH-USD-PERPINV",
             "BTC-USD-FUTINV_20261225",
         )
-    // The word Bybit does not document is one it lists under no status that is asked for.
+    // The market with an undocumented status is missing, because none of these requests lists it.
     assertThat(bybit.calls)
         .containsExactly(
             "getInstruments spot null",
@@ -137,7 +137,8 @@ class BybitVenueMarketsTest {
         assertThat(market.increments.price).isEqualTo(instrument.priceFilter.tickSize)
       }
     }
-    // A spot market is sized to its base precision, and a contract to its quantity step.
+    // The size increment is the base precision for a spot market and the quantity step for a
+    // contract.
     assertThat(market("BTC-USDT-SPOT").increments)
         .isEqualTo(MarketIncrements(BigDecimal("0.1"), BigDecimal("0.000001")))
     assertThat(market("BTC-USDT-PERP").increments)
@@ -213,7 +214,7 @@ class BybitVenueMarketsTest {
       assertThat(data.indicativeFunding!!.subscribeSource).isEqualTo(DataSource.NATIVE)
       assertThat(data.openInterest!!.unit).isEqualTo(OpenInterestUnit.CONTRACTS)
       assertThat(data.fundingPeriods!!.listByInstrument.supported).isEqualTo(true)
-      // Bybit lists candles of the mark and of the index, and pushes neither.
+      // Bybit lists candles of the mark and index price, but does not push them.
       for (series in listOf(data.candles!!.mark!!, data.candles!!.index!!)) {
         assertThat(series.listByInstrument.supported).isEqualTo(true)
         assertThat(series.subscribeSource).isNull()

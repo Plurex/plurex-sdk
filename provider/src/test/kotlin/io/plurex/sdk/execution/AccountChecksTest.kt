@@ -142,10 +142,10 @@ class AccountChecksTest {
 
     for (value in accepted) assertThat(leverage.accepts(bd(value)), name = value).isTrue()
     for (value in refused) assertThat(leverage.accepts(bd(value)), name = value).isFalse()
-    // The steps are counted from the least, which need not be a multiple of the step.
+    // The steps are counted from the minimum, which does not have to be a multiple of the step.
     assertThat(leverage.copy(min = bd("1.25")).accepts(bd("1.75"))).isTrue()
     assertThat(leverage.copy(min = bd("1.25")).accepts(bd("1.5"))).isFalse()
-    // A step that is not above zero is no rule.
+    // A step of zero sets no rule.
     assertThat(leverage.copy(step = BigDecimal.ZERO).accepts(bd("1.2345"))).isTrue()
     assertThat(leverage.copy(step = BigDecimal.ZERO).accepts(bd("11"))).isFalse()
   }

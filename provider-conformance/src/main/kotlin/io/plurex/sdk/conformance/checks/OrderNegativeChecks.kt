@@ -8,11 +8,13 @@ import java.math.MathContext
 import java.math.RoundingMode
 
 /**
- * A check of an order the host must refuse. The order is priced to rest, so that if a host wrongly
- * takes it, there is only an order to cancel, which the rollback does.
+ * A check of an order that the host must refuse. The order is priced to rest, so that if a host
+ * wrongly accepts it, there is only an order to cancel. The rollback cancels it.
  */
 abstract class RefusedOrderCheck(name: String) : OrderPlacingCheck(name) {
-  /** A limit order to rest in [market], of [size] at [price], with nothing else to it. */
+  /**
+   * A limit order that rests in [market], of [size] at [price], with no other options by default.
+   */
   protected fun limit(
       market: Market,
       side: OrderSide,
@@ -31,7 +33,10 @@ abstract class RefusedOrderCheck(name: String) : OrderPlacingCheck(name) {
           type = NewOrder.Limit(size, price, LimitOrderTif.GTC, postOnly = false),
       )
 
-  /** Submits what must be refused; the answer, when there is one, is what the check fails with. */
+  /**
+   * Submits an order that must be refused. If the host accepts it, returns a description of the
+   * order.
+   */
   protected suspend fun CheckContext.taken(order: NewOrder): String =
       submit(order).let { "order ${it.id}, ${it.state}" }
 
@@ -70,7 +75,7 @@ class OrderMinimumSizeCheck(private val market: Market) :
 
 /**
  * An order whose size is not a multiple of the market's size increment is refused with
- * VALIDATION_FAILED, and no order is left.
+ * VALIDATION_FAILED.
  */
 class OrderSizeIncrementCheck(private val market: Market) :
     RefusedOrderCheck(
@@ -104,7 +109,7 @@ class OrderPriceIncrementCheck(private val market: Market) :
     val side = context.fundedSide(market)
     val onIncrement = context.restingLimitPrice(market, side)
     val increment = market.orderTypes.limit.price.increment
-    // Half an increment further from the market, so that the order would still rest.
+    // Half an increment further from the market, so that the order rests if it is accepted.
     val half = increment.divide(BigDecimal(2))
     val price = if (side == OrderSide.BUY) onIncrement - half else onIncrement + half
     if (price.signum() <= 0)
@@ -124,7 +129,7 @@ class OrderPriceIncrementCheck(private val market: Market) :
 
 /**
  * An order whose value is below the market's minimum is refused with VALIDATION_FAILED, even when
- * its size and price are each valid.
+ * its size and its price are both valid.
  */
 class OrderMinimumValueCheck(private val market: Market) :
     RefusedOrderCheck("A value below the minimum value is refused in ${market.instrument}") {
@@ -143,7 +148,8 @@ class OrderMinimumValueCheck(private val market: Market) :
             ?: skip(
                 SkipClass.CIRCUMSTANCE,
                 "The value of an order in $instrument cannot be calculated from its contract")
-    // A buy rests at any price under the market, so the price is lowered until the value is short.
+    // A buy rests at any price below the market, so lower the price until the value is below the
+    // minimum.
     val price =
         if (atResting < least) resting
         else {
@@ -168,9 +174,10 @@ class OrderMinimumValueCheck(private val market: Market) :
 }
 
 /**
- * An order whose options contradict each other or the market is refused with VALIDATION_FAILED: an
- * order that opens a position but is reduce only, an order with a position effect in a market that
- * has none, and a reduce-only order in a market that does not offer reduce only.
+ * An order whose options contradict each other or the market is refused with VALIDATION_FAILED. The
+ * check tries an order that opens a position but is reduce only, or an order with a position effect
+ * if the market has none. It also tries a reduce-only order if the market does not support reduce
+ * only.
  */
 class OrderPositionEffectCheck(private val market: Market) :
     RefusedOrderCheck(
@@ -212,8 +219,8 @@ class OrderPositionEffectCheck(private val market: Market) :
 
 /**
  * A resting buy order worth twice what the account can fund is refused for insufficient funds. A
- * host that accepts orders before its exchange has decided may instead report the order as
- * rejected.
+ * host can accept an order before its exchange has decided on it. Such a host may report the order
+ * as rejected instead.
  */
 class InsufficientFundsCheck(private val market: Market) :
     RefusedOrderCheck("An order the account cannot fund is refused in ${market.instrument}") {
@@ -252,7 +259,9 @@ class InsufficientFundsCheck(private val market: Market) :
     return "$size at $price accepted and then rejected, with $funds ${instrument.quote} available"
   }
 
-  /** What the account can buy with in this market, in the quote asset, at its leverage. */
+  /**
+   * The amount, in the quote asset, that the account can buy with in this market at its leverage.
+   */
   private suspend fun buyingPower(context: CheckContext, price: BigDecimal): BigDecimal {
     val instrument = market.instrument
     val (collateral, setting) =
@@ -264,10 +273,10 @@ class InsufficientFundsCheck(private val market: Market) :
     val leverage =
         when (setting) {
           is MarketLeverageSetting.Enabled -> setting.leverage
-          // A market with no leverage is bought in with the collateral alone.
+          // In a market with no leverage, only the collateral itself can be spent.
           null -> BigDecimal.ONE
-          // Off for the account at the host is the account's state there, and no multiple of 1:
-          // what the account can then fund is the host's to say, and the setting does not.
+          // When leverage is off for the account at the exchange, the setting does not show what
+          // the account can fund. It does not mean a leverage of 1.
           MarketLeverageSetting.Disabled ->
               skip(
                   SkipClass.CIRCUMSTANCE,
@@ -321,7 +330,7 @@ class DuplicateClientOrderIdCheck(private val market: Market) :
   }
 }
 
-/** An order in a market the host does not list is refused because the market is not found. */
+/** An order in a market that the host does not list is refused with NOT_FOUND. */
 class UnknownMarketOrderCheck :
     RefusedOrderCheck("An order in a market that does not exist is refused") {
   override suspend fun perform(context: CheckContext): String {

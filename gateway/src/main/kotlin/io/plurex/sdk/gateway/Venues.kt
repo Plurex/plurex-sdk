@@ -5,7 +5,8 @@ import io.plurex.sdk.execution.venue.Venue
 import io.plurex.sdk.execution.venues.v1.Venue as VenueP
 
 /**
- * One venue a gateway offers: the venue, as it described itself when asked, and where it is from.
+ * One venue that a gateway offers: the venue, its description from when it was asked, and the
+ * plugin it came from.
  */
 class OfferedVenue(
     val execution: ExecutionVenue,
@@ -15,9 +16,9 @@ class OfferedVenue(
 )
 
 /**
- * The venues a gateway offers, by ID. They only grow: the venues of a source are added when it
- * answers, which [GatewaySources] sees to, and a venue that is listed does not change and does not
- * leave. Made as it is here, it has no venue: what a gateway offers when no plugin adds one.
+ * The venues that a gateway offers, by ID. Venues are only ever added: [GatewaySources] adds a
+ * source's venues when the source answers, and a listed venue does not change and is never removed.
+ * The public constructor makes an empty list, for a gateway with no venues.
  */
 class GatewayVenues internal constructor(private val waiting: () -> List<Waiting>) {
   constructor() : this({ emptyList() })
@@ -28,9 +29,9 @@ class GatewayVenues internal constructor(private val waiting: () -> List<Waiting
   @Volatile private var listed = Listed(emptyList(), emptyMap())
 
   /**
-   * Every venue, in the order they were added: the venues of one addition are in the order of their
-   * IDs, and come after every venue that was there before. A venue keeps its place, which is what a
-   * cursor of `ListVenues` counts on.
+   * Every venue, in the order they were added. Venues that are added together are in order of ID,
+   * and come after every venue that was there before. A venue never changes its place, and the
+   * cursors of `ListVenues` depend on that.
    */
   val all: List<OfferedVenue>
     get() = listed.all
@@ -38,13 +39,14 @@ class GatewayVenues internal constructor(private val waiting: () -> List<Waiting
   operator fun get(venueId: String): OfferedVenue? = listed.byId[venueId]
 
   /**
-   * The venue [venueId], which a call asks for. One that is not listed is refused: with
+   * The venue [venueId], which a call asks for. When it is not listed, this throws with
    * `NOT_FOUND`, or with `UNAVAILABLE` while a plugin has yet to list its venues, as [notListed]
-   * says.
+   * describes.
    */
   internal fun required(venueId: String): OfferedVenue {
-    // Who is waiting is read first: a venue is listed before its plugin stops waiting, so a venue
-    // that is not found once nobody was waiting is not coming.
+    // Read the waiting plugins before looking for the venue. A plugin's venues are listed before it
+    // stops waiting. So if no plugin was waiting and the venue is still not found, it will not be
+    // added later.
     val waiting = waiting()
     return this[venueId]
         ?: throw notListed(
@@ -55,9 +57,9 @@ class GatewayVenues internal constructor(private val waiting: () -> List<Waiting
   }
 
   /**
-   * Adds [offered], all of them or none, and answers null; or adds nothing and answers why. A venue
-   * whose description the contract cannot carry, and a venue with the ID of another, are each
-   * refused, named.
+   * Adds all of [offered] and returns null, or adds none and returns the reason. A venue is refused
+   * when the contract cannot carry its description, or when another venue has its ID. The reason
+   * names the venue.
    */
   @Synchronized
   internal fun add(offered: List<OfferedVenue>): String? {

@@ -8,15 +8,16 @@ import kotlin.time.Duration
 import kotlin.time.Instant
 
 /*
- * What a venue reports of its markets, read and streamed in the same shape.
+ * What a venue reports about its markets. A read and a stream give it in the same form.
  *
- * Each value has two times. observedAt is the venue's own time for it, null where the venue gives
- * none. receivedAt is when the provider plugin had it.
+ * Each value has two times. observedAt is the venue's own time for the value, or null when the
+ * venue gives none. receivedAt is when the provider plugin received it.
  *
- * A value the venue does not report is null. Null never means zero, and nothing is made up for it.
+ * A value the venue does not report is null. Null never means zero, and a missing value is never
+ * made up.
  */
 
-/** What a price is a price of. One kind is never derived from another. */
+/** The kind of a price. A price of one kind is never derived from another kind. */
 enum class PriceKind {
   TRADED,
   MARK,
@@ -52,7 +53,7 @@ enum class StatisticsField {
   VOLUME_QUOTE,
 }
 
-/** The stretch of time a venue's statistics cover. */
+/** The period that a venue's statistics cover. */
 sealed interface StatisticsWindow {
   /** The period of this length that ends now. */
   data class Rolling(val length: Duration) : StatisticsWindow
@@ -67,11 +68,11 @@ data class OrderBookLevel(val price: BigDecimal, val size: BigDecimal)
 /**
  * Levels of a market's book, by price.
  *
- * From a read, and in a stream's reset, it is the whole book to the market's declared depth: bids
- * from the highest price down, asks from the lowest up.
+ * A read, or a stream's reset, carries the whole book to the market's declared depth: bids from the
+ * highest price down, asks from the lowest up.
  *
- * In a stream's update it is only the levels that changed, each with its new total size. A size of
- * zero removes the level. A level it does not name is unchanged.
+ * A stream's update carries only the levels that changed, each with its new total size. A size of
+ * zero removes the level. A level that the update does not name is unchanged.
  */
 data class OrderBookL2(
     val bids: List<OrderBookLevel>,
@@ -81,8 +82,7 @@ data class OrderBookL2(
 )
 
 /**
- * The best bid and the best ask, each with the total size at its price. Every message carries it
- * whole.
+ * The best bid and the best ask, each with the total size at its price. Every message carries both.
  */
 data class OrderBookL1(
     val bid: OrderBookLevel?,
@@ -91,7 +91,7 @@ data class OrderBookL1(
     val receivedAt: Instant,
 )
 
-/** One trade on a venue. [id] and [takerSide] are null where the venue does not give them. */
+/** One trade on a venue. [id] and [takerSide] are null when the venue does not give them. */
 data class Trade(
     val id: String?,
     val price: BigDecimal,
@@ -102,7 +102,9 @@ data class Trade(
     val receivedAt: Instant,
 )
 
-/** One price of a market, of one kind. [price] is null when the venue reports none now. */
+/**
+ * One price of a market, of one kind. [price] is null when the venue reports none at the moment.
+ */
 data class Price(
     val kind: PriceKind,
     val price: BigDecimal?,
@@ -161,10 +163,10 @@ data class Candle(
 )
 
 /**
- * The funding rate a venue finalized for a perpetual at [fundingTime], the end of the period.
- * [interval] and [settlementPrice] are null where the venue does not report them with the period.
- * [settlementPriceKind] says which kind of price [settlementPrice] is, and is null where the venue
- * does not say, or where there is no price for it to be of.
+ * The funding rate that a venue finalized for a perpetual at [fundingTime], the end of the period.
+ * [interval] and [settlementPrice] are null when the venue does not report them with the period.
+ * [settlementPriceKind] says which kind of price [settlementPrice] is. It is null when the venue
+ * does not say, or when there is no settlement price.
  */
 data class FundingPeriod(
     val fundingTime: Instant,
@@ -189,12 +191,13 @@ sealed interface CandlesQuery {
 /**
  * One message of a venue's stream, for one market. For each market, a [Reset] comes first and
  * carries that market's whole state, and an [Update] carries each change after it. A [Reset] can
- * come again at any time, and replaces what was held for that market.
+ * come again at any time, and replaces everything received before it for that market.
  *
- * For a book, an update is the levels that changed. For trades, a reset is the recent trades and an
- * update the new ones, oldest first. For candles, a reset is the recent candles, oldest first and
- * ending with the one now forming; an update is that candle, changed, or the next one, which means
- * the one before is complete. For every other value, both carry it whole.
+ * For a book, an update has the levels that changed. For trades, a reset has the recent trades and
+ * an update has the new ones, oldest first. For candles, a reset has the recent candles, oldest
+ * first and ending with the one now forming. An update has that candle as it now is, or the next
+ * one, which means the one before is complete. For every other kind of value, both messages carry
+ * the whole value.
  */
 sealed interface VenueStreamMessage<out T> {
   val instrument: Instrument

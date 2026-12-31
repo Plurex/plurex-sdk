@@ -58,7 +58,7 @@ class AssetCatalogueTest {
     // XBT is kraken's name for BTC. It is not binance's name for anything.
     assertThat(catalogue.assetOf("binance", "XBT")).isNull()
     assertThat(catalogue.assetOf("kraken", "DOGE")).isNull()
-    // Bybit's BTC has not been checked to be the catalogue's, though BTC is an identifier.
+    // BTC is an identifier, but Bybit's BTC has not been confirmed to be that asset.
     assertThat(catalogue.assetOf("bybit", "BTC")).isNull()
   }
 
@@ -139,7 +139,8 @@ class AssetCatalogueTest {
     assertThat(catalogue.assetOf("binance", "RAY")).isEqualTo(ray)
     assertThat(catalogue.nameOn("binance", "RAY", MarketKind.SPOT)).isEqualTo("RAY")
     assertThat(catalogue.nameOn("binance", "RAY", MarketKind.PERPETUAL)).isEqualTo("RAYSOL")
-    // Binance was never seen to list it in a dated future, so the catalogue does not say.
+    // Binance was never seen to list the asset in a dated future, so the catalogue has no name for
+    // it there.
     assertThat(catalogue.nameOn("binance", "RAY", MarketKind.FUTURE)).isNull()
     assertThat(catalogue.nameOn("bybit", "RAY", MarketKind.FUTURE)).isEqualTo("RAYDIUM")
     assertThat(catalogue.namesOn("binance", "RAY")).isEqualTo(listOf("RAY", "RAYSOL"))

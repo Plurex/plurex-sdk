@@ -40,10 +40,10 @@ import io.plurex.sdk.execution.hosts.v1.Wallet
 import org.junit.jupiter.api.Test
 
 /**
- * Takes every message of the contract to the model and back, and holds the result to the message it
- * started as. Each message is filled from its descriptor, every field with a value of its own, once
- * for each case of each union and once with everything that may be absent left out. So a field the
- * conversion drops, swaps or was never taught fails here.
+ * Converts every message of the contract to the model and back, and checks that the result equals
+ * the original. Each message is filled from its descriptor, with a different value in every field.
+ * This is done once for each case of each union, and once with every optional field left out. The
+ * test therefore fails if the conversion drops a field, swaps two, or does not handle a new one.
  */
 class RoundTripTest {
   private class Trip<P : Message>(val start: P, val thereAndBack: (P) -> Message)
@@ -88,7 +88,7 @@ class RoundTripTest {
           },
       )
 
-  /** The messages the fills have built, by full name. */
+  /** The full names of the messages that the test has filled. */
   private val filled = mutableSetOf<String>()
 
   @Test
@@ -123,10 +123,11 @@ class RoundTripTest {
   }
 
   /**
-   * A message of [type] with every field set to a value of its own. [pick] chooses the case of each
-   * union and varies the enums and flags; [sparse] leaves out whatever may be absent, which the
-   * venues of a host may not: the model takes no host without one. [submitted] says the message is
-   * part of an order to submit, which states what an order read back may lack.
+   * A message of [type] with a different value in every field. [pick] chooses the case of each
+   * union and varies the enums and flags. [sparse] leaves out every field that can be absent. The
+   * venues of a host are never left out, because the model does not accept a host without one.
+   * [submitted] says that the message is part of an order to submit, which must state some fields
+   * that an order read back can lack.
    */
   private fun fill(
       type: Descriptor,
@@ -172,18 +173,19 @@ class RoundTripTest {
   }
 
   /**
-   * A string that is a decimal, distinct for each field of a message, or what its field must be.
+   * The value of a text field. It is a decimal that differs for each field of a message, unless the
+   * field needs a certain form.
    */
   private fun text(field: FieldDescriptor, index: Int): String =
       when {
         field.name == "expiry" -> "2026-12-2${5 + index}"
-        field.fullName == "$COMMON.Credential.PaperApiKey.key" -> "plxp_${field.number}"
         else -> "${field.number}${index}.5"
       }
 
   /**
-   * What an order to submit has to state, though the contract marks it optional: its flags, to tell
-   * absent from false, and its trigger's condition, which only an order read back may lack.
+   * The fields that an order to submit must state, though the contract marks them optional. Its
+   * flags are optional so that an absent flag can be told from false. Its trigger's condition is
+   * optional because an order read back can lack it.
    */
   private fun statedAnyway(field: FieldDescriptor, submitted: Boolean): Boolean =
       (field.containingType.fullName.startsWith("$PACKAGE.NewOrder") &&
@@ -207,9 +209,9 @@ class RoundTripTest {
   private companion object {
     const val PACKAGE = "plurex.execution.hosts.v1"
 
-    /** The package of what every other package of the contract builds on. */
+    /** The package that every other package of the contract uses. */
     const val COMMON = "plurex.common.v1"
-    /** As many as the largest union has cases. */
+    /** The number of cases in the largest union. */
     const val PICKS = 6
   }
 

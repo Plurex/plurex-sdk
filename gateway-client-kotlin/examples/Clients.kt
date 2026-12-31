@@ -21,8 +21,8 @@ import io.plurex.sdk.execution.hosts.v1.ListOpenOrdersRequestKt
 import io.plurex.sdk.execution.hosts.v1.NewOrderKt
 import io.plurex.sdk.execution.hosts.v1.cancelOrderRequest
 import io.plurex.sdk.execution.hosts.v1.copy
+import io.plurex.sdk.execution.hosts.v1.getMarketRequest
 import io.plurex.sdk.execution.hosts.v1.listHostsRequest
-import io.plurex.sdk.execution.hosts.v1.listMarketsRequest
 import io.plurex.sdk.execution.hosts.v1.listOpenOrdersRequest
 import io.plurex.sdk.execution.hosts.v1.listWalletsRequest
 import io.plurex.sdk.execution.hosts.v1.newOrder
@@ -30,7 +30,6 @@ import io.plurex.sdk.execution.hosts.v1.submitOrderRequest
 import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.ErrorCodes
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 import io.plurex.sdk.gateway.client.errorDetail
 
 suspend fun main() {
@@ -58,7 +57,15 @@ suspend fun main() {
 
   // region read-error
   try {
-    gateway.hosts.listMarkets(listMarketsRequest { hostId = "no-such-host" })
+    gateway.hosts.getMarket(
+        getMarketRequest {
+          hostId = "bybit"
+          instrument = instrument {
+            base = "NOSUCHCOIN"
+            quote = "USDT"
+            spot = InstrumentKt.spot {}
+          }
+        })
   } catch (failed: StatusException) {
     val error = failed.errorDetail
     if (error != null && error.code == ErrorCodes.NOT_FOUND) {
@@ -71,7 +78,7 @@ suspend fun main() {
 
   // region submit-order
   val paper =
-      PaperApiKeyCredential(
+      ApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
   val paperAccount = gateway.account(paper)
 

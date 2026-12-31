@@ -46,8 +46,9 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 
 /**
- * Binance's orders and trades as the host's. Spot's are as its test network answered them; the
- * futures APIs' are as their pages give them, since no key was at hand to record them with.
+ * Tests how Binance's orders and trades are converted to the host's. The spot responses are those
+ * that its test network sent. The futures responses come from Binance's documentation, because no
+ * key was available to record them with.
  */
 class BinanceOrderTransformsTest {
   private val markets = runBlocking { BinanceMarkets(FakeBinanceExchangeInfo()).load() }
@@ -59,7 +60,7 @@ class BinanceOrderTransformsTest {
 
   private fun order(name: String): Order = decoded<BinanceOrder>(name).toOrder(spot.instrument)
 
-  /** `GET /fapi/v1/order` as Binance's page gives it, filled in part. */
+  /** The `GET /fapi/v1/order` example from Binance's documentation, for a partly filled order. */
   private val futuresOrder =
       """{"avgPrice":"56000.10","clientOrderId":"abc","cumQuote":"112.0002","executedQty":"0.002",
         "orderId":1917641,"origQty":"0.40","origType":"LIMIT","price":"56100","reduceOnly":false,
@@ -94,24 +95,24 @@ class BinanceOrderTransformsTest {
   fun `a cancelled order keeps the ID it was placed with, and the answer to its cancel names it`() {
     assertThat(order("testnet-order-cancelled.json").state).isEqualTo(OrderState.CANCELLED)
     assertThat(order("testnet-order-cancelled.json").clientOrderId).isEqualTo("plx-t1")
-    // The cancel's own answer carries the cancel's ID, and no time the order was made at.
+    // The response to the cancel has the cancel's ID, and not the time that the order was created.
     assertThat(decoded<BinanceOrder>("testnet-cancel.json").clientOrderId)
         .isEqualTo("ycJBzHWRE67hihdpKTTGeO")
   }
 
   @Test
   fun `an order's last change is at Binance's own time for it, and at no time where it gives none`() {
-    // Read, an order has updateTime: when it was made, and then when it was cancelled.
+    // When an order is read, `updateTime` is when it was created or, later, when it was cancelled.
     assertThat(order("testnet-order-open.json").updatedAt)
         .isEqualTo(Instant.fromEpochMilliseconds(1796289439263))
     assertThat(order("testnet-order-cancelled.json").updatedAt)
         .isEqualTo(Instant.fromEpochMilliseconds(1796289440735))
     assertThat(order("testnet-order-cancelled.json").createdAt)
         .isEqualTo(Instant.fromEpochMilliseconds(1796289439263))
-    // Spot's answer to a placing has the time of the transaction and no updateTime.
+    // Spot's response to placing an order has the transaction time and no `updateTime`.
     assertThat(order("testnet-market-result.json").updatedAt)
         .isEqualTo(Instant.fromEpochMilliseconds(1796289764748))
-    // A futures order has updateTime as spot's does.
+    // A futures order has `updateTime`, like a spot order that is read.
     assertThat(
             BINANCE_JSON.decodeFromString<BinanceOrder>(futuresOrder)
                 .toOrder(perp.instrument)
@@ -134,9 +135,9 @@ class BinanceOrderTransformsTest {
     assertThat(order.createdAt).isEqualTo(Instant.fromEpochMilliseconds(1796289764748))
     assertThat(order.state).isEqualTo(OrderState.FILLED)
     assertThat(order.sizeTraded).isNumber("0.0002")
-    // 11.115982 paid for 0.0002.
+    // 11.115982 was paid for 0.0002.
     assertThat(order.averagePrice).isNumber("55579.91")
-    // Binance says a market order is good till cancelled; it fills at once or is cancelled.
+    // Binance reports a market order as good till cancelled, but it fills at once or is cancelled.
     assertThat(order.type)
         .isEqualTo(Order.Market(MarketSizing.Size(BigDecimal("0.00020000")), MarketOrderTif.IOC))
   }
@@ -171,7 +172,7 @@ class BinanceOrderTransformsTest {
 
   @Test
   fun `a spot take profit above the market is a sell that waits for the price to rise`() {
-    // Placed on the test network with the price near 55,500: accepted, and waiting.
+    // Placed on the test network with the price near 55,500. It was accepted and is waiting.
     val order = order("testnet-tp-result.json")
     val type = order.type as Order.TriggerMarket
 
@@ -268,7 +269,7 @@ class BinanceOrderTransformsTest {
     assertThat(bought.price).isNumber("55579.91")
     assertThat(bought.size).isNumber("0.0002")
     assertThat(bought.executedAt).isEqualTo(Instant.fromEpochMilliseconds(1796289764748))
-    // The test network charges nothing, and a fee of nothing is no fee.
+    // The test network charges no fee, so the fill has no fee entry.
     assertThat(bought.fees).isEmpty()
     assertThat(bought.realizedPnl).isNull()
     assertThat(fills.last().side).isEqualTo(OrderSide.SELL)
@@ -283,7 +284,7 @@ class BinanceOrderTransformsTest {
 
   @Test
   fun `a futures trade says its side and role its own way, and what it realized`() {
-    // `GET /dapi/v1/userTrades` as Binance's page gives it.
+    // The `GET /dapi/v1/userTrades` example from Binance's documentation.
     val trade =
         BINANCE_JSON.decodeFromString<BinanceAccountTrade>(
             """{"symbol":"BTCUSD_PERP","id":20,"orderId":7,"pair":"BTCUSD","side":"SELL",
@@ -302,7 +303,8 @@ class BinanceOrderTransformsTest {
 
   @Test
   fun `an algo order whose trigger was not reached has traded nothing, whatever Binance's example says`() {
-    // The example whole: it was cancelled as it waited, and has an actual size.
+    // The unchanged example. The order was cancelled while it was waiting, but still has an actual
+    // size.
     val cancelled = algo("").toOrder(perp.instrument)
     assertThat(cancelled.state).isEqualTo(OrderState.CANCELLED)
     assertThat(cancelled.sizeTraded).isNumber("0")
@@ -321,7 +323,7 @@ class BinanceOrderTransformsTest {
     assertThat(untraded.state).isEqualTo(OrderState.CANCELLED)
     assertThat(untraded.sizeTraded).isNumber("0")
 
-    // It has a price it traded at, and nothing says how much did.
+    // The order has a trade price, but nothing says how much of it traded.
     val traded = runCatching {
       algo("""$finished,"actualPrice":"74990"""").toOrder(perp.instrument)
     }
@@ -379,7 +381,9 @@ class BinanceOrderTransformsTest {
     assertThat(Instrument.PerpInv("BTC", "USD").productOrNull()).isEqualTo(BinanceProduct.coinm)
   }
 
-  /** `GET /fapi/v1/algoOrder` as Binance's own example has it, but for what [but] changes. */
+  /**
+   * The `GET /fapi/v1/algoOrder` example from Binance's documentation, with the changes in [but].
+   */
   private fun algo(but: String): BinanceAlgoOrder {
     val order =
         BINANCE_JSON.parseToJsonElement(

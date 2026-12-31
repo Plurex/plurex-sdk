@@ -9,16 +9,17 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /**
- * The spot account of a Binance in memory: what it holds and has locked in orders, and its orders
- * and trades. An order that waits on a trigger waits until it is cancelled.
+ * The spot account of the in-memory Binance, with its balances, the amounts locked in orders, and
+ * its orders and trades. An order with a trigger waits until [fireReached] finds that it can fill,
+ * or until it is cancelled.
  */
 internal class FakeBinanceSpot(exchange: FakeBinanceExchange) :
     FakeBinanceAccount(exchange, BinanceProduct.spot) {
 
-  /** What the account holds of each asset, with what is locked in its orders. */
+  /** The account's balance of each asset, including what is locked in its orders. */
   val coins = sortedMapOf<String, BigDecimal>()
 
-  /** What each open order has locked: an asset and how much of it. */
+  /** The asset and amount that each open order has locked. */
   private val locks = mutableMapOf<FakeBinanceOrder, Pair<String, BigDecimal>>()
 
   override fun answer(request: Asked): JsonElement =
@@ -140,7 +141,7 @@ internal class FakeBinanceSpot(exchange: FakeBinanceExchange) :
     return answered(order)
   }
 
-  /** Fills each order whose trigger the last price has reached, and that then takes. */
+  /** Fills each order whose trigger the last price has reached, if the order would then take. */
   fun fireReached() {
     for (order in locks.keys.filter { it.open && it.stopPrice.signum() > 0 }) {
       val last = exchange.market.last(product, order.symbol)
@@ -154,7 +155,9 @@ internal class FakeBinanceSpot(exchange: FakeBinanceExchange) :
     }
   }
 
-  /** Whether the last price has already come to a trigger, which Binance does not take. */
+  /**
+   * Whether the last price has reached the trigger. Binance refuses a new order if it already has.
+   */
   private fun triggered(type: String, side: String, stop: BigDecimal, last: BigDecimal): Boolean =
       if ((side == "BUY") == type.startsWith("STOP_LOSS")) last >= stop else last <= stop
 
@@ -197,7 +200,7 @@ internal class FakeBinanceSpot(exchange: FakeBinanceExchange) :
     if ((quote ?: (quantity * at)) < filter(symbol, "NOTIONAL", "minNotional")!!) broken("NOTIONAL")
   }
 
-  /** The order trades whole at [price], for a fee of a thousandth of what it receives. */
+  /** Fills the whole order at [price]. The fee is 0.1 percent of what the order receives. */
   private fun fill(symbol: BinanceSymbol, order: FakeBinanceOrder, price: BigDecimal) {
     val quote = order.quantity * price
     val received = if (order.buys) order.quantity else quote
@@ -232,7 +235,7 @@ internal class FakeBinanceSpot(exchange: FakeBinanceExchange) :
     order.status = "CANCELED"
     order.updated = now()
     locks -= order
-    // The cancel has a client ID of its own, and the order's is named beside it.
+    // The cancel has its own client order ID, and the order's ID is sent next to it.
     val cancelId = "cancel-${order.id}"
     report(order, "CANCELED", cancelId = cancelId)
     pushBalances(listed.getValue(order.symbol))
@@ -242,7 +245,9 @@ internal class FakeBinanceSpot(exchange: FakeBinanceExchange) :
             json("clientOrderId" to cancelId))
   }
 
-  /** An order as it is answered when it is placed or cancelled: with no time but the change's. */
+  /**
+   * The response to placing or cancelling an order. The only time in it is the time of the change.
+   */
   private fun answered(order: FakeBinanceOrder): JsonObject =
       JsonObject(
           whole(order) - listOf("time", "updateTime", "isWorking") +
@@ -274,7 +279,10 @@ internal class FakeBinanceSpot(exchange: FakeBinanceExchange) :
           "selfTradePreventionMode" to "EXPIRE_MAKER",
       )
 
-  /** The newest orders where no order is named, oldest of them first. */
+  /**
+   * The newest orders, sorted from the oldest. If the request has an order ID or a start time, it
+   * returns the first orders from there instead.
+   */
   private fun allOrders(request: Asked): JsonElement {
     val symbol = request.symbol().symbol
     val limit = request.limit(standard = 500, most = 1000)
@@ -325,7 +333,7 @@ internal class FakeBinanceSpot(exchange: FakeBinanceExchange) :
         .listed()
   }
 
-  /** The time a history is asked for, which is a day at most where both ends of it are given. */
+  /** The time range of a history request. It can be at most a day if both ends are given. */
   private fun Asked.day(): Pair<Long, Long> {
     val from = whole("startTime")
     val to = whole("endTime")

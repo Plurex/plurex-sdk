@@ -100,7 +100,7 @@ class BybitVenueConvertTest {
 
   @Test
   fun `a ticker of a market that is not funded has no rate and no next funding`() {
-    // A dated future's ticker gives both as empty on the stream, and the time as zero when read.
+    // For a dated future, the stream sends both fields empty, and a read gives a time of zero.
     val pushed =
         BYBIT_STREAM_JSON.decodeFromString<BybitV5Ticker>(
             """{"symbol":"BTCUSDT-25DEC26","fundingRate":"","nextFundingTime":"","markPrice":"1"}""")

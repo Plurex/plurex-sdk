@@ -41,7 +41,7 @@ class AssetServerTest {
       AssetCatalogue(
           listOf(
               Asset("BTC", AssetCategory.CRYPTO, names = mapOf("alpha" to listOf("XBT"))),
-              // On beta CAT is something else, which the catalogue does not hold.
+              // On beta, the name CAT means a different asset, which is not in the catalogue.
               Asset("CAT", AssetCategory.CRYPTO, names = mapOf("alpha" to listOf("CAT"))),
               Asset(
                   "RAY",
@@ -65,11 +65,11 @@ class AssetServerTest {
 
   private fun paper(id: String, models: String): ExecutionHost =
       FakeExecutionHost(
-          account = Credential.PaperApiKey("paper", "plxp_key", "secret"), id = id, models = models)
+          account = Credential.ApiKey("paper", "plxp_key", "secret"), id = id, models = models)
 
   /**
-   * The hosts the gateway offers, which a test adds to as a late provider does. The host of beta is
-   * not among them: the catalogue has its names all the same.
+   * The hosts that the gateway offers. A test adds to them, as a provider that answers late does.
+   * The host of beta is not among them, but the catalogue still has its names.
    */
   private val offered =
       mutableListOf(

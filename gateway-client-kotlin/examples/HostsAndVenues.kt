@@ -40,7 +40,7 @@ suspend fun main() {
               })
           .market
 
-  // That venue's market of the same instrument: where its data is read.
+  // The same instrument on that venue, which is where you read its market data.
   val venueMarket =
       gateway.venues
           .getMarket(

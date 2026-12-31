@@ -1,7 +1,7 @@
 """Follow a venue's trades and candles, then keep an order book from its stream.
 
-It runs until it is stopped: it keeps the book for as long as it is left to, and opens the stream
-again when it ends.
+It runs until it is stopped. It keeps the book up to date, and opens the stream again when the
+stream ends.
 
 Start a gateway that has a venue's plugin first. This example needs no API key, because the venue
 bybit takes none.
@@ -34,8 +34,8 @@ gateway = GatewayClient(channel)
 btc_perp = Instrument(base="BTC", quote="USDT", perp=Instrument.Perp())
 # endregion
 
-# The page shows the order book first. It is last here, because it never ends: each of the two
-# streams before it is left once it has had an update.
+# The order book comes last because its stream never ends. The program leaves each of the two
+# streams before it after one update.
 
 # region trades
 recent = []  # the market's recent trades, oldest first
@@ -43,9 +43,9 @@ recent = []  # the market's recent trades, oldest first
 request = SubscribeToTradesRequest(venue_id="bybit", instruments=[btc_perp])
 for message in gateway.venues.SubscribeToTrades(request):
     kind = message.WhichOneof("message")
-    if kind == "reset":  # the recent trades: they replace what was held
+    if kind == "reset":  # the recent trades: they replace the ones you have
         recent = list(message.reset.trades)
-    elif kind == "update":  # new trades: add each one not already held
+    elif kind == "update":  # new trades: add each one you do not have
         held = {trade.id for trade in recent if trade.HasField("id")}
         recent += [trade for trade in message.update.trades if trade.id not in held]
     # endregion
@@ -67,14 +67,14 @@ request = SubscribeToCandlesRequest(
 )
 for message in gateway.venues.SubscribeToCandles(request):
     kind = message.WhichOneof("message")
-    if kind == "reset":  # the recent candles: they replace what was held
+    if kind == "reset":  # the recent candles: they replace the ones you have
         candles = list(message.reset.candles)
     elif kind == "update":
         for candle in message.update.candles:
             if candles and candles[-1].start_at == candle.start_at:
-                candles[-1] = candle  # the candle now forming, changed
+                candles[-1] = candle  # an update of the candle now forming
             else:
-                candles.append(candle)  # the next one: the one before it is complete
+                candles.append(candle)  # a new candle: the one before it is complete
     # endregion
     if kind == "update":
         break
@@ -103,7 +103,7 @@ def apply(side, levels):
             side[Decimal(level.price)] = Decimal(level.size)
 
 
-# Statuses that opening the stream again does not change.
+# With one of these statuses, opening the stream again does not help.
 FINAL = {
     grpc.StatusCode.INVALID_ARGUMENT,
     grpc.StatusCode.UNIMPLEMENTED,
@@ -115,7 +115,7 @@ while True:
     try:
         for message in gateway.venues.SubscribeToOrderBookL2s(request):
             kind = message.WhichOneof("message")
-            if kind == "reset":  # the whole book: drop what was held
+            if kind == "reset":  # the whole book: drop the one you have
                 bids.clear()
                 asks.clear()
             if kind in ("reset", "update"):

@@ -23,9 +23,9 @@ var address = Environment.GetEnvironmentVariable("PLUREX_GATEWAY") ?? "localhost
 using var channel = GrpcChannel.ForAddress($"http://{address}");
 var gateway = new GatewayClient(channel);
 
-// The credential names the paper host's provider and holds the paper API key. It is all that says
-// which account a call is for.
-var credential = new PaperApiKeyCredential(
+// The credential names the paper host's provider and holds the paper API key. The key decides which
+// account a call is for.
+var credential = new ApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
     Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!

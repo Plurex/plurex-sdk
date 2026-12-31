@@ -10,15 +10,15 @@ import java.util.TreeMap
 import kotlin.time.Instant
 
 /**
- * A change to the total size at one price of a book: [change] is added to the size resting there.
+ * A change to the total size at one price of a book. [change] is added to the size already at that
+ * price.
  */
 data class OrderBookSizeChange(val price: BigDecimal, val change: BigDecimal)
 
 /**
- * The error a venue's stream ends with when it no longer knows the state of [instrument], for
+ * The error that ends a venue's stream when it no longer knows the state of [instrument], for
  * example when a book change arrives that cannot apply to the book it holds. It carries
- * [ErrorCodes.UNAVAILABLE]: whoever collects the stream opens a new one, and gets the whole state
- * again.
+ * [ErrorCodes.UNAVAILABLE]. The collector then opens a new stream, and gets the whole state again.
  */
 fun lostPlace(instrument: Instrument, why: String): ExecutionHostException =
     ExecutionHostException(
@@ -26,37 +26,38 @@ fun lostPlace(instrument: Instrument, why: String): ExecutionHostException =
             ErrorCodes.UNAVAILABLE, "The stream lost track of ${instrument.name()}: $why"))
 
 /**
- * Turns the book messages an exchange sends for one market into the single form every venue stream
- * uses: a [VenueStreamMessage.Reset] with the whole book, bids from the highest price down and asks
- * from the lowest up, then a [VenueStreamMessage.Update] for each change, with only the levels that
- * changed, each with its new total size, where zero removes the level.
+ * Turns the book messages that an exchange sends for one market into the single form that every
+ * venue stream uses. That form is a [VenueStreamMessage.Reset] with the whole book, bids from the
+ * highest price down and asks from the lowest up, and then a [VenueStreamMessage.Update] for each
+ * change. An update has only the levels that changed, each with its new total size, and a size of
+ * zero removes the level.
  *
- * One translator serves one market of one stream and holds that market's book until the stream
- * ends. It is called from the stream's own coroutine and is not safe to share. Your provider plugin
- * parses each native message and calls the function that fits it:
+ * One translator serves one market of one stream, and holds that market's book until the stream
+ * ends. It is not safe to share between coroutines, so call it only from the stream's own. Your
+ * provider plugin parses each native message and calls the function that fits it:
  * - [snapshot] for a whole book that the exchange sends as the base for the changes that follow;
  * - [absoluteDeltas] for levels that changed, each with its new total size;
- * - [relativeDeltas] for levels that changed, each with what its size changed by;
+ * - [relativeDeltas] for levels that changed, each with the amount its size changed by;
  * - [wholeBook] for an exchange that sends the whole book every time.
  *
- * The levels given can be in any order, and a level with no size counts as not there. A call whose
- * change leaves the book as last sent returns null, and there is nothing to send.
+ * The levels can be given in any order, and a level with a size of zero counts as absent. A call
+ * returns null when it changes nothing in the book as last sent, and there is then nothing to send.
  *
- * With a [depth], the book sent is the best [depth] levels of each side, and a level beyond them is
- * never sent. Every level given is still held, so the sent book stays full as it moves: when a
- * level within the depth is removed, the level that moves into the last place is sent as changed,
- * and when a new level enters the depth, the level it pushes out is sent as removed. Without a
- * depth, the book sent is every level held.
+ * With a [depth], only the best [depth] levels of each side are sent, and a level beyond them is
+ * never sent. The translator still holds every level it is given, so the book it sends stays full
+ * as it moves. When a level within the depth is removed, the level that moves into the last place
+ * is sent as changed. When a new level enters the depth, the level it pushes out is sent as
+ * removed. Without a depth, every level held is sent.
  *
- * A change that leaves a bid at or above an ask means the removal of a level was missed. The book
- * is repaired rather than ended: the level in the change is the newer information, so the levels on
- * the other side that it meets or crosses are removed, and are sent as removed in the same update.
- * When a bid and an ask in the same change meet each other, neither is newer, and both are removed.
- * A book passed to [wholeBook] is the exchange's own each time and is not repaired.
+ * If a change leaves a bid at or above an ask, the removal of a level was missed. The translator
+ * repairs the book and the stream goes on. The level in the change is the newer information, so the
+ * levels on the other side that it meets or crosses are removed, and are sent as removed in the
+ * same update. When a bid and an ask in the same change meet each other, neither is newer, so both
+ * are removed. A book passed to [wholeBook] is the exchange's own each time, and is not repaired.
  *
  * [absoluteDeltas] and [relativeDeltas] throw [lostPlace] when the exchange sends a change before
- * any book, since there is nothing for it to change. Your plugin throws it too when it sees a gap
- * in the exchange's own sequence numbers.
+ * any book, since there is nothing for it to change. Your plugin must also throw it when it sees a
+ * gap in the exchange's own sequence numbers.
  */
 class OrderBookL2Translator(private val instrument: Instrument, private val depth: Int? = null) {
   init {
@@ -66,7 +67,9 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
   private val bids = Side(Comparator.reverseOrder())
   private val asks = Side(Comparator.naturalOrder())
 
-  /** Whether a book has been told, which any change is a change to. */
+  /**
+   * Whether a whole book has been sent yet. A change can only apply to a book that has been sent.
+   */
   private var told = false
 
   /** A whole book from the exchange. It replaces the book held, and is sent whole. */
@@ -140,10 +143,10 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
   }
 
   /**
-   * Uncrosses the book after a change that gave [givenBids] and [givenAsks] a size. A level the
-   * change gave is newer than one it did not, so first the older levels of each side that a given
-   * level of the other meets or passes are removed. If the book is still crossed, levels the one
-   * change gave meet each other, and those are removed from both sides.
+   * Repairs a crossed book after a change that gave a size to [givenBids] and [givenAsks]. The
+   * levels in the change are newer than the other levels. So first, on each side, the older levels
+   * that a new level of the other side meets or crosses are removed. If the book is still crossed,
+   * new bids and new asks cross each other, and those are removed from both sides.
    */
   private fun heal(
       bidsWatched: Side.Watch,
@@ -181,14 +184,17 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
         instrument, OrderBookL2(changedBids, changedAsks, observedAt, receivedAt))
   }
 
-  /** One side of the book, every level given, with the best price first. */
+  /** One side of the book, with every level given, best price first. */
   private inner class Side(private val order: Comparator<BigDecimal>) {
-    // Keyed by price as a number, so that 100.0 and 100.00 are one level.
+    // The key is the price compared as a number, so that 100.0 and 100.00 are one level.
     private val levels = TreeMap<BigDecimal, OrderBookLevel>(order)
 
     fun best(): BigDecimal? = if (levels.isEmpty()) null else levels.firstKey()
 
-    /** The levels that are told: the best of them to the depth, or all of them. */
+    /**
+     * The levels that are sent: the best ones up to the depth, or all of them when there is no
+     * depth.
+     */
     fun told(): List<OrderBookLevel> =
         if (depth == null) levels.values.toList() else levels.values.take(depth)
 
@@ -213,13 +219,13 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
 
     fun holds(price: BigDecimal): Boolean = price in levels
 
-    /** The prices held from the best to [price], [price] included. */
+    /** The prices held from the best up to and including [price]. */
     fun through(price: BigDecimal): List<BigDecimal> = levels.headMap(price, true).keys.toList()
 
     /**
-     * A watch on this side as it is now, to say later what changed of the told levels. [prices] are
-     * the only prices a change is to touch where that is known, which spares reading a whole side
-     * that has no depth.
+     * Records this side as it is now, so that the sent levels that change can be found later.
+     * [prices] are the only prices that the change names, or null when they are not known. Knowing
+     * them saves reading the whole side when there is no depth.
      */
     fun watch(prices: List<BigDecimal>?): Watch = Watch(prices)
 
@@ -235,7 +241,7 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
         if (price !in before) before[price] = levels[price]
       }
 
-      /** Removes levels the change did not name, which are then among what changed. */
+      /** Removes levels that the change did not name. [changes] then includes them. */
       fun remove(prices: List<BigDecimal>) {
         for (price in prices) {
           if (toldBefore == null) note(price)
@@ -243,13 +249,15 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
         }
       }
 
-      /** What changed of the told levels since the watch began, best price first. */
+      /** The sent levels that have changed since the watch began, best price first. */
       fun changes(): List<OrderBookLevel> =
           if (toldBefore != null) differences(toldBefore, told())
           else before.entries.mapNotNull { (price, was) -> difference(was, levels[price]) }
     }
 
-    /** The levels that differ between two tellings of this side, each best price first. */
+    /**
+     * The levels that differ between two states of this side. Both lists have the best price first.
+     */
     private fun differences(
         before: List<OrderBookLevel>,
         after: List<OrderBookLevel>,
@@ -279,7 +287,7 @@ class OrderBookL2Translator(private val instrument: Instrument, private val dept
       return changes
     }
 
-    /** One level as an update says it, or null where it is as it was. */
+    /** One level as an update sends it, or null when it has not changed. */
     private fun difference(was: OrderBookLevel?, now: OrderBookLevel?): OrderBookLevel? =
         when {
           now == null -> was?.let { OrderBookLevel(it.price, BigDecimal.ZERO) }

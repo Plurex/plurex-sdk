@@ -39,14 +39,14 @@ channel = grpc.secure_channel("app.plurex.io:443", grpc.ssl_channel_credentials(
 host_id = "bybit-paper"
 credential = Credential(
     provider_id="bybit-paper",
-    paper_api_key=Credential.PaperApiKey(
+    api_key=Credential.ApiKey(
         key=os.environ["PLUREX_PAPER_KEY"], secret=os.environ["PLUREX_PAPER_SECRET"]
     ),
 )
 # endregion
 
 # A channel connects at its first call, so nothing was sent to Plurex Cloud. The paper account is
-# read through the gateway, which is the other address the page gives for it.
+# read through the gateway instead.
 channel.close()
 with grpc.insecure_channel(os.environ.get("PLUREX_GATEWAY", "localhost:7070")) as through_gateway:
     assert read(through_gateway, host_id, credential)

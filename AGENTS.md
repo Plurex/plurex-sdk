@@ -50,8 +50,8 @@ uses, and it follows that page.
 - "The Plurex SDK" is this repository: the contract, the gateway, the provider plugins, the clients and the
   conformance suite. "The SDK" after the first use. Never "the kit".
 - A "program" is what the reader writes against the API. Never "a bot" or "an algo".
-- A "provider" is the company or service a key is held with, such as Binance, and the ID that names it. It is never
-  the code.
+- A "provider" is the company or service that a key is for, such as Binance, and the ID that names it. It is never the
+  code.
 - A "provider plugin" is the code that connects a gateway to one provider. Write it in full where a page introduces
   it, in headings and in messages, and "the plugin" afterwards on the same page. Kotlin names such as
   `ProviderSettings` stay.
@@ -61,7 +61,7 @@ uses, and it follows that page.
 - A "market" is one instrument as it trades. Never "a pair", "a symbol" or "a ticker".
 - An "account" is what a host holds for its owner. It is real at an exchange or broker and paper at a paper host.
 - A "credential" is a key, its secret and its provider. An "API key" is an exchange's or broker's. A "paper API key"
-  is ours.
+  is ours. Both are the one kind of credential, an `ApiKey`.
 - "Capabilities" are how a host or a venue says where it fits in everything the API can express. They are nested: a
   host's or a venue's own, each market's, and each order type's on that market. A market's "order rules" are its
   capabilities for orders. A provider has none of its own.

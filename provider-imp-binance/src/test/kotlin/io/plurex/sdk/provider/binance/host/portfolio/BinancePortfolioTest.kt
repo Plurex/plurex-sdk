@@ -29,8 +29,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 /**
- * An account's wallets, positions, margin, settings and postings. Spot's balances are shaped as its
- * test network answered; the futures APIs' answers are as their pages give them.
+ * Tests an account's wallets, positions, margin, settings and transactions. The spot balances have
+ * the format that its test network sent. The futures responses come from Binance's documentation.
  */
 class BinancePortfolioTest {
   private val binance = FakeBinanceClient()
@@ -224,7 +224,7 @@ class BinancePortfolioTest {
     assertThat(derivative.collateral.valueAsset).isEqualTo("USDT")
     assertThat(derivative.collateral.total).isNumber("105")
     assertThat(derivative.collateral.available).isNumber("95")
-    // Binance lists no row for a market with no position, so its mode is not said.
+    // Binance returns no row for a market without a position, so its mode is unknown.
     assertThat(derivative.position.longSide).isNull()
     assertThat(derivative.position.mode).isNull()
     assertThat(binance.asked("GET", "v3/positionRisk").single().parameters)
@@ -322,12 +322,12 @@ class BinancePortfolioTest {
     assertThat(fee.fillId).isEqualTo("BTCUSDT:2059192")
     assertThat(fee.nativeType).isEqualTo("COMMISSION")
     assertThat(fee.description).isEqualTo("8886774")
-    // A posting of a market the host does not list names no market, and no fill of the host's.
+    // A transaction in a market that the host does not list has no instrument and no fill ID.
     assertThat(page.items.last().instrument).isNull()
     assertThat(page.items.last().fillId).isNull()
     assertThat(page.items[2].description).isNull()
 
-    // A host made for spot has no ledger to read, and asks Binance nothing.
+    // A host for spot alone has no transactions to read, and makes no request to Binance.
     binance.asked.clear()
     val spotOnly = BinanceTransactions(binance, markets, setOf(BinanceProduct.spot), clock)
     assertThat(runBlocking { spotOnly.list(account, null) }.items).isEmpty()

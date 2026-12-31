@@ -1,6 +1,6 @@
-// The test fixtures are what a run against a real exchange is set up with, and an exchange in
-// memory to run the suite against. They are no part of the suite: a provider's own tests and the
-// gateway's take them, and nothing that ships does.
+// The test fixtures set up a run against a real exchange, and hold an exchange in memory to run the
+// suite against. They are not part of the suite. The tests of the providers and of the gateway use
+// them, and no released jar does.
 plugins { `java-test-fixtures` }
 
 dependencies {

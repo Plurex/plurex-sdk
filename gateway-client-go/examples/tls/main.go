@@ -27,7 +27,7 @@ import (
 // endregion
 
 func main() {
-	// PLUREX_GATEWAY is set where the examples are checked, to call a gateway instead.
+	// The tests of these examples set PLUREX_GATEWAY, to call a gateway instead.
 	conn := overTLS()
 	if plaintext := os.Getenv("PLUREX_GATEWAY"); plaintext != "" {
 		var err error
@@ -63,9 +63,9 @@ func overTLS() *grpc.ClientConn {
 	return conn
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

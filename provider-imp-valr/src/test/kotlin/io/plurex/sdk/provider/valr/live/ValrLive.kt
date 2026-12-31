@@ -24,27 +24,25 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /*
- * What a run of VALR's host against VALR hands the suite beside its key, each part of which needs
- * no network to check: the credential and the order ID VALR does not know, each made here unless
- * the environment gives another, and the reading of a market summary.
+ * The inputs of a live run of VALR's host, other than the API key. They are a credential and an
+ * order ID that VALR does not know, and the parser of a market summary. The environment can replace
+ * the credential and the order ID. All of this can be tested without a network.
  */
 
 internal const val VALR_BAD_KEY = "PLUREX_VALR_BAD_KEY"
 internal const val VALR_BAD_SECRET = "PLUREX_VALR_BAD_SECRET"
 internal const val VALR_MISSING_ORDER_ID = "PLUREX_VALR_MISSING_ORDER_ID"
 
-/** VALR makes a key and a secret of 64 hexadecimal digits each. */
+/** A VALR API key and its secret have 64 hexadecimal digits each. */
 private const val KEY_LENGTH = 64
 
-/**
- * An order ID in the form VALR gives one, a UUID, with every digit it is free to choose at zero.
- */
+/** An order ID in VALR's format, which is a UUID. Every digit that can be chosen freely is zero. */
 private const val MISSING_ORDER_ID = "BTC-USDT-SPOT::00000000-0000-4000-8000-000000000000"
 
 private const val HOST = "api.valr.com"
 
-/** A key and secret formed as VALR forms them, which no account holds. */
-internal fun Environment.valrBadCredential(account: Credential): Credential.ApiKey =
+/** A key and secret in VALR's format that belong to no account. */
+internal fun Environment.valrBadCredential(account: Credential.ApiKey): Credential.ApiKey =
     badCredential(
         VALR_ID,
         VALR_BAD_KEY,
@@ -59,9 +57,10 @@ internal fun Environment.valrMissingOrderId(): String =
 private val json = Json { ignoreUnknownKeys = true }
 
 /**
- * The top of book in the answer of VALR's `GET /v1/public/{pair}/marketsummary` for [pair]. A side
- * VALR gives no price for, or an empty or zero one, is null. An answer that is not the summary of
- * the pair asked for fails: a price that is not the market's own must never reach an order.
+ * Parses the best bid and ask of [pair] from an answer of VALR's `GET
+ * /v1/public/{pair}/marketsummary`. A side is null if its price is missing, empty or zero. Throws
+ * if the answer is not the summary of that pair, because an order must never use the price of
+ * another market.
  */
 internal fun parseValrMarketSummary(body: String, pair: String): TopOfBook {
   val summary = json.parseToJsonElement(body).jsonObject
@@ -78,10 +77,7 @@ private fun JsonObject.price(field: String): BigDecimal? {
   return price.takeIf { it.signum() > 0 }
 }
 
-/**
- * The top of book from VALR's public market summary. Test code only: the kit carries no market
- * data.
- */
+/** The best bid and ask from VALR's public market summary. This is used only in tests. */
 internal class ValrTopOfBook(
     private val client: HttpClient = exchangeHttpClient(),
 ) : TopOfBookSource, AutoCloseable {

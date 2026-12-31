@@ -45,9 +45,9 @@ func main() {
 	defer conn.Close()
 	gateway := plurex.NewGatewayClient(conn)
 
-	// The credential names the paper host's provider and holds the paper API key. It is all that says which account a
-	// call is for.
-	credential, err := plurex.NewPaperAPIKeyCredential(
+	// The credential names the paper host's provider and holds the paper API key. The key decides which account a call is
+	// for.
+	credential, err := plurex.NewAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	if err != nil {
 		log.Fatal(err)
@@ -124,9 +124,9 @@ func main() {
 	check(set.GetLeverageSetting().GetEnabled().GetLeverage() == "10", "the leverage is set")
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

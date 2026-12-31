@@ -1,7 +1,7 @@
 // Find which asset a host's name stands for, and the name another host uses for that asset.
 //
-// A host gives every asset under its own name. Start a gateway that has the asset catalogue's plugin first: the image
-// `-all` holds it. This example needs no API key.
+// Each host has its own names for assets. Start a gateway that has the asset catalogue's plugin first: the image `-all`
+// holds it. This example needs no API key.
 //
 //	go get github.com/plurex/plurex-sdk/gateway-client-go
 //	go run ./assets
@@ -78,9 +78,9 @@ func main() {
 	check(unit.GetAsset() == nil, "1000PEPE is not an asset")
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

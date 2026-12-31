@@ -32,9 +32,9 @@ const (
 	CodeUnexpectedError        = "UNEXPECTED_ERROR"
 )
 
-// ErrorDetail is the error a refusal carries, read from the status of a failed call. It is nil when the failure carries
-// none, as with a network error, and for an error that is not a failed call's. Its methods can be called on nil, so
-// ErrorDetail(err).GetCode() is empty where there is no error.
+// ErrorDetail reads the gateway's error from a failed call. It returns nil if there is none, as with a network error,
+// or if err is not from a failed call. Its methods can be called on nil, so ErrorDetail(err).GetCode() is empty where
+// there is no error.
 func ErrorDetail(err error) *commonv1.ErrorDetail {
 	failed, ok := status.FromError(err)
 	if !ok {

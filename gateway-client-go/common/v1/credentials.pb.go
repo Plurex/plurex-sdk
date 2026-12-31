@@ -27,10 +27,8 @@ type CredentialType int32
 
 const (
 	CredentialType_CREDENTIAL_TYPE_UNSPECIFIED CredentialType = 0
-	// An exchange's API key and its secret.
+	// An API key and its secret.
 	CredentialType_CREDENTIAL_TYPE_API_KEY CredentialType = 1
-	// A paper account's API key and its secret, issued by Plurex.
-	CredentialType_CREDENTIAL_TYPE_PAPER_API_KEY CredentialType = 2
 )
 
 // Enum value maps for CredentialType.
@@ -38,12 +36,10 @@ var (
 	CredentialType_name = map[int32]string{
 		0: "CREDENTIAL_TYPE_UNSPECIFIED",
 		1: "CREDENTIAL_TYPE_API_KEY",
-		2: "CREDENTIAL_TYPE_PAPER_API_KEY",
 	}
 	CredentialType_value = map[string]int32{
-		"CREDENTIAL_TYPE_UNSPECIFIED":   0,
-		"CREDENTIAL_TYPE_API_KEY":       1,
-		"CREDENTIAL_TYPE_PAPER_API_KEY": 2,
+		"CREDENTIAL_TYPE_UNSPECIFIED": 0,
+		"CREDENTIAL_TYPE_API_KEY":     1,
 	}
 )
 
@@ -74,9 +70,9 @@ func (CredentialType) EnumDescriptor() ([]byte, []int) {
 	return file_plurex_common_v1_credentials_proto_rawDescGZIP(), []int{0}
 }
 
-// A key, and the provider it is held with. A provider is wherever a key is held: an exchange, or a paper host, which is
-// a provider of its own. In a credential, the provider is only an ID. Each host and each venue states which provider's
-// credentials it takes, and two that state the same ID take the same keys.
+// A key, and the provider it is for. A provider is what a key is for: an exchange, or a paper host, which is a provider
+// of its own. In a credential, the provider is only an ID. Each host and each venue states which provider's credentials
+// it takes, and two that state the same ID take the same keys.
 //
 // It is what every call on an account is made with, and it alone names the account. A provider has at most one host, so
 // no request has a host ID or an account ID, and a credential cannot be sent to a host or venue of another provider. A
@@ -91,13 +87,12 @@ func (CredentialType) EnumDescriptor() ([]byte, []int) {
 // credential.
 type Credential struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The ID of the provider the key is held with: the same ID a host gives in its provider_id, and a venue in its
+	// The ID of the provider that the key is for: the same ID a host gives in its provider_id, and a venue in its
 	// credential.
 	ProviderId string `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
 	// Types that are valid to be assigned to Credential:
 	//
 	//	*Credential_ApiKey_
-	//	*Credential_PaperApiKey_
 	Credential    isCredential_Credential `protobuf_oneof:"credential"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -156,15 +151,6 @@ func (x *Credential) GetApiKey() *Credential_ApiKey {
 	return nil
 }
 
-func (x *Credential) GetPaperApiKey() *Credential_PaperApiKey {
-	if x != nil {
-		if x, ok := x.Credential.(*Credential_PaperApiKey_); ok {
-			return x.PaperApiKey
-		}
-	}
-	return nil
-}
-
 type isCredential_Credential interface {
 	isCredential_Credential()
 }
@@ -173,15 +159,10 @@ type Credential_ApiKey_ struct {
 	ApiKey *Credential_ApiKey `protobuf:"bytes,2,opt,name=api_key,json=apiKey,proto3,oneof"`
 }
 
-type Credential_PaperApiKey_ struct {
-	PaperApiKey *Credential_PaperApiKey `protobuf:"bytes,3,opt,name=paper_api_key,json=paperApiKey,proto3,oneof"`
-}
-
 func (*Credential_ApiKey_) isCredential_Credential() {}
 
-func (*Credential_PaperApiKey_) isCredential_Credential() {}
-
-// An exchange's API key, as you created it at the exchange. A host that trades real money takes only this kind.
+// An API key. For an exchange, it is the key you made at the exchange. For a paper host, it is the paper account's key,
+// which starts with `plxp_`.
 type Credential_ApiKey struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Key    string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -243,89 +224,28 @@ func (x *Credential_ApiKey) GetPassphrase() string {
 	return ""
 }
 
-// A paper account's API key, as Plurex issued it. It has the same parts as an exchange's key but is a separate kind,
-// so that one is never mistaken for the other. A paper host takes only this kind, and a gateway refuses a credential
-// of a kind its host does not take before sending anything anywhere.
-type Credential_PaperApiKey struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Starts with `plxp_`, which no exchange's key does, so you can tell a paper key at a glance.
-	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	Secret        string `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Credential_PaperApiKey) Reset() {
-	*x = Credential_PaperApiKey{}
-	mi := &file_plurex_common_v1_credentials_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Credential_PaperApiKey) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Credential_PaperApiKey) ProtoMessage() {}
-
-func (x *Credential_PaperApiKey) ProtoReflect() protoreflect.Message {
-	mi := &file_plurex_common_v1_credentials_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Credential_PaperApiKey.ProtoReflect.Descriptor instead.
-func (*Credential_PaperApiKey) Descriptor() ([]byte, []int) {
-	return file_plurex_common_v1_credentials_proto_rawDescGZIP(), []int{0, 1}
-}
-
-func (x *Credential_PaperApiKey) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *Credential_PaperApiKey) GetSecret() string {
-	if x != nil {
-		return x.Secret
-	}
-	return ""
-}
-
 var File_plurex_common_v1_credentials_proto protoreflect.FileDescriptor
 
 const file_plurex_common_v1_credentials_proto_rawDesc = "" +
 	"\n" +
-	"\"plurex/common/v1/credentials.proto\x12\x10plurex.common.v1\x1a\x1bbuf/validate/validate.proto\"\xad\x03\n" +
+	"\"plurex/common/v1/credentials.proto\x12\x10plurex.common.v1\x1a\x1bbuf/validate/validate.proto\"\x8b\x02\n" +
 	"\n" +
 	"Credential\x12'\n" +
 	"\vprovider_id\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\n" +
 	"providerId\x12>\n" +
-	"\aapi_key\x18\x02 \x01(\v2#.plurex.common.v1.Credential.ApiKeyH\x00R\x06apiKey\x12N\n" +
-	"\rpaper_api_key\x18\x03 \x01(\v2(.plurex.common.v1.Credential.PaperApiKeyH\x00R\vpaperApiKey\x1a\x7f\n" +
+	"\aapi_key\x18\x02 \x01(\v2#.plurex.common.v1.Credential.ApiKeyH\x00R\x06apiKey\x1a\x7f\n" +
 	"\x06ApiKey\x12\x18\n" +
 	"\x03key\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x03key\x12\x1e\n" +
 	"\x06secret\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x06secret\x12,\n" +
 	"\n" +
 	"passphrase\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x00R\n" +
 	"passphrase\x88\x01\x01B\r\n" +
-	"\v_passphrase\x1aP\n" +
-	"\vPaperApiKey\x12!\n" +
-	"\x03key\x18\x01 \x01(\tB\x0f\xbaH\f\xc8\x01\x01r\a:\x05plxp_R\x03key\x12\x1e\n" +
-	"\x06secret\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x06secretB\x13\n" +
+	"\v_passphraseB\x13\n" +
 	"\n" +
-	"credential\x12\x05\xbaH\x02\b\x01*q\n" +
+	"credential\x12\x05\xbaH\x02\b\x01*N\n" +
 	"\x0eCredentialType\x12\x1f\n" +
 	"\x1bCREDENTIAL_TYPE_UNSPECIFIED\x10\x00\x12\x1b\n" +
-	"\x17CREDENTIAL_TYPE_API_KEY\x10\x01\x12!\n" +
-	"\x1dCREDENTIAL_TYPE_PAPER_API_KEY\x10\x02B\xcd\x01\n" +
+	"\x17CREDENTIAL_TYPE_API_KEY\x10\x01B\xcd\x01\n" +
 	"\x14com.plurex.common.v1B\x10CredentialsProtoP\x01ZAgithub.com/plurex/plurex-sdk/gateway-client-go/common/v1;commonv1\xa2\x02\x03PCX\xaa\x02\x10Plurex.Common.V1\xca\x02\x10Plurex\\Common\\V1\xe2\x02\x1cPlurex\\Common\\V1\\GPBMetadata\xea\x02\x12Plurex::Common::V1b\x06proto3"
 
 var (
@@ -341,21 +261,19 @@ func file_plurex_common_v1_credentials_proto_rawDescGZIP() []byte {
 }
 
 var file_plurex_common_v1_credentials_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_plurex_common_v1_credentials_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_plurex_common_v1_credentials_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_plurex_common_v1_credentials_proto_goTypes = []any{
-	(CredentialType)(0),            // 0: plurex.common.v1.CredentialType
-	(*Credential)(nil),             // 1: plurex.common.v1.Credential
-	(*Credential_ApiKey)(nil),      // 2: plurex.common.v1.Credential.ApiKey
-	(*Credential_PaperApiKey)(nil), // 3: plurex.common.v1.Credential.PaperApiKey
+	(CredentialType)(0),       // 0: plurex.common.v1.CredentialType
+	(*Credential)(nil),        // 1: plurex.common.v1.Credential
+	(*Credential_ApiKey)(nil), // 2: plurex.common.v1.Credential.ApiKey
 }
 var file_plurex_common_v1_credentials_proto_depIdxs = []int32{
 	2, // 0: plurex.common.v1.Credential.api_key:type_name -> plurex.common.v1.Credential.ApiKey
-	3, // 1: plurex.common.v1.Credential.paper_api_key:type_name -> plurex.common.v1.Credential.PaperApiKey
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	1, // [1:1] is the sub-list for method output_type
+	1, // [1:1] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_plurex_common_v1_credentials_proto_init() }
@@ -365,7 +283,6 @@ func file_plurex_common_v1_credentials_proto_init() {
 	}
 	file_plurex_common_v1_credentials_proto_msgTypes[0].OneofWrappers = []any{
 		(*Credential_ApiKey_)(nil),
-		(*Credential_PaperApiKey_)(nil),
 	}
 	file_plurex_common_v1_credentials_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}
@@ -374,7 +291,7 @@ func file_plurex_common_v1_credentials_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_plurex_common_v1_credentials_proto_rawDesc), len(file_plurex_common_v1_credentials_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   3,
+			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

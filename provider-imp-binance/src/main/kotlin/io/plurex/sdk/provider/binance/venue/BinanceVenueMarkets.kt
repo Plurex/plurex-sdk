@@ -40,39 +40,41 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 /**
- * The most markets one stream takes. Binance takes 1024 streams on a connection, which is more than
- * a stream can be opened with: a stream reads each market's state once as it opens, to send its
- * reset, and a book read to [BINANCE_BOOK_READ_DEPTH] levels is 50 of the 6000 weight an address
- * has in a minute on spot, and 20 of the 2400 that USDⓈ-M and COIN-M share. Fifty markets is under
- * half of either, which leaves the address its other calls.
+ * The most markets that one stream can have. Binance allows 1024 streams on a connection, but
+ * request weight sets a lower limit, because a stream reads the state of each market when it opens.
+ *
+ * One book of [BINANCE_BOOK_READ_DEPTH] levels costs 50 of the 6000 weight that an IP address has
+ * each minute on spot. It costs 20 of the 2400 that USDⓈ-M and COIN-M share. Fifty markets use less
+ * than half of either limit, which leaves room for the address's other calls.
  */
 internal const val BINANCE_MARKETS_PER_STREAM = 50
 
-/** One stream group for each product, since a stream is a connection to one product's endpoint. */
+/** One stream group for each product, because each stream connects to one product's endpoint. */
 internal val BINANCE_STREAM_GROUPS =
     BinanceProduct.entries.map { StreamGroup(it.name, BINANCE_MARKETS_PER_STREAM) }
 
 /**
- * How deep a book is read, and how deep the book a stream starts from: the most a futures API
- * reads.
+ * How many levels of a book are read, both for a single read and at the start of a stream. It is
+ * the most that a futures API returns.
  */
 internal const val BINANCE_BOOK_READ_DEPTH = 1000
 
 /**
- * How deep a book is followed. Binance sends every change to a book but reads a book only to a
- * depth, so a stream knows the levels it read and those that changed since, and not what rests
- * beyond: a tenth of what is read is followed, and is whole until the price has moved through the
- * rest.
+ * How many levels of a book a stream sends. Binance pushes every change to a book, but returns only
+ * a limited number of levels when the book is read. A stream therefore knows the levels that it
+ * read and those that have changed since, but not the rest. It sends a tenth of the levels that it
+ * reads, so the book it sends stays complete until the price has moved through the others.
  */
 internal const val BINANCE_BOOK_STREAM_DEPTH = 100
 
-/** The intervals Binance has candles of, read and pushed, that the model names. */
+/** The candle intervals that both Binance and the SDK support, for reads and for streams. */
 internal val BINANCE_CANDLE_INTERVALS = CandleInterval.entries.toList()
 
 /**
- * Binance's markets as a venue lists them, from the exchange information of its three APIs: spot,
- * the perpetuals of USDⓈ-M and COIN-M, and their dated futures. A market is listed whatever its
- * status: those trading, those not yet open, and those Binance has stopped and still describes.
+ * The markets of the Binance venue, from the exchange information of the three APIs: spot, the
+ * USDⓈ-M and COIN-M perpetuals, and their dated futures. Markets of every status are listed: those
+ * that are trading, those that are not open yet, and those that have stopped but that Binance still
+ * returns.
  */
 internal class BinanceVenueMarkets(
     private val client: BinanceMarketDataApi,
@@ -81,8 +83,8 @@ internal class BinanceVenueMarkets(
 ) {
 
   /**
-   * Every market Binance lists that an instrument can name. A symbol with no price or quantity step
-   * to quote on, or that says nothing of what its contract settles in, is left out.
+   * Loads every Binance market that an instrument can name. A symbol is left out if it has no price
+   * step or no quantity step, or if Binance does not say what its contract settles in.
    */
   suspend fun load(): List<VenueMarket> {
     val now = clock.now()
@@ -101,12 +103,14 @@ internal class BinanceVenueMarkets(
 }
 
 /**
- * Whether a market is trading, from Binance's word for it. A contract Binance is delivering or
- * settling is settling until the time it gives for its delivery has passed, and is gone after:
- * Binance goes on listing a contract it has settled, a perpetual it has removed among them, under
- * the same word. Every other word is kept as Binance's own, a break in spot's trading among them,
- * which Binance says of a pair it has paused and of one it has removed alike, and none is read as
- * trading.
+ * Converts Binance's status for a symbol to the venue's market status.
+ *
+ * `DELIVERING` and `SETTLING` become settling until the delivery time has passed, and delisted
+ * after it. The time is needed because Binance keeps a contract in its listing with the same status
+ * after it has settled. This includes perpetuals that it has removed.
+ *
+ * Any other status is kept as Binance's own word, and is never treated as trading. One of these is
+ * spot's `BREAK`, which Binance uses both for a paused market and for a removed one.
  */
 internal fun binanceVenueStatus(
     word: String?,
@@ -126,9 +130,10 @@ internal fun binanceVenueStatus(
     }
 
 /**
- * The venue's market of a symbol of [product], or null for one that cannot be named or has no grid
- * to quote on. Its increments and contract details are those of the host's market of the same
- * instrument. [funding] is what Binance says of how the symbol is funded, where it says.
+ * The venue's market for a symbol of [product]. It is null if no instrument can name the symbol, or
+ * if it has no price or quantity step. Its increments and contract details are the same as in the
+ * host's market for that instrument. [funding] is Binance's funding terms for the symbol, or null
+ * if Binance does not list any.
  */
 internal fun BinanceSymbol.toVenueMarket(
     product: BinanceProduct,
@@ -155,8 +160,8 @@ internal fun BinanceSymbol.toVenueMarket(
 }
 
 /**
- * How a perpetual is funded now. Binance states the terms only of a perpetual it has set apart from
- * its default, so one it does not name has no term stated, though it is funded.
+ * The current funding terms of a perpetual. Binance lists terms only for perpetuals that differ
+ * from its default. A perpetual that is not listed still has funding, but its terms are left empty.
  */
 private fun BinanceFundingInfo?.toFundingTerms(): FundingTerms =
     if (this == null) FundingTerms()
@@ -180,9 +185,10 @@ private val BOOK =
     )
 
 /**
- * The best bid and ask is read as Binance gives it. It is streamed as the top of the partial book
- * Binance pushes, which is made here from something Binance has, and so is said to be emulated:
- * Binance's own stream of it sends every change, thousands a second for a few busy contracts.
+ * A read of the best bid and ask comes directly from Binance. The stream takes it from the top of
+ * the partial book that Binance pushes, so it is declared as emulated. Binance's own best bid and
+ * ask stream is not used, because it sends every change, which can be thousands a second for a few
+ * busy contracts.
  */
 private val TOP = OrderBookL1Spec(getSource = NATIVE, subscribeSource = DataSource.EMULATED)
 
@@ -196,7 +202,7 @@ private val TRADES =
 
 private val PRICE = PriceSpec(getSource = NATIVE, subscribeSource = NATIVE)
 
-/** Binance's statistics cover the 24 hours up to now. */
+/** Binance's statistics cover the most recent 24 hours. */
 internal val BINANCE_STATISTICS_WINDOW = StatisticsWindow.Rolling(24.hours)
 
 private val FUTURES_STATISTICS_FIELDS =
@@ -208,7 +214,7 @@ private val FUTURES_STATISTICS_FIELDS =
         StatisticsField.VOLUME_QUOTE,
     )
 
-/** Spot alone says what the last trade before the window was at. */
+/** Only spot sends the price of the last trade before the window. */
 private fun statistics(product: BinanceProduct) =
     StatisticsSpec(
         window = BINANCE_STATISTICS_WINDOW,
@@ -220,7 +226,7 @@ private fun statistics(product: BinanceProduct) =
         subscribeSource = NATIVE,
     )
 
-/** Candles that are listed and pushed, at every interval. */
+/** Candles that can be listed and streamed, at every interval. */
 private val FOLLOWED_CANDLES =
     CandleSeriesSpec(
         listByInstrument = NEWEST_FIRST,
@@ -230,7 +236,7 @@ private val FOLLOWED_CANDLES =
         supportedSubscribeIntervals = BINANCE_CANDLE_INTERVALS,
     )
 
-/** Candles that are listed and that no documented stream pushes. */
+/** Candles that can be listed, but for which Binance documents no stream. */
 private val LISTED_CANDLES =
     CandleSeriesSpec(
         listByInstrument = NEWEST_FIRST,
@@ -238,26 +244,26 @@ private val LISTED_CANDLES =
         supportedListIntervals = BINANCE_CANDLE_INTERVALS,
     )
 
-/** Binance reads open interest, in contracts, and has no stream of it. */
+/** Open interest can be read, in contracts, but Binance has no stream of it. */
 private val OPEN_INTEREST = OpenInterestSpec(OpenInterestUnit.CONTRACTS, getSource = NATIVE)
 
 private val FUNDING_PERIODS = FundingPeriodsSpec(listByInstrument = NEWEST_FIRST)
 
 /**
- * What a market of [type] on [product] has, all of it Binance's own but the stream of its best bid
- * and ask, which is made from Binance's partial book.
+ * The data available for a market of [type] on [product]. All of it comes directly from Binance,
+ * except the stream of the best bid and ask, which is taken from Binance's partial book.
  * - A spot market has a book, a best bid and ask, trades, the traded price, statistics and candles
- *   of its trades. Binance reports no mark, index, funding or open interest of spot.
- * - A perpetual has those, and the mark and the index price with candles of each, the funding
- *   indicated for it, its open interest, which is read and not pushed, and the rates it was funded
- *   at.
- * - A dated future has what a perpetual has but funding.
+ *   of its trades. Binance has no mark price, index price, funding or open interest for spot.
+ * - A perpetual has all of those. It also has the mark and index prices, with candles of each, its
+ *   indicative funding, its open interest and its past funding rates. Open interest can be read but
+ *   not streamed.
+ * - A dated future has the same data as a perpetual, except funding.
  *
- * Candles of the mark and of the index price are pushed on COIN-M; USDⓈ-M documents no stream of
- * either, so there they are listed alone.
+ * Candles of the mark and index prices can be streamed only on COIN-M. USDⓈ-M documents no stream
+ * for them, so there they can only be listed.
  *
- * A market Binance is not trading now ([served] false) has only what outlives it: the rates a
- * perpetual was funded at.
+ * If Binance is not currently trading the market ([served] is false), only the past funding rates
+ * of a perpetual are available.
  */
 internal fun binanceMarketData(
     product: BinanceProduct,
@@ -290,6 +296,6 @@ internal fun binanceMarketData(
   )
 }
 
-/** The product a market is of, which its stream group is named for. */
+/** The product of a market. A market's stream group has the name of its product. */
 internal val VenueMarket.product: BinanceProduct
   get() = BinanceProduct.valueOf(streamGroup)

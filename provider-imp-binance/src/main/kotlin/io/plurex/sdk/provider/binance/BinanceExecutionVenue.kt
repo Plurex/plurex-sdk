@@ -70,21 +70,24 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 
 /**
- * Binance as an execution venue, over the public market data of its three APIs: its spot markets,
- * the perpetuals of USDⓈ-M and COIN-M and their dated futures, with what each reports. It takes no
- * credential, and ignores one that is sent. One made for some of the three APIs is of those alone,
- * as its [markets] are.
+ * Binance as an execution venue, built on the public market data of its three APIs. It covers spot
+ * markets, USDⓈ-M and COIN-M perpetuals, and their dated futures. It needs no credential, and
+ * ignores one that is sent. A venue can be created for only some of the three APIs, and must then
+ * use the same ones as its [markets].
  *
- * Nothing is kept but the market catalogue, which whoever makes the venue closes. A read is one
- * request to Binance, converted. A stream is one connection to a stream endpoint of the product its
- * markets are of, with those markets subscribed to as it opens: what it holds of them is its own
- * and is gone with it, and it does not connect again.
+ * The venue keeps nothing except the market catalogue, which the caller creates and closes. Each
+ * read is one request to Binance. Each stream is one connection to the endpoint of its markets'
+ * product, and it subscribes to those markets when it opens. The state of a stream belongs to that
+ * stream and is lost when it ends. A stream does not reconnect.
  *
- * Everything a market has is Binance's own, but the stream of its best bid and ask, which is the
- * top of the partial book Binance pushes ten times a second and is declared as emulated. Binance
- * pushes changes and not states, so a stream's reset of a market is that market's state read once
- * as the stream opens, and for a book once more whenever what is followed comes to reach past what
- * was read. Binance has no stream of open interest, which is read alone.
+ * All of the data comes directly from Binance, except the stream of the best bid and ask. That
+ * stream is the top of the partial book that Binance pushes ten times a second, and it is declared
+ * as emulated.
+ *
+ * Most of Binance's streams push only changes, so the state of each market is read once when the
+ * stream opens and is sent as its reset. The mark price stream pushes the full state every second,
+ * so its first push is the reset. A book is read again if the levels being followed go beyond the
+ * levels that were read. Binance has no stream of open interest, so it can only be read.
  */
 class BinanceExecutionVenue(
     private val client: BinanceMarketDataApi,
@@ -182,10 +185,10 @@ class BinanceExecutionVenue(
   }
 
   /**
-   * Binance lists candles by the time the newest of a page starts at or before. So a page is asked
-   * for from the last candle that had ended, and the next from the one before the oldest it gave. A
-   * candle is listed once it ended [CANDLE_SETTLES] ago, since the trades of its last moment reach
-   * it a moment after its end.
+   * Binance returns the candles that start at or before a given time. The first page therefore
+   * starts from the last candle that has ended, and each later page starts just before the oldest
+   * candle of the page before it. A candle is listed only once [CANDLE_SETTLES] has passed since it
+   * ended, because its last trades reach it slightly late.
    */
   override suspend fun listCandles(
       query: CandlesQuery,
@@ -220,7 +223,7 @@ class BinanceExecutionVenue(
     return Page(candles, next)
   }
 
-  /** Binance lists the rates by the time the newest of a page is at or before. */
+  /** Binance returns the rates at or before a given time. */
   override suspend fun listFundingPeriods(
       instrument: Instrument,
       cursor: String?,
@@ -314,7 +317,7 @@ class BinanceExecutionVenue(
         index.toIndicativeFunding(receivedAt)
       }
 
-  /** Binance has no stream of open interest: no market has it, and the call is refused. */
+  /** Binance has no stream of open interest, so this call is always refused. */
   override fun subscribeToOpenInterests(
       instruments: List<Instrument>,
       credential: Credential?,
@@ -348,7 +351,10 @@ class BinanceExecutionVenue(
             }
           }
 
-  /** The market of a read of [call], once the venue and the market are known to have it. */
+  /**
+   * The market to use for a read of [call], after checking that the venue and the market support
+   * it.
+   */
   private suspend fun read(
       call: VenueCall,
       instrument: Instrument,
@@ -370,7 +376,10 @@ class BinanceExecutionVenue(
               ErrorCodes.UPSTREAM_FAILURE,
               "Binance has no mark price for ${market.instrument.name()}")
 
-  /** A page of a market's candles, oldest first: of its symbol, or of its pair for the index. */
+  /**
+   * A page of a market's candles, oldest first. Index candles are requested by Binance's `pair`,
+   * and all others by symbol.
+   */
   private suspend fun klines(
       market: VenueMarket,
       kind: PriceKind,
@@ -408,9 +417,9 @@ class BinanceExecutionVenue(
       }
 
   /**
-   * One stream of [call] on [instruments]: the request is held to what one stream carries before
-   * anything is opened. Then it is one connection to the product the markets are of, at the
-   * endpoint that serves [channel], spoken by [protocol].
+   * Opens one stream of [call] for [instruments]. The request is first checked against the limits
+   * of a single stream. The stream then opens one connection to the markets' product, at the
+   * endpoint that serves [channel], and [protocol] handles its messages.
    */
   private fun <T> stream(
       call: VenueCall,
@@ -455,16 +464,22 @@ class BinanceExecutionVenue(
             supportsListFundingPeriods = true,
         )
 
-    /** The most trades Binance gives in one answer, of spot's trades and of aggregate trades. */
+    /**
+     * The most trades that Binance returns in one response, for both spot trades and aggregate
+     * trades.
+     */
     const val TRADES = 1000
 
-    /** The candles of one page, and of a stream's reset. */
+    /** The number of candles in one page, and in a stream's reset. */
     const val CANDLES_PAGE = 200
 
-    /** The rates of one page, which is the most Binance counts at its lighter limit. */
+    /**
+     * The number of rates in one page. It is the most that Binance allows at its lower request
+     * weight.
+     */
     const val FUNDING_PAGE = 200
 
-    /** How long after its end a candle is taken as final. */
+    /** How long after it ends a candle is treated as final. */
     val CANDLE_SETTLES = 2.seconds
 
     val CANDLE_CURSORS = ListingCursors("binance-candles", size = 4)
@@ -473,8 +488,8 @@ class BinanceExecutionVenue(
 }
 
 /**
- * The time a cursor carries, once it is known to be of the listing asked for: its other values are
- * [listing]. One of another market, kind or interval is not a cursor of this listing.
+ * The time in a cursor, after checking that the cursor belongs to this listing. Its other values
+ * must equal [listing]. A cursor for another market, price kind or interval is rejected.
  */
 private fun List<String>.of(vararg listing: String): Long {
   if (dropLast(1) != listing.toList()) throw notACursor()

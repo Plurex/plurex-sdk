@@ -5,14 +5,14 @@ import io.plurex.sdk.provider.valr.client.ValrCurrencyPair
 import io.plurex.sdk.provider.valr.client.ValrCurrencyPairTypes
 import io.plurex.sdk.provider.valr.client.ValrMarketSummary
 
-/** Every currency pair VALR lists, active or not. The prices of all are read in one request. */
+/** Every currency pair VALR lists, active or not. One request reads all the prices. */
 internal suspend fun observeValr(client: ValrClientPublicApi): List<ObservedMarket> =
     valrMarkets(client.currencyPairs(), client.marketSummary())
 
 /**
- * VALR's currency pairs as markets, each with the last traded price of its summary. The product is
- * VALR's type of the pair, in lower case. VALR names no asset a pair settles in, and says of a pair
- * only whether it is active.
+ * VALR's currency pairs as markets, each with the last traded price from its summary. The product
+ * is VALR's type for the currency pair, in lower case. VALR does not name a settlement asset, and
+ * the only status it gives is whether the currency pair is active.
  */
 internal fun valrMarkets(
     pairs: List<ValrCurrencyPair>,
@@ -35,10 +35,10 @@ internal fun valrMarkets(
             },
         status = if (it.active) VALR_ACTIVE else VALR_INACTIVE,
         lastPrice = prices[it.symbol].lastPrice(),
-        // VALR says nothing of what a currency is.
+        // VALR does not say what kind of asset a currency is.
         underlying = null,
-        // VALR's change is from the close of the day before, not over the last 24 hours, so it is
-        // not held against another exchange's.
+        // VALR gives the change since the close of the day before, not over the last 24 hours, so
+        // it cannot be compared with another exchange's change.
         dayChange = null,
     )
   }

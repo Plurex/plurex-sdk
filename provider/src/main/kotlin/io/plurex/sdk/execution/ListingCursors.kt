@@ -3,18 +3,19 @@ package io.plurex.sdk.execution
 import java.util.Base64
 
 /**
- * The cursors of one listing, for a host that pages through its exchange's results itself. A cursor
- * encodes the listing's name and what is needed to ask for the next page, so that only a cursor
- * this listing gave out decodes as one of its own. Any other string, including another listing's
- * cursor, is refused as a cursor that was not issued, before the exchange is asked anything.
+ * Encodes and decodes the cursors of one listing, for a host that pages through its exchange's
+ * results itself. A cursor holds the listing's name and what is needed to ask for the next page.
+ * Any string this listing did not issue, including another listing's cursor, is refused before the
+ * exchange is called.
  *
- * A cursor holds [size] values; each is a single line, and none is empty.
+ * A cursor holds [size] values. Each value is a single line, and none is empty.
  */
 class ListingCursors(private val listing: String, private val size: Int) {
 
   fun encode(vararg values: String): String {
     require(values.size == size) { "A cursor of $listing holds $size values" }
-    // What the exchange gave to ask the next page by, such as a record's ID, is nothing to ask by.
+    // The exchange gave an unusable value, such as an empty record ID, to ask for the next page
+    // with.
     if (values.any { it.isEmpty() || DELIMITER in it })
         throw ExecutionHostException(
             ExecutionError(
@@ -37,7 +38,8 @@ class ListingCursors(private val listing: String, private val size: Int) {
     if (read.size != size + 1 || read.first() != listing || read.any { it.isEmpty() })
         throw notACursor()
     val values = read.drop(1)
-    // A cursor has one spelling: what does not encode back to itself was not given out.
+    // Each cursor has exactly one valid spelling. If the values do not encode back to the same
+    // string, this listing did not issue it.
     if (encode(*values.toTypedArray()) != cursor) throw notACursor()
     return values
   }
@@ -56,8 +58,8 @@ fun String.toCursorCount(): Int = toIntOrNull()?.takeIf { it >= 0 } ?: throw not
 fun String.toCursorMillis(): Long = toLongOrNull() ?: throw notACursor()
 
 /**
- * For a listing that is always one page: requires that it was asked for with no cursor. Such a
- * listing never gives out a cursor, so any cursor is refused, before the exchange is called.
+ * For a listing that always has exactly one page. It never issues a cursor, so any cursor is
+ * refused before the exchange is called.
  */
 fun requireNoCursor(cursor: String?) {
   if (cursor != null) throw notACursor()

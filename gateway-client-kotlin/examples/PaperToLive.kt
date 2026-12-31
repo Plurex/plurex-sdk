@@ -19,7 +19,6 @@ import io.plurex.sdk.execution.hosts.v1.listWalletsRequest
 import io.plurex.sdk.gateway.client.AccountCredential
 import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 
 suspend fun main() {
   // The examples that follow go here, inside main.
@@ -31,12 +30,12 @@ suspend fun main() {
       ManagedChannelBuilder.forAddress("app.plurex.io", 443).useTransportSecurity().build()
   var hostId = "bybit-paper"
   var credential: AccountCredential =
-      PaperApiKeyCredential(
+      ApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
   // endregion
 
-  // A channel connects at its first call, so nothing was sent to Plurex Cloud. The paper account
-  // is read through the gateway, which is the other address the page gives for it.
+  // A channel connects at its first call, so nothing was sent to Plurex Cloud. The paper account is
+  // read through the gateway instead.
   channel.shutdownNow()
   val throughGateway =
       ManagedChannelBuilder.forTarget(System.getenv("PLUREX_GATEWAY") ?: "localhost:7070")

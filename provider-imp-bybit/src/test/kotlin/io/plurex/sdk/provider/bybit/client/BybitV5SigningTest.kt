@@ -124,7 +124,7 @@ class BybitV5SigningTest {
   }
 
   @Test
-  fun `each Bybit code is the kit's code for what it means`() {
+  fun `each Bybit code becomes the SDK's error code for it`() {
     val codes =
         mapOf(
             10003 to ErrorCodes.CREDENTIAL_REJECTED,
@@ -157,7 +157,7 @@ class BybitV5SigningTest {
       assertThat(error.nativeDescription).isEqualTo("native words")
     }
     assertThat(bybitRetCodeError(0, "OK")).isEqualTo(null)
-    // A setting that is the one asked for already is no refusal.
+    // Bybit reports that the setting already has the requested value. That is not a refusal.
     assertThat(bybitRetCodeError(110025, "Position mode is not modified")).isEqualTo(null)
     assertThat(bybitRetCodeError(110043, "Set leverage has not been modified")).isEqualTo(null)
   }
@@ -381,7 +381,7 @@ class BybitV5SigningTest {
         runBlocking {
           val host = provider.hosts().single()
           host.refreshMarkets(Duration.INFINITE)
-          // Bybit's list goes away with the host's first call still to come.
+          // Bybit's listing stops answering before the host's first call.
           listed = false
           asked.clear()
 

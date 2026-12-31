@@ -6,15 +6,12 @@ import { type Credential, CredentialSchema } from "./gen/common.v1.js";
 const messages = new WeakMap<AccountCredential, Uint8Array>();
 
 /**
- * A key and its secret, and the provider they belong to: an exchange, or a paper host. You call an account with it, on
- * the host that takes that provider's credentials; a venue that names that provider is called with it too. You keep
- * it. Printing it, or writing it as JSON, never shows its secret.
- *
- * An exchange's key and a paper account's key have separate types, {@link ApiKeyCredential} and
- * {@link PaperApiKeyCredential}, so that one is never mistaken for the other.
+ * A key and its secret, and the provider they belong to: an exchange, or a paper host. Use it to call your account with
+ * that provider, and that provider's venue if the venue takes a key. Neither the client nor a gateway stores it.
+ * Printing it, or writing it as JSON, never shows its secret.
  */
 export abstract class AccountCredential {
-  /** The provider the key is held with, such as `bybit` or `bybit-paper`. */
+  /** The provider that the key is for, such as `bybit` or `bybit-paper`. */
   readonly providerId: string;
   /** The key, without its secret. */
   readonly key: string;
@@ -35,13 +32,10 @@ export abstract class AccountCredential {
   }
 }
 
-/** An exchange's API key, as made at the exchange, for a host that trades real money. */
+/** An API key: an exchange's, or a paper account's. */
 export class ApiKeyCredential extends AccountCredential {
-  /** Keeps a paper account's key from being taken for this type, and this one's for that. */
-  readonly kind = "apiKey";
-
   /**
-   * @param providerId The exchange the key was made at, such as `bybit`.
+   * @param providerId The provider that the key is for, such as `bybit` or `bybit-paper`.
    * @param key The key.
    * @param secret Its secret.
    * @param passphrase For an exchange that gives a key a passphrase as well as a secret.
@@ -63,25 +57,6 @@ export class ApiKeyCredential extends AccountCredential {
   }
 }
 
-/** A paper account's API key, as issued by Plurex, for a paper host. Its key starts with `plxp_`. */
-export class PaperApiKeyCredential extends AccountCredential {
-  /** Keeps an exchange's key from being taken for this type, and this one's for that. */
-  readonly kind = "paperApiKey";
-
-  /**
-   * @param providerId The paper host's provider, such as `bybit-paper`.
-   * @param key The key, which starts with `plxp_`.
-   * @param secret Its secret.
-   */
-  constructor(providerId: string, key: string | undefined, secret: string | undefined) {
-    const value = present(providerId, key, secret);
-    super(
-      create(CredentialSchema, { providerId, credential: { case: "paperApiKey", value } }),
-      value.key,
-    );
-  }
-}
-
 /** The credential as it is sent in a call's metadata: the contract's message, serialized. */
 export function serialized(credential: AccountCredential): Uint8Array {
   const message = messages.get(credential);
@@ -89,7 +64,7 @@ export function serialized(credential: AccountCredential): Uint8Array {
   return message;
 }
 
-// An environment variable that is not set is undefined, so the part that is missing is named.
+// An environment variable that is not set is undefined, so the error names the missing part.
 function present(providerId: string, key: string | undefined, secret: string | undefined) {
   if (!providerId) throw new TypeError("The credential has no provider");
   if (!key) throw new TypeError(`The credential for ${providerId} has no key`);

@@ -8,11 +8,11 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
 /**
- * The listing of transactions is followed to its end: every posting has an ID of its own and a type
- * the host declares, and a posting that names an order of the run is in that order's market and, in
- * a derivative market, names the position the order traded into. Where the host declares the type
- * TRADE, a spot order of the run that traded has a leg in its base asset and one in its quote
- * asset, one credited and one debited.
+ * The listing of transactions can be followed to its end. Every posting has its own ID and a type
+ * that the host declares. A posting for an order of the run must not name a different market, or a
+ * position that the order did not trade into. If the host declares the type TRADE, each spot order
+ * of the run that traded has a leg in its base asset and one in its quote asset. One of them is
+ * credited and the other debited.
  */
 class TransactionsListingCheck :
     Check("The transactions can be listed to their end", CheckScope.TRANSACTIONS) {
@@ -81,7 +81,8 @@ class TransactionsListingCheck :
                 base.all { it == base.first() && it != 0 } &&
                 quote.all { it == -base.first() }
           }
-      // The postings of a fill can trail it: the listing is read again while a leg is missing.
+      // Postings can appear later than their fill, so the listing is read again while a leg is
+      // missing.
       val left =
           if (unexplained(transactions).isEmpty()) emptyList()
           else
@@ -99,11 +100,11 @@ class TransactionsListingCheck :
 }
 
 /**
- * Histories reach further back than a host lists by default. The check looks for the newest closed
- * order that is older than eight days and was charged a fee, and follows the listing of every fill
- * and the listing of transactions back to it. A posting that names no order is taken for the
- * order's where it was made within a minute of a fill of it, or of its last change where no fill is
- * listed.
+ * Histories reach further back than a host lists by default. The check finds the newest closed
+ * order that is older than eight days and was charged a fee. It then follows the listing of every
+ * fill and the listing of transactions back to that order. A posting that names no order is counted
+ * as the order's if it was made within a minute of one of the order's fills. If no fills are
+ * listed, the time of the order's last change is used instead.
  */
 class HistoryReachCheck :
     Check("The histories reach back to an order older than a week", CheckScope.TRANSACTIONS) {
@@ -156,7 +157,7 @@ class HistoryReachCheck :
               { found: List<Transaction> -> found.any { it.ofTheOrder() } }) {
                 host.listTransactions(context.credential, it)
               }
-      // A host that names no order on any posting cannot be followed back to one.
+      // If the host names no order on any posting, the listing cannot be checked against an order.
       if (listed.any { it.orderId != null }) {
         ensure(listed.any { it.ofTheOrder() }) {
           "The transactions end before the transactions of order ${order.id}, created " +

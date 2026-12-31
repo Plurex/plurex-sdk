@@ -22,9 +22,8 @@ var address = Environment.GetEnvironmentVariable("PLUREX_GATEWAY") ?? "localhost
 using var channel = GrpcChannel.ForAddress($"http://{address}");
 var gateway = new GatewayClient(channel);
 
-// The credential names the provider and holds the key. It is all that says which account a call
-// is for.
-var credential = new PaperApiKeyCredential(
+// The credential names the provider and holds the key. The key decides which account a call is for.
+var credential = new ApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
     Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!
@@ -37,7 +36,7 @@ var btcPerp = new Instrument
     Perp = new Instrument.Types.Perp(),
 };
 
-// A decimal is text, written with a point whatever the language of the machine.
+// A decimal is text, with a point in it whatever the machine's language is.
 static decimal Parse(string text) =>
     decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
 static string Text(decimal value) => value.ToString(CultureInfo.InvariantCulture);
@@ -55,10 +54,10 @@ Debug.Assert(market.Status.StatusCase == MarketStatus.StatusOneofCase.Open);
 var rules = market.OrderTypes.Limit;
 var tick = Parse(rules.Price.Increment);
 
-// An example price, put on the market's tick.
+// An example price, rounded to the market's tick.
 var price = Text(decimal.Floor(58000.123m / tick) * tick);
 
-// The least size, where the host publishes one.
+// The smallest size, if the host gives one.
 var size = rules.Size.HasMin ? rules.Size.Min : rules.Size.Increment;
 var postOnly = rules.Options.SupportsPostOnly;
 Debug.Assert(rules.Options.SupportedTimeInForce.Contains(LimitOrderTif.Gtc));
@@ -192,7 +191,7 @@ StatusCode[] unclear =
     StatusCode.DeadlineExceeded, // UPSTREAM_TIMEOUT, or your own deadline
     StatusCode.Unknown, // UPSTREAM_FAILURE
     StatusCode.Internal, // UNEXPECTED_ERROR
-    StatusCode.Cancelled, // the call was cut off before its answer
+    StatusCode.Cancelled, // the call ended before the answer came
 ];
 var hosts = (await gateway.Hosts.ListHostsAsync(new ListHostsRequest())).Items;
 var host = hosts.Single(host => host.Id == "bybit-paper");
@@ -221,9 +220,9 @@ GetOrderRequest Lookup(NewOrder order)
     throw new NotSupportedException("This host cannot find an order by its client order ID");
 }
 
-// Submits an order that has a client order ID, and answers with the order. A state of Rejected
-// with a SizeTraded of zero means that it was not placed. An RpcException means that it was
-// refused. An OutcomeUnknownException means that it may have been placed.
+// Submits an order that has a client order ID, and returns the order. A state of Rejected with a
+// SizeTraded of zero means that it was not placed. An RpcException means that it was refused. An
+// OutcomeUnknownException means that it may have been placed.
 async Task<Order> Submit(NewOrder newOrder, int looks = 5)
 {
     static DateTime InTenSeconds() => DateTime.UtcNow.AddSeconds(10);
@@ -246,7 +245,7 @@ async Task<Order> Submit(NewOrder newOrder, int looks = 5)
         }
         catch (RpcException failed)
         {
-            // Whatever the lookup failed with, it says nothing about the order. Look again.
+            // A failed lookup says nothing about the order, so look again.
             Console.WriteLine($"lookup failed: {failed.StatusCode}");
         }
     }
@@ -255,7 +254,7 @@ async Task<Order> Submit(NewOrder newOrder, int looks = 5)
 
 // endregion
 
-// The order types that are only built above are built as the contract has them.
+// Check the two orders that were built above and not submitted.
 Debug.Assert(buy250Usdt.TypeCase == NewOrder.TypeOneofCase.Market);
 Debug.Assert(stop.TypeCase == NewOrder.TypeOneofCase.TriggerMarket);
 

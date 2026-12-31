@@ -96,9 +96,9 @@ func main() {
 	check(details.GetContractType() == commonv1.ContractType_CONTRACT_TYPE_INVERSE, "the contract is inverse")
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

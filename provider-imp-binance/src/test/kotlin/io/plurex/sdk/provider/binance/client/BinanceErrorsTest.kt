@@ -9,8 +9,8 @@ import kotlin.time.Duration.Companion.seconds
 import org.junit.jupiter.api.Test
 
 /**
- * What Binance's refusals are read as. The words are those spot's test network answered with, and
- * for the futures APIs those of their error pages.
+ * Checks how Binance's refusals are converted to errors. The spot messages are those that its test
+ * network sent. The futures messages come from the error pages in Binance's documentation.
  */
 class BinanceErrorsTest {
   private fun code(status: Int, code: Int?, msg: String?) =

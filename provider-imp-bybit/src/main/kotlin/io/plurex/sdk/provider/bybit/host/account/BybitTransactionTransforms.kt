@@ -11,7 +11,7 @@ import io.plurex.sdk.provider.bybit.host.orders.toOrderId
 import java.math.BigDecimal
 import kotlin.time.Instant
 
-/** Every type a row of Bybit's transaction log can be read as. */
+/** Every transaction type that a row of Bybit's transaction log can be converted to. */
 internal val BYBIT_TRANSACTION_TYPES: List<TransactionType> =
     listOf(
         TransactionType.TRADING_FEE,
@@ -30,7 +30,7 @@ internal val BYBIT_TRANSACTION_TYPES: List<TransactionType> =
         TransactionType.OTHER,
     )
 
-/** The category whose instrument a log entry names; options and unlisted categories name none. */
+/** The category of a log entry's instrument. Null for an option and for an unknown category. */
 internal fun BybitV5TransactionLogEntry.instrumentCategory(): BybitProductType? =
     if (symbol.isBlank()) null
     else
@@ -42,20 +42,21 @@ internal fun BybitV5TransactionLogEntry.instrumentCategory(): BybitProductType? 
         }
 
 /**
- * The postings one row of Bybit's transaction log makes. A row is one posting, but for a trade that
- * has both a fee and a cash flow, which is two: the fee, and what was exchanged or realized, each
- * with an ID of its own under the row's.
+ * Converts one row of Bybit's transaction log into postings. Most rows make one posting. A trade
+ * with both a fee and a cash flow makes two: one for the fee, and one for the amount exchanged or
+ * realized. Each has its own ID, built from the row's ID.
  *
- * A contract's two share the row's ID as their group. A spot fill is a row for each of its two
- * coins, so its postings are grouped by the fill, which both rows name: its two legs share a fill
- * ID and a group ID, and its fee is with them.
+ * For a contract, the two postings use the row's ID as their group ID. A spot fill has two rows,
+ * one for each coin, and both rows name the fill. Its postings, including the fee, are therefore
+ * grouped by the fill, and its two legs share a fill ID.
  *
- * Bybit gives a row no position and no description, and those are left absent.
+ * Bybit gives no position and no description for a row, so both are left empty.
  */
 internal fun BybitV5TransactionLogEntry.toTransactions(instrument: Instrument?): List<Transaction> {
   val effectiveAt =
       Instant.fromEpochMilliseconds(bybitMillis(transactionTime, "the transaction '$id'"))
-  // The host's order ID, so a transaction joins its order; Bybit's own when the market is unknown.
+  // The host's order ID, so that a transaction can be matched to its order. If the market is
+  // unknown, this is Bybit's own ID.
   val orderId =
       this.orderId
           .takeIf { it.isNotBlank() }
@@ -93,13 +94,15 @@ internal fun BybitV5TransactionLogEntry.toTransactions(instrument: Instrument?):
     "TRADE" -> {
       val fee = fee?.takeIf { it.signum() != 0 }
       val cashFlow = cashFlow?.takeIf { it.signum() != 0 }
-      // A spot row's cash flow is principal exchanged; a contract row's is realized profit or loss.
+      // The cash flow of a spot row is the principal exchanged. That of a contract row is realized
+      // profit or loss.
       val isSpot = category.equals("spot", ignoreCase = true)
       val cashFlowType = if (isSpot) TransactionType.TRADE else TransactionType.SETTLEMENT
-      // Bybit states a fee as what was charged, so a fee below zero is a maker's rebate on the
-      // fill, which is a trading fee with an amount above zero.
+      // Bybit reports a fee as the amount charged. A negative fee is a maker rebate, which becomes
+      // a trading fee with a positive amount.
       val feeAmount = fee?.negate()
-      // The postings of a spot fill are grouped by the fill, a contract's two by their row.
+      // The postings of a spot fill are grouped by the fill. Those of a contract are grouped by
+      // their row.
       val fillGroup = fillId?.takeIf { isSpot }
       when {
         feeAmount != null && cashFlow != null ->

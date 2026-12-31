@@ -56,13 +56,13 @@ class BybitExecutionVenueTest {
   private val future = Instrument.Future("BTC", "USDT", LocalDate.of(2026, 12, 25))
   private val closed = Instrument.Perp("OLD", "USDT")
 
-  /** The reads made of Bybit beside the listing of its instruments. */
+  /** The reads sent to Bybit, other than the listing of its instruments. */
   private fun reads() = bybit.calls
 
   private fun refusal(block: suspend () -> Unit): ExecutionHostException =
       assertThrows<ExecutionHostException> { runBlocking { block() } }
 
-  /** The first [count] messages of a stream, which is then closed. */
+  /** Returns the first [count] messages of a stream and then closes it. */
   private fun <T> Flow<VenueStreamMessage<T>>.first(count: Int): List<VenueStreamMessage<T>> =
       runBlocking {
         withTimeout(5.seconds) { take(count).toList() }
@@ -243,7 +243,7 @@ class BybitExecutionVenueTest {
 
     assertThat(second.items).hasSize(200)
     assertThat(second.items.first().endAt).isEqualTo(first.items.last().startAt)
-    // A candle of the mark price has no trades to count.
+    // A candle of the mark price has no trades, so it has no volume.
     assertThat(first.items.first().volume).isNull()
     assertThat(first.items.first().turnover).isNull()
     assertThat(reads().first())
@@ -377,7 +377,7 @@ class BybitExecutionVenueTest {
     val recent = (candles as Reset).value
     assertThat(recent).hasSize(200)
     assertThat(recent.map { it.startAt }).isEqualTo(recent.map { it.startAt }.sorted())
-    // The last is the candle now forming.
+    // The last candle is still forming.
     assertThat(recent.last().startAt).isEqualTo(Instant.parse("2026-12-02T10:00:00Z"))
     assertThat(recent.last().endAt).isEqualTo(Instant.parse("2026-12-02T10:00:00Z") + 1.minutes)
   }

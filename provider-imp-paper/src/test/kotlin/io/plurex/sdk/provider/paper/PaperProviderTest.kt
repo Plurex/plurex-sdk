@@ -6,6 +6,7 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotEqualTo
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Server
@@ -13,6 +14,7 @@ import io.grpc.inprocess.InProcessChannelBuilder
 import io.grpc.inprocess.InProcessServerBuilder
 import io.plurex.sdk.conformance.FakeExecutionHost
 import io.plurex.sdk.conformance.FakePaperHost
+import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
@@ -44,15 +46,17 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
 /**
- * The paper provider over a cloud that stands in: it offers what the cloud lists, each host reached
- * over the contract with the venues and the statuses the cloud gives, says so when the cloud does
- * not answer or leaves those out, and leaves a channel it was given to whoever gave it.
+ * Tests the paper provider against a fake cloud. The provider offers the hosts that the cloud
+ * lists, and reaches each one over the contract, with the venues and statuses that the cloud gives.
+ * It reports an error if the cloud does not answer or leaves those out. It does not close a channel
+ * that it was given.
  */
 class PaperProviderTest {
   private var server: Server? = null
@@ -64,12 +68,12 @@ class PaperProviderTest {
     server?.shutdownNow()
   }
 
-  /** A cloud whose `ListHosts` is [list]. */
+  /** A fake cloud whose `ListHosts` returns [list]. */
   private fun cloud(list: suspend () -> List<Host>): ManagedChannel = cloudSending {
     list().map { it.toContract() }
   }
 
-  /** A cloud that lists the hosts [list] gives as they are, and [markets] for any of them. */
+  /** A fake cloud that returns the hosts of [list] unchanged, and [markets] for any of them. */
   private fun cloudSending(
       markets: List<MarketP> = emptyList(),
       list: suspend () -> List<HostP>,
@@ -105,6 +109,34 @@ class PaperProviderTest {
       assertThat(offered[0]).isInstanceOf(RemotePaperExecutionHost::class)
       assertThat(offered[0]).isInstanceOf(PaperAccountHost::class)
       assertThat(offered[1]).isInstanceOf(RemoteExecutionHost::class)
+    }
+  }
+
+  @Test
+  fun `a key that is not a paper account's is refused and never sent`() {
+    runBlocking {
+      val paper = FakePaperHost().host
+      val offered = PaperProvider(cloud { listOf(paper) }).hosts().single()
+      val exchangeKey = Credential.ApiKey(paper.providerId, "an-exchange-key", "a-secret")
+      val paperKey = Credential.ApiKey(paper.providerId, "plxp_key", "a-secret")
+
+      val calls =
+          listOf<suspend (Credential) -> Any?>(
+              { offered.listWallets(it) },
+              { offered.subscribeToOrders(it).first() },
+              { (offered as PaperAccountHost).getFeeSettings(it) },
+          )
+      for (call in calls) {
+        val refused = runCatching { call(exchangeKey) }.exceptionOrNull() as ExecutionHostException
+        assertThat(refused.error.code).isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
+        assertThat(refused.error.message)
+            .isEqualTo(
+                "The key for ${paper.providerId} is not a paper account's: " +
+                    "a paper API key starts with plxp_")
+        // The fake cloud serves no account, so a call that is sent fails in another way.
+        val sent = runCatching { call(paperKey) }.exceptionOrNull() as ExecutionHostException
+        assertThat(sent.error.code).isNotEqualTo(ErrorCodes.INVALID_CREDENTIAL)
+      }
     }
   }
 
@@ -186,7 +218,7 @@ class PaperProviderTest {
   @Test
   fun `a cloud that cannot be reached has no hosts to offer, and says where it was called`() {
     runBlocking {
-      // A port that nothing listens on, on this machine.
+      // A port on this machine that nothing listens on.
       val port = ServerSocket(0).use { it.localPort }
       val nobody = ManagedChannelBuilder.forAddress("127.0.0.1", port).usePlaintext().build()
       channel = nobody

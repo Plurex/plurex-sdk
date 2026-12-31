@@ -32,11 +32,11 @@ from plurex.paper.v1.paper_account_service_pb2 import (
 channel = grpc.insecure_channel(os.environ.get("PLUREX_GATEWAY", "localhost:7070"))
 gateway = GatewayClient(channel)
 
-# The credential names the paper host's provider and holds the paper API key. It is all that says
-# which account a call is for.
+# The credential names the paper host's provider and holds the paper API key. The key decides which
+# account a call is for.
 credential = Credential(
     provider_id="bybit-paper",
-    paper_api_key=Credential.PaperApiKey(
+    api_key=Credential.ApiKey(
         key=os.environ["PLUREX_PAPER_KEY"], secret=os.environ["PLUREX_PAPER_SECRET"]
     ),
 )

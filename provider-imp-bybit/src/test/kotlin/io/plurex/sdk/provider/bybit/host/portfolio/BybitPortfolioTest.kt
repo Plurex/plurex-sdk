@@ -49,7 +49,7 @@ class BybitPortfolioTest {
           ?.error
           ?.code
 
-  /** A one-way position with a size, on the side given. */
+  /** A one-way position with a size, on the given side. */
   private fun open(symbol: String, side: BybitSideV5 = BybitSideV5.Buy): BybitV5Position =
       bybitV5PositionFixture().copy(symbol = symbol, positionIdx = 0, side = side, size = bd(1))
 
@@ -141,7 +141,7 @@ class BybitPortfolioTest {
     assertThat(long.unrealizedPnl).isEqualTo(AssetValue("USDT", bd(1000)))
     assertThat(long.liquidationPrice).isEqualTo(bd(37688))
     assertThat(long.id).isNull()
-    // An inverse contract settles, and so reports its PnL, in its base coin.
+    // An inverse contract settles in its base coin, so its PnL is also in that coin.
     assertThat(inverse.shortSide!!.unrealizedPnl).isEqualTo(AssetValue("BTC", bd("0.01")))
   }
 
@@ -307,7 +307,7 @@ class BybitPortfolioTest {
 
     assertThat(liquidationPrice()).isEqualTo(bd(37688))
     assertThat(liquidationPrice()).isNull()
-    // No price liquidates a position whose liquidation price is zero.
+    // A liquidation price of zero means that no price liquidates the position.
     assertThat(liquidationPrice()).isNull()
   }
 
@@ -541,7 +541,7 @@ class BybitPortfolioTest {
     client.walletBalances = { listOf(wallet) }
   }
 
-  /** Leg 1 is open and leg 2 is flat. */
+  /** Side 1 of the hedged position is open and side 2 is flat. */
   private fun stubHedgedBtcPositions() {
     client.positions = { category, symbol, _ ->
       check(category == BybitProductType.linear && symbol == "BTCUSDT")
@@ -574,7 +574,7 @@ class BybitPortfolioTest {
           accountMMRate = "",
           coins = coins.toList())
 
-  /** On a portfolio margined account the coin level margin fields are blank. */
+  /** On a portfolio margin account the margin fields of each coin are blank. */
   private fun blankPortfolioMarginCoin(coin: String) =
       """{"coin":"$coin","equity":"61.08001472","usdValue":"60.98729526","walletBalance":"61.08001472","unrealisedPnl":"0","totalPositionIM":"","totalPositionMM":"","totalOrderIM":"","locked":"0","bonus":"0","collateralSwitch":true,"marginCollateral":true,"borrowAmount":"0","availableToBorrow":"","availableToWithdraw":"","accruedInterest":"0","cumRealisedPnl":"0"}"""
 }

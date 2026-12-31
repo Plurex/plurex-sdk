@@ -30,8 +30,8 @@ while (page.nextCursor) {
 
 console.log("Hosts:");
 for (const host of hosts) {
-  // A provider is the company or service an API key is held with.
-  // providerId names the provider whose API keys work on this host.
+  // A provider is the company or service that an API key is for. providerId names the provider whose API keys work on
+  // this host.
   console.log(`  ${host.id} (takes the API keys of ${host.providerId})`);
 }
 
@@ -44,13 +44,16 @@ for (const venue of (await gateway.venues.listVenues({})).items) {
 // A call that fails throws ConnectError. The gateway puts an error in it, with a code your program can act on and a
 // message for a person to read.
 try {
-  await gateway.hosts.listMarkets({ hostId: "no-such-host" });
+  await gateway.hosts.getMarket({
+    hostId: "bybit",
+    instrument: { base: "NOSUCHCOIN", quote: "USDT", type: { case: "spot", value: {} } },
+  });
 } catch (failed) {
   const error = errorDetail(failed);
   // No error came with the failure, for example because the gateway is not running.
   if (!error) throw failed;
-  console.log(`Listing the markets of no-such-host failed: ${error.code}: ${error.message}`);
+  console.log(`Reading NOSUCHCOIN-USDT on bybit failed: ${error.code}: ${error.message}`);
   if (error.code === ErrorCodes.NOT_FOUND) {
-    console.log("This gateway has no host with that ID.");
+    console.log("The host has no such market.");
   }
 }

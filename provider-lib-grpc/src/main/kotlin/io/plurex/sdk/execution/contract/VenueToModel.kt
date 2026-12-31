@@ -94,8 +94,9 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
 
-// The venue contract, `plurex.execution.venues.v1`, to the model. A message is taken to have passed
-// the contract's rules: a union with no case set, or an enum left at zero, is refused here.
+// Converts the venue contract, `plurex.execution.venues.v1`, to the model. A message should already
+// have passed the contract's rules. A union with no case set, or an enum left at zero, is refused
+// here.
 
 private fun unset(what: String): Nothing = throw IllegalArgumentException("$what is not set")
 
@@ -398,7 +399,7 @@ fun ListFundingPeriodsRequestP.toModel(): Instrument =
       null -> unset("ListFundingPeriodsRequest.query")
     }
 
-// A stream's message is the market it is of, and a reset or an update of that stream's value.
+// A stream's message names its market, and carries a reset or an update of that stream's value.
 
 fun SubscribeToOrderBookL2sResponseP.toModel(): VenueStreamMessage<OrderBookL2> =
     when (messageCase) {

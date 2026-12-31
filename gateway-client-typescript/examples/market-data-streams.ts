@@ -1,7 +1,7 @@
 /**
  * Follow a venue's trades and candles, then keep an order book from its stream.
  *
- * It runs until it is stopped: it keeps the book for as long as it is left to, and opens the stream again when it ends.
+ * It runs until it is stopped. It keeps the book up to date, and opens the stream again when the stream ends.
  *
  * Start a gateway that has a venue's plugin first. This example needs no API key, because the venue bybit takes none.
  *
@@ -42,17 +42,17 @@ const btcPerp = create(InstrumentSchema, {
 const at = { venueId: "bybit", instruments: [btcPerp] };
 // endregion
 
-// The page shows the order book first. It is last here, because it never ends: each of the two streams before it is
-// left once it has had an update.
+// The order book comes last because its stream never ends. The program leaves each of the two streams before it after
+// one update.
 
 // region trades
 let recent: Trade[] = []; // the market's recent trades, oldest first
 
 for await (const { message } of gateway.venues.subscribeToTrades(at)) {
   if (message.case === "reset") {
-    recent = message.value.trades; // the recent trades: they replace what was held
+    recent = message.value.trades; // the recent trades: they replace the ones you have
   } else if (message.case === "update") {
-    const held = new Set(recent.map((trade) => trade.id)); // new trades: add each one not already held
+    const held = new Set(recent.map((trade) => trade.id)); // new trades: add each one you do not have
     recent.push(...message.value.trades.filter((trade) => !trade.id || !held.has(trade.id)));
   }
   // endregion
@@ -75,7 +75,7 @@ const candleStream = gateway.venues.subscribeToCandles({
 });
 for await (const { message } of candleStream) {
   if (message.case === "reset") {
-    candles = message.value.candles; // the recent candles: they replace what was held
+    candles = message.value.candles; // the recent candles: they replace the ones you have
   } else if (message.case === "update") {
     for (const candle of message.value.candles) {
       // The candle now forming has changed, or it is complete and this is the next one.
@@ -119,7 +119,7 @@ function apply(side: Side, levels: OrderBookLevel[]) {
   }
 }
 
-// Statuses that opening the stream again does not change.
+// With one of these statuses, opening the stream again does not help.
 const FINAL = [Code.InvalidArgument, Code.Unimplemented, Code.Unauthenticated, Code.NotFound];
 
 while (true) {
@@ -127,7 +127,7 @@ while (true) {
     for await (const { message } of gateway.venues.subscribeToOrderBookL2s(at)) {
       if (message.case === undefined) continue;
       if (message.case === "reset") {
-        bids.clear(); // the whole book: drop what was held
+        bids.clear(); // the whole book: drop the one you have
         asks.clear();
       }
       apply(bids, message.value.bids);

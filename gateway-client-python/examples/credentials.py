@@ -1,5 +1,5 @@
 """Build a credential for an exchange account and for a paper account, call an account with one,
-and choose what each venue is called with.
+and make a client for each venue.
 
 Start a gateway that has Bybit's plugin and the paper plugin first. Put a Bybit API key in the
 environment, as BYBIT_API_KEY and BYBIT_API_SECRET, and a paper account's API key, as
@@ -29,7 +29,7 @@ live = Credential(
 )
 paper = Credential(
     provider_id="bybit-paper",
-    paper_api_key=Credential.PaperApiKey(
+    api_key=Credential.ApiKey(
         key=os.environ["PLUREX_PAPER_KEY"], secret=os.environ["PLUREX_PAPER_SECRET"]
     ),
 )
@@ -47,19 +47,15 @@ assert gateway.account(paper).ListWallets(ListWalletsRequest()).items
 # region venues
 keys = {"bybit": live}  # your credentials, by provider
 
-readable = {}  # for each venue you can read, what you make its reads and streams on
+readable = {}  # the client of each venue you can read
 for venue in gateway.venues.ListVenues(ListVenuesRequest()).items:
-    if not venue.HasField("credential"):
-        readable[venue.id] = gateway.venues
-    elif venue.credential.provider_id in keys:
-        readable[venue.id] = gateway.venues_with(keys[venue.credential.provider_id])
-    elif not venue.credential.required:
-        readable[venue.id] = gateway.venues
-    # else: a venue you hold no key for
+    key = keys.get(venue.credential.provider_id)
+    if key or not venue.credential.required:
+        readable[venue.id] = gateway.venue(venue.id, key)
+    # else: the venue requires a key that you do not have
 # endregion
 
-assert readable["bybit"].ListMarkets(ListMarketsRequest(venue_id="bybit")).items
+assert readable["bybit"].ListMarkets(ListMarketsRequest()).items
 # A venue that takes no credential ignores one that is sent.
-with_key = gateway.venues_with(live)
-assert with_key.ListMarkets(ListMarketsRequest(venue_id="bybit")).items
+assert gateway.venue("bybit", live).ListMarkets(ListMarketsRequest()).items
 channel.close()

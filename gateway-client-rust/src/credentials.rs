@@ -6,14 +6,13 @@ use tonic::metadata::{Binary, MetadataValue};
 
 use crate::common::v1::{Credential, credential};
 
-/// A key and its secret, and the provider they belong to: an exchange, or a paper host. You call an account with it, on
-/// the host that takes that provider's credentials; a venue that names that provider is called with it too. You keep it.
+/// A key and its secret, and the provider they belong to: an exchange, or a paper host. Use it to call your account
+/// with that provider, and that provider's venue if the venue takes a key. Neither the client nor a gateway stores it.
 /// Printing it never shows its secret.
 ///
-/// An exchange's key and a paper account's key have separate types, [`ApiKeyCredential`] and [`PaperApiKeyCredential`],
-/// so that one is never mistaken for the other. No other type can be a credential.
+/// [`ApiKeyCredential`] is the one kind. A type of your own cannot be a credential.
 pub trait AccountCredential: fmt::Debug + fmt::Display + Send + Sync + sealed::Sent {
-    /// The provider the key is held with, such as `bybit` or `bybit-paper`.
+    /// The provider that the key is for, such as `bybit` or `bybit-paper`.
     fn provider_id(&self) -> &str;
 
     /// The key, without its secret.
@@ -29,16 +28,9 @@ pub(crate) mod sealed {
     }
 }
 
-/// An exchange's API key, as made at the exchange, for a host that trades real money.
+/// An API key: an exchange's, or a paper account's.
 #[derive(Clone)]
-pub struct ApiKeyCredential(Parts);
-
-/// A paper account's API key, as issued by Plurex, for a paper host. Its key starts with `plxp_`.
-#[derive(Clone)]
-pub struct PaperApiKeyCredential(Parts);
-
-#[derive(Clone)]
-struct Parts {
+pub struct ApiKeyCredential {
     provider_id: String,
     key: String,
     message: MetadataValue<Binary>,
@@ -52,7 +44,7 @@ pub struct MissingPart {
 }
 
 impl ApiKeyCredential {
-    /// The credential of an exchange, whose provider is `provider_id`, such as `bybit`.
+    /// The credential of an account with the provider `provider_id`, such as `bybit` or `bybit-paper`.
     pub fn new(provider_id: &str, key: &str, secret: &str) -> Result<Self, MissingPart> {
         Self::make(provider_id, key, secret, None)
     }
@@ -68,71 +60,44 @@ impl ApiKeyCredential {
             secret: present(provider_id, "secret", secret)?,
             passphrase,
         };
-        Parts::new(provider_id, key, credential::Credential::ApiKey(api_key)).map(Self)
-    }
-}
-
-impl PaperApiKeyCredential {
-    /// The credential of a paper account, on the paper host whose provider is `provider_id`, such as `bybit-paper`.
-    pub fn new(provider_id: &str, key: &str, secret: &str) -> Result<Self, MissingPart> {
-        let paper_api_key = credential::PaperApiKey {
-            key: present(provider_id, "key", key)?,
-            secret: present(provider_id, "secret", secret)?,
-        };
-        Parts::new(provider_id, key, credential::Credential::PaperApiKey(paper_api_key)).map(Self)
-    }
-}
-
-impl Parts {
-    fn new(provider_id: &str, key: &str, credential: credential::Credential) -> Result<Self, MissingPart> {
         let provider_id = present(provider_id, "provider", provider_id)?;
-        let message = Credential { provider_id: provider_id.clone(), credential: Some(credential) };
+        let credential = Some(credential::Credential::ApiKey(api_key));
+        let message = Credential { provider_id: provider_id.clone(), credential };
         let mut message = MetadataValue::from_bytes(&message.encode_to_vec());
         message.set_sensitive(true);
         Ok(Self { provider_id, key: key.to_owned(), message })
     }
+}
 
-    fn write(&self, name: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{name}(provider_id={}, key={})", self.provider_id, self.key)
+impl AccountCredential for ApiKeyCredential {
+    fn provider_id(&self) -> &str {
+        &self.provider_id
+    }
+
+    fn key(&self) -> &str {
+        &self.key
     }
 }
 
-macro_rules! account_credential {
-    ($name:ident) => {
-        impl AccountCredential for $name {
-            fn provider_id(&self) -> &str {
-                &self.0.provider_id
-            }
-
-            fn key(&self) -> &str {
-                &self.0.key
-            }
-        }
-
-        impl sealed::Sent for $name {
-            fn sent(&self) -> MetadataValue<Binary> {
-                self.0.message.clone()
-            }
-        }
-
-        /// The credential's type, provider and key. The secret is left out.
-        impl fmt::Display for $name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                self.0.write(stringify!($name), f)
-            }
-        }
-
-        /// The credential's type, provider and key. The secret is left out.
-        impl fmt::Debug for $name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                self.0.write(stringify!($name), f)
-            }
-        }
-    };
+impl sealed::Sent for ApiKeyCredential {
+    fn sent(&self) -> MetadataValue<Binary> {
+        self.message.clone()
+    }
 }
 
-account_credential!(ApiKeyCredential);
-account_credential!(PaperApiKeyCredential);
+/// The credential's type, provider and key. The secret is left out.
+impl fmt::Display for ApiKeyCredential {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ApiKeyCredential(provider_id={}, key={})", self.provider_id, self.key)
+    }
+}
+
+/// The credential's type, provider and key. The secret is left out.
+impl fmt::Debug for ApiKeyCredential {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
 
 impl fmt::Display for MissingPart {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

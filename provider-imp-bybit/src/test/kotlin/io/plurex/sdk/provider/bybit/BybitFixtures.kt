@@ -10,9 +10,9 @@ import java.util.UUID
 import kotlin.random.Random
 
 /**
- * Four markets as Bybit lists them, and the symbols they go by: BTC against USDT on spot, the USDT
- * and the USDC perpetual, and the inverse perpetual, which is sized in whole dollars and has no
- * least value.
+ * Four markets as Bybit lists them, with their symbols. They are the BTC/USDT spot market, the USDT
+ * and USDC perpetuals, and the inverse perpetual. The inverse perpetual is sized in whole dollars
+ * and has no minimum value.
  */
 fun FakeBybitV5Client.withMarkets() {
   val perp =

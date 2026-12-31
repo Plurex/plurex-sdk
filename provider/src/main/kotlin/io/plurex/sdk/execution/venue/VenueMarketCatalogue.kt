@@ -8,7 +8,7 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 
 /**
- * A venue's markets, held in memory, for a venue that serves [ExecutionVenue.listMarkets] and
+ * A venue's markets, held in memory. Use it in a venue that serves [ExecutionVenue.listMarkets] and
  * [ExecutionVenue.getMarket] itself. It behaves as [InstrumentCatalogue] does, so a venue's markets
  * are listed, searched and paged the same way as a host's.
  */
@@ -19,11 +19,15 @@ class VenueMarketCatalogue(
     /** The markets to hold until the first successful load. Empty means none. */
     startWith: List<VenueMarket> = emptyList(),
     /**
-     * Called with the markets of each successful load, in the order they are listed. Storing them
-     * is up to the caller; anything it throws does not fail the load, and is not passed on.
+     * Called with the markets of each successful load, in the order they are listed, so that the
+     * caller can store them. If it throws, the load still succeeds and the exception is not passed
+     * on.
      */
     onLoaded: suspend (List<VenueMarket>) -> Unit = {},
-    /** What the markets are refreshed in. A job in it that ends, ends the refreshing. */
+    /**
+     * The coroutine context the background refresh runs in. If it has a job, the refresh stops when
+     * that job ends.
+     */
     context: CoroutineContext = Dispatchers.Default,
     load: suspend () -> List<VenueMarket>,
 ) :

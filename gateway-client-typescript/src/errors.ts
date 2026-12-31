@@ -30,8 +30,8 @@ export const ErrorCodes = {
 } as const;
 
 /**
- * The error a refusal carries; undefined when the failure carries none, as with a network error, and for anything
- * thrown that is not a failed call.
+ * Reads the gateway's error from a failed call. It returns undefined if there is none, as with a network error, or if
+ * what was thrown is not from a failed call.
  */
 export function errorDetail(failed: unknown): ErrorDetail | undefined {
   return failed instanceof ConnectError ? failed.findDetails(ErrorDetailSchema)[0] : undefined;

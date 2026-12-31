@@ -34,13 +34,16 @@ import java.math.BigDecimal
 import kotlin.time.Instant
 
 /*
- * Binance's market data as the venue's model has it. Nothing is made up: what Binance does not
- * report is null, and one kind of price is never read as another.
+ * Converts Binance's market data to the venue's model. No value is invented: anything that Binance
+ * does not report is null, and one kind of price is never used in place of another.
  */
 
 internal fun millis(time: Long?): Instant? = time?.let { Instant.fromEpochMilliseconds(it) }
 
-/** Levels as Binance gave them, bids from the highest price down and asks from the lowest up. */
+/**
+ * Builds a book from Binance's levels, with bids sorted from the highest price and asks from the
+ * lowest.
+ */
 internal fun bookOf(
     bids: List<List<BigDecimal>>,
     asks: List<List<BigDecimal>>,
@@ -55,8 +58,9 @@ internal fun bookOf(
     )
 
 /**
- * A book that was read. A futures product says when the matching engine made it, and failing that
- * when it was sent; spot says neither.
+ * Converts a book that was read. A futures product sends the time that the matching engine produced
+ * the book, and the time that it was sent, which is used if the first is missing. Spot sends
+ * neither.
  */
 internal fun BinanceDepth.toOrderBookL2(receivedAt: Instant): OrderBookL2 =
     bookOf(bids, asks, millis(transactionTime ?: eventTime), receivedAt)
@@ -72,7 +76,7 @@ internal fun BinanceTop.toOrderBookL1(receivedAt: Instant): OrderBookL1 =
         receivedAt = receivedAt,
     )
 
-/** The taker sold where the buyer was the maker, and bought where the buyer was not. */
+/** If the buyer was the maker, the taker sold. If not, the taker bought. */
 internal fun BinancePublicTrade.toTrade(receivedAt: Instant): Trade =
     Trade(
         id = id.toString(),
@@ -83,11 +87,17 @@ internal fun BinancePublicTrade.toTrade(receivedAt: Instant): Trade =
         receivedAt = receivedAt,
     )
 
-/** The price of the last trade, as of the end of the statistics it came with. */
+/**
+ * The price of the last trade. Its time is the end of the 24 hour window of the ticker it came
+ * from.
+ */
 internal fun BinanceTicker.toTradedPrice(receivedAt: Instant): Price =
     Price(PriceKind.TRADED, lastPrice, millis(closeTime), receivedAt)
 
-/** The mark or the index price. The traded price is not here, and neither is read as it. */
+/**
+ * The mark price or the index price. Binance does not send the traded price here, so for that kind
+ * the price is null.
+ */
 internal fun BinancePremiumIndex.toPrice(kind: PriceKind, receivedAt: Instant): Price =
     Price(
         kind = kind,
@@ -102,9 +112,10 @@ internal fun BinancePremiumIndex.toPrice(kind: PriceKind, receivedAt: Instant): 
     )
 
 /**
- * Binance counts a COIN-M market's volume in contracts and gives the base asset's beside it, so the
- * quote asset's is the contracts at the size of one, which is a fixed amount of it. Spot and USDⓈ-M
- * count in the base asset and give the quote asset's.
+ * Converts the 24 hour statistics. On COIN-M, Binance sends the volume in contracts and in the base
+ * asset. The volume in the quote asset is the number of contracts multiplied by the contract size,
+ * which is a fixed amount of the quote asset. On spot and USDⓈ-M, Binance sends the volume in both
+ * assets.
  */
 internal fun BinanceTicker.toMarketStatistics(
     market: VenueMarket,
@@ -126,8 +137,9 @@ internal fun BinanceTicker.toMarketStatistics(
 }
 
 /**
- * The funding Binance indicates for a perpetual's next funding. It names the rate as the last one,
- * and it is the rate now forming; a next funding time of zero is none.
+ * The indicative funding for a perpetual's next funding time. Binance calls the rate
+ * `lastFundingRate`, but it is the rate now being formed. A next funding time of zero means that
+ * there is none.
  */
 internal fun BinancePremiumIndex.toIndicativeFunding(receivedAt: Instant): IndicativeFunding =
     IndicativeFunding(
@@ -138,8 +150,9 @@ internal fun BinancePremiumIndex.toIndicativeFunding(receivedAt: Instant): Indic
     )
 
 /**
- * Binance counts open interest in contracts: one of the base asset on USDⓈ-M, and a fixed amount of
- * the quote asset on COIN-M, as the market's contract details say.
+ * Converts the open interest, which Binance sends in contracts. A contract is one unit of the base
+ * asset on USDⓈ-M, and a fixed amount of the quote asset on COIN-M. The market's contract details
+ * give its size.
  */
 internal fun BinanceOpenInterest.toOpenInterest(receivedAt: Instant): OpenInterest =
     OpenInterest(
@@ -156,7 +169,7 @@ internal fun PriceKind.toBinanceKlineSeries(): BinanceKlineSeries =
       PriceKind.INDEX -> BinanceKlineSeries.INDEX
     }
 
-/** Binance names an interval by its count and its unit, as `15m`, `4h` and `1d`. */
+/** Binance writes an interval as a number and a unit, such as `15m`, `4h` or `1d`. */
 internal fun CandleInterval.toBinanceInterval(): String =
     when (this) {
       CandleInterval.MINUTE_1 -> "1m"
@@ -173,10 +186,11 @@ internal fun CandleInterval.toBinanceInterval(): String =
     }
 
 /**
- * A candle of [market], of [interval] and of one [series]. A candle of trades has its volume in the
- * asset the market's contracts are sized in and its turnover in the market's other asset: a COIN-M
- * candle counts contracts, each a fixed amount of the quote asset, and gives the base asset's
- * beside them. A candle of the mark or the index price has neither, where Binance sends zeros.
+ * Converts a candle of [market] for one [interval] and one [series]. For candles of trades, the
+ * volume is in the asset that the market's contracts are sized in, and the turnover is in the other
+ * asset. On COIN-M, Binance sends the volume in contracts, each a fixed amount of the quote asset,
+ * and the volume in the base asset as well. Candles of the mark or index price have neither.
+ * Binance sends zeros for them.
  */
 internal fun BinanceKline.toCandle(
     market: VenueMarket,
@@ -207,8 +221,8 @@ internal fun BinanceKline.toCandle(
 }
 
 /**
- * The rate a perpetual was funded at, and the price the funding was charged on, which is the mark.
- * Binance's funding history does not say how long the period was.
+ * Converts one past funding of a perpetual. The settlement price is the mark price that the funding
+ * was calculated on. Binance's funding history does not include the length of the period.
  */
 internal fun BinanceFundingRate.toFundingPeriod(): FundingPeriod {
   val mark = markPrice?.takeIf { it.signum() > 0 }

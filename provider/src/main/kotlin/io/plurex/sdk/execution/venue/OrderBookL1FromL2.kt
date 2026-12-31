@@ -7,24 +7,24 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 /*
- * The best bid and ask made from a book, for a market whose venue has no best bid and ask with
- * sizes of its own. The top of a book is exactly its best bid and ask, so nothing is estimated, and
- * the market declares the read or the stream as emulated.
+ * Makes the best bid and ask from an order book, for a market whose venue does not give a best bid
+ * and ask with sizes. The top of a book is exactly its best bid and ask, so nothing is estimated.
+ * The market declares the read or the stream as emulated.
  */
 
 /**
- * The best bid and ask of a whole book, as a read returns it or a reset carries it: its first bid
- * and its first ask, with the book's own times.
+ * The best bid and ask of a whole book, as a read returns it or a reset carries it. They are its
+ * first bid and its first ask, with the book's own times.
  */
 fun OrderBookL2.toOrderBookL1(): OrderBookL1 =
     OrderBookL1(bids.firstOrNull(), asks.firstOrNull(), observedAt, receivedAt)
 
 /**
- * A stream of best bids and asks made from a stream of books. It keeps only the book of each
+ * Makes a stream of best bids and asks from a stream of books. It keeps only the book of each
  * market, and drops it when the flow ends.
  *
- * A market's best bid and ask is reset whenever its book is, and updated only when a book change
- * alters the best bid or the best ask, in price or in size. A change deeper in the book sends
+ * A market's best bid and ask is reset whenever its book is. It is updated only when a book change
+ * alters the price or the size of the best bid or the best ask. A change deeper in the book sends
  * nothing. Each message carries the times of the book message it was made from.
  */
 fun Flow<VenueStreamMessage<OrderBookL2>>.toOrderBookL1s(): Flow<VenueStreamMessage<OrderBookL1>> =
@@ -33,7 +33,7 @@ fun Flow<VenueStreamMessage<OrderBookL2>>.toOrderBookL1s(): Flow<VenueStreamMess
       collect { message ->
         val l2 = message.value
         val held = books[message.instrument]
-        // An update is to a book that was reset, so one that comes first is taken as the book.
+        // An update normally follows a reset. If an update comes first, treat it as the whole book.
         if (message is VenueStreamMessage.Reset || held == null) {
           val book = Book().also { books[message.instrument] = it }
           book.apply(l2)
@@ -48,7 +48,7 @@ fun Flow<VenueStreamMessage<OrderBookL2>>.toOrderBookL1s(): Flow<VenueStreamMess
       }
     }
 
-/** One market's book, as its resets and updates leave it. */
+/** One market's book, after the resets and updates so far. */
 private class Book {
   private val bids = TreeMap<BigDecimal, OrderBookLevel>(Comparator.reverseOrder())
   private val asks = TreeMap<BigDecimal, OrderBookLevel>()

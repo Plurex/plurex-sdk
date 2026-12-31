@@ -1383,8 +1383,8 @@ func (*MarketLeverageSetting_Disabled_) isMarketLeverageSetting_Setting() {}
 
 func (*MarketLeverageSetting_Unknown_) isMarketLeverageSetting_Setting() {}
 
-// Whether a host takes orders on a market, as the host reports it for the accounts it holds. Whether the market is
-// trading on its venue is for the venue to say.
+// Whether a host takes orders on a market, as the host reports it for the accounts it holds. The venue
+// reports whether the market is trading there.
 type MarketStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Status:
@@ -2114,8 +2114,8 @@ func (*UntradedClosedOrdersListed_Never) Descriptor() ([]byte, []int) {
 	return file_plurex_execution_hosts_v1_markets_proto_rawDescGZIP(), []int{19, 0}
 }
 
-// Such an order is listed when it closes, and may drop off later. When it does is the exchange's to choose: it can
-// depend on when the order was placed, so one that rested for long can be gone soon after it closes.
+// Such an order is listed when it closes, and may drop off later. The exchange decides when. It can depend on when
+// the order was placed, so an order that rested for a long time can be gone soon after it closes.
 type UntradedClosedOrdersListed_Temporarily struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields

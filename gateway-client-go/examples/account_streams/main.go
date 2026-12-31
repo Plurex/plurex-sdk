@@ -45,9 +45,9 @@ func main() {
 	defer conn.Close()
 	gateway := plurex.NewGatewayClient(conn)
 
-	// The credential names the provider and holds the key. It is all that says which account a call is for. A stream is
-	// given it once, when it is opened.
-	credential, err := plurex.NewPaperAPIKeyCredential(
+	// The credential names the provider and holds the key. The key decides which account a call is for. You give it to a
+	// stream once, when you open the stream.
+	credential, err := plurex.NewAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	if err != nil {
 		log.Fatal(err)
@@ -72,7 +72,7 @@ func followOrders(ctx context.Context, account hostsv1.AccountServiceClient) err
 		err := followOneStream(ctx, account, open, toRead)
 		switch status.Code(err) {
 		case codes.Unauthenticated, codes.PermissionDenied, codes.Unimplemented, codes.NotFound:
-			return err // opening the stream again does not change this
+			return err // opening the stream again does not help
 		}
 		time.Sleep(time.Second)
 	}
@@ -178,7 +178,7 @@ func followTransactions(ctx context.Context, account hostsv1.AccountServiceClien
 
 // endregion
 
-// trade buys a little of one market at once: an order for one stream, and its fee for the other.
+// trade buys a small amount at once. The order is reported on one stream, and its fee on the other.
 func trade(ctx context.Context, account hostsv1.AccountServiceClient) {
 	time.Sleep(2 * time.Second) // both streams have had time to open
 	_, err := account.SubmitOrder(ctx, &hostsv1.SubmitOrderRequest{Order: &hostsv1.NewOrder{

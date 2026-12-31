@@ -13,25 +13,28 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** The path of VALR's trade socket, which is what a signed connection request is signed over. */
+/**
+ * The path of VALR's trade socket. The signature of a signed connection request covers this path.
+ */
 internal const val TRADE_STREAM_PATH = "/ws/trade"
 
 /**
- * VALR's trade socket as it is spoken for one event and a set of pairs that is fixed when it is
- * opened: the market data of one stream of the venue.
+ * The protocol of VALR's trade socket, for one event and a fixed set of pairs. One such socket
+ * carries the market data of one venue stream.
  *
- * The whole set is subscribed in one frame as the socket opens, and never again: each `SUBSCRIBE`
- * replaces the socket's whole set for its event, so a second one would briefly drop the pairs it
- * repeats. VALR answers pair by pair, a [ValrTradeStreamMessage.Subscribed] for each it takes, and
- * a pair it refuses ends the stream, naming the pair.
+ * All pairs are subscribed to in one frame as the socket opens. No later frame is sent, because
+ * each `SUBSCRIBE` replaces the socket's whole set of pairs for the event. A second one would
+ * briefly drop the pairs that it repeats. VALR answers for each pair separately, and each pair that
+ * it accepts becomes a [ValrTradeStreamMessage.Subscribed]. If VALR refuses a pair, the stream ends
+ * with an error that names the pair.
  *
- * The socket opens with a key or without. With one, [signed], the key is in the connection request
- * and VALR says it has authenticated the socket; one it does not take is refused there, or the
- * request is taken and the socket closed, so a socket VALR closes before it has authenticated it
- * was refused too. Without one VALR says after fifteen minutes that the socket's time is up and
- * closes it, which ends the stream as closed by the venue.
+ * The socket opens with or without an API key. With a key ([signed]), the key is in the connection
+ * request, and VALR reports when it has authenticated the socket. VALR refuses a bad key in that
+ * request, or it accepts the request and then closes the socket. A socket that VALR closes before
+ * authenticating it is therefore treated as refused. Without a key, VALR reports after fifteen
+ * minutes that the socket's time is up and closes it. The stream then ends as closed by the venue.
  *
- * It holds whether the socket was authenticated, so one of these speaks for one socket.
+ * An instance remembers whether its socket was authenticated, so use one instance for each socket.
  */
 internal class ValrTradeStream(
     private val json: Json,
@@ -75,12 +78,12 @@ internal class ValrTradeStream(
         sender.send(json.encodeToString(ValrPong()))
         emptyList()
       }
-      // The answer to a ping, which says only that the socket is alive.
+      // The answer to a ping. It shows only that the socket is alive.
       else -> emptyList()
     }
   }
 
-  /** VALR's answer to the subscription of one pair, which it words `EVENT:PAIR`. */
+  /** VALR's answer to the subscription of one pair, in the form `EVENT:PAIR`. */
   private fun subscribed(answer: String): List<ValrTradeStreamMessage> {
     val pair = answer.substringAfter(':', "").takeIf { answer.substringBefore(':') == event.name }
     return listOfNotNull(pairs[pair]?.let { ValrTradeStreamMessage.Subscribed(it) })
@@ -104,7 +107,7 @@ internal class ValrTradeStream(
       try {
         json.decodeFromJsonElement(serializer, data)
       } catch (e: IllegalArgumentException) {
-        // A SerializationException, or a field's own parse failing, such as a decimal's.
+        // This is a SerializationException, or a field that cannot be parsed, such as a decimal.
         throw unreadable(e)
       }
 
@@ -115,9 +118,9 @@ internal class ValrTradeStream(
           cause = cause)
 
   /**
-   * What an error frame ends the stream with. VALR names a pair it will not send the event of, and
-   * the stream ends as closed by the venue, naming it; its other errors are failures of its own,
-   * and may be of any market the stream was opened for.
+   * The error that ends the stream after an error frame. If VALR names a pair that it will not send
+   * the event for, the stream ends as closed by the venue, and the error names that pair. Any other
+   * error frame is a failure of VALR, and can concern any market of the stream.
    */
   private fun refusal(said: String): ExecutionHostException {
     val refused = INVALID_PAIR.find(said)?.groupValues?.get(1)
@@ -148,7 +151,7 @@ internal class ValrTradeStream(
       else null
 
   private companion object {
-    /** How VALR words its refusal of one pair of a subscription. */
+    /** Matches VALR's message when it refuses one pair of a subscription. */
     val INVALID_PAIR = Regex("""pair (\S+) combination invalid""")
   }
 }

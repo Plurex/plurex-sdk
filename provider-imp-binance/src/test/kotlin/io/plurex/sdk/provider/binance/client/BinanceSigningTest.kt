@@ -6,9 +6,11 @@ import assertk.assertions.isEqualTo
 import io.plurex.sdk.provider.binance.ACCOUNT
 import org.junit.jupiter.api.Test
 
-/** Requests are signed as Binance documents it, checked against the examples of its own pages. */
+/**
+ * Checks that requests are signed as Binance documents, using the examples in its documentation.
+ */
 class BinanceSigningTest {
-  /** The secret of the signed-request examples of Binance's REST documentation. */
+  /** The secret from the signed request examples in Binance's REST documentation. */
   private val secret = "NhqPtmdSJYdKjVHjA7PZj4Mge3R5YNiP1e3UZjInClVN65XAbvqqM6A7H5fATj0j"
 
   private val order =
@@ -63,8 +65,9 @@ class BinanceSigningTest {
         .endsWith("symbol=BTCUSD_PERP&price=0.1-~")
   }
 
-  // Binance's pages give no example of this signature that its own example secret makes, so the
-  // form is the one spot's test network took: the parameters by name, joined as a query.
+  // Binance's documentation has no example of this signature that can be reproduced with its
+  // example secret. This test instead uses the format that spot's test network accepted: the
+  // parameters sorted by name and joined as a query string.
   @Test
   fun `the subscription to spot's user data is signed over the key and the time, by name`() {
     assertThat(spotWsSignature(ACCOUNT, 1700000000000))

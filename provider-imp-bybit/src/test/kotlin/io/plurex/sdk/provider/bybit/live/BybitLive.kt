@@ -29,27 +29,27 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /*
- * What a run of Bybit's host against Bybit hands the suite beside its key, each part of which needs
- * no network to check: the credential and the order ID Bybit does not know, each made here unless
- * the environment gives another, and the reading of a ticker.
+ * The inputs of a live run of Bybit's host, other than the API key. They are a credential and an
+ * order ID that Bybit does not know, and the parser of a ticker. The environment can replace the
+ * credential and the order ID. All of this can be tested without a network.
  */
 
 internal const val BYBIT_BAD_KEY = "PLUREX_BYBIT_BAD_KEY"
 internal const val BYBIT_BAD_SECRET = "PLUREX_BYBIT_BAD_SECRET"
 internal const val BYBIT_MISSING_ORDER_ID = "PLUREX_BYBIT_MISSING_ORDER_ID"
 
-/** Bybit makes a key of 18 letters and digits, and a secret of 36. */
+/** A Bybit API key has 18 letters and digits, and a secret has 36. */
 private const val KEY_LENGTH = 18
 private const val SECRET_LENGTH = 36
 
 /**
- * An order ID in the form Bybit gives a spot order, a number of nineteen digits, and far below any
- * it gives today: its IDs rise with time.
+ * An order ID in the format of a Bybit spot order, which is a number of nineteen digits. Bybit's
+ * IDs rise with time, and this one is far below any that it issues today.
  */
 private const val MISSING_ORDER_ID = "BTC-USDT-SPOT::1000000000000000000"
 
-/** A key and secret formed as Bybit forms them, which no account holds. */
-internal fun Environment.bybitBadCredential(account: Credential): Credential.ApiKey =
+/** A key and secret in Bybit's format that belong to no account. */
+internal fun Environment.bybitBadCredential(account: Credential.ApiKey): Credential.ApiKey =
     badCredential(
         BYBIT_ID,
         BYBIT_BAD_KEY,
@@ -64,10 +64,9 @@ internal fun Environment.bybitMissingOrderId(): String =
 private val json = Json { ignoreUnknownKeys = true }
 
 /**
- * The top of book in the answer of Bybit's `GET /v5/market/tickers` for [symbol]. A side Bybit
- * gives no price for, or an empty or zero one, is null. An answer that is a refusal, or that does
- * not hold the symbol asked for, fails: a price that is not the market's own must never reach an
- * order.
+ * Parses the best bid and ask of [symbol] from an answer of Bybit's `GET /v5/market/tickers`. A
+ * side is null if its price is missing, empty or zero. Throws if the answer is an error or does not
+ * hold the symbol, because an order must never use the price of another market.
  */
 internal fun parseBybitTicker(body: String, symbol: String): TopOfBook {
   val answer = json.parseToJsonElement(body).jsonObject
@@ -93,8 +92,9 @@ private fun JsonObject.price(field: String): BigDecimal? {
 }
 
 /**
- * The top of book from Bybit's public tickers, read from the same Bybit the orders go to, so that a
- * testnet order is priced from the testnet's book. Test code only: the kit carries no market data.
+ * The best bid and ask from Bybit's public tickers. They are read from the same environment that
+ * takes the orders, so that a testnet order is priced from the testnet's book. This is used only in
+ * tests.
  */
 internal class BybitTopOfBook(
     private val env: BybitEnv,

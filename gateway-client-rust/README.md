@@ -11,6 +11,10 @@ thin layer over that code. The thin layer does two things:
 
 It needs Rust 1.88 or later, and runs on [Tokio](https://tokio.rs).
 
+The documentation is at [docs.plurex.io](https://docs.plurex.io). Start with the
+[gateway quickstart](https://docs.plurex.io/quickstart/gateway). The
+[API reference](https://docs.plurex.io/api-reference/overview) has every call and type.
+
 ## Install
 
 ```sh
@@ -50,7 +54,7 @@ with `plurex::tonic` and give it to `GatewayClient::new`.
 |---|---|
 | `gateway.hosts()` | the hosts, and the markets of each |
 | `gateway.venues()` | the venues, their markets and their market data |
-| `gateway.venues_with(&credential)` | the same as `gateway.venues()`, for a venue that takes an API key |
+| `gateway.venue(id, Some(&credential))` | one venue: its markets and its market data. The credential is optional: give `None` for none |
 | `gateway.account(&credential)` | reading and trading one account |
 | `gateway.paper_account(&credential)` | adding and removing the funds of a paper account, and choosing its fees |
 | `gateway.assets()` | the asset catalogue: which asset a host's name stands for, and what another host calls it |
@@ -76,9 +80,8 @@ and `plurex::assets::v1`. The types that these share, such as `Instrument` and `
 
 ## The credential
 
-A credential has three parts: an API key, its secret, and the ID of the provider that the key is held with, such as
-`bybit`. A call on an account carries the credential of that account. You keep the credential. The gateway does not
-store it.
+A credential has three parts: an API key, its secret, and the ID of the provider that the key is for, such as `bybit`. A
+call on an account carries the credential of that account. You keep the credential. The gateway does not store it.
 
 ```rust,no_run
 use std::env;
@@ -99,8 +102,8 @@ async fn list_wallets(gateway: &GatewayClient) -> Result<(), Box<dyn std::error:
 
 - The provider of the credential chooses the host. The key chooses the account. Each host says in `provider_id` which
   provider's keys it takes.
-- For a paper account, make a `PaperApiKeyCredential` instead of an `ApiKeyCredential`. A paper API key starts with
-  `plxp_`.
+- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which starts
+  with `plxp_`.
 - You cannot make a credential when its key or secret is empty. The error names the missing part.
 - When you print a credential, the secret is left out.
 
@@ -110,12 +113,18 @@ A call that fails returns a `Status`. `error_detail` reads the error that the ga
 and a message. Your program acts on the code. A person reads the message.
 
 ```rust,no_run
-use plurex::execution::hosts::v1::ListMarketsRequest;
+use plurex::common::v1::{Instrument, instrument};
+use plurex::execution::hosts::v1::GetMarketRequest;
 use plurex::{GatewayClient, error_codes, error_detail};
 
-async fn list_markets(gateway: &GatewayClient) {
-    let request = ListMarketsRequest { host_id: "no-such-host".into(), ..Default::default() };
-    if let Err(failed) = gateway.hosts().list_markets(request).await {
+async fn read_market(gateway: &GatewayClient) {
+    let instrument = Instrument {
+        base: "NOSUCHCOIN".into(),
+        quote: "USDT".into(),
+        r#type: Some(instrument::Type::Spot(instrument::Spot {})),
+    };
+    let request = GetMarketRequest { host_id: "bybit".into(), instrument: Some(instrument) };
+    if let Err(failed) = gateway.hosts().get_market(request).await {
         match error_detail(&failed) {
             Some(error) if error.code == error_codes::NOT_FOUND => println!("{}", error.message),
             _ => println!("the call failed: {failed}"),

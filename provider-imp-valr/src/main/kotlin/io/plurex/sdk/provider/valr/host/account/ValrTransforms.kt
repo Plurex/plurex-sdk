@@ -11,16 +11,16 @@ import io.plurex.sdk.provider.valr.host.orders.toOrderId
 import java.math.BigDecimal
 import kotlin.time.Instant
 
-/** The pair a record is about, when it says. */
+/** The pair that a record is about, or null if the record does not name one. */
 internal fun ValrTransactionRecord.pairSymbol(): String? =
     (additionalInfo?.currencyPairSymbol ?: additionalInfo?.currencyPair)?.takeIf { it.isNotBlank() }
 
 /**
- * The postings one of VALR's records makes: what it debits, what it credits and the fee it charges,
- * each a transaction of its own, grouped by the record's ID. A leg of zero is none. A record whose
- * time cannot be read cannot be used: a posting has a time, and none is made up. [instruments] are
- * by VALR's symbol; a record whose pair is not among them has no instrument, and no order ID, since
- * an order ID says its market.
+ * Converts one of VALR's records into postings: one for the debit, one for the credit and one for
+ * the fee. They share the record's ID as their group ID. A leg with a zero amount is left out. A
+ * record whose time cannot be read is an error, because a posting must have a time. [instruments]
+ * is keyed by VALR's symbol. If the record's pair is not in it, the postings have no instrument.
+ * They also have no order ID, because an order ID contains its market.
  */
 internal fun ValrTransactionRecord.toTransactions(
     instruments: Map<String, Instrument> = emptyMap()
@@ -134,7 +134,7 @@ private val ADJUSTMENTS =
     setOf(
         "FIAT_WITHDRAWAL_FEE_REVERSAL", "PAYMENT_REVERSED", "ADJUSTMENT", "CORRECTION", "REVERSAL")
 
-/** A fill on VALR's order book: its debit and credit are a spot trade's legs. */
+/** Fills on VALR's order book. The debit and the credit are the two legs of a spot trade. */
 private val ORDER_BOOK_TRADES =
     setOf(
         "LIMIT_BUY",
@@ -165,7 +165,7 @@ private val WITHDRAWALS =
         "WITHDRAWAL",
         "WITHDRAW")
 
-/** An exchange outside the order book, through VALR's quote and swap services. */
+/** A conversion outside the order book, through VALR's quote and swap services. */
 private fun isConversion(kind: String): Boolean =
     kind == "SIMPLE_BUY" ||
         kind == "SIMPLE_SELL" ||
@@ -178,8 +178,8 @@ private fun isDeposit(kind: String): Boolean = kind in DEPOSITS
 private fun isWithdrawal(kind: String): Boolean = kind in WITHDRAWALS
 
 /**
- * What a leg of a record of [kind], VALR's type in capitals, is. A fee is a trading fee, but for
- * the fee of a deposit or a withdrawal, which is of no kind the kit names.
+ * The transaction type of one leg of a record. [kind] is VALR's type in capitals. A fee is a
+ * trading fee, except for the fee of a deposit or a withdrawal, for which the SDK has no type.
  */
 private fun classify(kind: String, isFee: Boolean): TransactionType =
     when {

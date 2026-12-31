@@ -15,17 +15,17 @@ import io.plurex.sdk.provider.bybit.host.walkWindows
 import kotlin.time.Clock
 import kotlinx.serialization.Serializable
 
-/** The postings to an account's balances on Bybit, from the transaction log of its account. */
+/** The postings to an account's balances on Bybit, from its transaction log. */
 class BybitTransactions(
     private val client: BybitV5ClientApi,
     private val clock: Clock = Clock.System,
 ) {
 
   /**
-   * Bybit answers an unbounded request with the last 24 hours and serves at most 7 days at a time,
-   * so this walks windows back through the retained history, newest first, Bybit's own cursor
-   * paging within each. Both ends of a window are inclusive, and Bybit returns a cursor even on a
-   * window's last page, so only an empty page ends a window.
+   * Bybit returns the last 24 hours if a request has no time range, and at most 7 days in one
+   * request. This function therefore reads the retained history window by window, newest first, and
+   * uses Bybit's own cursor for the pages of each window. Both ends of a window are inclusive.
+   * Bybit returns a cursor even on the last page of a window, so only an empty page ends a window.
    */
   suspend fun list(credential: Credential.ApiKey, cursor: String?): Page<Transaction> {
     val start =
@@ -55,7 +55,7 @@ class BybitTransactions(
     }
   }
 
-  /** A transaction in a market Bybit describes nowhere carries no instrument. */
+  /** A transaction has no instrument if Bybit does not describe its market. */
   private suspend fun List<BybitV5TransactionLogEntry>.toTransactions(): List<Transaction> {
     val instruments =
         mapNotNull { entry -> entry.instrumentCategory()?.let { it to entry.symbol } }
@@ -69,8 +69,8 @@ class BybitTransactions(
 }
 
 /**
- * Where the walk back through the transaction log stands: [upper] is the newest instant left to
- * read, down to [lower], and [native] is Bybit's own cursor within the window that ends at [upper].
+ * The position in the transaction log. The log is read backwards from [upper], the newest time not
+ * yet read, to [lower]. [native] is Bybit's own cursor inside the window that ends at [upper].
  */
 @Serializable
 private data class TransactionCursor(

@@ -14,8 +14,8 @@ import io.plurex.sdk.common.v1.InstrumentKt
 import io.plurex.sdk.common.v1.assetValue
 import io.plurex.sdk.common.v1.instrument
 import io.plurex.sdk.execution.hosts.v1.setMarketLeverageRequest
+import io.plurex.sdk.gateway.client.ApiKeyCredential
 import io.plurex.sdk.gateway.client.GatewayClient
-import io.plurex.sdk.gateway.client.PaperApiKeyCredential
 import io.plurex.sdk.paper.v1.depositRequest
 import io.plurex.sdk.paper.v1.getFeeRatesRequest
 import io.plurex.sdk.paper.v1.getFeeSettingsRequest
@@ -28,10 +28,10 @@ suspend fun main() {
   val channel = ManagedChannelBuilder.forTarget(address).usePlaintext().build()
   val gateway = GatewayClient(channel)
 
-  // The credential names the paper host's provider and holds the paper API key. It is all that
-  // says which account a call is for.
+  // The credential names the paper host's provider and holds the paper API key. The key decides
+  // which account a call is for.
   val credential =
-      PaperApiKeyCredential(
+      ApiKeyCredential(
           "bybit-paper", System.getenv("PLUREX_PAPER_KEY"), System.getenv("PLUREX_PAPER_SECRET"))
   val paper = gateway.paperAccount(credential) // the calls only a paper account has
   val account = gateway.account(credential) // the calls every account has

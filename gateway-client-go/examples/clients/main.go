@@ -72,17 +72,22 @@ func main() {
 	// endregion
 
 	// region read-error
-	_, err = gateway.Hosts.ListMarkets(ctx, &hostsv1.ListMarketsRequest{HostId: "no-such-host"})
+	_, err = gateway.Hosts.GetMarket(ctx, &hostsv1.GetMarketRequest{
+		HostId: "bybit",
+		Instrument: &commonv1.Instrument{
+			Base: "NOSUCHCOIN", Quote: "USDT", Type: &commonv1.Instrument_Spot_{Spot: &commonv1.Instrument_Spot{}},
+		},
+	})
 	if refusal := plurex.ErrorDetail(err); refusal.GetCode() == plurex.CodeNotFound {
 		fmt.Println(refusal.GetMessage())
 	} else if err != nil {
 		log.Fatal(err)
 	}
 	// endregion
-	check(plurex.ErrorDetail(err).GetCode() == plurex.CodeNotFound, "the gateway has no such host")
+	check(plurex.ErrorDetail(err).GetCode() == plurex.CodeNotFound, "the host has no such market")
 
 	// region submit-order
-	paper, err := plurex.NewPaperAPIKeyCredential(
+	paper, err := plurex.NewAPIKeyCredential(
 		"bybit-paper", os.Getenv("PLUREX_PAPER_KEY"), os.Getenv("PLUREX_PAPER_SECRET"))
 	if err != nil {
 		log.Fatal(err)
@@ -128,9 +133,9 @@ func main() {
 	}
 }
 
-// check stops the program when what an example shows is not so.
+// check stops the program if a condition is false.
 func check(ok bool, what string) {
 	if !ok {
-		log.Fatal("not so: ", what)
+		log.Fatal("check failed: ", what)
 	}
 }

@@ -14,12 +14,12 @@ import assert from "node:assert/strict";
 // region setup
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  ApiKeyCredential,
   Code,
   ConnectError,
   create,
   createGrpcTransport,
   GatewayClient,
-  PaperApiKeyCredential,
 } from "@plurex/sdk";
 import { InstrumentSchema, OrderSide } from "@plurex/sdk/common/v1";
 import {
@@ -39,8 +39,8 @@ import { Decimal } from "decimal.js";
 const address = process.env.PLUREX_GATEWAY ?? "localhost:7070";
 const gateway = new GatewayClient(createGrpcTransport({ baseUrl: `http://${address}` }));
 
-// The credential names the provider and holds the key. It is all that says which account a call is for.
-const credential = new PaperApiKeyCredential(
+// The credential names the provider and holds the key. The key decides which account a call is for.
+const credential = new ApiKeyCredential(
   "bybit-paper",
   process.env.PLUREX_PAPER_KEY,
   process.env.PLUREX_PAPER_SECRET,
@@ -61,8 +61,8 @@ if (market?.status?.status.case !== "open" || !rules?.price || !rules.size) {
 }
 
 const tick = new Decimal(rules.price.increment);
-const price = new Decimal("58000.123").toNearest(tick, Decimal.ROUND_DOWN).toFixed(); // an example price, on the tick
-const size = rules.size.min ?? rules.size.increment; // the least size, where the host publishes one
+const price = new Decimal("58000.123").toNearest(tick, Decimal.ROUND_DOWN).toFixed(); // an example price, rounded to the market's tick
+const size = rules.size.min ?? rules.size.increment; // the smallest size, if the host gives one
 const postOnly = rules.options?.supportsPostOnly ?? false;
 const takesGtc = rules.options?.supportedTimeInForce.includes(LimitOrderTif.GTC);
 // endregion
@@ -163,7 +163,7 @@ const UNCLEAR = [
   Code.DeadlineExceeded, // UPSTREAM_TIMEOUT, or your own deadline
   Code.Unknown, // UPSTREAM_FAILURE
   Code.Internal, // UNEXPECTED_ERROR
-  Code.Canceled, // the call was cut off before its answer
+  Code.Canceled, // the call ended before the answer came
 ];
 const host = (await gateway.hosts.listHosts({})).items.find(({ id }) => id === "bybit-paper");
 
@@ -187,8 +187,8 @@ function lookup({ instrument, clientOrderId }: NewOrder): GetOrderRequest {
 }
 
 /**
- * Submits an order that has a client order ID, and answers with the order. A state of REJECTED with a sizeTraded of
- * zero means that it was not placed. A ConnectError means that it was refused.
+ * Submits an order that has a client order ID, and returns the order. A state of REJECTED with a sizeTraded of zero
+ * means that it was not placed. A ConnectError means that it was refused.
  */
 async function submit(newOrder: NewOrder, looks = 5): Promise<Order | undefined> {
   const request = lookup(newOrder);
@@ -202,7 +202,7 @@ async function submit(newOrder: NewOrder, looks = 5): Promise<Order | undefined>
     try {
       return (await account.getOrder(request, { timeoutMs: 10_000 })).order;
     } catch (failed) {
-      // Whatever the lookup failed with, it says nothing about the order. Look again.
+      // A failed lookup says nothing about the order, so look again.
       console.log("lookup failed:", Code[ConnectError.from(failed).code]);
     }
   }
@@ -210,7 +210,7 @@ async function submit(newOrder: NewOrder, looks = 5): Promise<Order | undefined>
 }
 // endregion
 
-// The order types that are only built above are built as the contract has them.
+// Check the two orders that were built above and not submitted.
 assert.equal(buy250Usdt.type.case, "market");
 assert.equal(stop.type.case, "triggerMarket");
 

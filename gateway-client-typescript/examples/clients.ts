@@ -21,7 +21,6 @@ import {
   ErrorCodes,
   errorDetail,
   GatewayClient,
-  PaperApiKeyCredential,
 } from "@plurex/sdk";
 import { OrderSide } from "@plurex/sdk/common/v1";
 import { LimitOrderTif, OrderState } from "@plurex/sdk/execution/hosts/v1";
@@ -52,7 +51,10 @@ for (const wallet of (await account.listWallets({})).items) {
 let found: string | undefined;
 // region read-error
 try {
-  await gateway.hosts.listMarkets({ hostId: "no-such-host" });
+  await gateway.hosts.getMarket({
+    hostId: "bybit",
+    instrument: { base: "NOSUCHCOIN", quote: "USDT", type: { case: "spot", value: {} } },
+  });
 } catch (failed) {
   const error = errorDetail(failed);
   if (error?.code !== ErrorCodes.NOT_FOUND) throw failed;
@@ -66,7 +68,7 @@ assert.equal(found, ErrorCodes.NOT_FOUND);
 
 let placed: string | undefined;
 // region submit-order
-const paper = new PaperApiKeyCredential(
+const paper = new ApiKeyCredential(
   "bybit-paper",
   process.env.PLUREX_PAPER_KEY,
   process.env.PLUREX_PAPER_SECRET,

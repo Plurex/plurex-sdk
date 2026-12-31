@@ -1,5 +1,5 @@
 // Build a credential for an exchange account and for a paper account, call an account with one, and
-// choose what each venue is called with.
+// make a client for each venue.
 //
 // Start a gateway that has Bybit's plugin and the paper plugin first. Put a Bybit API key in the
 // environment, as BYBIT_API_KEY and BYBIT_API_SECRET, and a paper account's API key, as
@@ -23,7 +23,7 @@ var live = new ApiKeyCredential(
     Environment.GetEnvironmentVariable("BYBIT_API_KEY")!,
     Environment.GetEnvironmentVariable("BYBIT_API_SECRET")!
 );
-var paper = new PaperApiKeyCredential(
+var paper = new ApiKeyCredential(
     "bybit-paper",
     Environment.GetEnvironmentVariable("PLUREX_PAPER_KEY")!,
     Environment.GetEnvironmentVariable("PLUREX_PAPER_SECRET")!
@@ -47,23 +47,20 @@ Debug.Assert(
 // Your credentials, by provider.
 var keys = new Dictionary<string, AccountCredential> { ["bybit"] = live };
 
-// For each venue you can read, what you make its reads and streams on.
+// The client of each venue you can read.
 var readable = new Dictionary<string, VenueService.VenueServiceClient>();
 foreach (var venue in (await gateway.Venues.ListVenuesAsync(new ListVenuesRequest())).Items)
 {
-    if (venue.Credential is null)
-        readable[venue.Id] = gateway.Venues;
-    else if (keys.TryGetValue(venue.Credential.ProviderId, out var key))
-        readable[venue.Id] = gateway.VenuesWith(key);
-    else if (!venue.Credential.Required)
-        readable[venue.Id] = gateway.Venues;
-    // else: a venue you hold no key for
+    var key = keys.GetValueOrDefault(venue.Credential?.ProviderId ?? "");
+    if (key is not null || venue.Credential is not { Required: true })
+        readable[venue.Id] = gateway.Venue(venue.Id, key);
+    // else: the venue requires a key that you do not have
 }
 
 // endregion
 
-var ofBybit = new ListMarketsRequest { VenueId = "bybit" };
-Debug.Assert((await readable["bybit"].ListMarketsAsync(ofBybit)).Items.Count > 0);
+var all = new ListMarketsRequest();
+Debug.Assert((await readable["bybit"].ListMarketsAsync(all)).Items.Count > 0);
 
 // A venue that takes no credential ignores one that is sent.
-Debug.Assert((await gateway.VenuesWith(live).ListMarketsAsync(ofBybit)).Items.Count > 0);
+Debug.Assert((await gateway.Venue("bybit", live).ListMarketsAsync(all)).Items.Count > 0);
