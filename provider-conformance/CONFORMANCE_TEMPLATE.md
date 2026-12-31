@@ -3,7 +3,8 @@
 <!-- This is the layout every provider plugin's CONFORMANCE.md follows. Copy it into the plugin's module and fill it in.
      Write facts as bullets and tables, one fact to a line. Say what is, not how it came to be. The status, its gaps,
      the two tables and each "Get the key" list are the plan's output, printed by ./gradlew
-     :provider-imp-<provider>:conformance. Paste them in, and write none of them by hand. -->
+     :provider-imp-<provider>:conformance. Paste them in, and write none of them by hand. Copy no result: no date and
+     no count of checks passed in a run. The plan prints those from conformance/<slice>.tsv. -->
 
 The provider plugin for <Exchange>. Its provider, host and venue all have the ID `<id>`.
 
@@ -18,7 +19,7 @@ The provider plugin for <Exchange>. Its provider, host and venue all have the ID
 
 | ENV | <Exchange>'s name for it | Conformance status |
 |---|---|---|
-| DEMO | <its name> | **<Verified, Partly verified or Not run>**: <which parts, and when> |
+| DEMO | <its name> | **<Verified, Partly verified or Not run>**: <which parts> |
 | TEST | <its name> | |
 | PROD | <its name> | |
 
@@ -68,7 +69,6 @@ resort or as an optional confirmation.
 1. **`<slice>`**: <what it covers>
    - Needs `<the variables>` in `conformance.<env>.env`. [Get the <ENV> key](#get-the-env-key)
    - Command: `./gradlew :provider-imp-<provider>:conformance -Pslice=<slice>`
-   - Last result: <the slice table's, with its date, or Not run>
 
 ### Where each part can be covered
 

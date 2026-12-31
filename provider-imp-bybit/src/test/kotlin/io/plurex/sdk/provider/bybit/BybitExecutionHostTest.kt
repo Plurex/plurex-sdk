@@ -570,7 +570,7 @@ class BybitExecutionHostTest {
     val assessed = assess(allowOrdersToTrade = false)
     val report = assessed.report
 
-    // Beside what is always skipped, the four checks of each market that let an order trade.
+    // Beside what is always skipped, the seven checks of each market that let an order trade.
     assertThat(report.skips(), name = report.format())
         .isEqualTo(
             alwaysSkipped +
@@ -579,9 +579,12 @@ class BybitExecutionHostTest {
                       "A market order trades and is traded back in $it" to TRADING_OFF,
                       "A limit order priced to trade fills in $it" to TRADING_OFF,
                       "A hedged $it holds a long and a short at once" to TRADING_OFF,
+                      "A trigger market order rests and is cancelled in $it" to TRADING_OFF,
+                      "A trigger market order fires and trades in $it" to TRADING_OFF,
+                      "A trigger limit order fires and trades in $it" to TRADING_OFF,
                       "The fills of the orders that traded in $it are listed" to TRADING_OFF)
                 })
-    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(32 to 85)
+    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(44 to 85)
     // No order of the run traded: each was cancelled, and the account holds what it held.
     val placed = client.orders.drop(1)
     assertThat(placed.filter { it.orderStatus != BybitV5OrderStatus.Cancelled }).isEmpty()
@@ -604,7 +607,7 @@ class BybitExecutionHostTest {
                         "$usdcPerp does not declare a position effect on an order that trades",
                     "A hedged $inverse holds a long and a short at once" to
                         "$inverse does not declare a position effect on an order that trades"))
-    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(19 to 98)
+    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(19 to 110)
     // Orders traded in every market, each was traded back, and what the account holds is what it
     // held less the fees and the spread it paid: a coin is never more, and the whole is worth
     // under a dollar less.

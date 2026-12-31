@@ -292,6 +292,32 @@ class FakeBybitV5Client : BybitV5ClientApi {
     return BybitV5OrderResponse(held.orderId, held.orderLinkId)
   }
 
+  private val readBefore = mutableSetOf<String>()
+
+  /**
+   * Fires the order if its trigger is at the touch, from the second read of it on, as if a trade
+   * had come there. Its limit, where it has one, is taken to be through the touch.
+   */
+  private fun fireAtTouch(orderId: String) {
+    val account = account ?: return
+    val at = orders.indexOfFirst { it.orderId == orderId }
+    val order = orders.getOrNull(at) ?: return
+    val trigger = order.triggerPrice ?: return
+    val book = account.book
+    if (order.orderStatus != BybitV5OrderStatus.Untriggered || trigger !in book.bid..book.ask)
+        return
+    if (readBefore.add(orderId)) return
+    val price = if (order.side == BybitSideV5.Buy) book.ask else book.bid
+    val fill =
+        account.fill(
+            order.copy(orderStatus = BybitV5OrderStatus.New), price, now(), "fill-$orderId")
+    orders[at] = fill.order
+    executions =
+        executions + (order.category!! to executions[order.category].orEmpty() + fill.execution)
+    transactionLog = transactionLog + fill.rows
+    push(fill.order)
+  }
+
   /** The price [book] trades the order at now, or null when it does not trade it. */
   private fun BybitV5NewOrder.tradesAt(book: FakeBook): BigDecimal? =
       when {
@@ -416,6 +442,7 @@ class FakeBybitV5Client : BybitV5ClientApi {
       limit: Int,
   ): List<BybitV5Order> {
     called("getOrders", credentials, category)
+    orderId?.let { fireAtTouch(it) }
     return held(category, symbol, orderId, orderLinkId).filter { it.isOpen() }.take(limit)
   }
 

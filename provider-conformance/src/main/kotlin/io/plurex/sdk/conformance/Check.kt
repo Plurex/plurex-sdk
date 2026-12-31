@@ -12,6 +12,7 @@ import io.plurex.sdk.execution.MarketPosition
 import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.TransactionStreamMessage
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 enum class CheckScope {
@@ -60,6 +61,8 @@ data class ConformanceConfig(
     val patience: Duration = 5.seconds,
     /** How long a check waits for a stream to open, and for it to report a change. */
     val streamPatience: Duration = 30.seconds,
+    /** How long a check waits for the market to reach a trigger price set at the touch. */
+    val triggerPatience: Duration = 2.minutes,
     /** How long the run waits between one check and the next, for a host with a rate limit. */
     val pause: Duration = Duration.ZERO,
     /** The most pages of a history the run follows before it treats the history as endless. */

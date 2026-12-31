@@ -73,7 +73,9 @@ class ValrOrdersTest {
   private fun bd(value: String) = BigDecimal(value)
 
   /** The cursors of the two listings of fills, to give one as its listing would have. */
-  private val everyFill = ListingCursors("fills", 1)
+  private val everyFill = ListingCursors("fills", 2)
+  private val tradedAt = Instant.parse("2025-07-04T08:38:13.407Z")
+  private val tradedMillis = tradedAt.toEpochMilliseconds().toString()
   private val marketFills = ListingCursors("fills-in-market", 2)
 
   private fun errorOf(call: suspend () -> Any?): ExecutionError? =
@@ -888,7 +890,7 @@ class ValrOrdersTest {
             closed.encode("-1", millis, "* - -"),
             closed.encode("x", millis, "* - -"),
             closed.encode("100", "x", "* - -"),
-            everyFill.encode("trade-99"))
+            everyFill.encode(tradedMillis, "100"))
     for (cursor in notIssued) {
       assertThat(codeOf { testObj.listClosed(account, query, cursor) }, name = cursor)
           .isEqualTo(ErrorCodes.INVALID_REQUEST)
@@ -925,14 +927,14 @@ class ValrOrdersTest {
   }
 
   @Test
-  fun `the fills of every market are paged by the ID of the last trade seen`() {
+  fun `the fills of every market are paged by the time of the last trade seen`() {
     client.trades =
-        listOf(valrAccountTradeFixture("before-id")) +
+        listOf(valrAccountTradeFixture("trade-before")) +
             List(100) { valrAccountTradeFixture("trade-$it") } +
             valrAccountTradeFixture("trade-100", fee = "0")
 
     val page = runBlocking {
-      testObj.listFills(account, FillsQuery.Global, everyFill.encode("before-id"))
+      testObj.listFills(account, FillsQuery.Global, everyFill.encode(tradedMillis, "1"))
     }
 
     assertThat(page.items).hasSize(100)
@@ -947,14 +949,15 @@ class ValrOrdersTest {
     assertThat(fill.executedAt).isEqualTo(Instant.parse("2025-07-04T08:38:13.407Z"))
     // VALR does not say which side of the trade made the market.
     assertThat(fill.role).isNull()
-    assertThat(page.nextCursor).isEqualTo(everyFill.encode("trade-99"))
+    assertThat(page.nextCursor).isEqualTo(everyFill.encode(tradedMillis, "101"))
 
     val last = runBlocking { testObj.listFills(account, FillsQuery.Global, page.nextCursor) }
     assertThat(last.items.map { it.id }).containsExactly("trade-100")
     // A fee of nothing is no fee.
     assertThat(last.items.single().fees).isEmpty()
     assertThat(last.nextCursor).isNull()
-    assertThat(client.tradesRequests.map { it.beforeId }).containsExactly("before-id", "trade-99")
+    assertThat(client.tradesRequests.map { it.endTime to it.skip })
+        .containsExactly(tradedAt to 1, tradedAt to 101)
   }
 
   @Test

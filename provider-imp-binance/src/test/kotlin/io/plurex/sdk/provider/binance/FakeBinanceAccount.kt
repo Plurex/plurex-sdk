@@ -30,6 +30,8 @@ internal class FakeBinanceOrder(
     val quoteQuantity: BigDecimal = BigDecimal.ZERO,
     val positionSide: String = "BOTH",
     val reduceOnly: Boolean = false,
+    /** The algo order this one was until its trigger was reached. */
+    val algoId: Long? = null,
 ) {
   var status = "NEW"
   var executed: BigDecimal = BigDecimal.ZERO

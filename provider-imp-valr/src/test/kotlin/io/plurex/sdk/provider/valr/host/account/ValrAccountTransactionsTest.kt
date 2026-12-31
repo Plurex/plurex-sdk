@@ -27,6 +27,7 @@ import io.plurex.sdk.provider.valr.collected
 import io.plurex.sdk.provider.valr.valrAccountTradeFixture
 import io.plurex.sdk.provider.valr.withMarkets
 import java.math.BigDecimal
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
@@ -43,8 +44,9 @@ class ValrAccountTransactionsTest {
   }
   private val effectiveAt = "2025-01-01T00:00:00Z"
 
-  /** The listing's own cursors, to give it one for an ID as it would have given it out. */
-  private val cursors = ListingCursors("transactions", 1)
+  /** The listing's own cursors, to give it one as it would have given it out. */
+  private val cursors = ListingCursors("transactions", 2)
+  private val effectiveMillis = Instant.parse(effectiveAt).toEpochMilliseconds().toString()
 
   private fun record(
       id: String,
@@ -102,9 +104,9 @@ class ValrAccountTransactionsTest {
   fun `a page is asked for from the cursor, and a record's legs are postings of one group`() {
     client.transactions = listOf(record("cursor-id-1", "DEPOSIT"), limitBuy)
 
-    val page = runBlocking { testObj.list(account, cursors.encode("cursor-id-1")) }
+    val page = runBlocking { testObj.list(account, cursors.encode(effectiveMillis, "1")) }
 
-    assertThat(client.transactionCursors).containsExactly("cursor-id-1")
+    assertThat(client.transactionStarts).containsExactly(Instant.parse(effectiveAt) to 1)
     assertThat(page.nextCursor).isNull()
     assertThat(page.items.map { it.id })
         .containsExactly("valr-tx-1:debit", "valr-tx-1:credit", "valr-tx-1:fee")
@@ -132,17 +134,46 @@ class ValrAccountTransactionsTest {
   }
 
   @Test
-  fun `a full page gives a cursor of its own for the ID of its last record`() {
+  fun `a full page gives a cursor of its own for the time of its last record`() {
     client.transactions = (1..101).map { record("tx-$it", "DEPOSIT", credit = "USDT" to "10.00") }
 
     val first = runBlocking { testObj.list(account, null) }
     assertThat(first.items).hasSize(100)
-    assertThat(first.nextCursor).isEqualTo(cursors.encode("tx-100"))
+    assertThat(first.nextCursor).isEqualTo(cursors.encode(effectiveMillis, "100"))
 
     val second = runBlocking { testObj.list(account, first.nextCursor) }
     assertThat(second.items.map { it.id }).containsExactly("tx-101:credit")
     assertThat(second.nextCursor).isNull()
-    assertThat(client.transactionCursors).containsExactly(null, "tx-100")
+    assertThat(client.transactionStarts)
+        .containsExactly(null to 0, Instant.parse(effectiveAt) to 100)
+  }
+
+  @Test
+  fun `records of one time that lie across pages are each listed once`() {
+    val start = Instant.parse(effectiveAt)
+    // 90 of a time each, 220 of one time, and 45 of a time each.
+    val seconds = (1..90).toList() + List(220) { 91 } + (92..136)
+    client.transactions =
+        seconds.mapIndexed { i, second ->
+          record("tx-$i", "DEPOSIT", credit = "USDT" to "10.00")
+              .copy(eventAt = (start - second.seconds).toString())
+        }
+
+    val listed = mutableListOf<String>()
+    var cursor: String? = null
+    do {
+      val page = runBlocking { testObj.list(account, cursor) }
+      listed += page.items.map { it.id }
+      cursor = page.nextCursor
+    } while (cursor != null)
+
+    assertThat(listed).isEqualTo(seconds.indices.map { "tx-$it:credit" })
+    assertThat(client.transactionStarts)
+        .containsExactly(
+            null to 0,
+            start - 91.seconds to 10,
+            start - 91.seconds to 110,
+            start - 91.seconds to 210)
   }
 
   @Test
@@ -150,19 +181,21 @@ class ValrAccountTransactionsTest {
     client.transactions = (1..101).map { record("tx-$it", "DEPOSIT", credit = "USDT" to "10.00") }
     val issued = runBlocking { testObj.list(account, null) }.nextCursor!!
     client.calls.clear()
-    client.transactionCursors.clear()
+    client.transactionStarts.clear()
     val notIssued =
         listOf(
             // VALR's own ID, a blank, and what is no encoding of anything.
             "tx-100",
             " ",
             "not a cursor!",
-            // Another listing's cursor for the same ID, and this listing's cursor of no ID.
-            ListingCursors("fills", 1).encode("tx-100"),
-            ListingCursors("transactions", 2).encode("tx-100", "tx-99"),
+            // Another listing's cursor for the same place, and a time and a count that are none.
+            ListingCursors("fills", 2).encode(effectiveMillis, "100"),
+            ListingCursors("transactions", 1).encode("tx-100"),
+            cursors.encode("x", "100"),
+            cursors.encode(effectiveMillis, "-1"),
             // The cursor given out, spelt another way.
             "$issued=",
-            issued.dropLast(1))
+            issued.drop(1))
 
     for (cursor in notIssued) {
       val code =
@@ -173,7 +206,7 @@ class ValrAccountTransactionsTest {
       assertThat(code, name = cursor).isEqualTo(ErrorCodes.INVALID_REQUEST)
     }
     assertThat(client.calls).isEmpty()
-    assertThat(client.transactionCursors).isEmpty()
+    assertThat(client.transactionStarts).isEmpty()
   }
 
   @Test

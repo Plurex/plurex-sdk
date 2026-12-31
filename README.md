@@ -86,7 +86,7 @@ its market data.
 
 | Provider | Orders on | Environments | Recorded conformance |
 |---|---|---|---|
-| `binance` | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` (spot only) | Gaps. The venue has passed every check that applies. The host has passed on spot. The host's runs on the futures are not recorded. [Record](provider-imp-binance/CONFORMANCE.md) |
+| `binance` | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` (spot only) | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-binance/CONFORMANCE.md) |
 | `bybit` | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-bybit/CONFORMANCE.md) |
 | `valr` | spot and perpetuals | `prod` | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-valr/CONFORMANCE.md) |
 
@@ -110,9 +110,10 @@ its market data.
   - **The fills of a market:** always.
   - **The closed orders of a market:** when the order was placed before the time the listing starts from, or when it was
     placed and triggered in different seven-day periods. The periods are counted back from the end of the listing.
-  - **The open orders, and an order stream:** when the order waited for more than seven days and the gateway was not
-    told what it became. The gateway is told when an order stream is open as the order triggers, or when you read the
-    order by its first ID. It also happens when Binance does not yet say what the order became.
+  - **The open orders:** when the order waited for more than seven days and the gateway was not told what it became. The
+    gateway is told when an order stream is open as the order triggers, or when you read the order by its first ID. It
+    also happens when Binance does not yet say what the order became. An order stream that starts with the second ID
+    goes on using it.
 - Each listing gives an order once. An order stream reports the fills of an order under one ID only. If the stream has
   already used the second ID, it reports the first ID as cancelled with nothing traded.
 - **Recorded conformance** says which checks of the conformance suite a plugin has passed against its exchange, in any

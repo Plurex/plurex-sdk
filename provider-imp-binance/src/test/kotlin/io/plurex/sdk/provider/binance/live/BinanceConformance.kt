@@ -17,6 +17,7 @@ import io.plurex.sdk.provider.binance.BINANCE_ID
 import io.plurex.sdk.provider.binance.BinanceProviderFactory
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 /*
  * Binance's conformance: the slices it is made of, and the glue from a slice to a run of the suite
@@ -79,6 +80,14 @@ private fun host(
               whyProduction = whyProduction,
               confirmation = whyProduction != null)
           .accepting(SkipClass.NOT_DECLARED, UNDECLARED)
+          .accepting(
+              "order-minimum-size",
+              "the market's minimum order size is its size increment: no smaller size exists",
+              skipClass = SkipClass.NOTHING_TO_CHECK)
+          .accepting(
+              "unoffered-position-mode",
+              "the market offers every position mode, so there is none to refuse",
+              skipClass = SkipClass.NOTHING_TO_CHECK)
   return if (trade) slice else slice.accepting(SkipClass.TRADING_OFF, TRADING_OFF)
 }
 
@@ -90,25 +99,14 @@ internal val BINANCE_PLAN =
     ConformancePlan(
         BINANCE_ID,
         listOf(
-            host("test-spot-host", ProviderEnvironment.TEST, listOf("spot"), SPOT)
-                // Spot's least size is one increment, so no size is under it and on the increment.
-                .accepting(
-                    "order-minimum-size",
-                    "on spot, the minimum order size is the size increment: no smaller size " +
-                        "exists",
-                    skipClass = SkipClass.NOTHING_TO_CHECK),
+            host("test-spot-host", ProviderEnvironment.TEST, listOf("spot"), SPOT),
             host(
-                    "test-spot-host-trade",
-                    ProviderEnvironment.TEST,
-                    listOf("spot"),
-                    SPOT,
-                    trade = true,
-                    markets = listOf(Instrument.Spot("BTC", "USDT")))
-                .accepting(
-                    "order-minimum-size",
-                    "on spot, the minimum order size is the size increment: no smaller size " +
-                        "exists",
-                    skipClass = SkipClass.NOTHING_TO_CHECK),
+                "test-spot-host-trade",
+                ProviderEnvironment.TEST,
+                listOf("spot"),
+                SPOT,
+                trade = true,
+                markets = listOf(Instrument.Spot("BTC", "USDT"))),
             venue(
                 "demo-futures-venue",
                 ProviderEnvironment.DEMO,
@@ -193,20 +191,15 @@ internal val BINANCE_KEYS =
             "Binance, Demo Trading",
             page =
                 "Log in to binance.com, click Binance Demo Trading, and open API Key " +
-                    "Management: https://demo.binance.com/en/my/settings/api-management. Whether " +
-                    "it asks for anything beyond a Binance account: not confirmed.",
+                    "Management: https://demo.binance.com/en/my/settings/api-management.",
             choose =
-                "The key types and the permissions offered there: not confirmed. The host " +
-                    "needs an HMAC key that can read and trade. Never give it withdrawal " +
-                    "permission.",
+                "Choose a system-generated key, which is HMAC. It must be able to read and " +
+                    "trade. Never give it withdrawal permission.",
             funds =
                 "Funds: the host's slices need USDT in the USDⓈ-M wallet and BTC in the COIN-M " +
-                    "wallet. Spot's demo balance is reset from the UI. How the futures demo " +
-                    "wallets are funded or topped up: not confirmed.",
-            notes =
-                listOf(
-                    "Whether one key works on spot, usdm and coinm together: not confirmed.",
-                    OWN_KEY)),
+                    "wallet. On the demo site, open Assets and choose Reset, which fills the " +
+                    "wallets again. There is no transfer between them.",
+            notes = listOf("One key works on spot, usdm and coinm together.", OWN_KEY)),
         ProviderKeys(
             ProviderEnvironment.PROD,
             "Binance, production: REAL FUNDS, the last resort",
@@ -222,8 +215,8 @@ internal val BINANCE_KEYS =
                     "Restrict the key to your IP address: an HMAC key without an IP restriction " +
                     "can only read.",
             funds =
-                "Funds: small amounts. Spot: at least 5 USDT or USDC. A usdm perpetual: at " +
-                    "least 5 of its settlement asset, and collateral for the smallest order with " +
+                "Funds: small amounts. Spot: at least 5 USDT or USDC. A usdm perpetual: " +
+                    "some of its settlement asset, and collateral for the smallest order with " +
                     "a fifth to spare. A coinm perpetual: enough of its coin to do the same. " +
                     "Spot, usdm and coinm each have their own wallet.",
             notes = listOf(OWN_KEY)),
@@ -248,8 +241,9 @@ internal val BINANCE_CONFORMANCE =
             val topOfBook = BinanceTopOfBook(prices)
             // Every answer and stream message is held to the contract's rules as well.
             val host = ContractCheckingExecutionHost(provider.hosts().single())
-            Conformance.assess(
-                host, account, topOfBook, run.config(host, bad, missing), run::select)
+            // Demo Trading's COIN-M can go minutes without a trade at the touch.
+            val config = run.config(host, bad, missing).copy(triggerPatience = 10.minutes)
+            Conformance.assess(host, account, topOfBook, config, run::select)
           } finally {
             provider.close()
           }

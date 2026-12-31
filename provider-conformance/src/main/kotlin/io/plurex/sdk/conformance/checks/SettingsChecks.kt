@@ -32,9 +32,8 @@ class LeverageSettingCheck(private val market: Market) :
     // Asked again, since a host can learn the market's own maximum from the account's call.
     val spec = host.getMarket(instrument).settingSpecs.leverage!!
     if (initial is MarketLeverageSetting.Enabled) {
-      ensure(initial.leverage >= spec.min && initial.leverage <= spec.max) {
-        "The leverage is reported as ${initial.leverage}, which is outside ${spec.min} " +
-            "to ${spec.max}"
+      ensure(initial.leverage >= spec.min) {
+        "The leverage is reported as ${initial.leverage}, which is below ${spec.min}"
       }
     }
     if (!host.host.setsLeverage(market))
@@ -43,6 +42,10 @@ class LeverageSettingCheck(private val market: Market) :
         (initial as? MarketLeverageSetting.Enabled)?.leverage
             ?: return "the leverage is $initial, which the check could not put back, so it is " +
                 "not set"
+    // An exchange can lower a market's maximum under the leverage an account has in it.
+    if (from > spec.max)
+        return "the leverage is $from, above the market's maximum of ${spec.max}, so the check " +
+            "could not put it back and does not set it"
     val target =
         when {
           from + spec.step <= spec.max && spec.accepts(from + spec.step) -> from + spec.step

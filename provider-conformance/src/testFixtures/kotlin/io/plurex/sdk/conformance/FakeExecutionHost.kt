@@ -52,6 +52,7 @@ enum class Fault {
   GET_ORDERS_FAILS_ON_AN_UNKNOWN_ORDER,
   REPORTS_ANOTHER_TRIGGER,
   REPORTS_ANOTHER_TRIGGER_CONDITION,
+  REPORTS_ANOTHER_TRIGGER_OF_A_MARKET_ORDER,
   REPORTS_ANOTHER_POSITION_EFFECT,
   ACCEPTS_THE_CANCEL_OF_AN_UNKNOWN_ORDER,
   ECHOES_ORDER_IDS_FOR_CLIENT_ORDER_IDS,
@@ -75,6 +76,8 @@ enum class Fault {
   REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_MARKET_ORDER,
   FILLS_A_LIMIT_ORDER_BEYOND_ITS_PRICE,
   NETS_A_HEDGED_POSITION,
+  CANCELS_A_TRIGGER_MARKET_ORDER_THAT_FIRES,
+  FORGETS_THE_TRIGGER_OF_A_LIMIT_ORDER_THAT_FIRED,
   LISTS_HALF_A_FILL,
 
   // The streams.
@@ -101,7 +104,8 @@ enum class Fault {
 /**
  * A small in-memory exchange with one account: a spot market, a linear perpetual with every
  * setting, and an inverse perpetual. A limit order rests unless it crosses the top of the order
- * book the fake is made with; then it fills there, as a market order does. A trigger order waits.
+ * book the fake is made with; then it fills there, as a market order does. A trigger order waits,
+ * and one whose trigger is at the touch fires once it has been read, as if a trade had come there.
  * Fills move balances and positions and post transactions, and both streams report what happens. It
  * behaves as it declares, except for the [faults] it is given.
  *
@@ -124,6 +128,13 @@ class FakeExecutionHost(
     usdt: BigDecimal = BigDecimal("1000"),
     btc: BigDecimal = BigDecimal("0.01"),
     private val slow: Boolean = false,
+    /** Nobody else trades, so no trigger is reached. */
+    private val quiet: Boolean = false,
+    /**
+     * An order that shrinks a position is under the least value unless it says that it only
+     * reduces, as when the price has moved since the position was opened.
+     */
+    private val closesOnlyByReducing: Boolean = false,
     private val reportsTriggerCondition: Boolean = true,
     private val leverageOff: Boolean = false,
     /**
@@ -158,6 +169,8 @@ class FakeExecutionHost(
   private val fills = mutableListOf<Fill>()
   private val transactions = mutableListOf<Transaction>()
   private val leverage = mutableMapOf<Instrument, BigDecimal>()
+  private val asSubmitted = mutableMapOf<String, NewOrder>()
+  private val readBefore = mutableSetOf<String>()
   private val modes = mutableMapOf<Instrument, PositionMode>()
   private val longs = mutableMapOf<Instrument, BigDecimal>()
   private val shorts = mutableMapOf<Instrument, BigDecimal>()
@@ -470,6 +483,7 @@ class FakeExecutionHost(
   override suspend fun getOrder(credential: Credential, order: OrderIdentifier): Order {
     known(credential)
     capabilities.requireGetOrder(order)
+    byIdentifier(order)?.let { fireAtTouch(it) }
     return shown(find(order), advance = true)
         ?: refuse(ErrorCodes.ORDER_NOT_FOUND, "No such order yet")
   }
@@ -668,6 +682,12 @@ class FakeExecutionHost(
                 "No market ${order.instrument}")
     val instrument = market.instrument
     requireRules(market, order)
+    val against = (if (order.side == OrderSide.SELL) longs else shorts)[instrument]
+    if (closesOnlyByReducing &&
+        (against?.signum() ?: 0) > 0 &&
+        order.positionEffect == null &&
+        !order.reduceOnly)
+        refuse(ErrorCodes.VALIDATION_FAILED, "The order is under the least value")
     val clientId = order.clientOrderId
     if (clientId != null &&
         !has(Fault.TAKES_A_CLIENT_ORDER_ID_TWICE, instrument) &&
@@ -702,10 +722,15 @@ class FakeExecutionHost(
             size to touch
           }
           is NewOrder.TriggerLimit -> {
+            requireUnreached(type.trigger)
             requireFunds(market, order, type.price, type.size)
             null
           }
-          is NewOrder.TriggerMarket -> refuse(ErrorCodes.NOT_SUPPORTED, "No trigger market orders")
+          is NewOrder.TriggerMarket -> {
+            requireUnreached(type.trigger)
+            requireFunds(market, order, touch, (type.sizing as MarketSizing.Size).size)
+            null
+          }
         }
     if (trades != null && order.positionEffect == PositionEffect.CLOSE && hedged(instrument)) {
       val held =
@@ -715,6 +740,7 @@ class FakeExecutionHost(
 
     val rests =
         type is NewOrder.TriggerLimit ||
+            type is NewOrder.TriggerMarket ||
             (type is NewOrder.Limit && type.timeInForce == LimitOrderTif.GTC)
     val effect =
         if (Fault.REPORTS_ANOTHER_POSITION_EFFECT in faults && order.positionEffect != null)
@@ -754,6 +780,7 @@ class FakeExecutionHost(
                           type.size,
                           type.price,
                           when {
+                            reportsTriggerCondition && atTouch(type.trigger) -> type.trigger
                             Fault.REPORTS_ANOTHER_TRIGGER in faults ->
                                 type.trigger.copy(price = type.trigger.price + BigDecimal.ONE)
                             Fault.REPORTS_ANOTHER_TRIGGER_CONDITION in faults ->
@@ -768,10 +795,21 @@ class FakeExecutionHost(
                           },
                           type.timeInForce,
                           type.postOnly)
-                  is NewOrder.TriggerMarket -> error("refused above")
+                  is NewOrder.TriggerMarket ->
+                      Order.TriggerMarket(
+                          type.sizing,
+                          when {
+                            !reportsTriggerCondition -> type.trigger.copy(condition = null)
+                            !atTouch(type.trigger) &&
+                                Fault.REPORTS_ANOTHER_TRIGGER_OF_A_MARKET_ORDER in faults ->
+                                type.trigger.copy(price = type.trigger.price + BigDecimal.ONE)
+                            else -> type.trigger
+                          },
+                          type.timeInForce)
                 },
         )
     orders[accepted.id] = accepted
+    asSubmitted[accepted.id] = order
     if (slow) unseen[accepted.id] = 2
     if (trades == null) {
       // An order that neither trades nor rests is cancelled at once.
@@ -787,7 +825,7 @@ class FakeExecutionHost(
               type.price +
                   (if (order.side == OrderSide.BUY) BigDecimal.ONE else BigDecimal.ONE.negate())
           else price
-      val fee = fill(market, order, size, price)
+      val fee = fill(market, order, accepted.id, size, price)
       accepted =
           accepted.copy(
               state = OrderState.FILLED,
@@ -808,6 +846,49 @@ class FakeExecutionHost(
     else accepted
   }
 
+  private fun atTouch(trigger: Trigger) = trigger.price in bid..ask
+
+  private fun requireUnreached(trigger: Trigger) {
+    val reached =
+        if (trigger.condition == TriggerCondition.REF_PRICE_GTE) trigger.price < ask
+        else trigger.price > bid
+    if (reached) refuse(ErrorCodes.REJECTED, "The order would trigger at once")
+  }
+
+  /** Fires [order] if its trigger is at the touch, from the second read of it on. */
+  private fun fireAtTouch(order: Order) {
+    val (trigger, size) =
+        when (val type = order.type) {
+          is Order.TriggerLimit -> type.trigger to type.size
+          is Order.TriggerMarket -> type.trigger to (type.sizing as MarketSizing.Size).size
+          is Order.Limit,
+          is Order.Market -> return
+        }
+    if (quiet || order.state != OrderState.LIVE || !atTouch(trigger) || readBefore.add(order.id))
+        return
+    if (order.type is Order.TriggerMarket &&
+        Fault.CANCELS_A_TRIGGER_MARKET_ORDER_THAT_FIRES in faults)
+        return cancel(order)
+    val price = if (order.side == OrderSide.BUY) ask else bid
+    val fee = fill(the(order.instrument), asSubmitted.getValue(order.id), order.id, size, price)
+    val filled =
+        order.copy(
+            state = OrderState.FILLED,
+            sizeTraded = size,
+            averagePrice = price,
+            totalFees = listOf(fee),
+            updatedAt = changedAfter(order),
+            type =
+                order.type.let { type ->
+                  if (type is Order.TriggerLimit &&
+                      Fault.FORGETS_THE_TRIGGER_OF_A_LIMIT_ORDER_THAT_FIRED in faults)
+                      Order.Limit(type.size, type.price, type.timeInForce, type.postOnly)
+                  else type
+                })
+    orders[order.id] = filled
+    publish(OrderChange.Filled, filled)
+  }
+
   private fun hedged(instrument: Instrument) =
       modes[instrument] == PositionMode.HEDGING && Fault.NETS_A_HEDGED_POSITION !in faults
 
@@ -822,6 +903,7 @@ class FakeExecutionHost(
   private fun fill(
       market: Market,
       order: NewOrder,
+      orderId: String,
       size: BigDecimal,
       price: BigDecimal
   ): AssetValue {
@@ -857,7 +939,7 @@ class FakeExecutionHost(
           if (Fault.POSTS_ANOTHER_POSITION in faults) "elsewhere"
           else "${instrument.name()}:${if (closing.signum() > 0) reduced else added}"
     }
-    val held = orders.getValue("$lastId").copy(totalFees = listOf(AssetValue(feeAsset, fee)))
+    val held = orders.getValue(orderId).copy(totalFees = listOf(AssetValue(feeAsset, fee)))
     record(held, size, price, Clock.System.now(), positionId, streamed = true)
     return AssetValue(feeAsset, fee)
   }
@@ -1223,6 +1305,26 @@ class FakeExecutionHost(
                             size = SizeConstraints(BigDecimal.ONE, BigDecimal(2)),
                             value = ValueConstraints(BigDecimal("5")),
                             options = every,
+                            trigger =
+                                TriggerOrderSupport(
+                                    price = PriceConstraints(BigDecimal("0.1")),
+                                    referencePrice =
+                                        TriggerReferencePricePolicy.UserSelectable(
+                                            listOf(
+                                                TriggerReferencePrice.MARK,
+                                                TriggerReferencePrice.LAST_TRADE)),
+                                    sellConditions = bothWays,
+                                    buyConditions = bothWays)),
+                    triggerMarket =
+                        TriggerMarketOrderSpec(
+                            sizingSupport =
+                                MarketOrderSizingSupport(
+                                    buy = listOf(MarketOrderSizingType.SIZE),
+                                    sell = listOf(MarketOrderSizingType.SIZE)),
+                            size = SizeConstraints(BigDecimal.ONE, BigDecimal(2)),
+                            notional = null,
+                            options =
+                                MarketOrderOptionSupport(true, listOf(MarketOrderTif.IOC), true),
                             trigger =
                                 TriggerOrderSupport(
                                     price = PriceConstraints(BigDecimal("0.1")),

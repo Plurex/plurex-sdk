@@ -335,6 +335,12 @@ data class BinanceOrderTradeUpdate(
     @SerialName("T") val tradeTime: Long? = null,
     @SerialName("R") val reduceOnly: Boolean? = null,
     @SerialName("ps") val positionSide: String? = null,
+    /**
+     * The algo order this order was until its trigger was reached, and 0 for an order that was
+     * none. Binance's documents do not explain the field; Demo Trading fills it on USDⓈ-M and
+     * COIN-M.
+     */
+    @SerialName("si") val algoId: Long? = null,
 )
 
 /** A futures API's report of a change to an algo order, inside its `ALGO_UPDATE` event. */

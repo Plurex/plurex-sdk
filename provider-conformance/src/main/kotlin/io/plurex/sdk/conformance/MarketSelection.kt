@@ -131,7 +131,9 @@ internal object MarketSelector {
         InstrumentType.SPOT ->
             (quote >= LEAST_QUOTE && preferredQuote() && preferredBase()) ||
                 (base >= LEAST_BASE && preferredBase())
-        InstrumentType.PERP -> settlement >= LEAST_QUOTE || quote >= LEAST_QUOTE
+        // Some of the asset is enough: whether the least order is funded is asked of the account's
+        // collateral, which may be in other assets.
+        InstrumentType.PERP -> settlement.signum() > 0 || quote.signum() > 0
         InstrumentType.PERP_INV -> settlement.signum() > 0 || base.signum() > 0
         else -> settlement.signum() > 0 || quote.signum() > 0
       }

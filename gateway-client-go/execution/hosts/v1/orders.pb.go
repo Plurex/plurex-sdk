@@ -663,7 +663,8 @@ type Order struct {
 	State      OrderState             `protobuf:"varint,5,opt,name=state,proto3,enum=plurex.execution.hosts.v1.OrderState" json:"state,omitempty"`
 	// In native contracts; see ContractDetails.
 	SizeTraded string `protobuf:"bytes,6,opt,name=size_traded,json=sizeTraded,proto3" json:"size_traded,omitempty"`
-	// The average execution price; absent when the host does not report it.
+	// The average execution price; absent when the host does not report it. In a contract sized in the quote asset, a host
+	// can work it out from a rounded amount of the base asset, so it can differ slightly from the prices of the fills.
 	AveragePrice *string `protobuf:"bytes,7,opt,name=average_price,json=averagePrice,proto3,oneof" json:"average_price,omitempty"`
 	// Absent when the host does not report it.
 	RealizedPnl *v1.AssetValue   `protobuf:"bytes,8,opt,name=realized_pnl,json=realizedPnl,proto3,oneof" json:"realized_pnl,omitempty"`

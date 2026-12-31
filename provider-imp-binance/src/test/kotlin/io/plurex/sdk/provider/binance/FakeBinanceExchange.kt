@@ -49,15 +49,18 @@ internal class FakeBinanceExchange(
 
   /**
    * Whether the algo service says what a fired order became before the matching engine says
-   * anything of the new order, or after. Binance's documents do not say which is first.
+   * anything of the new order, or after. Demo Trading does both.
    */
   var algoServiceFirst = false
 
   /**
    * Whether an algo order whose trigger was reached is still listed as open while what it became
-   * is. Binance's documents do not say.
+   * is. On Demo Trading it is not.
    */
   var listsFiredAsOpen = false
+
+  /** How many more reads of an algo order say that it does not exist, as they can of a new one. */
+  var algoReadsThatMiss = 0
 
   /**
    * Whether an algo order stays on its way to the matching engine, as `TRIGGERING`, from when its
@@ -78,6 +81,7 @@ internal class FakeBinanceExchange(
   fun tick() {
     market.tick()
     futures.forEach { it.fireReached() }
+    spot.fireReached()
   }
 
   /** The matching engine is given the order of each algo order that is on its way to it. */

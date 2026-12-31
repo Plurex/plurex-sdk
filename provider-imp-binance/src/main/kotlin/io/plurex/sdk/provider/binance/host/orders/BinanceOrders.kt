@@ -442,7 +442,17 @@ class BinanceOrders(
         val open = !became(credential, market, waiting).state.isClosed()
         if (open) return cancelAlgo(credential, market, "algoId" to waiting.algoId.toString())
       }
-      throw closedOr(e, read(credential, located))
+      val held = read(credential, located)
+      // Binance may not have shown the algo order until now, or may not show it yet.
+      val algoId =
+          if (held != null)
+              held.takeIf { !it.state.isClosed() }?.let { parseOrderId(it.id)?.algoId() }
+          else
+              located.clientAlgoId?.let { byClient ->
+                shown { algoOrder(credential, market, byClient) }?.algoId
+              }
+      if (algoId != null) return cancelAlgo(credential, market, "algoId" to algoId.toString())
+      throw closedOr(e, held)
     }
   }
 
@@ -560,6 +570,20 @@ class BinanceOrders(
     return algo
   }
 
+  /**
+   * The algo order that [read] finds. Binance can answer that an order it has just taken does not
+   * exist, so one that is not found is read again, for a second at most.
+   */
+  private suspend fun shown(read: suspend () -> BinanceAlgoOrder?): BinanceAlgoOrder? {
+    repeat(SETTLING_READS) {
+      read()?.let {
+        return it
+      }
+      delay(SETTLING_PAUSE)
+    }
+    return read()
+  }
+
   /** The order of [product]'s matching engine numbered [orderId], or null when it has none. */
   internal suspend fun engineOrder(
       credential: Credential.ApiKey,
@@ -653,7 +677,7 @@ class BinanceOrders(
       }
     }
 
-    var algo = algoOrder(credential, market, parameter) ?: throw missing()
+    var algo = shown { algoOrder(credential, market, parameter) } ?: throw missing()
     val name = "order ${algo.algoId.toAlgoOrderId(market.instrument)}"
     var refusal: ExecutionHostException? = null
     if (algo.algoStatus == BinanceAlgoStatus.NEW) {

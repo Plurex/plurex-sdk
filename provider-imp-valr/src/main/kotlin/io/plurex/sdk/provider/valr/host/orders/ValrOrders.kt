@@ -53,6 +53,7 @@ import io.plurex.sdk.provider.valr.client.symbolsToInstrumentsCovering
 import io.plurex.sdk.provider.valr.client.toValrSide
 import io.plurex.sdk.provider.valr.client.valrError
 import io.plurex.sdk.provider.valr.client.valrInstrument
+import io.plurex.sdk.provider.valr.host.ValrNewestFirst
 import io.plurex.sdk.provider.valr.onValr
 import io.plurex.sdk.provider.valr.toValrSymbol
 import java.math.BigDecimal
@@ -512,9 +513,8 @@ class ValrOrders(
   }
 
   /**
-   * VALR lists the account's trades newest first: those of every pair by the ID of the last trade
-   * seen, and those of one pair by offset. It does not list the trades of one order. A cursor is
-   * read back only as one this listing gave out, so nothing else is sent to VALR as a trade's ID.
+   * VALR lists the account's trades newest first: those of every pair are read by time, and those
+   * of one pair by offset. It does not list the trades of one order.
    */
   suspend fun listFills(
       credential: Credential.ApiKey,
@@ -523,10 +523,13 @@ class ValrOrders(
   ): Page<Fill> =
       when (query) {
         FillsQuery.Global -> {
-          val beforeId = cursor?.let { EVERY_FILL_CURSORS.decode(it).single() }
+          val start = EVERY_FILL_PAGES.start(cursor)
           val trades =
               client.accountTradeHistory(
-                  credential = credential, limit = FILL_PAGE_SIZE, beforeId = beforeId)
+                  credential = credential,
+                  limit = FILL_PAGE_SIZE,
+                  skip = start.skip,
+                  endTime = start.endTime)
           // A pair VALR lists nowhere fails the page: a fill is never dropped, nor its pair
           // guessed.
           val instruments = client.symbolsToInstrumentsCovering(trades.map { it.currencyPair })
@@ -534,7 +537,7 @@ class ValrOrders(
               items = trades.map { it.toFill(instruments.valrInstrument(it.currencyPair)) },
               nextCursor =
                   if (trades.size < FILL_PAGE_SIZE) null
-                  else EVERY_FILL_CURSORS.encode(trades.last().id))
+                  else EVERY_FILL_PAGES.next(start, trades.map { valrInstant(it.tradedAt) }))
         }
         is FillsQuery.ByInstrument -> {
           val instrument = query.instrument.onValr()
@@ -832,7 +835,7 @@ private fun stopType(side: OrderSide, condition: TriggerCondition?): ValrStopTyp
 }
 
 private val CLOSED_ORDER_CURSORS = ListingCursors("closed-orders", 3)
-private val EVERY_FILL_CURSORS = ListingCursors("fills", 1)
+private val EVERY_FILL_PAGES = ValrNewestFirst("fills")
 private val MARKET_FILL_CURSORS = ListingCursors("fills-in-market", 2)
 
 /** What a listing of every market has where one of a single market has the market's name. */

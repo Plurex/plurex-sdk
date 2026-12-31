@@ -97,6 +97,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
       }
       "POST v1/algoOrder" -> placeAlgo(request)
       "GET v1/algoOrder" -> {
+        if (exchange.algoReadsThatMiss > 0) {
+          exchange.algoReadsThatMiss--
+          refuse(-2013, "Order does not exist.")
+        }
         val algo =
             request.algoOrder()?.takeIf { kept(it) } ?: refuse(-2013, "Order does not exist.")
         JsonObject(
@@ -479,10 +483,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
       if (algo.workingType == "MARK_PRICE") exchange.market.mark(product, algo.asks.symbol)
       else exchange.market.last(product, algo.asks.symbol)
 
-  /**
-   * The new order's client ID is Binance's own here: its documents do not say that it is the algo
-   * order's.
-   */
+  /** The new order has the algo order's client ID, as it does on Demo Trading. */
   private fun fire(algo: FakeBinanceAlgoOrder) {
     fun become(status: String) {
       algo.status = status
@@ -498,7 +499,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     val order =
         FakeBinanceOrder(
             id = id,
-            clientId = "fired-$id",
+            clientId = algo.clientId,
             symbol = algo.asks.symbol,
             side = algo.asks.side,
             type = algo.asks.type,
@@ -508,6 +509,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
             time = now(),
             positionSide = algo.asks.positionSide,
             reduceOnly = algo.asks.reduceOnly,
+            algoId = algo.id,
         )
     try {
       enter(listed.getValue(order.symbol), order) {
@@ -684,9 +686,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     order.executed += size
     order.other += value
     order.status = if (order.remaining.signum() == 0) "FILLED" else "PARTIALLY_FILLED"
-    order.updated = now()
-    val trade =
-        FakeBinanceTrade(nextTradeId(), order, price, size, value, fee, asset, realized, now())
+    // An order last changed when it traded: the two are one time.
+    val at = now()
+    order.updated = at
+    val trade = FakeBinanceTrade(nextTradeId(), order, price, size, value, fee, asset, realized, at)
     trades += trade
     post("COMMISSION", asset, fee.negate(), trade)
     if (realized.signum() != 0) post("REALIZED_PNL", asset, realized, trade)
@@ -923,6 +926,8 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
                         "ps" to order.positionSide,
                         "cp" to false,
                         "rp" to (trade?.realized?.written() ?: "0"),
+                        "si" to (order.algoId ?: 0),
+                        "ss" to if (order.algoId == null) 0 else -1,
                     ) + fee)))
   }
 

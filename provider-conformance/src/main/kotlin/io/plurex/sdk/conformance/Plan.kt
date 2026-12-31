@@ -285,7 +285,8 @@ class ConformancePlan(
 
   /**
    * The plan as markdown, which is what a provider plugin's `CONFORMANCE.md` shows: the status and
-   * its gaps, where each part of the surface stands, and each slice with its last result.
+   * its gaps, where each part of the surface stands, and each slice. The last result of each slice
+   * follows, which is not for that document: it is kept in the slice's own file.
    */
   fun markdown(results: Map<String, SliceRecord> = emptyMap()): String = buildString {
     val gaps = gaps(results)
@@ -322,17 +323,23 @@ class ConformancePlan(
                   "${count(Coverage.DOES_NOT_APPLY)} |")
         }
     appendLine()
-    appendLine("| Slice | Target | ENV | Components | Trading | Role | Last result |")
-    appendLine("|---|---|---|---|---|---|---|")
+    appendLine("| Slice | Target | ENV | Components | Trading | Role |")
+    appendLine("|---|---|---|---|---|---|")
     for (slice in slices) {
-      val last = results[slice.name]?.let { "${it.summary}, ${it.date}" } ?: "Not run"
       val trading = if (slice.target == SliceTarget.VENUE) "-" else if (slice.trade) "on" else "off"
       val role =
           (if (slice.confirmation) "optional confirmation" else "coverage") +
               slice.whyProduction?.let { ": $it" }.orEmpty()
       appendLine(
           "| `${slice.name}` | ${slice.target.name.lowercase()} | ${slice.environment} | " +
-              "${slice.components.joinToString().ifEmpty { "-" }} | $trading | $role | $last |")
+              "${slice.components.joinToString().ifEmpty { "-" }} | $trading | $role |")
+    }
+    appendLine()
+    appendLine("Last results:")
+    appendLine()
+    for (slice in slices) {
+      val last = results[slice.name]?.let { "${it.summary}, ${it.date}" } ?: "Not run"
+      appendLine("- `${slice.name}`: $last")
     }
   }
 

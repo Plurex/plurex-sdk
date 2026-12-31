@@ -52,6 +52,10 @@ class BinanceHostConformanceTest {
       tradedThen(BinanceProduct.coinm, "BTCUSD_PERP", "1")
       binance.now = System::currentTimeMillis
       heldBefore = held()
+      // The markets move as an order is read, so that a trigger at the touch is reached.
+      binance.onAsked = { asked ->
+        if (asked.method == "GET" && asked.path in setOf("v1/algoOrder", "v3/order")) binance.tick()
+      }
       val report =
           Conformance.assess(
               host = host,
@@ -147,7 +151,7 @@ class BinanceHostConformanceTest {
   fun `the host passes the conformance suite with every order resting, and leaves the account as it was`() {
     val report = assess(allowOrdersToTrade = false)
 
-    // Beside what is always skipped, the four checks of each market that let an order trade.
+    // Beside what is always skipped, the seven checks of each market that let an order trade.
     assertThat(report.skips(), name = report.format())
         .isEqualTo(
             alwaysSkipped +
@@ -156,9 +160,12 @@ class BinanceHostConformanceTest {
                       "A market order trades and is traded back in $it" to TRADING_OFF,
                       "A limit order priced to trade fills in $it" to TRADING_OFF,
                       "A hedged $it holds a long and a short at once" to TRADING_OFF,
+                      "A trigger market order rests and is cancelled in $it" to TRADING_OFF,
+                      "A trigger market order fires and trades in $it" to TRADING_OFF,
+                      "A trigger limit order fires and trades in $it" to TRADING_OFF,
                       "The fills of the orders that traded in $it are listed" to TRADING_OFF)
                 })
-    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(27 to 67)
+    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(36 to 67)
     assertThat(held()).isEqualTo(heldBefore)
   }
 
@@ -170,7 +177,7 @@ class BinanceHostConformanceTest {
         .isEqualTo(
             alwaysSkipped +
                 ("A hedged $spot holds a long and a short at once" to "$spot has no positions"))
-    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(16 to 78)
+    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(16 to 87)
     // Orders traded on each API and were traded back, so what the account holds is what it held
     // less the fees and the spread it paid: none of it is ever more.
     for ((before, after) in heldBefore.zip(held())) {

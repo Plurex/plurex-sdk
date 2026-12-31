@@ -5,6 +5,7 @@ import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
 import io.plurex.sdk.execution.CursorResultOrdering
 import java.math.BigDecimal
+import java.math.MathContext
 import kotlinx.coroutines.coroutineScope
 
 private fun List<OrderStreamMessage>.updatesOf(orderId: String): List<OrderStreamMessage.Update> =
@@ -37,6 +38,36 @@ private fun termsOf(order: Order): List<Any?> =
     }
 
 /**
+ * Whether two average prices are of the same trades. They are equal, but for two roundings. An
+ * average of several trades can have more decimals than a price of the market has: one of the two
+ * can be cut off at the last where the other is rounded. And in a contract sized in the quote asset
+ * an exchange can work the average out from the amount of the base asset, which it rounds: there,
+ * the amounts the two give for [size] are within one unit of the eighth decimal, and what one unit
+ * in the last decimal of an average, which is rounded in its turn, adds to that.
+ */
+internal fun sameAverage(
+    one: BigDecimal,
+    other: BigDecimal,
+    size: BigDecimal,
+    market: Market,
+): Boolean {
+  if (one.compareTo(other) == 0) return true
+  val decimals = maxOf(one.scale(), other.scale())
+  val finerThanAPrice =
+      decimals > market.orderTypes.limit.price.increment.stripTrailingZeros().scale()
+  if (finerThanAPrice && (one - other).abs() <= BigDecimal.ONE.movePointLeft(decimals)) return true
+  val contract = market.contractDetails
+  if (contract.contractSizeAsset != market.instrument.quote) return false
+  if (one.signum() <= 0 || other.signum() <= 0) return false
+  val value = size.multiply(contract.contractSize)
+  val apart = value.divide(one, MathContext.DECIMAL64) - value.divide(other, MathContext.DECIMAL64)
+  val rounded = value.divide(minOf(one, other).pow(2), MathContext.DECIMAL64)
+  return apart.abs() <= ROUNDED_AMOUNT + rounded.movePointLeft(decimals.coerceAtLeast(0))
+}
+
+private val ROUNDED_AMOUNT = BigDecimal("0.00000001")
+
+/**
  * What of an order as the stream last sent it differs from the order as it is read, or null. An
  * update carries the whole order, so the two are one order.
  */
@@ -56,7 +87,13 @@ private suspend fun CheckContext.streamedFault(streamed: Order): String? {
     if (read.sizeTraded.compareTo(streamed.sizeTraded) != 0)
         add("size traded ${streamed.sizeTraded} and ${read.sizeTraded}")
     if ((streamedAverage == null) != (readAverage == null) ||
-        (streamedAverage != null && streamedAverage.compareTo(readAverage) != 0))
+        (streamedAverage != null &&
+            readAverage != null &&
+            !sameAverage(
+                streamedAverage,
+                readAverage,
+                streamed.sizeTraded,
+                host.getMarket(streamed.instrument))))
         add("average price $streamedAverage and $readAverage")
     if (fees(read) != fees(streamed)) add("fees ${streamed.totalFees} and ${read.totalFees}")
     if (read.clientOrderId != streamed.clientOrderId)

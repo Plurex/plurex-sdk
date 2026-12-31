@@ -350,14 +350,12 @@ class ValrClientTest {
         assertThat(request.url.encodedPath).isEqualTo("/v1/account/tradehistory")
         assertThat(request.url.parameters["skip"]).isEqualTo("0")
         assertThat(request.url.parameters["limit"]).isEqualTo("100")
-        assertThat(request.url.parameters["beforeId"]).isEqualTo("before-id")
         assertThat(request.url.parameters["startTime"]).isEqualTo(start.toString())
         assertThat(request.url.parameters["endTime"]).isEqualTo(end.toString())
         respond("[]")
       }
       HttpClient(engine).use { http ->
-        ValrClient(httpClient = http)
-            .accountTradeHistory(credential, null, 0, 100, "before-id", start, end)
+        ValrClient(httpClient = http).accountTradeHistory(credential, null, 0, 100, start, end)
       }
     }
   }
@@ -369,7 +367,6 @@ class ValrClientTest {
         assertThat(request.url.encodedPath).isEqualTo("/v1/account/BTCUSDT/tradehistory")
         assertThat(request.url.parameters["skip"]).isEqualTo("100")
         assertThat(request.url.parameters["limit"]).isEqualTo("100")
-        assertThat(request.url.parameters["beforeId"]).isNull()
         respond("[]")
       }
       HttpClient(engine).use { http ->
@@ -388,7 +385,6 @@ class ValrClientTest {
         assertThat(request.url.encodedPath).isEqualTo("/v1/account/transactionhistory")
         assertThat(request.url.parameters["skip"]).isEqualTo("10")
         assertThat(request.url.parameters["limit"]).isEqualTo("50")
-        assertThat(request.url.parameters["beforeId"]).isEqualTo("before-tx-id")
         assertThat(request.url.parameters["transactionTypes"])
             .isEqualTo("LIMIT_BUY,FUTURES_FUNDING_PAID")
         assertThat(request.url.parameters["currency"]).isEqualTo("USDT")
@@ -402,7 +398,6 @@ class ValrClientTest {
                 credential,
                 skip = 10,
                 limit = 50,
-                beforeId = "before-tx-id",
                 transactionTypes = listOf("LIMIT_BUY", "FUTURES_FUNDING_PAID"),
                 currency = "USDT",
                 startTime = start,
@@ -418,7 +413,6 @@ class ValrClientTest {
         assertThat(request.url.encodedPath).isEqualTo("/v1/account/transactionhistory")
         assertThat(request.url.parameters["skip"]).isNull()
         assertThat(request.url.parameters["limit"]).isEqualTo("100")
-        assertThat(request.url.parameters["beforeId"]).isNull()
         assertThat(request.url.parameters["transactionTypes"]).isNull()
         assertThat(request.url.parameters["currency"]).isNull()
         assertThat(request.url.parameters["startTime"]).isNull()

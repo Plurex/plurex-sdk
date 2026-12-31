@@ -1,4 +1,4 @@
-prod-host	2026-12-30	true	Passed: 53 passed, 0 failed, 18 skipped as accepted, 0 skipped unexpectedly
+prod-host	2026-12-31	true	Passed: 53 passed, 0 failed, 24 skipped as accepted, 0 skipped unexpectedly
 host-description	-	PASSED	-
 markets-listing	-	PASSED	-
 unsupported-reads	-	PASSED	-
@@ -34,6 +34,9 @@ cancel-by-client-order-id	SPOT	PASSED	-
 market-order-trades	SPOT	SKIPPED	TRADING_OFF
 limit-order-fills	SPOT	SKIPPED	TRADING_OFF
 hedge-mode-position	SPOT	SKIPPED	TRADING_OFF
+trigger-market-order	SPOT	SKIPPED	TRADING_OFF
+trigger-market-order-fires	SPOT	SKIPPED	TRADING_OFF
+trigger-limit-order-fires	SPOT	SKIPPED	TRADING_OFF
 fills	SPOT	SKIPPED	TRADING_OFF
 resting-limit-order	PERP	PASSED	-
 closed-orders-listing	PERP	PASSED	-
@@ -51,6 +54,9 @@ cancel-by-client-order-id	PERP	PASSED	-
 market-order-trades	PERP	SKIPPED	TRADING_OFF
 limit-order-fills	PERP	SKIPPED	TRADING_OFF
 hedge-mode-position	PERP	SKIPPED	TRADING_OFF
+trigger-market-order	PERP	SKIPPED	TRADING_OFF
+trigger-market-order-fires	PERP	SKIPPED	TRADING_OFF
+trigger-limit-order-fires	PERP	SKIPPED	TRADING_OFF
 fills	PERP	SKIPPED	TRADING_OFF
 cancel-orders-by-ids	-	PASSED	-
 cancel-orders-by-client-order-ids	-	PASSED	-

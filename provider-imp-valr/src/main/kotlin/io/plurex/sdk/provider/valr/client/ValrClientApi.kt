@@ -102,7 +102,6 @@ interface ValrClientPrivateApi {
       market: Instrument? = null,
       skip: Int = 0,
       limit: Int = 100,
-      beforeId: String? = null,
       startTime: Instant? = null,
       endTime: Instant? = null
   ): List<ValrAccountTrade>
@@ -111,7 +110,6 @@ interface ValrClientPrivateApi {
       credential: Credential.ApiKey,
       skip: Int = 0,
       limit: Int = 100,
-      beforeId: String? = null,
       transactionTypes: List<String>? = null,
       currency: String? = null,
       startTime: Instant? = null,

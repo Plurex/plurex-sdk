@@ -9,6 +9,7 @@ import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNotEmpty
+import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import io.plurex.sdk.conformance.checks.HostDescriptionCheck
@@ -16,6 +17,8 @@ import io.plurex.sdk.conformance.checks.MarginStatesCheck
 import io.plurex.sdk.conformance.checks.MarketStateCheck
 import io.plurex.sdk.conformance.checks.OpenPositionsCheck
 import io.plurex.sdk.conformance.checks.WalletsCheck
+import io.plurex.sdk.conformance.checks.sameAverage
+import io.plurex.sdk.conformance.checks.wrong
 import io.plurex.sdk.execution.*
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ExecutionHost
@@ -77,11 +80,17 @@ class ConformanceTest {
           "A trigger limit order rests and is cancelled in $SPOT",
           "A limit order to open a long and one to open a short both rest in a hedged $SPOT",
           "A hedged $SPOT holds a long and a short at once",
+          "A trigger market order rests and is cancelled in $SPOT",
+          "A trigger market order fires and trades in $SPOT",
+          "A trigger limit order fires and trades in $SPOT",
           "A trigger limit order rests and is cancelled in $INVERSE",
           "A limit order to open a long and one to open a short both rest in a hedged $INVERSE",
           "A size below the minimum size is refused in $INVERSE",
           "A market order trades and is traded back in $INVERSE",
           "A hedged $INVERSE holds a long and a short at once",
+          "A trigger market order rests and is cancelled in $INVERSE",
+          "A trigger market order fires and trades in $INVERSE",
+          "A trigger limit order fires and trades in $INVERSE",
       )
 
   @Test
@@ -102,7 +111,7 @@ class ConformanceTest {
     assertThat(report.records.map { it.check.scope }.toSet()).isEqualTo(CheckScope.entries.toSet())
     assertNothingLeft(host)
     // Orders traded, and what they traded was traded back, for the fees alone.
-    assertThat(host.accepted().count { it.sizeTraded.signum() > 0 }).isEqualTo(14)
+    assertThat(host.accepted().count { it.sizeTraded.signum() > 0 }).isEqualTo(18)
     assertThat(host.balanceOf("BTC").setScale(4, java.math.RoundingMode.HALF_UP))
         .isEqualTo(BigDecimal("0.0100"))
   }
@@ -130,18 +139,20 @@ class ConformanceTest {
     assertThat(report.conforms).isTrue()
     assertThat(namesOf(report.skipped))
         .containsExactlyInAnyOrder(*skippedOfEverything.toTypedArray())
-    // The trigger order was placed with a condition, and read back with none.
+    // Each trigger order was placed with a condition, and read back with none.
     val triggers = { type: Any? ->
       when (type) {
         is NewOrder.TriggerLimit -> type.trigger
+        is NewOrder.TriggerMarket -> type.trigger
         is Order.TriggerLimit -> type.trigger
+        is Order.TriggerMarket -> type.trigger
         else -> null
       }
     }
     assertThat(host.submitted.mapNotNull { triggers(it.type) }.map { it.condition != null })
-        .containsExactly(true)
+        .containsExactly(true, true, true, true)
     assertThat(host.accepted().mapNotNull { triggers(it.type) }.map { it.condition })
-        .containsExactly(null)
+        .containsExactly(null, null, null, null)
     assertNothingLeft(host)
   }
 
@@ -260,6 +271,12 @@ class ConformanceTest {
           Fault.REPORTS_ANOTHER_TRIGGER to "A trigger limit order rests and is cancelled in $PERP",
           Fault.REPORTS_ANOTHER_TRIGGER_CONDITION to
               "A trigger limit order rests and is cancelled in $PERP",
+          Fault.REPORTS_ANOTHER_TRIGGER_OF_A_MARKET_ORDER to
+              "A trigger market order rests and is cancelled in $PERP",
+          Fault.CANCELS_A_TRIGGER_MARKET_ORDER_THAT_FIRES to
+              "A trigger market order fires and trades in $PERP",
+          Fault.FORGETS_THE_TRIGGER_OF_A_LIMIT_ORDER_THAT_FIRED to
+              "A trigger limit order fires and trades in $PERP",
           Fault.REPORTS_ANOTHER_POSITION_EFFECT to
               "A limit order to open a long and one to open a short both rest in a hedged $PERP",
           Fault.ACCEPTS_THE_CANCEL_OF_AN_UNKNOWN_ORDER to
@@ -520,9 +537,41 @@ class ConformanceTest {
                       "A market order trades and is traded back in $it",
                       "A limit order priced to trade fills in $it",
                       "A hedged $it holds a long and a short at once",
+                      "A trigger market order rests and is cancelled in $it",
+                      "A trigger market order fires and trades in $it",
+                      "A trigger limit order fires and trades in $it",
                       "The fills of the orders that traded in $it are listed")
                 }
                 .toTypedArray())
+    assertNothingLeft(host)
+  }
+
+  @Test
+  fun `a position that has fallen under the least value is closed with an order that only reduces`() {
+    val host = FakeExecutionHost(closesOnlyByReducing = true)
+
+    val report = assess(host)
+
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    assertThat(report.conforms).isTrue()
+    assertThat(host.submitted.count { it.reduceOnly && it.type is NewOrder.Market } > 0).isTrue()
+    assertNothingLeft(host)
+  }
+
+  @Test
+  fun `a trigger the price never comes to is skipped, not passed, and leaves nothing working`() {
+    val host = FakeExecutionHost(quiet = true)
+
+    val report = assess(host, config = config.copy(triggerPatience = 200.milliseconds))
+
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+    for (kind in listOf("market", "limit")) {
+      val fires =
+          report.records.single {
+            it.check.name.startsWith("A trigger $kind order fires") && it.check.name.endsWith(PERP)
+          }
+      assertThat((fires.result as CheckResult.Skipped).why).isEqualTo(SkipClass.CIRCUMSTANCE)
+    }
     assertNothingLeft(host)
   }
 
@@ -606,7 +655,7 @@ class ConformanceTest {
     val perp = FakeExecutionHost.PERP_MARKET
     val usdc = perp.copy(instrument = Instrument.Perp("BTC", "USDC"))
     fun perpFor(asset: String) =
-        MarketSelector.pick(InstrumentType.PERP, listOf(usdc, perp), mapOf(asset to BigDecimal.TEN))
+        MarketSelector.pick(InstrumentType.PERP, listOf(usdc, perp), mapOf(asset to BigDecimal.ONE))
     assertThat(perpFor("USDT")).isEqualTo(perp)
     assertThat(perpFor("BTC")).isNull()
   }
@@ -629,6 +678,89 @@ class ConformanceTest {
     assertThat(side(usdt = "62", btc = "1")).isEqualTo(OrderSide.SELL)
     // With nothing to sell it buys, so that the host says what is missing.
     assertThat(side(usdt = "62", btc = "0")).isEqualTo(OrderSide.BUY)
+  }
+
+  @Test
+  fun `a leverage left above a market's lowered maximum is no fault`() {
+    val lowered =
+        FakeExecutionHost.INVERSE_MARKET.let { market ->
+          val leverage = checkNotNull(market.settingSpecs.leverage)
+          market.copy(
+              settingSpecs =
+                  market.settingSpecs.copy(leverage = leverage.copy(max = BigDecimal("5"))))
+        }
+    val report =
+        assess(
+            FakeExecutionHost(
+                markets =
+                    listOf(FakeExecutionHost.SPOT_MARKET, FakeExecutionHost.PERP_MARKET, lowered)),
+            config = config.copy(markets = listOf(FakeExecutionHost.PERP_MARKET, lowered)))
+    assertThat(namesOf(report.failed), name = report.format()).isEmpty()
+  }
+
+  @Test
+  fun `a long and a short are liquidated at one price, or each on its losing side`() {
+    fun held(long: String?, short: String?): MarketPosition {
+      fun side(price: String?) =
+          price?.let {
+            Position(
+                size = BigDecimal.ONE,
+                markPrice = BigDecimal("100"),
+                liquidationPrice = BigDecimal(it))
+          }
+      return MarketPosition(
+          FakeExecutionHost.PERP_MARKET.instrument,
+          longSide = side(long),
+          shortSide = side(short),
+          mode = PositionMode.HEDGING)
+    }
+    for ((long, short) in
+        listOf("50" to "150", "400" to "400.0", "2" to "2", "50" to null)) assertThat(
+            wrong(held(long, short)), name = "$long and $short")
+        .isNull()
+    for ((long, short) in
+        listOf("150" to "50", "400" to "401", "150" to null, null to "50")) assertThat(
+            wrong(held(long, short)), name = "$long and $short")
+        .isNotNull()
+  }
+
+  @Test
+  fun `an average from a rounded amount is the same average in an inverse contract alone`() {
+    fun same(
+        market: Market,
+        contractSize: String,
+        asset: String,
+        other: String,
+        one: String = "48364.4",
+    ) =
+        sameAverage(
+            BigDecimal(one),
+            BigDecimal(other),
+            BigDecimal.ONE,
+            market.copy(
+                contractDetails =
+                    market.contractDetails.copy(
+                        contractSize = BigDecimal(contractSize), contractSizeAsset = asset)))
+    val inverse = FakeExecutionHost.INVERSE_MARKET
+    val linear = FakeExecutionHost.PERP_MARKET
+    assertThat(same(inverse, "100", inverse.instrument.quote, "48364.55")).isTrue()
+    assertThat(same(inverse, "100", inverse.instrument.quote, "48365")).isFalse()
+    // As Demo Trading gave them: the amount is cut off, and the average it gives is rounded.
+    assertThat(same(inverse, "100", inverse.instrument.quote, "49929.85", "49929.6")).isTrue()
+    assertThat(same(inverse, "100", inverse.instrument.quote, "49929.95", "49929.6")).isFalse()
+    assertThat(same(linear, "1", linear.instrument.base, "48364.55")).isFalse()
+    assertThat(same(linear, "1", linear.instrument.base, "48364.40")).isTrue()
+  }
+
+  @Test
+  fun `averages a unit apart in a decimal no price of the market has are the same average`() {
+    fun same(one: String, other: String) =
+        sameAverage(
+            BigDecimal(one), BigDecimal(other), BigDecimal.ONE, FakeExecutionHost.PERP_MARKET)
+    assertThat(same("49780.518181", "49780.518182")).isTrue()
+    assertThat(same("49777.30909", "49777.309091")).isTrue()
+    assertThat(same("49780.518181", "49780.518183")).isFalse()
+    assertThat(same("49780.5", "49780.6")).isFalse()
   }
 
   @Test
@@ -805,7 +937,7 @@ class ConformanceTest {
   fun `the report says each outcome, of the fixtures and of the checks`() {
     val conforming = assess(FakeExecutionHost(), config = ConformanceConfig()).format()
 
-    assertThat(conforming).contains("fake: 68 passed, 0 failed, 26 skipped\n")
+    assertThat(conforming).contains("fake: 68 passed, 0 failed, 35 skipped\n")
     assertThat(conforming).contains("markets: $SPOT, $PERP, $INVERSE\n")
     assertThat(conforming)
         .contains(

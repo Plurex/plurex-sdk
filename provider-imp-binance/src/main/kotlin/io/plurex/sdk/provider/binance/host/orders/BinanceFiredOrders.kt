@@ -8,10 +8,11 @@ private const val MOST_REMEMBERED = 10_000
 
 /**
  * What the host has learned of which orders in the matching engine were algo orders until their
- * trigger was reached. Nothing on such an order says what it was: only the algo order names the
- * order it became. So the host remembers each one it is told of, and gives the order in its
- * listings and its stream under the ID it was placed with. It remembers too the orders it knows
- * were never algo orders, so as not to look them up again.
+ * trigger was reached. Nothing on such an order, as it is read or listed, says what it was: the
+ * algo order names the order it became, and a report on the user data stream names the algo order.
+ * So the host remembers each one it is told of, and gives the order in its listings and its stream
+ * under the ID it was placed with. It remembers too the orders it knows were never algo orders, so
+ * as not to look them up again.
  */
 internal class BinanceFiredOrders {
   /** An order by its number, which each service counts in each symbol. */
