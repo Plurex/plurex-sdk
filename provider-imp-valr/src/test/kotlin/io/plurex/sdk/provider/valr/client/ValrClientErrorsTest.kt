@@ -25,7 +25,7 @@ class ValrClientErrorsTest {
   private val credential = Credential.ApiKey(VALR_ID, "test-key", "test-secret")
 
   @Test
-  fun `each status VALR refuses with is the kit's code for what it means`() {
+  fun `each status VALR refuses with becomes the SDK's error code for it`() {
     val codes =
         mapOf(
             401 to ErrorCodes.CREDENTIAL_REJECTED,

@@ -231,7 +231,7 @@ class ValrClientDtosTest {
   }
 
   @Test
-  fun `sides convert to the kit's and back`() {
+  fun `sides convert to the SDK's and back`() {
     assertThat(ValrMarketSide.fromString("buy").toOrderSide()).isEqualTo(OrderSide.BUY)
     assertThat(ValrMarketSide.fromString("SELL").toOrderSide()).isEqualTo(OrderSide.SELL)
     assertThat(OrderSide.BUY.toValrSide()).isEqualTo(ValrMarketSide.BUY)

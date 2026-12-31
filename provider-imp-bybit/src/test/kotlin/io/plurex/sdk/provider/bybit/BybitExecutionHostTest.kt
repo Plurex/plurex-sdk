@@ -259,7 +259,7 @@ class BybitExecutionHostTest {
   }
 
   @Test
-  fun `the portfolio is read in the kit's shapes, each listing as one page`() {
+  fun `the portfolio is read as the SDK's types, each listing as one page`() {
     runBlocking {
       val wallets = testObj.listWallets(account)
       assertThat(wallets.nextCursor).isNull()

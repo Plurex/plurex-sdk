@@ -124,7 +124,7 @@ class BybitV5SigningTest {
   }
 
   @Test
-  fun `each Bybit code is the kit's code for what it means`() {
+  fun `each Bybit code becomes the SDK's error code for it`() {
     val codes =
         mapOf(
             10003 to ErrorCodes.CREDENTIAL_REJECTED,
