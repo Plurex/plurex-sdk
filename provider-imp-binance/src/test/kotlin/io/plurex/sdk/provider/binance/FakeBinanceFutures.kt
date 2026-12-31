@@ -373,9 +373,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     return answered(order)
   }
 
-  /**
-   * Builds the order that a request describes, for the matching engine or for the algo service.
-   */
+  /** Builds the order that a request describes, for the matching engine or for the algo service. */
   private fun Asked.order(
       symbol: BinanceSymbol,
       side: String,

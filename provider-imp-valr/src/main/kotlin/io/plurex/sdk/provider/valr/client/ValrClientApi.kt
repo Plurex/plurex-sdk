@@ -2,7 +2,6 @@ package io.plurex.sdk.provider.valr.client
 
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
-import io.plurex.sdk.execution.ExecutionHostException
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.NativeFeedSignal
 import kotlin.time.Instant

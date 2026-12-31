@@ -21,8 +21,8 @@ private val RESOURCES: Path = ASSETS_MODULE.resolve("src/main/resources/io/plure
 /**
  * Consolidates the observations in `workspace/observed` into the catalogue of the `assets` module.
  * It updates the catalogue and the list of names left as they are, and writes the review to the
- * workspace. If any verdict is refused, it prints the problems, writes nothing and exits with code
- * 1.
+ * workspace. If any verdict is refused, it prints the problems, writes nothing and exits with
+ * code 1.
  */
 fun main() {
   val catalogueFile = RESOURCES.resolve("catalogue.json")

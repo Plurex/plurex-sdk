@@ -10,7 +10,6 @@ import kotlinx.serialization.json.Json
 
 /**
  * What a person or an agent decided about one name that a provider uses. [verdict] is one of three:
- *
  * - `map`: the name is a name for the existing asset with the identifier [asset].
  * - `new`: the name is a new asset with the identifier [asset]. Its category is [category], or
  *   crypto if that is null. [stableFor] is given only for a stablecoin.
@@ -55,7 +54,6 @@ fun verdictsFromJson(json: String): List<Verdict> =
  * can be applied twice. Returns the names decided, each with its outcome.
  *
  * A verdict is refused in any of these cases:
- *
  * - its provider has no observation, or does not use the name;
  * - it lacks a field that its kind needs, or has a field that its kind does not take;
  * - it would break a rule of the catalogue;

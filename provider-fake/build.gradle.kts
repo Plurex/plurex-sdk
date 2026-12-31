@@ -6,9 +6,9 @@ dependencies {
   implementation(testFixtures(project(":provider-conformance")))
 }
 
-// The plugin: one jar for a gateway to load. Unlike a real provider's, it holds more than this
-// module's own classes: the exchange in memory is the conformance suite's test fixture, which no
-// gateway has. The model and everything else are the gateway's, as they are for any plugin.
+// The plugin: one jar for a gateway to load. Unlike a real plugin's, it also holds the exchange
+// in memory, which is a test fixture of the conformance suite and is not in a gateway. The gateway
+// supplies the model and everything else, as it does for any plugin.
 tasks.shadowJar {
   archiveBaseName = "plurex-${project.name}"
   archiveClassifier = "plugin"

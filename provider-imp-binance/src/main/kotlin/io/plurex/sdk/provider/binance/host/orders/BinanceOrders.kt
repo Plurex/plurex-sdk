@@ -1181,9 +1181,7 @@ private fun TimeBound?.words(): String =
 
 private fun FillsQuery.words(): String = (this as? FillsQuery.ByOrderId)?.orderId.orEmpty()
 
-/**
- * The size of an order with a trigger. Binance accepts only a size in the base asset for these.
- */
+/** The size of an order with a trigger. Binance accepts only a size in the base asset for these. */
 private fun MarketSizing.quantity(): String =
     when (this) {
       is MarketSizing.Size -> size.toPlainString()

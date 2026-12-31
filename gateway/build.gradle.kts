@@ -5,24 +5,24 @@ application {
   mainClass = "io.plurex.sdk.gateway.MainKt"
 }
 
-// The plugin jars the tests load as a gateway would: what a user mounts, built by the providers.
+// The plugin jars that a user mounts. The tests load them as a gateway does.
 val testPlugins: Configuration by
     configurations.creating {
       isCanBeConsumed = false
       isTransitive = false
     }
 
-// The plugin jars the image `-all` holds: one for each provider, the paper plugin among them, and
-// the asset catalogue's. A gateway starts whether or not Plurex Cloud can be reached, and lists the
-// paper hosts when it answers.
+// The plugin jars the image `-all` holds: one for each provider, including the paper plugin, and
+// the asset catalogue's. The gateway starts even when Plurex Cloud cannot be reached, and lists the
+// paper hosts once it answers.
 val imagePlugins: Configuration by
     configurations.creating {
       isCanBeConsumed = false
       isTransitive = false
     }
 
-// The image's plugins directory, as a directory of its own that holds this version's jars and no
-// other, for gateway/Dockerfile.all to copy.
+// The plugins directory that gateway/Dockerfile.all copies into the image. It holds only this
+// version's jars.
 val installPlugins by
     tasks.registering(Sync::class) {
       description = "Puts the plugins of the image -all in build/install/plugins."
@@ -38,13 +38,13 @@ val assetsPlugin: Configuration by
       isTransitive = false
     }
 
-// A plugin that offers a venue and no host, which no provider is yet. It is built from sources of
-// its own into a jar of its own, so that the tests load it as a gateway loads a provider, and not
-// from their class path.
+// A plugin that offers a venue and no host. No real plugin does that yet. It has its own sources
+// and its own jar, so that the tests load it as a gateway loads a plugin, and not from the class
+// path.
 val venuePlugin: SourceSet by sourceSets.creating
 
-// A plugin that extends the API and offers no host and no venue, built into a jar of its own for
-// the same reason.
+// A plugin that extends the API and offers no host and no venue. It has its own jar for the same
+// reason.
 val extensionPlugin: SourceSet by sourceSets.creating
 
 val extensionPluginJar by
@@ -59,10 +59,9 @@ val venuePluginJar by
       from(venuePlugin.output)
     }
 
-// What the providers' plugins run with. A plugin leaves the Kotlin standard library and
-// kotlinx-coroutines out of its jar and runs on the gateway's, so the gateway's are never older
-// than the ones a plugin's own libraries were built against: a call into one that is not there
-// fails every request the plugin makes.
+// A plugin's jar leaves out the Kotlin standard library and kotlinx-coroutines, and the plugin uses
+// the gateway's. So the gateway's versions must not be older than the versions that a plugin's own
+// libraries were built against. If a function is missing, every request the plugin makes fails.
 val pluginRuntime: Configuration by
     configurations.creating {
       isCanBeConsumed = false
@@ -80,7 +79,7 @@ dependencies {
   pluginRuntime(project(":gateway-extension-assets"))
 
   implementation(project(":provider-lib-grpc"))
-  // A plugin's extension is the gateway's GatewayExtension, as its host is the gateway's.
+  // A plugin uses the gateway's GatewayExtension class, as it uses the gateway's ExecutionHost.
   api(project(":gateway-extension"))
   implementation(libs.grpc.services)
   implementation(libs.grpc.netty.shaded)

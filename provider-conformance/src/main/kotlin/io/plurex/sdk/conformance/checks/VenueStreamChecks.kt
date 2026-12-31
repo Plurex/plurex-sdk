@@ -84,7 +84,6 @@ internal constructor(private val kind: VenueStreamKind<*>, private val markets: 
 /**
  * A request that one stream cannot serve is refused as a whole, with the reason, before anything is
  * opened. These requests are refused with VALIDATION_FAILED:
- *
  * - one that names no market;
  * - one that names the same market twice;
  * - one that names markets of two stream groups;

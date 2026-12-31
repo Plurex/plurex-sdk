@@ -301,9 +301,7 @@ data class BinanceExecutionReport(
      * cancel request.
      */
     @SerialName("c") val clientOrderId: String? = null,
-    /**
-     * The client order ID that the order was placed with. It is sent in the report of a cancel.
-     */
+    /** The client order ID that the order was placed with. It is sent in the report of a cancel. */
     @SerialName("C") val originalClientOrderId: String? = null,
     @SerialName("S") val side: String,
     @SerialName("o") val type: String,

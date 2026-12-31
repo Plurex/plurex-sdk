@@ -36,7 +36,6 @@ fun keyName(providerId: String, component: String? = null): String =
 /**
  * A key that a provider plugin's runs use in one environment, and the steps to get it. The steps
  * should be clear enough to follow without searching:
- *
  * - [page] is the page to open and the login it asks for;
  * - [choose] is what to choose when creating the key, and what never to choose;
  * - [funds] is how to fund the account.

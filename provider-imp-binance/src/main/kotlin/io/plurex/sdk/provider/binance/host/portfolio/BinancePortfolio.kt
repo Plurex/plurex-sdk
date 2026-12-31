@@ -31,9 +31,7 @@ import io.plurex.sdk.provider.binance.host.settings.BinanceSettings
 import io.plurex.sdk.provider.binance.pairOf
 import java.math.BigDecimal
 
-/**
- * The asset that Binance uses to value the totals of a USDⓈ-M account with multi-assets margin.
- */
+/** The asset that Binance uses to value the totals of a USDⓈ-M account with multi-assets margin. */
 private const val USD = "USD"
 
 /**
@@ -174,9 +172,7 @@ class BinancePortfolio(
               listOf("omitZeroBalances" to "true"))
           .read()
 
-  /**
-   * For USDⓈ-M, this uses the version of the endpoint that returns only what the account holds.
-   */
+  /** For USDⓈ-M, this uses the version of the endpoint that returns only what the account holds. */
   private suspend fun account(
       credential: Credential.ApiKey,
       product: BinanceProduct,
@@ -233,9 +229,7 @@ private fun BinanceProduct.wallet(asset: String, total: BigDecimal, available: B
         available = available,
     )
 
-/**
- * Converts a USDⓈ-M account with multi-assets margin to its single margin group, valued in USD.
- */
+/** Converts a USDⓈ-M account with multi-assets margin to its single margin group, valued in USD. */
 private fun BinanceFuturesAccount.asOne(group: String): MarginState {
   val collateral = totalMarginBalance.stated("margin balance")
   val maintenance = totalMaintMargin.stated("maintenance margin")

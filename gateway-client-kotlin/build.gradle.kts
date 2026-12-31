@@ -1,6 +1,5 @@
-// The examples: programs written against the client, each in a file of its own under examples/,
-// which is where a reader looks for them. They are compiled with the build, and
-// .github/scripts/run-examples.sh runs each one against a gateway.
+// The examples: programs that use the client, one in each file under examples/. The build compiles
+// them, and .github/scripts/run-examples.sh runs each one against a gateway.
 val examples: SourceSet by
     sourceSets.creating {
       kotlin.setSrcDirs(listOf("examples"))
@@ -8,8 +7,8 @@ val examples: SourceSet by
     }
 
 dependencies {
-  // The generated code refers to the file the contract's rules are written in, which is in
-  // protovalidate. What evaluates the rules is not needed: the gateway does that.
+  // The generated code refers to protovalidate's own .proto file, which defines the options that
+  // the contract's rules use. The client does not evaluate the rules. The gateway does.
   api(project(":gateway-api")) { exclude(group = "dev.cel") }
 
   "examplesImplementation"(sourceSets.main.get().output)

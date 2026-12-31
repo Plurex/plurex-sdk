@@ -133,7 +133,6 @@ data class Slice(
   /**
    * Whether the slice is meant to cover the check [kind] in a market of [type], as far as can be
    * known before it runs. All of these must be true:
-   *
    * - the slice is not a confirmation;
    * - it includes the check's scope and kind of instrument;
    * - it allows trading, if the check needs a trade;
@@ -261,7 +260,6 @@ data class CheckOutcome(
 
 /**
  * A slice's verdict on its run. The verdict [passes] when all of these are true:
- *
  * - the run could be set up;
  * - it checked a market of every kind of instrument in the slice;
  * - nothing failed;

@@ -483,9 +483,7 @@ internal class BinanceTickerStream<T : Any>(
       convert(market, ticker.copy(closeTime = null), Instant.DISTANT_PAST)
 }
 
-/**
- * A futures symbol's mark price, index price and indicative funding from the mark price stream.
- */
+/** A futures symbol's mark price, index price and indicative funding from the mark price stream. */
 @Serializable
 internal data class BinanceMarkPriceEvent(
     @SerialName("E") val eventTime: Long? = null,

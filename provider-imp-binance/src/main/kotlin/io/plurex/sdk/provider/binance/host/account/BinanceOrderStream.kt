@@ -173,9 +173,7 @@ internal class BinanceOrderMerger(
    */
   private val waiting = mutableMapOf<Pair<BinanceProduct, Long>, BinanceAlgoOrder>()
 
-  /**
-   * The IDs of the matching engine orders that were reported under their own IDs, oldest first.
-   */
+  /** The IDs of the matching engine orders that were reported under their own IDs, oldest first. */
   private val toldAsItself = LinkedHashSet<String>()
 
   /** The algo orders whose IDs were used to report matching engine orders, oldest first. */

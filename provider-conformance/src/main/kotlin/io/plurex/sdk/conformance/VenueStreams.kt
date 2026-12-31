@@ -468,7 +468,6 @@ internal fun streamKindsLackedBy(venue: Venue, market: VenueMarket): List<VenueS
 /**
  * One stream that a check follows. It is opened on [markets], and every message is applied in the
  * order it arrived. Every stream must keep these rules:
- *
  * - a message names a market the stream was opened on;
  * - a market's first message is a reset;
  * - each message is valid for its kind of stream.

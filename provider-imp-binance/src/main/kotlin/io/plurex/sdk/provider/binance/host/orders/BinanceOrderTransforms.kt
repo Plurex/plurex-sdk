@@ -407,9 +407,7 @@ internal fun BinanceAlgoOrder.couldBecome(order: BinanceOrder): Boolean {
       (size == null || order.origQty == null || order.origQty <= size)
 }
 
-/**
- * Converts an algo order's status to an order state, for when the order it became is not known.
- */
+/** Converts an algo order's status to an order state, for when the order it became is not known. */
 private fun binanceAlgoState(status: String, filled: Boolean): OrderState =
     when (status) {
       BinanceAlgoStatus.NEW,

@@ -206,7 +206,6 @@ class ConformancePlan(
 
   /**
    * What stops the plugin from being fully covered. Each of these is one gap:
-   *
    * - a part that is not built;
    * - a slice whose last run did not pass;
    * - the checks that wait for slices that have not run, grouped by what those slices need;

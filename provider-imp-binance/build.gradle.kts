@@ -23,12 +23,12 @@ dependencies {
   testRuntimeOnly(libs.junit.jupiter.engine)
 }
 
-// The plugin: the one jar a user mounts into a gateway. It holds the provider and the libraries
-// it brings, with their service files merged. What the gateway has already is left out, so that
-// ExecutionHost and the model are the gateway's classes: provider, the Kotlin standard
-// library and kotlinx-coroutines.
+// The plugin: the one jar a user mounts into a gateway. It holds the provider and its
+// libraries, with their service files merged. It leaves out what the gateway already has: the
+// provider module, the Kotlin standard library and kotlinx-coroutines. So the plugin uses the
+// gateway's own ExecutionHost and model classes.
 tasks.shadowJar {
-  // The jar keeps the name a user knows it by, whatever the module is called.
+  // The name of the jar that a user downloads. It does not depend on the module's name.
   archiveBaseName = "plurex-${project.name}"
   archiveClassifier = "plugin"
   mergeServiceFiles()
