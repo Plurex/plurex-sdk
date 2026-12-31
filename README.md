@@ -60,7 +60,7 @@ This gateway has no host with that ID.
   Plurex Cloud for the paper hosts when it starts. Once Plurex Cloud answers, the list of hosts also has them, such as
   `bybit-paper`. Until it answers, the call that fails reports `UNAVAILABLE` in place of `NOT_FOUND`.
 
-The current version is 0.10.0.
+The current version is 0.11.0. Until 1.0.0, a new minor version can break a program: see [Releasing](#releasing).
 
 To do the same from source, you need JDK 17 in place of Docker:
 
@@ -293,11 +293,11 @@ its checksum. Then run the image that holds no plugin, with the directory mounte
 
 ```
 mkdir plugins && cd plugins
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.10.0/plurex-provider-imp-bybit-0.10.0-plugin.jar
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.10.0/plurex-provider-imp-bybit-0.10.0-plugin.jar.sha256
-sha256sum -c plurex-provider-imp-bybit-0.10.0-plugin.jar.sha256
+curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.11.0/plurex-provider-imp-bybit-0.11.0-plugin.jar
+curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.11.0/plurex-provider-imp-bybit-0.11.0-plugin.jar.sha256
+sha256sum -c plurex-provider-imp-bybit-0.11.0-plugin.jar.sha256
 cd ..
-docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" ghcr.io/plurex/gateway:0.10.0
+docker run --rm -p 127.0.0.1:7070:7070 -v "$PWD/plugins:/plugins:ro" ghcr.io/plurex/gateway:0.11.0
 ```
 
 The gateway ignores the `.sha256` files in the directory. To add a plugin to the `-all` image, mount its jar as a
@@ -324,7 +324,7 @@ A gateway does not need every provider to be reachable, either when it starts or
   plugin and gives the reason. The gateway prints it once, and again only if the reason changes:
 
   ```
-  The provider plugin plurex-provider-imp-paper-0.10.0-plugin.jar cannot list its hosts yet and will be asked again: UNAVAILABLE: Plurex Cloud cannot be reached at app.plurex.io:443
+  The provider plugin plurex-provider-imp-paper-0.11.0-plugin.jar cannot list its hosts yet and will be asked again: UNAVAILABLE: Plurex Cloud cannot be reached at app.plurex.io:443
   ```
 
 - It asks that plugin again after one second, then after longer waits, never more than one minute apart. When the plugin
@@ -432,6 +432,15 @@ and crates.io come after that.
   the version after it. Choose `patch` then, unless you want to skip a minor or a major version.
 - If a run fails after the GitHub release, the version is released, and the places that come later lack it. Publish it
   there by hand, from the packages kept with the run, or make the next release.
+
+Until 1.0.0, a version means this:
+
+- **Minor**, such as 0.11.0 to 0.12.0: something changed that can break a program, a provider plugin or a setting.
+- **Patch**, such as 0.11.0 to 0.11.1: fixes, and additions that break nothing.
+
+So choose `minor` for a change that can break something, and `patch` for any other. By default npm and Cargo take a new
+patch version of the package you installed, and not a new minor version. In other languages, name the range yourself, such
+as `plurex~=0.11.0` for pip.
 
 Every release publishes these:
 
