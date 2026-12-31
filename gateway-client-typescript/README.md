@@ -11,6 +11,10 @@ is a thin layer over that code. The thin layer does two things:
 
 It needs Node.js 22.18 or later. It does not run in a browser.
 
+The documentation is at [docs.plurex.io](https://docs.plurex.io). Start with the
+[gateway quickstart](https://docs.plurex.io/quickstart/gateway). The
+[API reference](https://docs.plurex.io/api-reference/overview) has every call and type.
+
 ## Install
 
 ```

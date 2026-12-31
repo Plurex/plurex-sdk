@@ -11,6 +11,10 @@ things:
 
 It needs .NET 10 or later.
 
+The documentation is at [docs.plurex.io](https://docs.plurex.io). Start with the
+[gateway quickstart](https://docs.plurex.io/quickstart/gateway). The
+[API reference](https://docs.plurex.io/api-reference/overview) has every call and type.
+
 ## Install
 
 ```

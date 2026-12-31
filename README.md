@@ -29,12 +29,12 @@ The documentation is at [docs.plurex.io](https://docs.plurex.io).
 |---|---|
 | start a gateway and make your first calls | [Gateway quickstart](https://docs.plurex.io/quickstart/gateway) |
 | learn what hosts, venues, credentials and capabilities are | [How Plurex works](https://docs.plurex.io/how-plurex-works) |
-| place orders, read an account and follow its streams | [Orders](https://docs.plurex.io/guides/orders), [Portfolio](https://docs.plurex.io/guides/portfolio) and [Account streams](https://docs.plurex.io/guides/account-streams) |
-| read market data | [Market data](https://docs.plurex.io/guides/market-data) and [Market data streams](https://docs.plurex.io/guides/market-data-streams) |
+| place orders, read an account and follow its streams | [Place and manage orders](https://docs.plurex.io/guides/orders), [Read an account](https://docs.plurex.io/guides/portfolio) and [Follow an account](https://docs.plurex.io/guides/account-streams) |
+| read market data | [Read market data](https://docs.plurex.io/guides/market-data) and [Follow market data](https://docs.plurex.io/guides/market-data-streams) |
 | set up the gateway and its plugins | [Run the gateway](https://docs.plurex.io/gateway/run) and [Provider plugins](https://docs.plurex.io/gateway/providers) |
 | install a client, or generate your own | [Clients](https://docs.plurex.io/gateway/clients) |
 | add an exchange | [Write a provider plugin](https://docs.plurex.io/gateway/write-a-provider) |
-| look up a call or a type | [API reference](https://docs.plurex.io/api-reference/overview) |
+| look up a call or a type | [The API](https://docs.plurex.io/api-reference/overview) |
 
 ## A first call
 
