@@ -21,6 +21,21 @@ checked against. It is for people who write their own trading programs.
 - **You call a paper account in the same way as a real one.** The difference is the credential: its provider chooses
   the exchange or the paper model of one, and its key chooses the account.
 
+## Documentation
+
+The documentation is at [docs.plurex.io](https://docs.plurex.io).
+
+| To | Read |
+|---|---|
+| start a gateway and make your first calls | [Gateway quickstart](https://docs.plurex.io/quickstart/gateway) |
+| learn what hosts, venues, credentials and capabilities are | [How Plurex works](https://docs.plurex.io/how-plurex-works) |
+| place orders, read an account and follow its streams | [Orders](https://docs.plurex.io/guides/orders), [Portfolio](https://docs.plurex.io/guides/portfolio) and [Account streams](https://docs.plurex.io/guides/account-streams) |
+| read market data | [Market data](https://docs.plurex.io/guides/market-data) and [Market data streams](https://docs.plurex.io/guides/market-data-streams) |
+| set up the gateway and its plugins | [Run the gateway](https://docs.plurex.io/gateway/run) and [Provider plugins](https://docs.plurex.io/gateway/providers) |
+| install a client, or generate your own | [Clients](https://docs.plurex.io/gateway/clients) |
+| add an exchange | [Write a provider plugin](https://docs.plurex.io/gateway/write-a-provider) |
+| look up a call or a type | [API reference](https://docs.plurex.io/api-reference/overview) |
+
 ## A first call
 
 You need Docker, and Python 3.11 or later. In a checkout of this repository, start a gateway:
