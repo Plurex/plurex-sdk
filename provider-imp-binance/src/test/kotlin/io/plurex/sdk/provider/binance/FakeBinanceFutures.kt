@@ -686,9 +686,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     order.executed += size
     order.other += value
     order.status = if (order.remaining.signum() == 0) "FILLED" else "PARTIALLY_FILLED"
-    order.updated = now()
-    val trade =
-        FakeBinanceTrade(nextTradeId(), order, price, size, value, fee, asset, realized, now())
+    // An order last changed when it traded: the two are one time.
+    val at = now()
+    order.updated = at
+    val trade = FakeBinanceTrade(nextTradeId(), order, price, size, value, fee, asset, realized, at)
     trades += trade
     post("COMMISSION", asset, fee.negate(), trade)
     if (realized.signum() != 0) post("REALIZED_PNL", asset, realized, trade)
