@@ -2,7 +2,6 @@ package io.plurex.sdk.provider.valr.host.account
 
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.Instrument
-import io.plurex.sdk.execution.ListingCursors
 import io.plurex.sdk.execution.Page
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
@@ -11,6 +10,8 @@ import io.plurex.sdk.execution.transactionStream
 import io.plurex.sdk.provider.valr.client.ValrAccountSubMessage
 import io.plurex.sdk.provider.valr.client.ValrClientApi
 import io.plurex.sdk.provider.valr.client.ValrTransactionRecord
+import io.plurex.sdk.provider.valr.host.ValrNewestFirst
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
 
 private const val TRANSACTION_PAGE_SIZE = 100
@@ -21,21 +22,21 @@ private const val TRANSACTION_PAGE_SIZE = 100
  */
 class ValrAccountTransactions(private val client: ValrClientApi) {
 
-  /**
-   * Newest first, a page of VALR's records at a time, each from the ID of the last one seen. A
-   * cursor is read back only as one this listing gave out, so nothing else is sent to VALR as a
-   * record's ID.
-   */
+  /** Newest first, a page of VALR's records at a time. */
   suspend fun list(credential: Credential.ApiKey, cursor: String?): Page<Transaction> {
-    val beforeId = cursor?.let { CURSORS.decode(it).single() }
+    val start = PAGES.start(cursor)
     val records =
         client.transactionHistory(
-            credential = credential, limit = TRANSACTION_PAGE_SIZE, beforeId = beforeId)
+            credential = credential,
+            limit = TRANSACTION_PAGE_SIZE,
+            skip = start.skip,
+            endTime = start.endTime)
     val instruments = instrumentsFor(records)
     return Page(
         items = records.flatMap { it.toTransactions(instruments) },
         nextCursor =
-            if (records.size == TRANSACTION_PAGE_SIZE) CURSORS.encode(records.last().id) else null)
+            if (records.size < TRANSACTION_PAGE_SIZE) null
+            else PAGES.next(start, records.map { Instant.parse(it.eventAt) }))
   }
 
   /**
@@ -67,7 +68,7 @@ class ValrAccountTransactions(private val client: ValrClientApi) {
   }
 
   companion object {
-    private val CURSORS = ListingCursors("transactions", 1)
+    private val PAGES = ValrNewestFirst("transactions")
 
     /** Every type [toTransactions] can give a posting. */
     val SUPPORTED_TYPES =

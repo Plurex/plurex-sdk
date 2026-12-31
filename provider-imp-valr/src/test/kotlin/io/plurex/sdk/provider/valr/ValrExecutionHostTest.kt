@@ -76,6 +76,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
@@ -447,9 +448,10 @@ class ValrExecutionHostTest {
     assertThat(codeOf { testObj.listTransactions(account, "tx-99") })
         .isEqualTo(ErrorCodes.INVALID_REQUEST)
     assertThat(accountCalls()).isEmpty()
-    // The listing it is of takes it, and asks VALR for what follows the record it names.
+    // The listing it is of takes it, and asks VALR for what follows the records read.
     assertThat(runBlocking { testObj.listTransactions(account, ofTransactions) }.items).isEmpty()
-    assertThat(client.transactionCursors.last()).isEqualTo("tx-99")
+    assertThat(client.transactionStarts.last())
+        .isEqualTo(Instant.parse("2025-01-01T16:00:00Z") to 100)
   }
 
   @Test

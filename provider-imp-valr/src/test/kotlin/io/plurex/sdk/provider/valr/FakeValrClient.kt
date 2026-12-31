@@ -109,8 +109,8 @@ data class FakeValrTradesRequest(
     val market: Instrument?,
     val skip: Int,
     val limit: Int,
-    val beforeId: String?,
     val startTime: Instant?,
+    val endTime: Instant?,
 )
 
 /**
@@ -193,7 +193,7 @@ class FakeValrClient : ValrClientApi {
 
   val historyRequests = mutableListOf<FakeValrHistoryRequest>()
   val tradesRequests = mutableListOf<FakeValrTradesRequest>()
-  val transactionCursors = mutableListOf<String?>()
+  val transactionStarts = mutableListOf<Pair<Instant?, Int>>()
 
   /** The orders held that are still working. */
   fun working(): List<FakeValrOrder> = orders.filter { it.isOpen() }
@@ -483,24 +483,21 @@ class FakeValrClient : ValrClientApi {
     return orders.firstOrNull { it.id == orderId }?.toHistory() ?: throw noSuchOrder()
   }
 
-  /** Newest first: after the trade [beforeId] names, from [startTime], then by offset. */
+  /** Newest first: from [startTime] up to [endTime], both included, then by offset. */
   override suspend fun accountTradeHistory(
       credential: Credential.ApiKey,
       market: Instrument?,
       skip: Int,
       limit: Int,
-      beforeId: String?,
       startTime: Instant?,
       endTime: Instant?,
   ): List<ValrAccountTrade> {
     called("accountTradeHistory", credential)
-    tradesRequests += FakeValrTradesRequest(market, skip, limit, beforeId, startTime)
+    tradesRequests += FakeValrTradesRequest(market, skip, limit, startTime, endTime)
     val inMarket = trades.filter { market == null || it.currencyPair == market.toValrSymbol() }
-    val older =
-        if (beforeId == null) inMarket
-        else inMarket.drop(inMarket.indexOfFirst { it.id == beforeId } + 1)
-    return older
+    return inMarket
         .filter { startTime == null || Instant.parse(it.tradedAt) >= startTime }
+        .filter { endTime == null || Instant.parse(it.tradedAt) <= endTime }
         .drop(skip)
         .take(limit)
   }
@@ -509,18 +506,17 @@ class FakeValrClient : ValrClientApi {
       credential: Credential.ApiKey,
       skip: Int,
       limit: Int,
-      beforeId: String?,
       transactionTypes: List<String>?,
       currency: String?,
       startTime: Instant?,
       endTime: Instant?,
   ): List<ValrTransactionRecord> {
     called("transactionHistory", credential)
-    transactionCursors += beforeId
-    val older =
-        if (beforeId == null) transactions
-        else transactions.drop(transactions.indexOfFirst { it.id == beforeId } + 1)
-    return older.drop(skip).take(limit)
+    transactionStarts += endTime to skip
+    return transactions
+        .filter { endTime == null || Instant.parse(it.eventAt) <= endTime }
+        .drop(skip)
+        .take(limit)
   }
 
   /** Accepted whatever it names: VALR cancels what is there to cancel, and says no more. */

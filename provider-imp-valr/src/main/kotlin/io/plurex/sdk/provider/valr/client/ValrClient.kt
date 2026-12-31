@@ -225,7 +225,6 @@ class ValrClient(
       market: Instrument?,
       skip: Int,
       limit: Int,
-      beforeId: String?,
       startTime: Instant?,
       endTime: Instant?
   ): List<ValrAccountTrade> {
@@ -235,7 +234,6 @@ class ValrClient(
     return send(HttpMethod.Get, *path, credential = credential) {
           parameter("skip", skip)
           parameter("limit", limit)
-          beforeId?.let { parameter("beforeId", it) }
           startTime?.let { parameter("startTime", it.toString()) }
           endTime?.let { parameter("endTime", it.toString()) }
         }
@@ -246,7 +244,6 @@ class ValrClient(
       credential: Credential.ApiKey,
       skip: Int,
       limit: Int,
-      beforeId: String?,
       transactionTypes: List<String>?,
       currency: String?,
       startTime: Instant?,
@@ -255,7 +252,6 @@ class ValrClient(
       send(HttpMethod.Get, "v1", "account", "transactionhistory", credential = credential) {
             if (skip > 0) parameter("skip", skip)
             parameter("limit", limit)
-            beforeId?.let { parameter("beforeId", it) }
             transactionTypes
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { parameter("transactionTypes", it.joinToString(",")) }
