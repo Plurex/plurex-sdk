@@ -131,7 +131,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 - Production keys for every host and kind of market are hard to come by. Test funds are not.
 - Each part of an exchange's API is covered in a non-production environment, wherever such an environment can cover it.
 - Where both DEMO and TEST can cover something, DEMO is preferred, because it has production's rules and filters.
-- A slice on PROD must say why it is there. The kit refuses one that does not.
+- A slice on PROD must say why it is there. The suite refuses one that does not.
 - A venue's market data is public and needs no key, so a venue's slice on PROD costs nothing.
 - A host's slice on PROD that repeats what DEMO or TEST covers is a **confirmation**. It is optional, counts toward no
   coverage, and is not a gap when it is not run.
