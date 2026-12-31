@@ -50,9 +50,10 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
 /**
- * The paper provider over a cloud that stands in: it offers what the cloud lists, each host reached
- * over the contract with the venues and the statuses the cloud gives, says so when the cloud does
- * not answer or leaves those out, and leaves a channel it was given to whoever gave it.
+ * Tests the paper provider against a fake cloud. The provider offers the hosts that the cloud
+ * lists, and reaches each one over the contract, with the venues and statuses that the cloud gives.
+ * It reports an error if the cloud does not answer or leaves those out. It does not close a channel
+ * that it was given.
  */
 class PaperProviderTest {
   private var server: Server? = null
@@ -64,12 +65,12 @@ class PaperProviderTest {
     server?.shutdownNow()
   }
 
-  /** A cloud whose `ListHosts` is [list]. */
+  /** A fake cloud whose `ListHosts` returns [list]. */
   private fun cloud(list: suspend () -> List<Host>): ManagedChannel = cloudSending {
     list().map { it.toContract() }
   }
 
-  /** A cloud that lists the hosts [list] gives as they are, and [markets] for any of them. */
+  /** A fake cloud that returns the hosts of [list] unchanged, and [markets] for any of them. */
   private fun cloudSending(
       markets: List<MarketP> = emptyList(),
       list: suspend () -> List<HostP>,
@@ -186,7 +187,7 @@ class PaperProviderTest {
   @Test
   fun `a cloud that cannot be reached has no hosts to offer, and says where it was called`() {
     runBlocking {
-      // A port that nothing listens on, on this machine.
+      // A port on this machine that nothing listens on.
       val port = ServerSocket(0).use { it.localPort }
       val nobody = ManagedChannelBuilder.forAddress("127.0.0.1", port).usePlaintext().build()
       channel = nobody

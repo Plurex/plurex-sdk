@@ -83,12 +83,12 @@ import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 
 /**
- * VALR as an execution host, over its REST API and its account stream. It serves the markets, an
- * account's portfolio, its orders and fills, its transactions and its leverage, and follows the
- * account's orders and transactions as they change. VALR has no position mode to read or set: that
- * is refused as not supported, and the description says so.
+ * VALR as an execution host, over its REST API and its account stream. It covers the markets, and
+ * for an account its portfolio, orders, fills, transactions and leverage. It also streams changes
+ * to the account's orders and transactions. VALR has no position mode, so reading or setting it is
+ * refused as not supported, and the host's capabilities say so.
  *
- * It reads its markets from [markets], which whoever makes it closes.
+ * It reads its markets from [markets]. The caller creates that catalogue and closes it.
  */
 class ValrExecutionHost(
     client: ValrClientApi,
@@ -273,7 +273,8 @@ class ValrExecutionHost(
   }
 
   /**
-   * The credential is checked when this is called, and VALR is called when the stream is collected.
+   * The credential is checked when this function is called. VALR is called only when the stream is
+   * collected.
    */
   override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> {
     val account = apiKey(credential)
@@ -282,7 +283,8 @@ class ValrExecutionHost(
   }
 
   /**
-   * The credential is checked when this is called, and VALR is called when the stream is collected.
+   * The credential is checked when this function is called. VALR is called only when the stream is
+   * collected.
    */
   override fun subscribeToTransactions(credential: Credential): Flow<TransactionStreamMessage> {
     val account = apiKey(credential)
@@ -290,17 +292,20 @@ class ValrExecutionHost(
     return transactions.subscribe(account)
   }
 
-  /** The credential as VALR's client takes it, refused before any call when it is not one. */
+  /**
+   * The credential as an API key, which VALR's client needs. Any other kind is refused before any
+   * call.
+   */
   private fun apiKey(credential: Credential): Credential.ApiKey = host.requireApiKey(credential)
 
   /**
-   * The market a call names, asked of the catalogue before VALR is asked anything about it: a kind
-   * of instrument this host has none of is not supported, and a market it does not list is not
-   * found.
+   * Looks up the market of a call in the catalogue, before anything is sent to VALR. An instrument
+   * of a kind that this host does not have is refused as not supported. A market that the host does
+   * not list is refused as not found.
    */
   private fun listed(instrument: Instrument): Market = markets.get(instrument.onValr())
 
-  /** As [listed], for a call that may name no market. */
+  /** The same check as [listed], for a call where the market is optional. */
   @JvmName("listedOrNone")
   private fun listed(instrument: Instrument?) {
     if (instrument != null) listed(instrument)
@@ -313,9 +318,9 @@ class ValrExecutionHost(
     val NEWEST_FIRST = CursorQueryCapability(true, CursorResultOrdering.REVERSE_CHRONOLOGICAL)
 
     /**
-     * Only what is implemented is declared. VALR finds an order by the caller's ID only within a
-     * pair, so an order is read that way only with its market; it is cancelled without one by
-     * finding its pair among the open orders. VALR does not list the fills of one order.
+     * Declares only what is implemented. VALR finds an order by client order ID only within a pair,
+     * so reading an order that way needs its market. Cancelling that way does not, because the pair
+     * is found among the open orders. VALR does not list the fills of one order.
      */
     val CAPABILITIES =
         HostCapabilities(
@@ -363,23 +368,23 @@ class ValrExecutionHost(
   }
 }
 
-/** What a call the host does not serve is refused with. */
+/** Refuses a call that the host does not support. */
 private fun notSupported(why: String): Nothing = throw valrError(ErrorCodes.NOT_SUPPORTED, why)
 
-/** The environments VALR has: production alone. */
+/** The environments that VALR has, which is only production. */
 val VALR_ENVIRONMENTS: Set<ProviderEnvironment> = setOf(ProviderEnvironment.PROD)
 
 /**
- * The provider plugin for VALR: one host and one venue, the exchange itself as somewhere to trade
- * and as somewhere prices form.
+ * The provider plugin for VALR. It has one host and one venue, and both are the exchange itself.
  *
- * [ValrProviderFactory] makes it for a gateway, with its settings and its way out. `env` can only
- * be `prod`: VALR has no other environment, and any other is refused. It has a client of its own
- * that it closes when it is closed. Making it calls nobody. Given a client, it leaves that client
- * to whoever made it.
+ * [ValrProviderFactory] creates it for a gateway, with its settings and proxies. The setting `env`
+ * can only be `prod`, because VALR has no other environment. Any other value is refused. A plugin
+ * created from settings makes its own client and closes it in [close]. A plugin that is given a
+ * client does not close it. Creating the plugin sends no request.
  *
- * It lists its host and its venue at once, with no market loaded. The markets of each are loaded by
- * its `refreshMarkets`, and from then on refreshed in the background until the plugin is closed.
+ * The host and the venue are listed at once, before any market is loaded. The first
+ * `refreshMarkets` call on each loads its markets. After that they are refreshed in the background
+ * until the plugin is closed.
  */
 class ValrProvider
 private constructor(
@@ -387,12 +392,12 @@ private constructor(
     marketData: ValrMarketDataApi,
     private val owned: ValrClient?,
 ) : Provider {
-  /** The plugin as [settings] say. An environment other than production is refused. */
+  /** Creates the plugin from [settings]. An environment other than production is refused. */
   constructor(
       settings: ProviderSettings,
       proxies: ProxySelector? = null,
   ) : this(
-      // Read before the client is made, so that a refusal leaves nothing open.
+      // Read before the client is created, so that a refusal leaves nothing open.
       ProviderEnvironment.from(settings, "VALR", VALR_ENVIRONMENTS).let {
         ValrClient(proxies = proxies)
       })
@@ -419,7 +424,7 @@ private constructor(
   }
 }
 
-/** What a gateway finds the plugin for VALR by. */
+/** The factory through which a gateway finds the VALR plugin. */
 class ValrProviderFactory : ProviderFactory {
   override val providerId = VALR_ID
 

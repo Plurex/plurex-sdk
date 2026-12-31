@@ -70,23 +70,25 @@ private const val FILL_PAGE_SIZE = 100
 private const val CLOSED_ORDER_PAGE_SIZE = 100
 private val CLOSED_STATUSES = listOf("FILLED", "CANCELLED", "FAILED")
 
-/** How often, and how many times, a new order's status is asked for again while VALR has none. */
+/** How long to wait between reads of a new order's status, and how many times to retry. */
 private val STATUS_RETRY_WAIT = 250.milliseconds
 private const val STATUS_RETRIES = 10
 
-/** VALR's words, which are its only sign, for an order it does not know, or does not know yet. */
+/**
+ * VALR's message for an order that it does not know, or does not know yet. It has no separate code.
+ */
 private const val INVALID_ORDER = "Invalid Order"
 
-/** VALR's words for an order that failed because the account could not fund it. */
+/** VALR's message for an order that failed because the account could not fund it. */
 private const val INSUFFICIENT_BALANCE = "Insufficient Balance"
 
 /**
- * An account's orders and fills on VALR. An order's ID is the market's name and VALR's own ID
- * ([toOrderId]), and one that does not read as that is the ID of no order.
+ * An account's orders and fills on VALR. An order ID consists of the market's name and VALR's own
+ * ID ([toOrderId]). An ID in any other form matches no order.
  *
- * VALR accepts an order and a cancel before it has acted on either, so each is followed by a read:
- * a new order's status says whether it was placed or failed, and an order's status before a cancel
- * says whether there is anything to cancel.
+ * VALR accepts an order or a cancel before it has acted on it, so an extra read is needed for each.
+ * After a new order, its status shows whether it was placed or failed. Before a cancel, the order's
+ * status shows whether there is anything to cancel.
  */
 class ValrOrders(
     private val client: ValrClientApi,
@@ -95,15 +97,15 @@ class ValrOrders(
 ) {
 
   /**
-   * Places [order] exactly as it is stated, once it has passed the rules of its market, and reads
-   * what became of it. An order VALR then reports failed is refused with the reason; one whose
-   * outcome cannot be read is the order as accepted, pending.
+   * Checks [order] against the rules of its market, places it unchanged, and then reads the result.
+   * If VALR reports that the order failed, this throws with the reason. If the result cannot be
+   * read, the accepted order is returned as pending.
    */
   suspend fun submit(credential: Credential.ApiKey, order: NewOrder): Order {
     val instrument = order.instrument
     markets.get(instrument).requireAccepts(order)
     val pair = instrument.toValrSymbol()
-    // Spot has no reduce only: its markets offer none, so there is nothing to state.
+    // Spot markets do not offer reduce only, so it is not sent.
     val reduceOnly = if (instrument.type == InstrumentType.PERP) order.reduceOnly else null
     return when (val type = order.type) {
       is NewOrder.Limit -> {
@@ -170,10 +172,10 @@ class ValrOrders(
   }
 
   /**
-   * VALR gives no sign of its own for a customer order ID that is already in use: it refuses the
-   * order as it refuses any other. The ID has to be unique only among open orders, so a refused
-   * order is a duplicate when an open order carries its ID. An order the account could not fund is
-   * not looked up.
+   * VALR refuses a customer order ID that is already in use with the same error as any other
+   * refusal. The ID must be unique only among open orders. A refused order is therefore reported as
+   * a duplicate if an open order has the same ID. The open orders are not read if the refusal was
+   * for lack of funds.
    */
   private suspend fun <T> placing(
       credential: Credential.ApiKey,
@@ -197,9 +199,9 @@ class ValrOrders(
       }
 
   /**
-   * What became of the order VALR accepted as [nativeId], as [read] finds it. Once VALR has
-   * accepted an order, a read that fails does not make the order one that was refused: it is
-   * answered as accepted, pending, to be read again.
+   * The result of the order that VALR accepted as [nativeId], from [read]. If the read fails, the
+   * order is still an accepted order and not a refused one. It is then returned as pending, and the
+   * caller can read it again.
    */
   private suspend fun accepted(
       credential: Credential.ApiKey,
@@ -221,8 +223,8 @@ class ValrOrders(
   }
 
   /**
-   * The order as VALR accepted it, which is its ID and no more. VALR's answer carries no time, so
-   * the order has no time of its last change.
+   * The order as VALR accepted it. VALR's answer has only an ID and no time, so the order has no
+   * time of last change.
    */
   private fun pending(order: NewOrder, nativeId: String): Order =
       Order(
@@ -238,8 +240,8 @@ class ValrOrders(
       )
 
   /**
-   * A limit or stop limit order once VALR shows it. While it works it is what was asked for, with
-   * VALR's ID, time, state and what has traded; once closed it is what VALR's history says.
+   * A limit or stop limit order, once VALR shows it. While it works, it has the requested values
+   * with VALR's ID, time, state and traded size. Once it is closed, it is read from VALR's history.
    */
   private suspend fun resting(
       credential: Credential.ApiKey,
@@ -250,8 +252,8 @@ class ValrOrders(
     val status =
         statusOnceShown(
             credential, ValrOrderRequest(pair = instrument.toValrSymbol(), orderId = nativeId))
-    // One that failed after it had traded in part is no refusal: told so, a program would place it
-    // again.
+    // An order that failed after it had partly traded is not reported as a refusal, because a
+    // program would then place it again.
     val traded = status.originalQuantity - status.remainingQuantity
     if (status.orderStatusType == ValrStatusTypes.FAILED && traded.signum() <= 0)
         return Outcome.Failed(status.failedReason)
@@ -282,7 +284,7 @@ class ValrOrders(
     return Outcome.Held(closed?.copy(origin = OrderOrigin.User) ?: shown)
   }
 
-  /** A market order, which VALR has in its history as soon as it has taken it. */
+  /** A market order. It is in VALR's history as soon as VALR has accepted it. */
   private suspend fun taken(
       credential: Credential.ApiKey,
       order: NewOrder,
@@ -314,8 +316,8 @@ class ValrOrders(
   }
 
   /**
-   * A new order's status. For a moment after it accepts an order VALR can answer that there is no
-   * such order, so that answer is asked again, for up to two and a half seconds.
+   * The status of a new order. For a moment after accepting an order, VALR can answer that the
+   * order does not exist. The read is therefore retried, for up to two and a half seconds.
    */
   private suspend fun statusOnceShown(
       credential: Credential.ApiKey,
@@ -332,7 +334,7 @@ class ValrOrders(
     return client.orderStatus(credential, request)
   }
 
-  /** Why an order VALR accepted and then reported failed was refused. */
+  /** The error for an order that VALR accepted and then reported as failed. */
   private suspend fun failed(
       credential: Credential.ApiKey,
       order: NewOrder,
@@ -363,7 +365,7 @@ class ValrOrders(
   suspend fun get(credential: Credential.ApiKey, order: OrderIdentifier): Order =
       find(credential, order) ?: throw ExecutionHostException(orderNotFound(order.words()))
 
-  /** Each order asked for with its own read, since VALR reads one at a time. */
+  /** Reads each order in a separate request, because VALR reads one at a time. */
   suspend fun getSeveral(credential: Credential.ApiKey, orders: OrderIdentifiers): List<Order> =
       orders.each().mapNotNull { (_, order) -> find(credential, order) }
 
@@ -380,7 +382,7 @@ class ValrOrders(
         is OrderIdentifier.ByClientOrderId -> throw byClientOrderIdAlone("reading an order")
       }
 
-  /** By its status first, and then in the history, where an order VALR has closed stays. */
+  /** Reads the status first, and then the history, where closed orders remain. */
   private suspend fun findById(credential: Credential.ApiKey, id: ValrOrderId): Order? {
     val pair = id.instrument.toValrSymbol()
     val status = orNoSuchOrder {
@@ -394,9 +396,9 @@ class ValrOrders(
   }
 
   /**
-   * The order a status is of. A closed order is read from the history, which has its fees and
-   * average price; VALR reports neither for a working order, so one that has partly traded takes
-   * them from its own trades.
+   * The full order for a status. A closed order is read from the history, which has its fees and
+   * average price. VALR does not report those for a working order. If a working order has partly
+   * traded, they are worked out from its trades.
    */
   private suspend fun read(
       credential: Credential.ApiKey,
@@ -418,7 +420,9 @@ class ValrOrders(
       if (order.state.isClosed() || order.sizeTraded.signum() == 0) order
       else order.withTrades(orderTrades(credential, order))
 
-  /** The order's trades, from its pair's account trade history since it was created. */
+  /**
+   * The order's trades, from the account's trade history for its pair since the order was created.
+   */
   internal suspend fun orderTrades(
       credential: Credential.ApiKey,
       order: Order,
@@ -440,18 +444,18 @@ class ValrOrders(
     }
   }
 
-  /** Every open order is one page, newest first: VALR lists them all at once. */
+  /** All open orders on one page, newest first. VALR lists them all at once. */
   suspend fun listOpen(
       credential: Credential.ApiKey,
       scope: OrdersScope,
       cursor: String?,
   ): Page<Order> {
     val instrument = (scope as? OrdersScope.ByInstrument)?.instrument?.onValr()
-    // No cursor was ever given out.
+    // This listing never issues a cursor.
     if (cursor != null) throw notACursor()
     val pair = instrument?.toValrSymbol()
     val open = client.openOrders(credential).filter { pair == null || it.currencyPair == pair }
-    // A pair VALR lists nowhere fails the listing: an open order is never left out.
+    // A pair that VALR does not list fails the listing, so that an open order is never left out.
     val instruments =
         if (instrument != null) emptyMap()
         else client.symbolsToInstrumentsCovering(open.map { it.currencyPair })
@@ -464,10 +468,10 @@ class ValrOrders(
   }
 
   /**
-   * VALR pages its history newest first by offset. The cursor pins the upper time bound of the
-   * first page, so that orders closing during the walk cannot shift the later pages, and names the
-   * query it was given out for, so that it is a cursor of no other. A bound is on when an order was
-   * created, which is the time VALR's history is asked by.
+   * VALR pages its history by offset, newest first. The cursor keeps the upper time bound of the
+   * first page, so that orders that close between pages do not shift the later pages. It also names
+   * its query, so that another query cannot use it. A time bound applies to when an order was
+   * created, because VALR queries its history by that time.
    */
   suspend fun listClosed(
       credential: Credential.ApiKey,
@@ -493,7 +497,7 @@ class ValrOrders(
             limit = CLOSED_ORDER_PAGE_SIZE,
             startTime = after,
             endTime = position.upper,
-            // VALR refuses excludeFailures and showZeroVolumeCancels beside statuses (its code
+            // VALR refuses excludeFailures and showZeroVolumeCancels together with statuses (code
             // -12023).
             statuses = CLOSED_STATUSES)
     val instruments =
@@ -501,7 +505,8 @@ class ValrOrders(
         else client.symbolsToInstrumentsCovering(history.map { it.currencyPair })
     val orders =
         history
-            // An order of a type this host does not know costs that order, and never the page.
+            // An order of a type that this host does not know is left out, so that it does not fail
+            // the page.
             .mapNotNull { it.toOrder(instrument ?: instruments.valrInstrument(it.currencyPair)) }
             .filter { it.state.isClosed() }
             .filter { after == null || it.createdAt >= after }
@@ -513,8 +518,8 @@ class ValrOrders(
   }
 
   /**
-   * VALR lists the account's trades newest first: those of every pair are read by time, and those
-   * of one pair by offset. It does not list the trades of one order.
+   * VALR lists the account's trades newest first. The trades of all pairs are paged by time, and
+   * those of one pair by offset. VALR cannot list the trades of one order.
    */
   suspend fun listFills(
       credential: Credential.ApiKey,
@@ -530,8 +535,8 @@ class ValrOrders(
                   limit = FILL_PAGE_SIZE,
                   skip = start.skip,
                   endTime = start.endTime)
-          // A pair VALR lists nowhere fails the page: a fill is never dropped, nor its pair
-          // guessed.
+          // A pair that VALR does not list fails the page. A fill is never dropped, and its pair is
+          // never guessed.
           val instruments = client.symbolsToInstrumentsCovering(trades.map { it.currencyPair })
           Page(
               items = trades.map { it.toFill(instruments.valrInstrument(it.currencyPair)) },
@@ -541,7 +546,7 @@ class ValrOrders(
         }
         is FillsQuery.ByInstrument -> {
           val instrument = query.instrument.onValr()
-          // The cursor names the market it was given out for, and is a cursor of no other.
+          // The cursor names its market, so that it cannot be used for another one.
           val skip =
               cursor?.let {
                 val (market, read) = MARKET_FILL_CURSORS.decode(it)
@@ -564,9 +569,9 @@ class ValrOrders(
       }
 
   /**
-   * Cancels one order. VALR accepts a cancel before it has looked for the order, and so answers one
-   * of an order it has closed, or never held, as it answers any other. The order is therefore read
-   * first: one that is not there is not found, and one that is closed is already closed.
+   * Cancels one order. VALR accepts a cancel before it looks for the order, so it gives the same
+   * answer for a closed or unknown order as for any other. The order is therefore read first, to
+   * report an order that does not exist or is already closed.
    */
   suspend fun cancel(credential: Credential.ApiKey, order: OrderIdentifier) {
     when (order) {
@@ -598,8 +603,8 @@ class ValrOrders(
   }
 
   /**
-   * Asks VALR to cancel an order that was open when it was last read. Should VALR answer that it
-   * has no such order, the order is read again to say whether it closed meanwhile.
+   * Asks VALR to cancel an order that was open when it was last read. If VALR answers that there is
+   * no such order, the order is read again to find out whether it has closed since.
    */
   private suspend fun sendCancel(credential: Credential.ApiKey, order: Named) {
     try {
@@ -623,8 +628,8 @@ class ValrOrders(
   }
 
   /**
-   * The state of the order named, or null when the account has no such order. By VALR's ID it is
-   * looked for in the history too, where an order VALR has closed stays.
+   * The state of the order, or null if the account has no such order. If the order is named by
+   * VALR's ID, the history is searched too, because closed orders remain there.
    */
   private suspend fun stateOf(credential: Credential.ApiKey, order: Named): OrderState? {
     val request = order.request()
@@ -646,7 +651,7 @@ class ValrOrders(
         ?.toOrderState()
   }
 
-  /** A result for each identifier as it was given, in the order they were given. */
+  /** One result for each identifier, in the order given and named as the caller named it. */
   suspend fun cancelSeveral(
       credential: Credential.ApiKey,
       orders: OrderIdentifiers,
@@ -668,9 +673,9 @@ class ValrOrders(
       }
 
   /**
-   * VALR cancels by the caller's ID only within a pair, so each order's pair is found among the
-   * open orders. One that is not open there is not found: with no pair, VALR cannot be asked
-   * whether it ever held it.
+   * VALR cancels by customer order ID only within a pair, so the pair of each order is found among
+   * the open orders. An order that is not open is reported as not found. Without its pair, VALR
+   * cannot be asked whether the order ever existed.
    */
   private suspend fun cancelByClientIds(
       credential: Credential.ApiKey,
@@ -705,8 +710,8 @@ class ValrOrders(
   }
 
   /**
-   * The open orders say which of the IDs can be cancelled at once; one that is not among them is
-   * read on its own, to say whether it is closed or was never there.
+   * The open orders show which of the IDs can be cancelled at once. Any other ID is read
+   * separately, to find out whether the order is closed or never existed.
    */
   private suspend fun cancelByClientIdsIn(
       credential: Credential.ApiKey,
@@ -742,7 +747,9 @@ class ValrOrders(
     return clientIds.inOrderGiven(results)
   }
 
-  /** VALR cancels its orders and its conditional orders apart, in every pair or in one. */
+  /**
+   * VALR has separate cancels for ordinary and conditional orders, for every pair or for one pair.
+   */
   suspend fun cancelAll(credential: Credential.ApiKey, scope: OrdersScope) {
     when (scope) {
       OrdersScope.Global ->
@@ -763,7 +770,7 @@ class ValrOrders(
   }
 }
 
-/** One order as a cancel names it to VALR: in its pair, by VALR's ID or by the caller's. */
+/** One order to cancel: its pair, and either VALR's ID or the customer order ID. */
 private class Named(
     val words: String,
     val instrument: Instrument,
@@ -775,14 +782,16 @@ private class Named(
           pair = instrument.toValrSymbol(), orderId = orderId, customerOrderId = clientOrderId)
 }
 
-/** What became of an order VALR accepted: it holds it, or it failed it for [Failed.reason]. */
+/**
+ * The result of an order that VALR accepted: VALR has the order, or failed it for [Failed.reason].
+ */
 private sealed interface Outcome {
   class Held(val order: Order) : Outcome
 
   class Failed(val reason: String?) : Outcome
 }
 
-/** [read]'s answer, or null when VALR answers that it has no such order. */
+/** The result of [read], or null if VALR answers that it has no such order. */
 private suspend fun <T : Any> orNoSuchOrder(read: suspend () -> T): T? =
     try {
       read()
@@ -791,14 +800,16 @@ private suspend fun <T : Any> orNoSuchOrder(read: suspend () -> T): T? =
     }
 
 /**
- * VALR answers a call that names an order it does not know with a 404, which its client gives as
- * not found, or with a 400 whose only sign is the words "Invalid Order".
+ * Whether the error means that VALR does not know the order. VALR answers either with a 404, which
+ * its client reports as not found, or with a 400 whose message contains "Invalid Order".
  */
 private fun ExecutionError.isNoSuchOrder(): Boolean =
     code == ErrorCodes.ORDER_NOT_FOUND ||
         (code == ErrorCodes.REJECTED && nativeDescription?.contains(INVALID_ORDER) == true)
 
-/** What was asked for as the type of the order accepted, with what VALR reports of its options. */
+/**
+ * The requested order type as the type of an accepted order, with the options that VALR reports.
+ */
 private fun NewOrder.Type.asAccepted(postOnly: Boolean?): Order.Type =
     when (this) {
       is NewOrder.Limit -> Order.Limit(size, price, postOnly = postOnly)
@@ -815,16 +826,15 @@ private fun LimitOrderTif.toValr(): ValrTimeInForce =
     }
 
 /**
- * VALR's stop is a stop loss or a take profit by which way the price has to move for the order's
- * side: a buy that fires at or above the stop price is a stop loss, and one at or below it a take
- * profit; a sell is the other way about.
+ * VALR distinguishes a stop loss from a take profit. A buy that fires at or above the stop price is
+ * a stop loss, and a buy that fires at or below it is a take profit. For a sell it is the opposite.
  */
 private fun stopType(side: OrderSide, condition: TriggerCondition?): ValrStopType {
   val rising =
       when (condition) {
         TriggerCondition.REF_PRICE_GTE -> true
         TriggerCondition.REF_PRICE_LTE -> false
-        // The market's rules have refused an order that states none before this.
+        // The market's rules have already refused an order without a condition.
         null ->
             throw valrError(
                 ErrorCodes.VALIDATION_FAILED,
@@ -838,22 +848,22 @@ private val CLOSED_ORDER_CURSORS = ListingCursors("closed-orders", 3)
 private val EVERY_FILL_PAGES = ValrNewestFirst("fills")
 private val MARKET_FILL_CURSORS = ListingCursors("fills-in-market", 2)
 
-/** What a listing of every market has where one of a single market has the market's name. */
+/** Takes the place of the market's name in a cursor for all markets. */
 private const val EVERY_MARKET = "*"
 
-/** What a listing with no bound before, or none after, has where a bounded one has the time. */
+/** Takes the place of a time in a cursor whose query has no bound before or no bound after. */
 private const val NO_BOUND = "-"
 
 /**
- * Where a walk through the closed orders stands: how many were read, up to which time, and of which
- * [listing], the market and the bounds the walk began with.
+ * The position in a listing of closed orders: how many orders were read, and up to which time.
+ * [listing] identifies the market and the time bounds of the query.
  */
 private data class ClosedOrderCursor(val skip: Int, val upper: Instant, val listing: String) {
   fun encode(): String =
       CLOSED_ORDER_CURSORS.encode(skip.toString(), upper.toEpochMilliseconds().toString(), listing)
 }
 
-/** The cursor of a walk through [listing]; one given out for another listing is none of its. */
+/** Decodes a cursor of [listing]. A cursor of another listing is refused. */
 private fun String.toClosedOrderCursor(listing: String): ClosedOrderCursor {
   val (skip, upper, of) = CLOSED_ORDER_CURSORS.decode(this)
   if (of != listing) throw notACursor()

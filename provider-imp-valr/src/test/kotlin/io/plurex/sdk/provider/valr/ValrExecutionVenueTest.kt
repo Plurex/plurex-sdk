@@ -57,7 +57,7 @@ class ValrExecutionVenueTest {
           ?.error
           ?.code
 
-  /** The reads made of VALR since the markets were loaded. */
+  /** The reads made from VALR since the markets were loaded. */
   private fun reads() = valr.calls
 
   @Test
@@ -253,7 +253,7 @@ class ValrExecutionVenueTest {
     assertThat(valr.calls).isEmpty()
   }
 
-  /** Every page of a listing, and the cursors that led from one to the next. */
+  /** Every page of a listing, read by following the cursors. */
   private fun <T> pages(page: suspend (String?) -> Page<T>): List<Page<T>> = runBlocking {
     val pages = mutableListOf(page(null))
     while (pages.last().nextCursor != null && pages.size < 10) pages +=

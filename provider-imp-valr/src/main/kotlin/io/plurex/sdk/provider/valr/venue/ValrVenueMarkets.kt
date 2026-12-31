@@ -33,16 +33,18 @@ import io.plurex.sdk.provider.valr.toInstrument
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.hours
 
-/** The one group every market of VALR is in: its trade socket carries any of them together. */
+/** The only stream group. VALR's trade socket can carry any of its markets together. */
 internal const val VALR_STREAM_GROUP = "trade"
 
-/** The levels of each side VALR's socket gives of a book, which its routes give one more than. */
+/**
+ * The number of levels on each side of a book from VALR's socket. The REST routes return one more.
+ */
 internal const val VALR_BOOK_DEPTH = 40
 
-/** The window of VALR's market summary: the day up to now. */
+/** The period of VALR's market summary, which is the last 24 hours. */
 internal val VALR_STATISTICS_WINDOW = StatisticsWindow.Rolling(24.hours)
 
-/** The candles VALR lists, by the seconds it names each by. It has no other length. */
+/** The candle intervals that VALR lists, with the number of seconds that VALR names each by. */
 internal val VALR_CANDLE_SECONDS: Map<CandleInterval, Int> =
     mapOf(
         CandleInterval.MINUTE_1 to 60,
@@ -55,18 +57,18 @@ internal val VALR_CANDLE_SECONDS: Map<CandleInterval, Int> =
     )
 
 /**
- * How VALR funds a perpetual: every hour, at no more than one percent of position value. It
- * publishes no floor.
+ * VALR's funding terms for a perpetual. Funding is applied every hour, at no more than one percent
+ * of the position value. VALR publishes no lower limit.
  */
 private val FUNDING_TERMS = FundingTerms(interval = 1.hours, rateCap = BigDecimal("0.01"))
 
 /**
- * VALR's markets as a venue: every pair it lists, spot and perpetual, trading or not, each with
- * what VALR reports of it.
+ * The markets that the venue lists: every spot and perpetual pair of VALR, trading or not, with the
+ * data that VALR reports for it.
  *
- * VALR says of a pair only whether it is active, and which types of order it takes. A pair is
- * trading when it is active and takes more than one type of order, which is what the host trades;
- * any other state is told in those words of VALR's, and is not trading.
+ * For each pair, VALR reports only whether it is active and which order types it takes. A pair is
+ * trading if it is active and takes more than one order type, which is also when the host trades
+ * it. Any other state is reported in VALR's own terms, and does not count as trading.
  */
 internal class ValrVenueMarkets(private val client: ValrMarketDataApi) {
 
@@ -88,8 +90,8 @@ internal class ValrVenueMarkets(private val client: ValrMarketDataApi) {
 }
 
 /**
- * The pair as a market. [summarised] is whether VALR has a market summary of it, which is where its
- * prices and statistics are, and [funded] whether VALR is funding it now.
+ * Converts a pair to a venue market. [summarised] is whether VALR has a market summary for it,
+ * which holds its prices and statistics. [funded] is whether VALR currently funds it.
  */
 private fun ValrCurrencyPair.toVenueMarket(
     instrument: Instrument,
@@ -136,11 +138,13 @@ private fun ValrCurrencyPair.status(orderTypes: List<String>): VenueMarketStatus
     }
 
 /**
- * What VALR reports of the pair. An active pair has a book and trades, read and followed. One VALR
- * summarises has its last traded price, its mark price and its statistics, and candles of its mark
- * price. Every pair has the candles of its trades, which outlast it. A perpetual has its past
- * funding, and while it is funded what VALR expects of the next and its open interest, which VALR
- * has no stream of.
+ * The market data that VALR has for the pair.
+ * - An active pair has a book and trades, for reads and streams.
+ * - A pair with a market summary has its last traded price, mark price and statistics, and candles
+ *   of its mark price.
+ * - Every pair has candles of its trades, even if it is no longer active.
+ * - A perpetual has its past funding rates. While it is funded, it also has indicative funding and
+ *   open interest, which VALR does not stream.
  */
 private fun ValrCurrencyPair.data(
     isPerp: Boolean,
@@ -158,7 +162,7 @@ private fun ValrCurrencyPair.data(
                   subscribeSource = DataSource.NATIVE,
                   subscribeDepth = VALR_BOOK_DEPTH)
           else null,
-      // VALR has no best bid and ask of its own that carries sizes: it is the top of the book.
+      // VALR has no best bid and ask with sizes, so these come from the top of the book.
       orderBookL1 =
           if (active)
               OrderBookL1Spec(
@@ -194,8 +198,8 @@ private fun ValrCurrencyPair.data(
                       listByInstrument = NEWEST_FIRST,
                       listByInstrumentBefore = NEWEST_FIRST,
                       supportedListIntervals = intervals,
-                      // VALR streams a candle only once it is complete, so the one now forming is
-                      // made from the pair's trades.
+                      // VALR streams a candle only once it is complete, so the forming candle is
+                      // built from the pair's trades.
                       subscribeSource = if (active) DataSource.EMULATED else null,
                       supportedSubscribeIntervals = if (active) intervals else emptyList()),
               mark =
@@ -209,7 +213,7 @@ private fun ValrCurrencyPair.data(
   )
 }
 
-/** What VALR's market summary gives of a pair's day. Its previous close is the price a day ago. */
+/** The daily fields in VALR's market summary. Its previous close is the price a day ago. */
 internal val VALR_STATISTICS_FIELDS =
     listOf(
         StatisticsField.HIGH,

@@ -13,14 +13,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 /*
- * One trade socket's messages as one stream of the venue. What each holds of a market is held for
- * the one collection, and is gone with it.
+ * Converts the messages of one trade socket into one venue stream. The state of each market belongs
+ * to one collection of the stream, and is lost when that ends.
  */
 
 /**
- * The books of a socket subscribed to `AGGREGATED_ORDERBOOK_UPDATE`. VALR sends a pair's book whole
- * as it is subscribed to and whole again at each change, so the first is the market's reset and
- * each one after is told as the levels that differ from the one before.
+ * The books of a socket that is subscribed to `AGGREGATED_ORDERBOOK_UPDATE`. VALR sends a pair's
+ * whole book when the pair is subscribed to, and again at each change. The first book is the
+ * market's reset. Each later one becomes an update with the levels that differ from the previous
+ * book.
  */
 internal fun Flow<ValrTradeStreamMessage>.toOrderBookL2s(
     clock: Clock
@@ -36,12 +37,13 @@ internal fun Flow<ValrTradeStreamMessage>.toOrderBookL2s(
 }
 
 /**
- * The trades of a socket subscribed to `NEW_TRADE`. VALR sends nothing of a pair's past, so a
- * market's reset is its recent trades, read with [recent] once VALR has taken its subscription, and
- * each trade after is an update.
+ * The trades of a socket that is subscribed to `NEW_TRADE`. VALR sends no past trades on the
+ * socket. A market's reset is therefore its recent trades, which [recent] reads once VALR has
+ * accepted the subscription. Each later trade is an update.
  *
- * A trade that happens between the subscription and the read is in both, and is told once: one the
- * socket sends is passed over when it is one of the reset's own, or older than the newest of them.
+ * A trade that happens between the subscription and the read arrives twice, but is sent only once.
+ * A trade from the socket is skipped if it is in the reset, or if it is older than the newest trade
+ * there.
  */
 internal fun Flow<ValrTradeStreamMessage>.toTrades(
     clock: Clock,
@@ -56,7 +58,8 @@ internal fun Flow<ValrTradeStreamMessage>.toTrades(
         emit(VenueStreamMessage.Reset(message.pair, trades))
       }
       is ValrTradeStreamMessage.NewTrade -> {
-        // One that comes before the reset is in the reset, which is read after it.
+        // A trade that arrives before the reset is skipped, because the reset is read later and
+        // includes it.
         val reset = resets[message.pair] ?: return@collect
         val trade = message.trade.toTrade(clock.now())
         if (!reset.holds(trade)) emit(VenueStreamMessage.Update(message.pair, listOf(trade)))
@@ -66,17 +69,17 @@ internal fun Flow<ValrTradeStreamMessage>.toTrades(
   }
 }
 
-/** Whether [trade] is one of these, which are oldest first, or is older than the newest of them. */
+/** Whether [trade] is in this list or is older than its newest trade. The list is oldest first. */
 private fun List<Trade>.holds(trade: Trade): Boolean {
   val newest = lastOrNull()?.observedAt ?: return false
   return trade.observedAt < newest || any { it.id == trade.id }
 }
 
 /**
- * One observation of a socket subscribed to `MARKET_SUMMARY_UPDATE`: what [read] takes from a
- * pair's summary. VALR sends the summary whole as the pair is subscribed to, which is the market's
- * reset, and whole again whenever anything in it changes, most often its best bid or ask. An update
- * is sent only when what this observation reads has changed, which [same] says of two readings.
+ * One kind of data from a socket that is subscribed to `MARKET_SUMMARY_UPDATE`. [read] takes it
+ * from a pair's summary. VALR sends the whole summary when the pair is subscribed to, which is the
+ * market's reset. It sends the whole summary again whenever anything in it changes, most often the
+ * best bid or ask. An update is sent only if [same] shows that the data read from it has changed.
  */
 internal fun <T : Any> Flow<ValrTradeStreamMessage>.toObservations(
     clock: Clock,
@@ -91,7 +94,7 @@ internal fun <T : Any> Flow<ValrTradeStreamMessage>.toObservations(
       when {
         before == null -> emit(VenueStreamMessage.Reset(message.pair, now))
         !same(before, now) -> emit(VenueStreamMessage.Update(message.pair, now))
-        // The time of what was told stays that of the reading that was sent.
+        // Keeps the value that was last sent, with its time.
         else -> told[message.pair] = before
       }
     }

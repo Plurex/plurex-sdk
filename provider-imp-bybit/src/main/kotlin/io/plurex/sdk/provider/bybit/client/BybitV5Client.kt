@@ -39,14 +39,14 @@ import kotlinx.serialization.json.Json
 
 private const val INSTRUMENTS_PAGE_SIZE = 1000
 
-/** Bybit, as a failure to reach it names it. */
+/** The name of the exchange in an error about failing to reach it. */
 private const val BYBIT = "Bybit"
 private val INSTRUMENTS_RELOAD_INTERVAL = 1.minutes
 
 /**
- * The Bybits there are, each with keys of its own: production, demo trading, which has pretend
- * funds beside a real account, and the testnet, an exchange apart. Demo trading serves private
- * streams alone: its public data is production's, and it has no public stream.
+ * The Bybit environments. Each has its own API keys. Demo trading uses pretend funds beside a real
+ * account. The testnet is a separate exchange. Demo trading has private streams only: its public
+ * data is that of production, and it has no public stream.
  */
 enum class BybitEnv(
     val environment: ProviderEnvironment,
@@ -58,7 +58,7 @@ enum class BybitEnv(
   Testnet(ProviderEnvironment.TEST, "api-testnet.bybit.com", "stream-testnet.bybit.com");
 
   companion object {
-    /** The Bybit the setting `env` names: production where it is absent. */
+    /** The environment that the setting `env` names, or production if it is absent. */
     fun from(settings: ProviderSettings): BybitEnv {
       val environment =
           ProviderEnvironment.from(settings, "Bybit", entries.map { it.environment }.toSet())
@@ -472,8 +472,8 @@ class BybitV5Client(
               .bybitV5ResponseBody<BybitCategoryListResult<BybitV5Position>>()
               .check()
       positions += page.list
-      // One symbol's positions fit a page, and the page after it holds an empty copy of them
-      // (measured 2026-11-16), so a symbol query stops at the first.
+      // One symbol's positions fit on one page. The next page holds an empty copy of them (measured
+      // 2026-11-16), so a symbol query stops after the first.
       if (symbol != null) break
       val next = page.nextPageCursor?.takeIf { it.isNotEmpty() }
       if (next != null && next == cursor) {
@@ -535,7 +535,7 @@ class BybitV5Client(
           url = "wss://${env.streamBaseHost}/v5/private",
           protocol = BybitV5PrivateStream(credentials, json))
 
-  /** A read that times out is made again, signed afresh, up to three times. */
+  /** Makes up to three attempts if a read times out, with a new signature each time. */
   private suspend fun signedGet(
       credentials: Credential.ApiKey,
       vararg path: String,
@@ -581,7 +581,7 @@ class BybitV5Client(
     }
   }
 
-  /** Signs [content]: the encoded query of a GET, the body of a POST. */
+  /** Signs [content], which is the encoded query of a GET or the body of a POST. */
   private fun HttpRequestBuilder.sign(credentials: Credential.ApiKey, content: String) {
     val timestamp = System.currentTimeMillis().toString()
     val recvWindow = "20000"
@@ -619,7 +619,7 @@ class BybitV5Client(
           .bybitV5ResponseBody<BybitCategoryListResult<BybitInstrument>>()
           .check()
 
-  /** One read of Bybit's public market data, which is not signed. */
+  /** One read of Bybit's public market data. It is not signed. */
   private suspend fun publicGet(
       vararg path: String,
       block: HttpRequestBuilder.() -> Unit,
@@ -648,7 +648,7 @@ class BybitV5Client(
   )
 }
 
-/** A candle from its row: start, open, high, low, close, then volume and turnover where it has. */
+/** A candle from its row: start, open, high, low, close, then volume and turnover if present. */
 private fun List<String>.toKline(): BybitV5Kline {
   if (size < 5) throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "A candle from Bybit cannot be read")
   return try {

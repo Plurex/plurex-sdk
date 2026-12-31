@@ -33,20 +33,20 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 /*
- * Bybit's market data as the venue's model has it. Nothing is made up: what Bybit does not report
- * is null, and one kind of price is never read as another.
+ * Converts Bybit's market data into the venue's model. Data that Bybit does not report is null, and
+ * one kind of price is never used in place of another.
  */
 
 /** Bybit's statistics cover the 24 hours up to now. */
 internal val BYBIT_STATISTICS_WINDOW = StatisticsWindow.Rolling(24.hours)
 
-/** When the matching engine produced a book, and failing that when Bybit sent it. */
+/** When the matching engine produced a book. If Bybit does not give that, when Bybit sent it. */
 internal fun bookTime(cts: Long?, ts: Long?): Instant? =
     (cts ?: ts)?.let { Instant.fromEpochMilliseconds(it) }
 
 /**
- * A book's levels as Bybit gave them, bids from the highest price down and asks from the lowest up.
- * It is a whole book where Bybit sent one, and the levels that changed where it sent those.
+ * The levels of a book, with bids from the highest price down and asks from the lowest price up.
+ * This is a whole book or only the changed levels, depending on what Bybit sent.
  */
 internal fun BybitV5Book.toOrderBookL2(observedAt: Instant?, receivedAt: Instant): OrderBookL2 =
     OrderBookL2(
@@ -56,7 +56,7 @@ internal fun BybitV5Book.toOrderBookL2(observedAt: Instant?, receivedAt: Instant
         receivedAt = receivedAt,
     )
 
-/** The best bid and ask of a book of one level or more. A side with no level has none. */
+/** The best bid and ask of a book. A side with no levels is null. */
 internal fun BybitV5Book.toOrderBookL1(observedAt: Instant?, receivedAt: Instant): OrderBookL1 =
     OrderBookL1(
         bid = b.map { it.toLevel() }.maxByOrNull { it.price },
@@ -110,9 +110,10 @@ internal fun BybitV5Ticker.toPrice(kind: PriceKind, observedAt: Instant?, receiv
     )
 
 /**
- * `prevPrice24h` is the price 24 hours ago, so it opens the window. Bybit counts volume in the
- * asset a contract is sized in and turnover in the other: an inverse contract is sized in its quote
- * asset, so its volume is the quote's and its turnover the base's.
+ * Converts the 24-hour statistics. `prevPrice24h` is the price 24 hours ago, so it is the open
+ * price. Bybit counts volume in the asset that a contract is sized in, and turnover in the other
+ * asset. An inverse contract is sized in its quote asset, so its volume is in the quote asset and
+ * its turnover in the base asset.
  */
 internal fun BybitV5Ticker.toMarketStatistics(
     market: VenueMarket,
@@ -132,7 +133,7 @@ internal fun BybitV5Ticker.toMarketStatistics(
   )
 }
 
-/** Bybit gives a market that is not funded a next funding time of zero, which is none. */
+/** Bybit reports a next funding time of zero for a market with no funding. That is read as none. */
 internal fun BybitV5Ticker.toIndicativeFunding(observedAt: Instant?, receivedAt: Instant) =
     IndicativeFunding(
         rate = fundingRate,
@@ -143,8 +144,9 @@ internal fun BybitV5Ticker.toIndicativeFunding(observedAt: Instant?, receivedAt:
     )
 
 /**
- * Bybit counts open interest in contracts: one of the base asset on a linear contract and one of
- * the quote asset on an inverse one, as the market's contract details say.
+ * Bybit counts open interest in contracts. One contract is one unit of the base asset on a linear
+ * market, and one unit of the quote asset on an inverse market. The market's contract details say
+ * the same.
  */
 internal fun BybitV5Ticker.toOpenInterest(observedAt: Instant?, receivedAt: Instant) =
     OpenInterest(
@@ -161,7 +163,7 @@ internal fun PriceKind.toBybitKlineSeries(): BybitKlineSeries =
       PriceKind.INDEX -> BybitKlineSeries.INDEX
     }
 
-/** Bybit names an interval by its minutes, and a day by `D`. */
+/** Bybit's name for an interval: its number of minutes, or `D` for a day. */
 internal fun CandleInterval.toBybitInterval(): String =
     when (this) {
       CandleInterval.MINUTE_1 -> "1"
@@ -178,9 +180,9 @@ internal fun CandleInterval.toBybitInterval(): String =
     }
 
 /**
- * A candle of [market], of [interval]. A candle of trades has its volume in the asset the market's
- * contracts are sized in and its turnover in the market's other asset; a candle of the mark or the
- * index price has neither.
+ * Converts a candle of [market]. The volume of a candle of trades is in the asset that the market's
+ * contracts are sized in, and its turnover is in the other asset. A candle of the mark or index
+ * price has no volume or turnover.
  */
 internal fun BybitV5Kline.toCandle(market: VenueMarket, interval: CandleInterval): Candle {
   val startAt = Instant.fromEpochMilliseconds(start)
@@ -204,8 +206,8 @@ internal fun BybitV5Kline.toCandle(market: VenueMarket, interval: CandleInterval
 }
 
 /**
- * The rate a perpetual was funded at. Bybit's funding history says neither how long the period was
- * nor what it settled at, so a period has neither.
+ * A past funding rate of a perpetual. Bybit's funding history does not give the length of the
+ * period or the settlement price, so the result has neither.
  */
 internal fun BybitV5FundingRate.toFundingPeriod(): FundingPeriod =
     FundingPeriod(

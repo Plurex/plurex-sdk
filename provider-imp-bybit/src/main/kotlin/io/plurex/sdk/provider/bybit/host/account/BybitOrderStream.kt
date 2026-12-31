@@ -21,13 +21,12 @@ import io.plurex.sdk.provider.bybit.host.orders.BybitOrders
 import io.plurex.sdk.provider.bybit.host.orders.toOrder
 import kotlinx.coroutines.flow.Flow
 
-/** What Bybit gives as the reason of an order it did not reject. */
+/** The rejection reason that Bybit gives for an order that it did not reject. */
 private const val NO_REJECTION = "EC_NoError"
 
 /**
- * An account's orders on Bybit as they change, from the order topic of its private stream. A push
- * holds each order whole, with what has traded and its fees, so a push is the order after it and
- * nothing is added up here.
+ * Changes to an account's orders on Bybit, from the order topic of the private stream. Each push
+ * holds the complete order, with its traded size and fees, so nothing is added up here.
  */
 class BybitOrderStream(
     private val client: BybitV5ClientApi,
@@ -44,9 +43,9 @@ class BybitOrderStream(
 }
 
 /**
- * Each order of a push as the host reads the same order, in the market its symbol is listed as, so
- * that the stream's orders and the listings' are one. A rejection carries Bybit's reason, which has
- * no code of its own, and every change carries Bybit's status for the order.
+ * Converts each pushed order in the same way as the host's reads do, so that the stream and the
+ * listings agree. A rejection carries Bybit's reason, for which Bybit gives no code. Every change
+ * carries Bybit's status of the order.
  */
 internal class BybitOrderMerger(private val client: BybitV5ClientApi) :
     OrderMerger<BybitV5AccountSubMessage> {
@@ -75,7 +74,7 @@ internal class BybitOrderMerger(private val client: BybitV5ClientApi) :
   }
 }
 
-/** A pushed order says which category it is in, and one that does not cannot be placed. */
+/** The category of a pushed order. Without one the market is unknown, so the push is an error. */
 private fun BybitOrderInternal.pushedCategory(): BybitProductType =
     category
         ?: throw bybitError(

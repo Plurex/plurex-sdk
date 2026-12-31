@@ -20,13 +20,13 @@ import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
-/** VALR's market data routes: where each read goes, what it is asked with, and how it is read. */
+/** Tests VALR's market data routes: the path and parameters of each read, and how it is parsed. */
 class ValrClientMarketDataTest {
   private val credential = Credential.ApiKey(VALR_ID, "test-key", "test-secret")
   private val btcZar = Instrument.Spot("BTC", "ZAR")
   private val btcPerp = Instrument.Perp("BTC", "USDT")
 
-  /** The paths asked for, and whether each carried the key. */
+  /** The paths requested, and whether each request carried the API key. */
   private val asked = mutableListOf<Pair<String, Boolean>>()
 
   private fun <T> answering(

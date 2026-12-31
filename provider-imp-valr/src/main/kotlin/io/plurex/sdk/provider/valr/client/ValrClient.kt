@@ -40,7 +40,7 @@ private val INSTRUMENTS_RELOAD_INTERVAL = 1.minutes
 
 private const val RATE_LIMIT_RETRIES = 3
 
-/** The most trades VALR gives of a pair in one answer. */
+/** The most trades of a pair that VALR returns in one answer. */
 private const val RECENT_TRADES = 100
 
 private const val FUNDING_HISTORY_START = "2019-01-01T00:00:00Z"
@@ -362,7 +362,7 @@ class ValrClient(
   override suspend fun openFuturesPositions(credential: Credential.ApiKey): List<ValrPosition> =
       send(HttpMethod.Get, "v1", "positions", "open", credential = credential).valrBody()
 
-  /** The request is signed, and the protocol made, each time the stream is collected. */
+  /** The request is signed, and the protocol is created, each time the stream is collected. */
   override fun subscribeToAccount(
       credential: Credential.ApiKey
   ): Flow<NativeFeedSignal<ValrAccountSubMessage>> = flow {
@@ -374,8 +374,8 @@ class ValrClient(
   }
 
   /**
-   * With a key the book is read from the route VALR keeps for one, which it does not cache; without
-   * one, from the public route, which it caches for half a minute.
+   * With an API key, the book is read from VALR's authenticated route, which is not cached. Without
+   * a key it is read from the public route, which VALR caches for half a minute.
    */
   override suspend fun orderBook(pair: Instrument, credential: Credential.ApiKey?): ValrOrderBook =
       if (credential != null)
@@ -389,7 +389,10 @@ class ValrClient(
               .valrBody()
       else send(HttpMethod.Get, "v1", "public", pair.toValrSymbol(), "orderbook").valrBody()
 
-  /** As [orderBook]: the route for a key where there is one, the cached public route where not. */
+  /**
+   * Like [orderBook], uses the authenticated route if there is a key, and the cached public route
+   * if not.
+   */
   override suspend fun recentTrades(
       pair: Instrument,
       credential: Credential.ApiKey?
@@ -414,7 +417,7 @@ class ValrClient(
   override suspend fun futuresInfo(): List<ValrFuturesInfo> =
       send(HttpMethod.Get, "v1", "public", "futures", "info").valrBody()
 
-  /** VALR takes the times of these candles in seconds. */
+  /** VALR expects the times for these candles in seconds. */
   override suspend fun buckets(
       pair: Instrument,
       periodSeconds: Int,
@@ -429,7 +432,7 @@ class ValrClient(
           }
           .valrBody()
 
-  /** VALR takes the times of these candles in ISO-8601, and gives a hundred whatever is asked. */
+  /** VALR expects the times for these candles in ISO-8601, and always returns a hundred candles. */
   override suspend fun markPriceBuckets(
       pair: Instrument,
       periodSeconds: Int,
@@ -442,8 +445,8 @@ class ValrClient(
           .valrBody()
 
   /**
-   * Asked from before VALR had a perpetual: with no start VALR answers with the last thirty days
-   * and nothing older, whatever the end.
+   * Sends a start time from before VALR had perpetuals. Without a start time, VALR returns only the
+   * last thirty days, whatever the end time is.
    */
   override suspend fun fundingHistory(
       pair: Instrument,
@@ -458,7 +461,7 @@ class ValrClient(
           }
           .valrBody()
 
-  /** The request is signed, and the protocol made, each time the stream is collected. */
+  /** The request is signed, and the protocol is created, each time the stream is collected. */
   override fun tradeStream(
       event: ValrTradeStreamEvent,
       pairs: List<Instrument>,
@@ -473,10 +476,10 @@ class ValrClient(
   }
 
   /**
-   * Sends one request, signed when [credential] is given. A GET, POST or PUT that VALR rate limits
-   * (429, so not acted on) is sent again, signed afresh, after a back-off that doubles, up to
-   * [RATE_LIMIT_RETRIES] times; a DELETE is not. When VALR asks for a longer wait than the
-   * back-off, its answer is returned at once.
+   * Sends one request, signed if [credential] is given. If VALR rate limits a GET, POST or PUT
+   * (429), it did not act on the request. The request is then sent again with a new signature, up
+   * to [RATE_LIMIT_RETRIES] times, and the wait doubles each time. A DELETE is not retried. If VALR
+   * asks for a longer wait than that, its answer is returned at once.
    */
   private suspend fun send(
       method: HttpMethod,
@@ -520,7 +523,7 @@ class ValrClient(
     }
   }
 
-  /** Signs the request as it goes on the wire: its path and query, and [body]. */
+  /** Signs the request as it is sent: its path and query, and [body]. */
   private fun HttpRequestBuilder.sign(credential: Credential.ApiKey, body: String) {
     val timestamp = System.currentTimeMillis()
     header("X-VALR-API-KEY", credential.key)
@@ -546,7 +549,7 @@ class ValrClient(
   )
 
   companion object {
-    /** VALR signs the time, the verb in upper case, the path with its query, and the body. */
+    /** VALR signs the time, the method in upper case, the path with its query, and the body. */
     fun signRequest(
         apiKeySecret: String,
         timestamp: Long,

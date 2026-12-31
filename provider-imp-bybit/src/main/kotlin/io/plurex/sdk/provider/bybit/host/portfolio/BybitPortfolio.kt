@@ -30,7 +30,7 @@ import java.math.BigDecimal
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
-/** An account's wallets, positions and margin on Bybit, read from its unified account. */
+/** An account's wallets, positions and margin on Bybit, from its unified account. */
 class BybitPortfolio(private val client: BybitV5ClientApi) {
 
   /** One wallet for each coin the unified account holds. */
@@ -54,7 +54,7 @@ class BybitPortfolio(private val client: BybitV5ClientApi) {
     return wallets.values.toList()
   }
 
-  /** The markets the account has a position in, with a side that has a size. */
+  /** The markets where the account holds a position with a size on at least one side. */
   suspend fun openPositions(credential: Credential.ApiKey): List<MarketPosition> = coroutineScope {
     val linearUsdtDeferred = async {
       client.getPositions(credential, BybitProductType.linear, settleCoin = "USDT")
@@ -149,7 +149,7 @@ private const val ACCOUNT_MARGIN_GROUP = "account"
 
 private const val USD = "USD"
 
-/** `totalMarginBalance` already nets each coin's collateral ratio; `totalEquity` does not. */
+/** `totalMarginBalance` already applies each coin's collateral ratio. `totalEquity` does not. */
 private fun BybitV5WalletBalance.marginValue(marginMode: BybitV5MarginMode): BigDecimal =
     if (marginMode == BybitV5MarginMode.PORTFOLIO_MARGIN) totalEquity.reported("totalEquity")
     else totalMarginBalance.reported("totalMarginBalance")
@@ -187,15 +187,15 @@ private fun BybitV5WalletCoinBalance.isolatedAvailableBalance(): BigDecimal =
         .max(BigDecimal.ZERO)
 
 /**
- * The account mode and wallet are read apart, so a total that is blank here means the mode moved
- * between the two reads: it must not pass for a zero.
+ * Throws if a total is blank. The account mode and the wallet are read in separate requests, so a
+ * blank total means that the mode changed between them. It must not be read as zero.
  */
 private fun BigDecimal?.reported(field: String): BigDecimal =
     this ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "Bybit returned a blank $field")
 
 /**
- * The position Bybit lists for a market: one entry when it is one-way, two when it is hedged. The
- * mode is what the entries say, and none when Bybit lists no entry.
+ * Converts Bybit's position entries for one market. A one-way position has one entry, and a hedged
+ * position has two. The position mode comes from the entries, so it is null if there are none.
  */
 private fun List<BybitV5Position>.toMarketPosition(instrument: Instrument): MarketPosition {
   var long: Position? = null
@@ -228,9 +228,9 @@ private fun Instrument.settlementAsset(): String =
     if (type == InstrumentType.PERP_INV) base else quote
 
 /**
- * One side of a position, or null when it has no size. Bybit gives a position side no ID, and an
- * entry price or a liquidation price that is blank or zero is none: no price liquidates the
- * position.
+ * One side of a position, or null if its size is zero. Bybit gives a position side no ID. A blank
+ * or zero entry price becomes null. So does a blank or zero liquidation price, which means that no
+ * price liquidates the position.
  */
 private fun BybitV5Position.toPosition(instrument: Instrument): Position? =
     if (size.signum() == 0) null

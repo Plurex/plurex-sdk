@@ -48,7 +48,7 @@ class ValrAccountStreamTest {
     val request =
         HttpRequestBuilder().apply { signValrAccountStream(credential, 1_700_000_000_000) }
 
-    // Signed with the secret over the time, GET, /ws/account and no body.
+    // The secret signs the time, GET, /ws/account and an empty body.
     val signature =
         "81f4917255296532557060acb6ea7adf8885f44f77d8d93b473f748c0dbc9b006f4bc298e5f8dbf6fee8b0" +
             "87081e489b9df31e8432a54ad33962016428c53ad3"
@@ -220,7 +220,7 @@ class ValrAccountStreamTest {
 
   @Test
   fun `a connection request VALR refuses is a rejected credential, or access denied`() {
-    // A 401 as the websocket plugin reports it, and any other status as the engine does.
+    // The websocket plugin's message for a 401, and the engine's message for any other status.
     val unauthorised =
         IllegalStateException("Handshake exception, expected status code 101 but was 401")
     val forbidden = ProtocolException("Expected HTTP 101 response but was '403 Forbidden'")
@@ -230,7 +230,7 @@ class ValrAccountStreamTest {
     assertThat(testObj.refused(unauthorised)?.error?.code).isEqualTo(ErrorCodes.CREDENTIAL_REJECTED)
     assertThat(testObj.refused(forbidden)?.error?.code).isEqualTo(ErrorCodes.ACCESS_DENIED)
     assertThat(testObj.refused(wrapped)?.error?.code).isEqualTo(ErrorCodes.CREDENTIAL_REJECTED)
-    // What says nothing of the credential is left to end the stream as unavailable.
+    // A failure that is not about the credential ends the stream as unavailable.
     assertThat(testObj.refused(unavailable)).isNull()
     assertThat(testObj.refused(IOException("Connection reset after 401 ms"))).isNull()
   }
@@ -247,7 +247,7 @@ class ValrAccountStreamTest {
 
   @Test
   fun `a socket that cannot be opened is a stream that ends as unavailable`() {
-    // The mock engine has no websockets, so the connection is refused before anything is sent.
+    // The mock engine has no websockets, so the connection fails before anything is sent.
     val http = HttpClient(MockEngine { respondOk() }) { install(WebSockets) }
 
     val (delivered, code) = collected(ValrClient(httpClient = http).subscribeToAccount(credential))

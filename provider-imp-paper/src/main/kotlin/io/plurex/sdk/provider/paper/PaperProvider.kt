@@ -20,32 +20,32 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 
-/** Where Plurex Cloud serves the contract for its paper hosts. */
+/** The address where Plurex Cloud serves its paper hosts. */
 const val PLUREX_CLOUD_HOST = "app.plurex.io"
 const val PLUREX_CLOUD_PORT = 443
 
 /**
- * The provider plugin for paper: the paper hosts of Plurex Cloud, each a simulation of an exchange
- * that takes a paper account's API key where the exchange takes its own. A gateway offers them
- * beside its exchanges' hosts, so a program moves between paper and live by changing its
- * credential, at one address.
+ * The provider plugin for paper trading. It offers the paper hosts of Plurex Cloud. Each one
+ * simulates an exchange, and takes a paper account's API key in place of the exchange's own key. A
+ * gateway offers them next to its exchange hosts at the same address, so a program switches between
+ * paper and live by changing its credential.
  *
- * Each host is Plurex Cloud's, reached over the contract: a call is passed on as it was made, with
- * the credential it carried, and Plurex Cloud's answer is passed back. Nothing is simulated here
- * and no credential is kept. The venues a host's markets trade on, and each market's venue and
- * status, are Plurex Cloud's to say: a host or a market it sends without them is
- * `UPSTREAM_FAILURE`, which names what is missing, and nothing is put in their place. What a paper
- * account has of its own, its funds put in and taken out and its fees, is passed on the same way.
+ * Each host runs on Plurex Cloud and is reached over the contract. A call is forwarded unchanged
+ * with its credential, and Plurex Cloud's answer is returned. This plugin simulates nothing and
+ * stores no credential. Plurex Cloud supplies the venues of a host, and the venue and status of
+ * each market. If one of these is missing, the call fails with `UPSTREAM_FAILURE` and names what is
+ * missing. No default is used. The functions that only a paper account has are forwarded in the
+ * same way: adding and withdrawing funds, and its fees.
  *
- * [PaperProviderFactory] makes it for a gateway: it then reaches Plurex Cloud at
- * [PLUREX_CLOUD_HOST], over TLS, with a channel of its own that it closes when it is closed. Making
- * it calls nobody. Given a channel, it leaves that channel to whoever made it.
+ * [PaperProviderFactory] creates the plugin for a gateway. That plugin connects to
+ * [PLUREX_CLOUD_HOST] over TLS, on its own channel, and closes the channel in [close]. A plugin
+ * that is given a channel does not close it. Creating the plugin sends no request.
  *
- * When the gateway asks for its hosts, this plugin asks Plurex Cloud for them, and sends nothing
- * with the question: no key and no credential. If Plurex Cloud does not answer within [patience],
- * or cannot be reached, this throws [ErrorCodes.UNAVAILABLE] and says which, and the gateway asks
- * again later. Meanwhile the gateway serves its other hosts, and serves the paper hosts once Plurex
- * Cloud has listed them.
+ * When the gateway asks for its hosts, this plugin requests them from Plurex Cloud. That request
+ * carries no key and no credential. If Plurex Cloud cannot be reached, or does not answer within
+ * [patience], this throws [ErrorCodes.UNAVAILABLE] with the reason, and the gateway tries again
+ * later. Until then the gateway serves its other hosts. It serves the paper hosts once Plurex Cloud
+ * has listed them.
  */
 class PaperProvider
 private constructor(
@@ -53,7 +53,10 @@ private constructor(
     private val owned: ManagedChannel?,
     private val patience: Duration,
 ) : Provider {
-  /** The plugin, whose channel leaves by [proxies], or as the JVM is set up to when it is null. */
+  /**
+   * Creates the plugin with a channel that uses [proxies]. If that is null, the JVM's own proxy
+   * settings apply.
+   */
   constructor(proxies: ProxySelector?) : this(cloud(proxies))
 
   constructor(channel: Channel, patience: Duration = PATIENCE) : this(channel, null, patience)
@@ -62,7 +65,7 @@ private constructor(
 
   private val source = RemoteProvider(channel)
 
-  /** Where the channel calls, as it is said when nobody is reached there. */
+  /** The address of the channel, for the error when Plurex Cloud cannot be reached. */
   private val address: String = channel.authority()
 
   override suspend fun hosts(): List<ExecutionHost> =
@@ -74,7 +77,8 @@ private constructor(
                 ErrorCodes.UNAVAILABLE,
                 "Plurex Cloud did not list its paper trading hosts within $patience"))
       } catch (e: ExecutionHostException) {
-        // A status that is unavailable and carries no error is the channel's own, not an answer.
+        // An unavailable status without error details comes from the channel itself, and is not an
+        // answer from Plurex Cloud.
         if (e.error.code != ErrorCodes.UNAVAILABLE || e.cause?.errorDetail() != null) throw e
         throw ExecutionHostException(
             ExecutionError(ErrorCodes.UNAVAILABLE, "Plurex Cloud cannot be reached at $address"), e)
@@ -85,15 +89,16 @@ private constructor(
   }
 
   private companion object {
-    // The gateway asks again, so a try that fails costs little, and a short one is said sooner.
+    // The gateway retries, so a failed attempt costs little, and a short limit reports the failure
+    // sooner.
     val PATIENCE = 10.seconds
     val PING_INTERVAL = 20.seconds
 
     /**
-     * A channel to Plurex Cloud. It connects when it is first called. It tells Plurex Cloud it is
-     * there every 20 seconds, so that an account's stream on which nothing has happened is not
-     * taken for an idle connection by whatever stands between, and gives it up when it has not
-     * answered within [STREAM_SILENCE_LIMIT] of what it last said.
+     * A channel to Plurex Cloud. It connects on its first call. It sends a ping every 20 seconds,
+     * so that nothing on the network path closes a quiet account stream as an idle connection. If
+     * no answer arrives, the connection is dropped once [STREAM_SILENCE_LIMIT] has passed since the
+     * last message.
      */
     fun cloud(proxies: ProxySelector?): ManagedChannel =
         (if (proxies == null) ManagedChannelBuilder.forAddress(PLUREX_CLOUD_HOST, PLUREX_CLOUD_PORT)
@@ -104,8 +109,8 @@ private constructor(
                 (STREAM_SILENCE_LIMIT - PING_INTERVAL).inWholeSeconds, TimeUnit.SECONDS)
             .build()
 
-    // The factory that replaces this one is registered for the whole process, and this one is for
-    // one channel's way out.
+    // The replacement for this deprecated method registers a factory for the whole process. This
+    // factory must apply to one channel only, because it holds that channel's proxies.
     @Suppress("DEPRECATION")
     fun through(proxies: ProxySelector): ManagedChannelBuilder<*> =
         ManagedChannelBuilder.forTarget("$PLUREX_CLOUD_HOST:$PLUREX_CLOUD_PORT")
@@ -113,7 +118,7 @@ private constructor(
   }
 }
 
-/** What a gateway finds the paper plugin by. It has no setting. */
+/** The factory through which a gateway finds the paper plugin. It has no settings. */
 class PaperProviderFactory : ProviderFactory {
   override val providerId = "paper"
 

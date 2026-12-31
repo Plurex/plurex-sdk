@@ -7,27 +7,27 @@ import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
 
 /**
- * VALR's market data: what it says of its markets to anyone, read and followed.
+ * VALR's public market data, for reads and streams.
  *
- * VALR answers its public routes without a key. Where a call takes a [Credential.ApiKey] and is
- * given one, it goes to the route or the socket VALR keeps for a key instead, which VALR does not
- * cache and counts against the key.
+ * VALR answers its public routes without an API key. If a call is given a [Credential.ApiKey], it
+ * uses VALR's authenticated route or socket instead. VALR does not cache those, and counts the
+ * calls against the key.
  */
 interface ValrMarketDataApi : ValrClientPublicApi {
 
-  /** The best levels of [pair]'s book, the orders at one price added up. */
+  /** The best levels of [pair]'s book. The orders at each price are added together. */
   suspend fun orderBook(pair: Instrument, credential: Credential.ApiKey? = null): ValrOrderBook
 
   /** The latest trades of [pair], newest first, at most a hundred. */
   suspend fun recentTrades(pair: Instrument, credential: Credential.ApiKey? = null): List<ValrTrade>
 
-  /** Every perpetual VALR is funding now. */
+  /** Every perpetual that VALR currently funds. */
   suspend fun futuresInfo(): List<ValrFuturesInfo>
 
   /**
-   * Candles of [pair]'s trades, each [periodSeconds] long, newest first, flat ones for intervals
-   * nothing traded in among them. The newest starts at or before [endTime], and is the one now
-   * forming when no [endTime] is given.
+   * Candles of [pair]'s trades, each [periodSeconds] long, newest first. An interval with no trades
+   * has a flat candle. The newest candle starts at or before [endTime]. Without an [endTime], it is
+   * the one that is still forming.
    */
   suspend fun buckets(
       pair: Instrument,
@@ -37,8 +37,9 @@ interface ValrMarketDataApi : ValrClientPublicApi {
   ): List<ValrBucket>
 
   /**
-   * Candles of [pair]'s mark price, each [periodSeconds] long, newest first, a hundred at most. The
-   * newest starts before [endTime], and is the one now forming when no [endTime] is given.
+   * Candles of [pair]'s mark price, each [periodSeconds] long, newest first, at most a hundred. The
+   * newest candle starts before [endTime]. Without an [endTime], it is the one that is still
+   * forming.
    */
   suspend fun markPriceBuckets(
       pair: Instrument,
@@ -47,8 +48,8 @@ interface ValrMarketDataApi : ValrClientPublicApi {
   ): List<ValrBucket>
 
   /**
-   * The finalized funding rates of [pair], newest first, those applied before [endTime] where one
-   * is given, from the first VALR has.
+   * The final funding rates of [pair], newest first, back to the first one that VALR has. If
+   * [endTime] is given, only the rates applied before it.
    */
   suspend fun fundingHistory(
       pair: Instrument,
@@ -57,11 +58,11 @@ interface ValrMarketDataApi : ValrClientPublicApi {
   ): List<ValrFundingRate>
 
   /**
-   * One trade socket, opened when this is collected and subscribed to [event] for [pairs], which
-   * are fixed for its life. Each collection is a socket of its own. With a [credential] the
-   * connection is signed; without one VALR closes it after fifteen minutes, which ends the stream
-   * with [ErrorCodes.VENUE_CLOSED_STREAM]. It ends with an error, never without one, and does not
-   * connect again.
+   * One trade socket, opened when the flow is collected and subscribed to [event] for [pairs]. The
+   * pairs cannot change while it is open. Each collection opens a separate socket. With a
+   * [credential], the connection request is signed. Without one, VALR closes the socket after
+   * fifteen minutes, which ends the stream with [ErrorCodes.VENUE_CLOSED_STREAM]. The flow always
+   * ends with an error, and it does not reconnect.
    */
   fun tradeStream(
       event: ValrTradeStreamEvent,

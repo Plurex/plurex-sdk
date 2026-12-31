@@ -43,7 +43,7 @@ fun BybitProductType.toInstrumentType(): InstrumentType =
           throw IllegalArgumentException("Bybit option category does not identify an option market")
     }
 
-/** The instrument an instruments-info entry lists, or null for dated futures and options. */
+/** The instrument of an instruments-info entry, or null for a dated future or an option. */
 fun BybitInstrument.toInstrument(category: BybitProductType): Instrument? =
     when (category) {
       BybitProductType.spot -> Instrument.Spot(baseCoin, quoteCoin)

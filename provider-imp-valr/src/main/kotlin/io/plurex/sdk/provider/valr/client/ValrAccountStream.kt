@@ -14,19 +14,21 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** The path of VALR's account stream, which is what its connection request is signed over. */
+/** The path of VALR's account stream. The signature of its connection request covers this path. */
 internal const val ACCOUNT_STREAM_PATH = "/ws/account"
 
 /**
- * VALR's account stream as it is spoken for an account's orders and transactions. The credential is
- * in the connection request, so nothing is sent to authenticate: VALR says it has authenticated the
- * socket, and from then the feed is live. The stream sends every event of the account unasked, and
- * the balance updates, which nothing here reads, are turned off as it opens.
+ * The protocol of VALR's account stream, for an account's orders and transactions. The credential
+ * is in the connection request, so no authentication message is sent. VALR reports when it has
+ * authenticated the socket, and the feed is live from then on. The stream sends every event of the
+ * account without a subscription. The balance updates are not used here, so they are turned off as
+ * the stream opens.
  *
- * VALR refuses a credential in the connection request, or takes the request and then closes the
- * socket, so a socket that VALR closes before it has authenticated it was refused too.
+ * VALR can refuse a credential in two ways. It refuses the connection request, or it accepts the
+ * request and then closes the socket. A socket that VALR closes before authenticating it is
+ * therefore treated as refused.
  *
- * It holds whether the socket was authenticated, so one of these speaks for one socket.
+ * An instance remembers whether its socket was authenticated, so use one instance for each socket.
  */
 internal class ValrAccountStream(private val json: Json) :
     PrivateStreamProtocol<NativeFeedSignal<ValrAccountSubMessage>> {
@@ -70,8 +72,8 @@ internal class ValrAccountStream(private val json: Json) :
           push(ValrAccountSubMessage.NewAccountTrade.serializer(), payload)
       ValrAccountEvent.NEW_ACCOUNT_HISTORY_RECORD ->
           push(ValrAccountSubMessage.NewAccountHistoryRecord.serializer(), payload)
-      // The answer to a ping, which says only that the socket is alive, and every event of the
-      // account that nothing here reads.
+      // The answer to a ping, which shows only that the socket is alive, and account events that
+      // are not used here.
       else -> emptyList()
     }
   }
@@ -83,7 +85,7 @@ internal class ValrAccountStream(private val json: Json) :
       try {
         listOf(NativeFeedSignal.Message(json.decodeFromJsonElement(serializer, payload)))
       } catch (e: IllegalArgumentException) {
-        // A SerializationException, or a field's own parse failing, such as a decimal's.
+        // This is a SerializationException, or a field that cannot be parsed, such as a decimal.
         throw valrError(
             ErrorCodes.UPSTREAM_FAILURE,
             "A message on VALR's account stream cannot be read",
@@ -105,8 +107,8 @@ internal class ValrAccountStream(private val json: Json) :
 private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.content
 
 /**
- * Signs the connection request of the account stream as VALR signs any request: a GET of
- * [ACCOUNT_STREAM_PATH] with no body, at [timestamp].
+ * Signs the connection request of the account stream. VALR signs it like any other request: a GET
+ * of [ACCOUNT_STREAM_PATH] with no body, at [timestamp].
  */
 internal fun HttpRequestBuilder.signValrAccountStream(
     credential: Credential.ApiKey,
@@ -114,8 +116,8 @@ internal fun HttpRequestBuilder.signValrAccountStream(
 ) = signValrStream(credential, ACCOUNT_STREAM_PATH, timestamp)
 
 /**
- * Signs the connection request of the socket at [path] as VALR signs any request: a GET of the path
- * with no body, at [timestamp].
+ * Signs the connection request of the socket at [path]. VALR signs it like any other request: a GET
+ * of the path with no body, at [timestamp].
  */
 internal fun HttpRequestBuilder.signValrStream(
     credential: Credential.ApiKey,
@@ -135,17 +137,17 @@ internal fun HttpRequestBuilder.signValrStream(
 }
 
 /**
- * The status a connection request was answered with instead of the switch to a websocket. There is
- * no response to read it from: it is in the words of the failure, which are the plugin's for a 401
- * and the engine's for any other status.
+ * Finds the HTTP status of a connection request that was not upgraded to a websocket. There is no
+ * response object to read the status from, so it is taken from the exception message. The websocket
+ * plugin writes that message for a 401, and the HTTP engine writes it for any other status.
  */
 private val HANDSHAKE_STATUS =
     Regex("""expected (?:HTTP|status code) 101\b.*\bbut was '?(\d{3})\b""", RegexOption.IGNORE_CASE)
 
 /**
- * What VALR refused a socket's connection request with, when [cause] says it did: a 401 is a
- * credential it rejects and a 403 access it denies, as they are of any other request. Null when the
- * socket was not opened for another reason.
+ * The error for a connection request that VALR refused, from its [cause]. As for any other request,
+ * a 401 is a rejected credential and a 403 is denied access. Null if the socket failed to open for
+ * another reason.
  */
 internal fun valrHandshakeRefusal(cause: Throwable): ExecutionHostException? {
   val status =

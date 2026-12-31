@@ -80,30 +80,38 @@ private const val FILL_PAGE_SIZE = 100
 private const val BATCH_CANCEL_SIZE = 10
 private const val CLOSED_ORDER_PAGE_SIZE = 50
 
-/** The statuses of an order that closed with nothing traded, which Bybit lists only by name. */
+/**
+ * Statuses of orders that closed with nothing traded. Bybit lists these only when asked by status.
+ */
 private val UNTRADED_STATUSES =
     listOf(
         BybitV5OrderStatus.Cancelled, BybitV5OrderStatus.Rejected, BybitV5OrderStatus.Deactivated)
 
-/** How far back Bybit is asked by status: just under the 7 days past which it refuses. */
+/**
+ * How far back orders are asked for by status. Bybit refuses more than 7 days, so this is just
+ * under.
+ */
 private val UNTRADED_REACH = 7.days - 1.minutes
 private const val MAX_PAGES_PER_INSTANT = 20
 
-/** How long a new order is given to appear among the open orders before it is looked up alone. */
+/**
+ * How long to wait for a new order to appear among the open orders before looking it up directly.
+ */
 private val OPEN_ORDER_SETTLE = 300.milliseconds
 
 private val EVERY_CATEGORY =
     listOf(BybitProductType.spot, BybitProductType.linear, BybitProductType.inverse)
 
 /**
- * Bybit answers an orderLinkId lookup for either derivatives category with orders of both, ignoring
- * category, settleCoin and symbol, so one derivatives query covers linear and inverse.
+ * The categories to query in a lookup by orderLinkId. For either derivatives category, Bybit
+ * ignores the category, settleCoin and symbol and returns orders of both. One derivatives query
+ * therefore covers linear and inverse.
  */
 private val CLIENT_ID_LOOKUP_CATEGORIES = listOf(BybitProductType.linear, BybitProductType.spot)
 
 /**
- * An account's orders and fills on Bybit. An order's ID is the market's name and Bybit's own ID
- * ([toOrderId]), and one that does not read as that is the ID of no order.
+ * An account's orders and fills on Bybit. An order ID consists of the market's name and Bybit's own
+ * ID ([toOrderId]). An ID in any other form matches no order.
  */
 class BybitOrders(
     private val client: BybitV5ClientApi,
@@ -112,10 +120,10 @@ class BybitOrders(
 ) {
 
   /**
-   * Places [order] exactly as it is stated, once it has passed the rules of its market. The answer
-   * is the order as Bybit accepted it, which is its ID and no more: what was asked for, pending,
-   * with nothing traded, and none of the options Bybit has not yet reported. Bybit's answer carries
-   * no time, so the order has no time of its last change.
+   * Checks [order] against the rules of its market and then places it unchanged. The returned order
+   * is pending, with nothing traded. Bybit's answer holds only an ID, so the rest is what was asked
+   * for, without the options that Bybit has not yet reported. Bybit gives no time in this answer,
+   * so the order has no time of last change.
    */
   suspend fun submit(credential: Credential.ApiKey, order: NewOrder): Order {
     val instrument = order.instrument
@@ -132,7 +140,7 @@ class BybitOrders(
             orderType = BybitV5OrderType.Limit,
             qty = BigDecimal.ZERO,
             orderLinkId = order.clientOrderId,
-            // Spot has neither: its markets offer no reduce only and no position effect.
+            // Spot markets do not offer reduce only or a position effect.
             reduce_only = if (isSpot) null else order.reduceOnly,
             positionIdx = if (isSpot) null else positionIdx(order.side, order.positionEffect),
         )
@@ -172,14 +180,13 @@ class BybitOrders(
   suspend fun get(credential: Credential.ApiKey, order: OrderIdentifier): Order =
       find(credential, order) ?: throw ExecutionHostException(orderNotFound(order.words()))
 
-  /** Each order asked for with its own read, since Bybit reads one at a time. */
+  /** Reads each order in a separate request, because Bybit reads one at a time. */
   suspend fun getSeveral(credential: Credential.ApiKey, orders: OrderIdentifiers): List<Order> =
       orders.each().mapNotNull { (_, order) -> find(credential, order) }
 
   /**
-   * The open orders. An order Bybit lists among its working orders that reads as closed is left
-   * out, so that the listing holds open orders whatever Bybit lists: a page can be empty and have a
-   * cursor.
+   * The open orders. Bybit can list an order that has already closed among its working orders. Such
+   * an order is left out, so a page can be empty and still have a cursor.
    */
   suspend fun listOpen(
       credential: Credential.ApiKey,
@@ -188,7 +195,7 @@ class BybitOrders(
   ): Page<Order> =
       when (scope) {
         OrdersScope.Global -> {
-          // Every open order is one page, so no cursor was ever given out.
+          // All open orders are returned on one page, so this listing never issues a cursor.
           if (cursor != null) throw notACursor()
           Page(openOrders(credential).filterNot { it.state.isClosed() })
         }
@@ -213,13 +220,14 @@ class BybitOrders(
       }
 
   /**
-   * Bybit returns at most 7 days of order history per request, newest created first. Walks windows
-   * back from the upper bound with a created-time cursor, so pages across categories merge in
-   * reverse chronological order and orders sharing a millisecond survive page boundaries. A bound
-   * is on when an order was created, which is the time Bybit's history is asked by.
+   * Bybit returns at most 7 days of order history in one request, newest first by creation time.
+   * This function reads window by window, backwards from the upper bound, with a cursor based on
+   * creation time. That keeps the categories in newest-first order across pages. It also returns
+   * every order if several share a millisecond at the end of a page. A time bound applies to when
+   * an order was created, because Bybit queries its history by that time.
    *
-   * An order that closed with nothing traded is listed for 24 hours, if it was created in the last
-   * 7 days: Bybit lists no other.
+   * An order that closed with nothing traded is listed for only 24 hours, and only if it was
+   * created in the last 7 days. Bybit does not list others.
    */
   suspend fun listClosed(
       credential: Credential.ApiKey,
@@ -253,7 +261,8 @@ class BybitOrders(
   ): Pair<List<Order>, HistoryCursor?> = coroutineScope {
     val windowStart = maxOf(position.lower, position.upper + 1 - HISTORY_WINDOW.inWholeMilliseconds)
     val oldestUntraded = (clock.now() - UNTRADED_REACH).toEpochMilliseconds()
-    // What closed with nothing traded is a listing of its own, and merges as a category does.
+    // Orders that closed with nothing traded need a separate listing. It is merged like another
+    // category.
     val listings =
         categories.map { ClosedOrderListing(it, emptyList(), windowStart) } +
             if (position.upper < oldestUntraded) emptyList()
@@ -294,7 +303,7 @@ class BybitOrders(
             }
             .distinctBy { it.id }
             .sortedWith(compareByDescending<Order> { it.createdAt }.thenByDescending { it.id })
-    // What the history holds that is still working is not a closed order.
+    // The history can hold orders that are still working. Those are not closed orders.
     val orders = reached.filter { it.state.isClosed() }
     val windowExhausted = pages.none { it.cutAt != null }
     if (windowExhausted && windowStart <= position.lower) return@coroutineScope orders to null
@@ -316,7 +325,7 @@ class BybitOrders(
   ): Page<Fill> =
       when (query) {
         is FillsQuery.ByOrderId -> {
-          // An order ID lookup ignores time, so it needs no walk, and pages by Bybit's own cursor.
+          // A lookup by order ID ignores time, so it reads no windows. It uses Bybit's own cursor.
           val id =
               parseOrderId(query.orderId)
                   ?: throw ExecutionHostException(orderNotFound("order ${query.orderId}"))
@@ -354,11 +363,12 @@ class BybitOrders(
       }
 
   /**
-   * Bybit answers an unbounded request with the last 7 days and serves at most 7 days at a time,
-   * newest first, so this walks windows back through the retained history with a time cursor, as
-   * the closed orders do: a page ends at the newest instant a category was cut at, so the
-   * categories merge in reverse chronological order across pages, and fills sharing that instant
-   * survive the boundary.
+   * Bybit returns the last 7 days if a request has no time range, and at most 7 days in one
+   * request, newest first. This function reads the retained history window by window with a time
+   * cursor, as the closed orders do. If a category has more fills than were read, the page ends at
+   * the oldest fill read for it. The latest such time is used for all categories. That keeps the
+   * categories in newest-first order across pages, and every fill at that instant is still
+   * returned.
    */
   private suspend fun listFillsWindowed(
       credential: Credential.ApiKey,
@@ -407,8 +417,8 @@ class BybitOrders(
                       .distinctBy { it.execId }
               if (reached.isEmpty()) emptyList() else toFills(category, reached)
             }
-            // Bybit can answer one derivatives category with what is in the other, as it does for
-            // orders, and a fill both answer with is one fill.
+            // Bybit can return a fill of one derivatives category in the answer for the other, as
+            // it does for orders. A fill that is in both answers is counted once.
             .distinctBy { it.id }
             .sortedByDescending { it.executedAt }
     if (cut.isEmpty()) {
@@ -429,9 +439,10 @@ class BybitOrders(
   }
 
   /**
-   * A category's executions from [upper] back, by Bybit's own cursor until they span more than one
-   * instant or end, since a time cursor cannot step into an instant holding more than a page: a
-   * market order sweeping a book fills many times at once.
+   * Reads a category's executions backwards from [upper]. It follows Bybit's own cursor until the
+   * executions span more than one instant, or until there are no more. A time cursor cannot split
+   * an instant that holds more than a page of fills, which happens when a market order fills
+   * against many orders at once.
    */
   private suspend fun executionsBack(
       credential: Credential.ApiKey,
@@ -467,9 +478,9 @@ class BybitOrders(
   }
 
   /**
-   * Cancels one order. Bybit answers a cancel of an order it has closed as it answers one of an
-   * order it never held, so an order that is not found is looked up, to say which of the two it is
-   * ([notFound]).
+   * Cancels one order. Bybit gives the same answer for an order that is already closed and for one
+   * that never existed. An order that is not found is therefore looked up, to report which of the
+   * two it is ([notFound]).
    */
   suspend fun cancel(credential: Credential.ApiKey, order: OrderIdentifier) {
     when (order) {
@@ -510,7 +521,7 @@ class BybitOrders(
     }
   }
 
-  /** A result for each identifier as it was given, in the order they were given. */
+  /** One result for each identifier, in the order given and named as the caller named it. */
   suspend fun cancelSeveral(
       credential: Credential.ApiKey,
       orders: OrderIdentifiers,
@@ -589,9 +600,10 @@ class BybitOrders(
   }
 
   /**
-   * Bybit cancels by the caller's ID only within a market, so each order's market is found first:
-   * among the open orders, read again after a moment when one is missing, since a new order takes
-   * that long to show, and then by a read of its own.
+   * Bybit cancels by client order ID only within a market, so the market of each order is found
+   * first. The open orders are read first. If an order is missing they are read again after a
+   * moment, because a new order takes that long to appear. An order that is still missing is looked
+   * up directly.
    */
   private suspend fun cancelByClientIds(
       credential: Credential.ApiKey,
@@ -633,7 +645,10 @@ class BybitOrders(
     return clientIds.inOrderGiven(failed + cancelled)
   }
 
-  /** One of Bybit's batch cancels, which takes one category and answers each item in its place. */
+  /**
+   * One batch cancel request to Bybit. It covers one category, and its answers are in the order of
+   * the items.
+   */
   private suspend fun cancelBatch(
       credential: Credential.ApiKey,
       category: BybitProductType,
@@ -663,17 +678,17 @@ class BybitOrders(
   }
 
   /**
-   * What a cancel that failed with [error] comes to, null when the order was cancelled after all.
-   * Any other failure than the order not being found is itself. An order Bybit did not find is
-   * looked up:
-   * - one the account does not hold is not found;
-   * - one it holds closed is the failure of cancelling a closed order;
-   * - a spot order that waits on a trigger is not among the orders Bybit cancels unless it is asked
-   *   among those, so it is cancelled again as a stop order, and as a take profit or stop loss
-   *   order.
+   * Works out the error to report for a cancel that failed with [error]. Returns null if the order
+   * was cancelled after all. An error other than order not found is returned unchanged. Otherwise
+   * the order is looked up:
+   * - If the account has no such order, the error is order not found.
+   * - If the order is closed, the error is that of cancelling a closed order.
+   * - If it is a spot order that waits on a trigger, it is cancelled again as a stop order, and
+   *   then as a take profit or stop loss order. Bybit cancels such an order only when asked for
+   *   that kind.
    *
-   * The lookup is what tells the three apart, so when it fails this throws what it failed with: the
-   * caller is never told that an order does not exist when the host could not find out.
+   * If the lookup fails, its error is thrown. The caller is then never told that an order does not
+   * exist when the host could not check.
    */
   private suspend fun notFound(
       credential: Credential.ApiKey,
@@ -733,9 +748,9 @@ class BybitOrders(
   }
 
   /**
-   * Bybit cancels all by category, and a category of derivatives by settlement coin. Inverse
-   * markets each settle in their own base coin, so those are cancelled market by market, in each
-   * market that has an open order.
+   * Bybit cancels all orders by category, and for derivatives also by settlement coin. Each inverse
+   * market settles in its own base coin. Inverse orders are therefore cancelled market by market,
+   * in every market that has an open order.
    */
   private suspend fun cancelAllGlobal(credential: Credential.ApiKey) {
     val requests =
@@ -774,7 +789,7 @@ class BybitOrders(
             findByClientIdIn(credential, order.instrument, order.clientOrderId)
       }
 
-  /** Among the working orders first, and then in the history, where a closed order is. */
+  /** Looks among the working orders first, and then in the history, which holds closed orders. */
   private suspend fun findById(credential: Credential.ApiKey, id: BybitOrderId): Order? {
     val category = id.instrument.category()
     val symbol = id.instrument.toBybitSymbol()
@@ -848,7 +863,7 @@ class BybitOrders(
     return order?.toOrder(instrument)
   }
 
-  /** Every open order of the account, newest first: Bybit lists them by category. */
+  /** Every open order of the account, newest first. Bybit lists them by category. */
   private suspend fun openOrders(credential: Credential.ApiKey): List<Order> = coroutineScope {
     val spot = async { openOrderPages(credential, BybitProductType.spot) }
     val inverse = async { openOrderPages(credential, BybitProductType.inverse) }
@@ -895,29 +910,40 @@ class BybitOrders(
 private fun closed(order: Order): ExecutionError =
     orderAlreadyClosed("order ${order.id}", order.state)
 
-/** One order of a batch cancel: as it was named, as it is read, and as Bybit is asked. */
+/**
+ * One order of a batch cancel: the caller's name for it, its parsed identifier and Bybit's request
+ * item.
+ */
 private class Cancel(
     val identifier: String,
     val order: OrderIdentifier,
     val item: BybitV5BatchCancelOrderItem,
 )
 
-/** One request of a window: a [category]'s orders created since [from], in [statuses] if any. */
+/**
+ * One request within a window: orders of [category] created since [from], filtered by [statuses] if
+ * any.
+ */
 private class ClosedOrderListing(
     val category: BybitProductType,
     val statuses: List<BybitV5OrderStatus>,
     val from: Long,
 )
 
-/** A listing's closed [orders], [cutAt] the oldest created time when Bybit holds older ones. */
+/**
+ * The [orders] of one request. [cutAt] is the oldest creation time read, if Bybit may hold older
+ * orders.
+ */
 private class ClosedOrderPage(val orders: List<Order>, val cutAt: Long?)
 
-/** [executions] from the newest back, [cut] when Bybit holds older ones in the window. */
+/**
+ * The newest [executions] of a window. [cut] is true if Bybit holds older ones in the same window.
+ */
 private class ExecutionRun(val executions: List<BybitV5Execution>, val cut: Boolean)
 
 /**
- * Where a walk back through history stands: [upper] is the newest instant left to read, down to
- * [lower], and [seen] the items at [upper] already returned.
+ * The position in a history listing. The history is read backwards from [upper], the newest time
+ * not yet finished, to [lower]. [seen] holds the items at [upper] that were already returned.
  */
 @Serializable
 private data class HistoryCursor(
@@ -926,14 +952,15 @@ private data class HistoryCursor(
     val seen: List<String> = emptyList(),
 )
 
-/** Bybit's answer to one cancel of a batch as an error, or null when it accepted the cancel. */
+/** The error of one item in a batch cancel, or null if Bybit accepted the cancel. */
 private fun BybitV5BatchRetExtInfoItem?.cancelError(): ExecutionError? =
     if (this == null) ExecutionError(ErrorCodes.UPSTREAM_FAILURE, "Bybit gave no result")
     else bybitRetCodeError(code, msg)?.error
 
 /**
- * Bybit has post only as a time in force, so it cannot be told an order is post only and also to
- * fill at once or be cancelled. Such an order is refused: it is never sent as one or the other.
+ * Refuses an order that is post only and must also fill immediately or be cancelled. Bybit has post
+ * only as a time in force, so it cannot take both. The order is never sent with only one of the
+ * two.
  */
 private fun requirePostOnlyRests(type: NewOrder.Type) {
   val (at, timeInForce, postOnly) =
@@ -956,8 +983,8 @@ private fun requirePostOnlyRests(type: NewOrder.Type) {
 }
 
 /**
- * The position an order is for. With no effect stated it is the one-way position; with one, it is
- * the side of a hedged position the order opens or closes.
+ * Bybit's number for the position that an order is for. With no effect, that is the one-way
+ * position. With an effect, it is the side of the hedged position that the order opens or closes.
  */
 private fun positionIdx(side: OrderSide, effect: PositionEffect?): Int =
     when (effect) {
@@ -986,7 +1013,8 @@ private fun BybitV5NewOrder.limit(
                 })
 
 /**
- * Spot sizes a market order in the base coin or the quote coin; a contract is sized in contracts.
+ * Sizes a market order. Spot takes an amount of the base coin or of the quote coin. A contract
+ * takes a number of contracts.
  */
 private fun BybitV5NewOrder.market(sizing: MarketSizing, timeInForce: MarketOrderTif) =
     copy(
@@ -1010,15 +1038,16 @@ private fun BybitV5NewOrder.market(sizing: MarketSizing, timeInForce: MarketOrde
             })
 
 /**
- * The trigger as Bybit accepted it. A spot order was placed with no direction, as Bybit takes none,
- * so its trigger has no condition: Bybit was not told one, and reports none when the order is read.
+ * The trigger as Bybit accepted it. For a spot order the condition is removed, because Bybit takes
+ * no trigger direction on spot and reports none when the order is read.
  */
 private fun Trigger.asAccepted(isSpot: Boolean): Trigger =
     if (isSpot) copy(condition = null) else this
 
 /**
- * A contract's trigger states its direction and the price it watches. Spot has neither field: its
- * trigger is a stop order, which watches the last trade and fires on reaching the price.
+ * Adds the trigger to the order. For a contract, Bybit takes a direction and the kind of price to
+ * watch. For spot it takes neither: the order is a stop order, which watches the last traded price
+ * and fires when the price is reached.
  */
 private fun BybitV5NewOrder.triggered(trigger: Trigger): BybitV5NewOrder =
     if (category == BybitProductType.spot) {
@@ -1030,7 +1059,7 @@ private fun BybitV5NewOrder.triggered(trigger: Trigger): BybitV5NewOrder =
               when (trigger.condition) {
                 TriggerCondition.REF_PRICE_GTE -> 1
                 TriggerCondition.REF_PRICE_LTE -> 2
-                // The market's rules have refused an order that states none before this.
+                // The market's rules have already refused an order without a condition.
                 null ->
                     throw bybitError(
                         ErrorCodes.VALIDATION_FAILED,
@@ -1048,18 +1077,18 @@ private fun BybitV5NewOrder.triggered(trigger: Trigger): BybitV5NewOrder =
     }
 
 /**
- * A cursor of Bybit's own as the cursor a listing gives out: it says which [listing] it is of, so
- * that it is taken back only by the listing that gave it.
+ * Bybit's own cursor, wrapped as the cursor that a listing returns. It names its [listing], so that
+ * only the same listing accepts it again.
  */
 @Serializable private data class NativeCursor(val listing: String, val native: String)
 
-/** Bybit's cursor as the cursor of [listing], null when Bybit gave none. */
+/** Wraps Bybit's cursor as a cursor of [listing]. Returns null if Bybit gave none. */
 private fun String?.issuedBy(listing: String): String? =
     this?.takeIf { it.isNotBlank() }?.let { NativeCursor(listing, it).encodeCursor() }
 
 /**
- * Bybit's cursor out of a cursor [listing] gave. Anything else is refused with
- * [ErrorCodes.INVALID_REQUEST], so that Bybit is sent no cursor but its own.
+ * Unwraps Bybit's cursor from a cursor that [listing] issued. Any other cursor is refused with
+ * [ErrorCodes.INVALID_REQUEST], so that Bybit only ever receives its own cursors.
  */
 private fun String.nativeCursor(listing: String): String =
     decodeCursor<NativeCursor>().takeIf { it.listing == listing }?.native ?: throw notACursor()

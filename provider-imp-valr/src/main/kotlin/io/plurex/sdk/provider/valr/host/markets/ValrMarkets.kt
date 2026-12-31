@@ -36,17 +36,17 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 /**
- * VALR's markets, from its currency pairs: spot, and the perpetuals it lists as futures. Each
- * trades on VALR's own venue.
+ * VALR's markets, from its currency pairs: spot, and the perpetuals that VALR lists as futures.
+ * Each one trades on VALR itself.
  */
 class ValrMarkets(private val client: ValrClientPublicApi) {
 
   /**
-   * Every pair of a kind this host has that is a market, each with its status. VALR says of a pair
-   * only whether it is active, and which types of order it takes. The host takes orders on a pair
-   * that is active and takes more than one type of order, and takes none on a pair that is not
-   * active. An active pair VALR offers only its simple buy and sell on is not a market, and is left
-   * out: no order of this contract is ever taken on it.
+   * Every pair that is a market of a kind this host has, with its status. For each pair, VALR
+   * reports only whether it is active and which order types it takes. A market is open if its pair
+   * is active and takes more than one order type. It is closed if its pair is not active. An active
+   * pair that offers only VALR's simple buy and sell is left out, because it accepts none of the
+   * orders in this contract.
    */
   suspend fun load(): List<Market> {
     val pairs = client.currencyPairs()
@@ -79,7 +79,7 @@ private fun ValrCurrencyPair.toMarket(instrument: Instrument, status: MarketStat
   return Market(
       instrument = instrument,
       symbol = symbol,
-      // VALR lists them, and does not say for how long.
+      // VALR lists these orders, but does not say for how long.
       untradedClosedOrdersListed = UntradedClosedOrdersListed.Temporarily,
       contractDetails =
           if (isSpot)
@@ -122,7 +122,7 @@ private fun ValrCurrencyPair.toMarket(instrument: Instrument, status: MarketStat
                               supportedTimeInForce = listOf(MarketOrderTif.IOC, MarketOrderTif.FOK),
                               supportsPositionEffect = false,
                           )),
-              // A stop limit order, which VALR takes on spot only. It has no post only to state.
+              // A stop limit order, which VALR takes only on spot. It has no post only option.
               triggerLimit =
                   if (isSpot)
                       TriggerLimitOrderSpec(
@@ -148,7 +148,7 @@ private fun ValrCurrencyPair.toMarket(instrument: Instrument, status: MarketStat
                   else null,
               triggerMarket = null,
           ),
-      // VALR keeps one net position in a market and has no mode to read or set.
+      // VALR keeps one net position in each market, and has no position mode to read or set.
       settingSpecs = MarketSettingSpecs(leverage = leverageSpec(isSpot), positionMode = null),
       venueId = VALR_ID,
       status = status,
@@ -156,10 +156,10 @@ private fun ValrCurrencyPair.toMarket(instrument: Instrument, status: MarketStat
 }
 
 /**
- * Leverage is set on a perpetual, in whole multiples from 1 up to what the pair's initial margin
- * fraction allows. Spot has none: margin on spot is asked for order by order. Nor has a perpetual
- * that is not active: VALR gives the leverage of an active pair alone, and answers -21 (Unsupported
- * Currency Pair) for any other.
+ * Leverage can be set on a perpetual, in whole multiples from 1 up to the limit given by the pair's
+ * initial margin fraction. Spot has no leverage setting, because margin on spot is requested for
+ * each order. A perpetual that is not active has none either: VALR gives the leverage only of
+ * active pairs, and answers -21 (Unsupported Currency Pair) for any other.
  */
 private fun ValrCurrencyPair.leverageSpec(isSpot: Boolean): MarketLeverageSpec? {
   val fraction = initialMarginFraction?.takeIf { active && !isSpot && it > 0 } ?: return null

@@ -13,12 +13,13 @@ interface BybitV5ClientApi {
 
   suspend fun setLeverage(credentials: Credential.ApiKey, set: BybitLeverageSet)
 
-  /** [category]'s listing, whose symbols [symbolsToInstruments] answers with from then on. */
+  /** Reads the listing of [category]. [symbolsToInstruments] answers from it from then on. */
   suspend fun getInstruments(category: BybitProductType): List<BybitInstrument>
 
   /**
-   * Instruments by symbol, from the last time [category]'s listing was read. It is read here only
-   * when it never was: a host's markets are loaded, and refreshed, by reading it.
+   * Instruments by symbol, from the last time that the listing of [category] was read. This
+   * function reads the listing only if it has never been read, because loading and refreshing the
+   * host's markets reads it.
    */
   suspend fun symbolsToInstruments(category: BybitProductType): Map<String, Instrument>
 
@@ -26,9 +27,9 @@ interface BybitV5ClientApi {
   suspend fun refreshSymbolsToInstruments(category: BybitProductType): Map<String, Instrument>
 
   /**
-   * The instrument of a [symbol] that has left [category]'s listing, which Bybit still describes
-   * when asked for it by symbol, or null when it describes none. It answers for a delisted linear
-   * or inverse market and has nothing for a delisted spot market (measured 2026-11-16).
+   * The instrument of a [symbol] that is no longer in the listing of [category], or null if Bybit
+   * does not describe it. Bybit still describes a delisted linear or inverse market when asked for
+   * it by symbol. It has nothing for a delisted spot market (measured 2026-11-16).
    */
   suspend fun delistedInstrument(category: BybitProductType, symbol: String): Instrument?
 
@@ -71,9 +72,9 @@ interface BybitV5ClientApi {
   ): BybitListResult<BybitV5Order>
 
   /**
-   * Bybit leaves the orders that closed with nothing traded out of the answer unless
-   * [orderStatuses] names theirs, and then lists those alone, for 24 hours, and refuses a
-   * [startTime] over 7 days ago.
+   * Bybit leaves out orders that closed with nothing traded, unless [orderStatuses] names their
+   * statuses. It then lists only orders with those statuses, keeps them for 24 hours, and refuses a
+   * [startTime] more than 7 days ago.
    */
   suspend fun getOrdersHistory(
       credentials: Credential.ApiKey,
@@ -151,9 +152,9 @@ interface BybitV5ClientApi {
   ): List<BybitV5CurrencyCollateralInfo>
 
   /**
-   * The account's order pushes, over a private stream that is opened when this is collected: each
-   * push after a [NativeFeedSignal.Live], which is sent once Bybit acknowledges the subscription to
-   * its order topic. It ends with an error, never without one, and does not connect again.
+   * The account's order pushes, over a private stream that is opened when the flow is collected. It
+   * first sends [NativeFeedSignal.Live], once Bybit acknowledges the subscription to its order
+   * topic, and then each push. It always ends with an error, and it does not reconnect.
    */
   fun subscribeToAccount(
       credentials: Credential.ApiKey
@@ -161,8 +162,8 @@ interface BybitV5ClientApi {
 }
 
 /**
- * Instruments covering [symbols] in [category]. A symbol Bybit describes nowhere is a
- * [ExecutionHostException] with [ErrorCodes.UPSTREAM_FAILURE].
+ * Instruments by symbol in [category], including every one of [symbols]. Throws
+ * [ErrorCodes.UPSTREAM_FAILURE] if Bybit does not describe one of them.
  */
 suspend fun BybitV5ClientApi.symbolsToInstrumentsCovering(
     category: BybitProductType,
@@ -176,11 +177,11 @@ suspend fun BybitV5ClientApi.symbolsToInstrumentsCovering(
 }
 
 /**
- * The instruments of [symbols] in [category] as far as Bybit describes them, for history, which
- * outlives listings: the cache, reloaded once when a symbol is unknown, then each symbol still
- * unknown asked for as a delisted market. Bybit describes a delisted spot market nowhere, so that
- * one alone is rebuilt from its symbol ([delistedSpotInstrument]). A symbol with no instrument is
- * left out.
+ * Instruments by symbol in [category], including those of [symbols] that Bybit describes. It is for
+ * history, which can name markets that are no longer listed. It reads the cache first, and reloads
+ * it once if a symbol is unknown. It then asks Bybit for each symbol that is still unknown as a
+ * delisted market. Bybit does not describe delisted spot markets, so those are rebuilt from the
+ * symbol ([delistedSpotInstrument]). A symbol with no instrument is left out.
  */
 suspend fun BybitV5ClientApi.symbolsToInstrumentsDescribed(
     category: BybitProductType,
@@ -207,10 +208,9 @@ suspend fun BybitV5ClientApi.symbolsToInstrumentsDescribed(
 }
 
 /**
- * Derivatives instruments covering [symbols] across the linear and inverse catalogues, for
- * responses that mix both whatever derivatives category was queried. Symbols are unique across the
- * two. A symbol Bybit describes nowhere is a [ExecutionHostException] with
- * [ErrorCodes.UPSTREAM_FAILURE].
+ * Linear and inverse instruments by symbol, including every one of [symbols]. It is for responses
+ * that mix both, whichever derivatives category was queried. No symbol is in both categories.
+ * Throws [ErrorCodes.UPSTREAM_FAILURE] if Bybit does not describe a symbol.
  */
 suspend fun BybitV5ClientApi.derivativeSymbolsToInstrumentsCovering(
     symbols: Collection<String>
@@ -222,7 +222,7 @@ suspend fun BybitV5ClientApi.derivativeSymbolsToInstrumentsCovering(
   return described
 }
 
-/** As [symbolsToInstrumentsDescribed], across the linear and inverse catalogues. */
+/** Like [symbolsToInstrumentsDescribed], but for the linear and inverse categories together. */
 suspend fun BybitV5ClientApi.derivativeSymbolsToInstrumentsDescribed(
     symbols: Collection<String>
 ): Map<String, Instrument> {
@@ -244,10 +244,10 @@ suspend fun BybitV5ClientApi.derivativeSymbolsToInstrumentsDescribed(
 }
 
 /**
- * Instruments covering [symbols] as [category] answers with them. A derivatives query without a
- * symbol, a lookup by orderLinkId and a push mix linear and inverse items under one category, so
- * derivatives symbols resolve across both catalogues. A symbol Bybit describes nowhere is a
- * [ExecutionHostException] with [ErrorCodes.UPSTREAM_FAILURE].
+ * Instruments for the [symbols] in an answer to a query for [category]. Bybit can mix linear and
+ * inverse items under one derivatives category: in a query without a symbol, in a lookup by
+ * orderLinkId and in a push. Derivatives symbols are therefore looked up in both. Throws
+ * [ErrorCodes.UPSTREAM_FAILURE] if Bybit does not describe a symbol.
  */
 suspend fun BybitV5ClientApi.instrumentsCovering(
     category: BybitProductType,
@@ -257,8 +257,8 @@ suspend fun BybitV5ClientApi.instrumentsCovering(
     else derivativeSymbolsToInstrumentsCovering(symbols)
 
 /**
- * As [instrumentsCovering] for history, where a market Bybit describes nowhere costs an item its
- * instrument and never the page. A symbol with no instrument is left out.
+ * Like [instrumentsCovering], but for history. A symbol that Bybit does not describe is left out,
+ * so that one unknown market does not fail the whole page.
  */
 suspend fun BybitV5ClientApi.instrumentsDescribed(
     category: BybitProductType,
@@ -268,9 +268,10 @@ suspend fun BybitV5ClientApi.instrumentsDescribed(
     else derivativeSymbolsToInstrumentsDescribed(symbols)
 
 /**
- * A delisted spot market from its [symbol], the one case an instrument is rebuilt from a symbol: a
- * spot symbol is its base coin followed by its quote coin, so it is the market whose quote is the
- * one quote coin among the [listed] markets that ends the symbol, and null when none or several do.
+ * The delisted spot market of [symbol]. This is the only case where an instrument is rebuilt from a
+ * symbol. A spot symbol is the base coin followed by the quote coin, so the quote is found among
+ * the quote coins of the [listed] markets. Returns null if none of them ends the symbol, or if
+ * several do.
  */
 fun delistedSpotInstrument(symbol: String, listed: Collection<Instrument>): Instrument? =
     listed

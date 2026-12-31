@@ -31,7 +31,9 @@ class BybitV5PrivateStreamTest {
   private fun errorOf(text: String) =
       (runCatching { received(text) }.exceptionOrNull() as? ExecutionHostException)?.error
 
-  /** An order push as Bybit documents it, with only the fields that matter here shortened. */
+  /**
+   * An order push from Bybit's documentation, with the fields that do not matter here shortened.
+   */
   private val orderPush =
       """{"id":"5923240c6880ab-c59f-420b-9adb-3639adc9dd90","topic":"order","creationTime":1672364262474,
         "data":[{"symbol":"ETHUSDT","orderId":"5cf98598-39a7-459e-97bf-76ca765ee020","side":"Sell",
@@ -49,7 +51,7 @@ class BybitV5PrivateStreamTest {
   fun `the stream is opened with the key, when the signature expires, and the signature`() {
     runBlocking { testObj.opened(sender) }
 
-    // Ten seconds from now, signed with the secret over GET/realtime and that time.
+    // It expires ten seconds from now. The secret signs GET/realtime followed by that time.
     assertThat(sent)
         .containsExactly(
             """{"op":"auth","args":["key",1700000010000,"7ccf9bb4db01ad0e1ee2c3eef8d8b4730fc9bcab069e44972f6723cde7f692f3"]}""")

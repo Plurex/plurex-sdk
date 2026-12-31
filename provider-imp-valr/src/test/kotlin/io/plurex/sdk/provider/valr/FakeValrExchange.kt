@@ -11,19 +11,19 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
-/** VALR's words for an order it fails because the account cannot fund it. */
+/** VALR's message for an order that fails because the account cannot fund it. */
 const val VALR_INSUFFICIENT_BALANCE = "Insufficient Balance"
 
-/** VALR's words for a post only order it fails because it would have traded. */
+/** VALR's message for a post only order that fails because it would have traded. */
 const val VALR_POST_ONLY_MATCHED = "Post only cancelled as it would have matched"
 
-/** VALR's words for a fill or kill order it fails because it could not fill whole. */
+/** VALR's message for a fill or kill order that fails because it could not fill completely. */
 const val VALR_FILL_OR_KILL_UNFILLED = "Fill Or Kill order not fully filled and therefore cancelled"
 
-/** The fake's own words for an order whose customer order ID an open order has. */
+/** The fake's own message for an order whose customer order ID is already used by an open order. */
 const val VALR_DUPLICATE_CUSTOMER_ORDER_ID = "Order with the same customerOrderId is already open"
 
-/** The account's one net position in a perpetual. */
+/** The account's net position in one perpetual. */
 data class FakeValrHeldPosition(
     val id: String,
     val side: ValrPositionSide,
@@ -32,20 +32,20 @@ data class FakeValrHeldPosition(
 )
 
 /**
- * The account a [FakeValrClient] trades on, kept as a small VALR would keep it. Once it is made the
- * client's orders are funded, matched and reported from here:
- * - an order is failed when the account cannot fund it, when an open order has its customer order
- *   ID, when it is post only and would trade, or when it is fill or kill and would not. VALR has
- *   two ways of saying so, and [refusesInResponse] chooses: it answers the request itself with a
- *   400 and its reason, or it accepts the request and the order then reads failed. Either way the
- *   failed order is held and its status pushed;
- * - a market order, and a limit order priced through the top of [book], fills whole at the top of
- *   the book, as a taker, and any other limit order rests, or is cancelled when it is immediate or
- *   cancel;
- * - a fill is an account trade with its fee, moves the balances or the perpetual's one net
- *   position, and writes the records the transaction history then lists;
- * - leverage is kept for each perpetual as it is set;
- * - and each of these is pushed on every account stream that is open, as VALR pushes it.
+ * The account that a [FakeValrClient] trades on, which behaves like a small VALR. Once it is
+ * created, it funds, matches and reports the client's orders:
+ * - An order fails if the account cannot fund it, or if an open order has its customer order ID. A
+ *   post only order also fails if it would trade, and a fill or kill order if it would not. VALR
+ *   reports a failure in one of two ways, and [refusesInResponse] chooses which. It answers the
+ *   request with a 400 and the reason, or it accepts the request and the order then reads as
+ *   failed. In both cases the failed order is stored and its status is pushed.
+ * - A market order, and a limit order priced through the top of [book], fills completely at the top
+ *   of the book as a taker. Any other limit order rests, or is cancelled if it is immediate or
+ *   cancel.
+ * - A fill creates an account trade with a fee. It changes the balances or the net position of the
+ *   perpetual, and adds records to the transaction history.
+ * - The leverage of each perpetual is kept as it was set.
+ * - Each of these changes is pushed on every open account stream, as VALR does.
  */
 class FakeValrExchange(
     private val client: FakeValrClient,
@@ -55,7 +55,10 @@ class FakeValrExchange(
     private val spotFeeRate: BigDecimal = BigDecimal("0.001"),
     private val futuresFeeRate: BigDecimal = BigDecimal("0.0005"),
     private val initialLeverage: Int = 5,
-    /** Whether an order VALR fails is refused in the answer to its request, or only read failed. */
+    /**
+     * Whether VALR refuses a failed order in its answer to the request. If false, the order is
+     * accepted and then reads as failed.
+     */
     private val refusesInResponse: Boolean = false,
 ) {
   private val totals = funds.mapValuesTo(linkedMapOf()) { BigDecimal(it.value) }
@@ -73,10 +76,10 @@ class FakeValrExchange(
     client.accountFeed = ::feed
   }
 
-  /** What the account holds of each currency, whether or not an order reserves it. */
+  /** The account's total of each currency, including what orders reserve. */
   fun funds(): Map<String, BigDecimal> = totals.toMap()
 
-  /** The positions held, by pair. */
+  /** The open positions, by pair. */
   fun heldPositions(): Map<String, FakeValrHeldPosition> = held.toMap()
 
   fun leverageOf(pair: String): Int = multiples[pair] ?: initialLeverage
@@ -92,7 +95,7 @@ class FakeValrExchange(
   private fun touch(pair: String, side: ValrMarketSide): BigDecimal? =
       book(pair).let { if (side == ValrMarketSide.BUY) it.ask else it.bid }
 
-  /** What a perpetual's position is valued at: the middle of its book. */
+  /** The mark price of a perpetual, which is the middle of its book. */
   private fun mark(pair: String): BigDecimal? {
     val top = book(pair)
     val bid = top.bid ?: top.ask ?: return null
@@ -100,7 +103,10 @@ class FakeValrExchange(
     return (bid + ask).divide(BigDecimal(2))
   }
 
-  /** What the open spot orders hold back of a currency: a buy its cost, a sell what it sells. */
+  /**
+   * The amount of a currency that open spot orders reserve. A buy reserves its cost, and a sell the
+   * amount it sells.
+   */
   private fun reserved(currency: String): BigDecimal =
       client.working().sumOf { order ->
         val pair = pair(order.pair)
@@ -116,14 +122,19 @@ class FakeValrExchange(
   private fun available(currency: String): BigDecimal =
       (totals[currency] ?: BigDecimal.ZERO) - reserved(currency)
 
-  /** `/v1/account/balances`: every currency the account has, with what its orders reserve. */
+  /**
+   * `/v1/account/balances`: every currency of the account, with the amount that its orders reserve.
+   */
   fun balances(): List<ValrAccount> =
       totals.map { (currency, total) ->
         val reserved = reserved(currency)
         ValrAccount(currency, available = total - reserved, reserved = reserved, total = total)
       }
 
-  /** `/v1/positions/open`: the one net position of each perpetual, and none where it is flat. */
+  /**
+   * `/v1/positions/open`: the net position of each perpetual. A perpetual without a position is
+   * left out.
+   */
   fun positions(): List<ValrPosition> =
       held.map { (pair, position) ->
         ValrPosition(
@@ -147,7 +158,7 @@ class FakeValrExchange(
   private fun margin(value: BigDecimal, pair: String): BigDecimal =
       value.divide(BigDecimal(leverageOf(pair)), 18, RoundingMode.UP).stripTrailingZeros()
 
-  /** The margin the positions hold, and what the open orders in the perpetuals hold back. */
+  /** The margin of the positions, without what open orders in the perpetuals reserve. */
   private fun initialRequired(): BigDecimal =
       held.entries.sumOf { (pair, it) -> margin(it.quantity * it.averageEntryPrice, pair) }
 
@@ -157,13 +168,13 @@ class FakeValrExchange(
           .filter { pair(it.pair).isFuture() }
           .sumOf { margin(it.price * it.remaining, it.pair) }
 
-  /** The collateral the perpetuals are margined from: the dollar balances no spot order holds. */
+  /** The collateral of the perpetuals: the dollar balances that no spot order reserves. */
   private fun collateral(): BigDecimal = COLLATERAL.sumOf { available(it) }
 
   private fun marginAvailable(): BigDecimal =
       (collateral() - initialRequired() - tradeReserved()).max(BigDecimal.ZERO)
 
-  /** `/v2/margin/status`, which leaves `marginFraction` out while the account has no exposure. */
+  /** `/v2/margin/status`, which leaves out `marginFraction` if the account has no exposure. */
   fun marginInformation(): ValrAccountMarginInformation {
     val exposure =
         held.entries.sumOf { (pair, it) -> it.quantity * (mark(pair) ?: it.averageEntryPrice) }
@@ -187,7 +198,7 @@ class FakeValrExchange(
   }
 
   /**
-   * An account stream of its own, live as soon as it is collected, that then delivers each push
+   * A separate account stream. It is live as soon as it is collected, and then delivers each push
    * made while it is open.
    */
   fun feed(): Flow<NativeFeedSignal<ValrAccountSubMessage>> = flow {
@@ -212,9 +223,9 @@ class FakeValrExchange(
       push(ValrAccountSubMessage.OpenOrdersUpdate(client.working().map { it.toOpen() }))
 
   /**
-   * Takes an order as VALR takes one: it is accepted with an ID whatever becomes of it, and what
-   * became of it is in its status. [price] is the limit price, null for a market order, which is
-   * sized by [baseAmount] or by [quoteAmount].
+   * Accepts an order as VALR does. The order always gets an ID, and its status shows the result.
+   * [price] is the limit price, or null for a market order. A market order is sized by [baseAmount]
+   * or by [quoteAmount].
    */
   fun place(
       request: Any,
@@ -232,7 +243,8 @@ class FakeValrExchange(
     val pair = pair(pairSymbol)
     val touch = touch(pairSymbol, side)
     val isMarket = price == null
-    // A quote amount buys or sells what it is worth at the top of the book, in whole increments.
+    // A quote amount is converted to a size at the top of the book, rounded down to the size
+    // increment.
     val quantity =
         baseAmount
             ?: quoteAmount!!.divide(
@@ -259,8 +271,8 @@ class FakeValrExchange(
             pair = pairSymbol,
             side = side,
             type = type,
-            // As VALR does, a market order placed by quote amount reports that amount as its
-            // original price, and one placed by base amount an original price of zero.
+            // As on VALR, a market order placed by quote amount reports that amount as its original
+            // price. One placed by base amount reports an original price of zero.
             price = price ?: quoteAmount ?: BigDecimal.ZERO,
             quantity = quantity,
             status = if (reason != null) ValrStatusTypes.FAILED else ValrStatusTypes.PLACED,
@@ -277,7 +289,7 @@ class FakeValrExchange(
       }
       crosses -> fill(order, pair, touch!!)
       isMarket || (stopPrice == null && timeInForce == ValrTimeInForce.IOC) -> {
-        // Nothing to trade with: what is immediate is cancelled with nothing traded.
+        // There is nothing to trade with, so an immediate order is cancelled with nothing traded.
         val cancelled = order.copy(status = ValrStatusTypes.CANCELLED)
         client.orders[client.orders.lastIndex] = cancelled
         pushStatus(cancelled)
@@ -293,8 +305,9 @@ class FakeValrExchange(
   private val readBefore = mutableSetOf<String>()
 
   /**
-   * Fires the order if its stop price is at the touch, from the second read of it on, as if a trade
-   * had come there. Its limit is taken to be through the touch.
+   * Fires the order if its stop price is within the best bid and ask, as if a trade had happened
+   * there. This happens from the second read of the order on. The limit price is not checked: the
+   * order always fills.
    */
   fun fireAtTouch(orderId: String) {
     val order = client.orders.find { it.id == orderId } ?: return
@@ -308,9 +321,9 @@ class FakeValrExchange(
   }
 
   /**
-   * Whether the account can fund the order: a spot buy from its quote balance and a spot sell from
-   * its base balance, less what its open orders reserve, and an order in a perpetual from the
-   * margin available, at the pair's leverage, for as much of it as does not reduce the position.
+   * Whether the account can fund the order. A spot buy uses the quote balance and a spot sell the
+   * base balance, less what open orders reserve. An order in a perpetual uses the available margin,
+   * at the pair's leverage. The part of it that reduces the position needs no margin.
    */
   private fun funded(
       pair: ValrCurrencyPair,
@@ -329,13 +342,14 @@ class FakeValrExchange(
     return margin((price ?: BigDecimal.ZERO) * opening, pair.symbol) <= marginAvailable()
   }
 
-  /** Fills an order whole at [price], as the taker of one trade. */
+  /** Fills an order completely at [price], as the taker of one trade. */
   private fun fill(order: FakeValrOrder, pair: ValrCurrencyPair, price: BigDecimal) {
     val quantity = order.remaining
     val worth = price * quantity
     val buys = order.side == ValrMarketSide.BUY
     val at = client.now().toString()
-    // VALR takes a spot fee from what the trade brings in, and a perpetual's from its quote.
+    // VALR takes a spot fee from the currency received, and a perpetual's fee from its quote
+    // currency.
     val (fee, feeCurrency) =
         when {
           pair.isFuture() -> worth * futuresFeeRate to pair.quoteCurrency
@@ -380,8 +394,8 @@ class FakeValrExchange(
   }
 
   /**
-   * A spot fill as VALR records it: one record, named for the order's type and side, that debits
-   * what was paid, credits what was bought before the fee, and charges the fee.
+   * The record of a spot fill in VALR's format. Its name comes from the order's type and side. It
+   * debits the amount paid, credits the amount received before the fee, and charges the fee.
    */
   private fun spotRecord(
       order: FakeValrOrder,
@@ -421,9 +435,9 @@ class FakeValrExchange(
   }
 
   /**
-   * A fill in a perpetual moves the one net position and no balance but the quote's: the fee is
-   * charged, and what a reduced position made or lost is credited or debited, each as a record of
-   * its own. As VALR answered on 2026-12-30, such a record names no pair, no order and no position.
+   * The records of a fill in a perpetual. The fill changes the net position, and no balance except
+   * the quote currency. The fee is one record. If the position was reduced, its profit or loss is
+   * another. VALR's records of this kind name no pair, order or position, as seen on 2026-12-30.
    */
   private fun futuresRecords(
       order: FakeValrOrder,
@@ -484,15 +498,18 @@ class FakeValrExchange(
     return records
   }
 
-  /** An order the client cancelled: its status is pushed, and then the open orders without it. */
+  /**
+   * Handles an order that the client cancelled. Pushes its status, and then the remaining open
+   * orders.
+   */
   fun cancelled(order: FakeValrOrder) {
     pushStatus(order)
     pushOpenOrders()
   }
 
   /**
-   * An order that filled at [at], before any stream was open, with its trade and its record as the
-   * histories list them. It moves nothing the account holds now.
+   * Adds an order that filled at [at], before any stream was open, with its trade and its record in
+   * the histories. It does not change what the account holds now.
    */
   fun filledBefore(
       id: String,
@@ -557,7 +574,10 @@ class FakeValrExchange(
     /** The currency VALR values an account's margin in. */
     const val REFERENCE_CURRENCY = "USDC"
 
-    /** The balances taken as collateral, each at one to the reference currency. */
+    /**
+     * The currencies that count as collateral. Each is valued at one unit of the reference
+     * currency.
+     */
     val COLLATERAL = listOf("USDC", "USDT")
 
     val MARKET_TYPES = setOf(ValrOrderTypes.MARKET, ValrOrderTypes.MARKET_REDUCE_ONLY)

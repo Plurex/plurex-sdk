@@ -13,9 +13,8 @@ import io.plurex.sdk.provider.valr.client.ValrSetLeverageRequest
 import java.math.BigDecimal
 
 /**
- * An account's leverage on VALR, which is set for each perpetual. Whether a market has the setting,
- * and what it accepts for it, is for whoever calls to have checked against the market: nothing here
- * asks.
+ * An account's leverage on VALR, which is set separately for each perpetual. The caller must first
+ * check that the market has the setting and accepts the value. This class does not check either.
  */
 class ValrLeverageSettings(private val client: ValrClientApi) {
 
@@ -23,10 +22,10 @@ class ValrLeverageSettings(private val client: ValrClientApi) {
       client.marketLeverageSetting(credential, instrument, client.accountMarginStatus(credential))
 
   /**
-   * VALR takes leverage as a whole number, and answers that it has taken the setting and no more,
-   * so what is returned is the leverage asked for. An account with futures off has leverage
-   * disabled, which no set turns on: the account is asked for first, and the set is refused with
-   * [ErrorCodes.REJECTED] before VALR is asked to make it.
+   * Sets the leverage. VALR takes only a whole number. Its answer only confirms the change, so this
+   * returns the requested leverage. If futures are off, the account's leverage is disabled and
+   * setting it would not enable it. The account status is therefore read first, and the call is
+   * refused with [ErrorCodes.REJECTED] before the change is sent.
    */
   suspend fun set(
       credential: Credential.ApiKey,
@@ -51,8 +50,8 @@ class ValrLeverageSettings(private val client: ValrClientApi) {
 }
 
 /**
- * A market's leverage as the leverage query and the market state both report it: VALR sets leverage
- * per futures pair, and only on an account with futures enabled.
+ * A market's leverage, for both the leverage query and the market state. VALR sets leverage for
+ * each futures pair, and only on an account with futures enabled.
  */
 internal suspend fun ValrClientApi.marketLeverageSetting(
     credential: Credential.ApiKey,

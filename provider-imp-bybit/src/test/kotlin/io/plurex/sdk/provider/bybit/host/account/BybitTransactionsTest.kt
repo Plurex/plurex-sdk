@@ -60,7 +60,7 @@ class BybitTransactionsTest {
           currency = "USDT",
           change = bd("1"))
 
-  /** Every transaction, following the cursor to its end. */
+  /** Every transaction, from all pages. */
   private suspend fun walk(): List<Transaction> {
     val transactions = mutableListOf<Transaction>()
     var cursor: String? = null
@@ -105,7 +105,7 @@ class BybitTransactionsTest {
     assertThat(tx.orderId).isEqualTo("BTC-USDT-PERP::ord-1")
     assertThat(tx.fillId).isEqualTo("fill-1")
     assertThat(tx.nativeType).isEqualTo("TRADE")
-    // Bybit reports neither, and a single posting of a row is in no group.
+    // Bybit reports no position and no description. A single posting of a row has no group.
     assertThat(tx.positionId).isNull()
     assertThat(tx.description).isNull()
     assertThat(tx.groupId).isNull()
@@ -195,7 +195,7 @@ class BybitTransactionsTest {
     val items = runBlocking { testObj.list(credentials, null) }.items
 
     assertThat(items.map { it.instrument }).containsExactly(null, null)
-    // No market was looked for.
+    // No market was looked up.
     assertThat(client.calls).containsExactly("getTransactionLog")
   }
 
@@ -257,10 +257,10 @@ class BybitTransactionsTest {
     assertThat(base.last().id).isEqualTo("tx-base:trade")
     assertThat(quote.map { it.type to it.amount })
         .containsExactly(TransactionType.TRADE to AssetValue("USDT", bd("-500")))
-    // The legs of the fill share its fill ID and a group, and its fee is in the group with them.
+    // The two legs of the fill share its fill ID and a group ID. Its fee is in the same group.
     assertThat((base + quote).map { it.fillId }.distinct()).containsExactly("fill-buy")
     assertThat((base + quote).map { it.groupId }.distinct()).containsExactly("fill-buy")
-    // The order ID is the host's, so the legs join the order.
+    // The order ID is the host's, so the legs can be matched to the order.
     assertThat((base + quote).map { it.orderId }.distinct())
         .containsExactly("ord-buy".toOrderId(btcSpot))
   }
@@ -409,12 +409,12 @@ class BybitTransactionsTest {
     assertThat(row.copy(tradeId = "").single().id).isEqualTo("TRADE_BTCUSDT_1672128000000_ord-1")
     assertThat(row.copy(tradeId = "", orderId = "").single().id)
         .isEqualTo("TRADE_BTCUSDT_1672128000000_USDT")
-    // A posting is never dated at the epoch for want of a time.
+    // A posting without a time is an error. It is never dated at the epoch.
     val undated =
         runCatching { row.copy(transactionTime = "").single() }.exceptionOrNull()
             as ExecutionHostException
     assertThat(undated.error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
-    // What is blank is absent, and never an empty string.
+    // A blank field becomes null, and never an empty string.
     val bare = row.copy(tradeId = "", orderId = "", type = "").single()
     assertThat(Triple(bare.orderId, bare.fillId, bare.nativeType))
         .isEqualTo(Triple<String?, String?, String?>(null, null, null))

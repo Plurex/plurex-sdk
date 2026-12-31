@@ -169,7 +169,7 @@ internal class BybitMarketsTest {
     assertThat(perp.settingSpecs.positionMode!!.supportedModes)
         .isEqualTo(listOf(PositionMode.NETTING))
     assertThat(perp.settingSpecs.positionMode!!.setEffectScope).isNull()
-    // Bybit gave this one no leverage filter, so the market has no leverage setting.
+    // Bybit gave this market no leverage filter, so it has no leverage setting.
     assertThat(perp.settingSpecs.leverage).isNull()
   }
 

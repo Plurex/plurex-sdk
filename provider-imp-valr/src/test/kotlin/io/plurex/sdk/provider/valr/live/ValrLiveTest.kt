@@ -26,7 +26,7 @@ import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder
 import org.junit.platform.launcher.core.LauncherFactory
 import org.junit.platform.launcher.listeners.SummaryGeneratingListener
 
-/** The parts of the live run that need no network. */
+/** Tests the parts of the live run that need no network. */
 class ValrLiveTest {
   private fun env(vararg set: Pair<String, String>): Environment = { name -> set.toMap()[name] }
 
@@ -34,7 +34,7 @@ class ValrLiveTest {
 
   private val account = Credential.ApiKey(VALR_ID, "the-account", "its-secret")
 
-  /** A market summary as VALR's documentation gives one, with [fields] of its own. */
+  /** A market summary from VALR's documentation, with [fields] added. */
   private fun summary(pair: String, fields: String) =
       """
       {
@@ -129,7 +129,7 @@ class ValrLiveTest {
         .isEqualTo("VALR's market summary gives bidPrice as -1")
   }
 
-  /** Over a mock engine: where the source asks, in the provider's own symbols. */
+  /** Uses a mock engine to check which address and symbols the source requests. */
   @Test
   fun `the top of book is asked of VALR's public market summary, by pair`() {
     val asked = mutableListOf<String>()
@@ -169,8 +169,8 @@ class ValrLiveTest {
   }
 
   /**
-   * In an ordinary build the live test is skipped: it neither runs nor fails. Run from the Gradle
-   * entry that switches it on, this test stands aside, so that the run is not made twice.
+   * An ordinary build skips the live test, so it neither runs nor fails. This test is disabled when
+   * the Gradle task switches the live test on, so that the live run does not happen twice.
    */
   @Test
   @DisabledIfEnvironmentVariable(named = SliceRuns.RUN, matches = ".+")

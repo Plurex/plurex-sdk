@@ -27,20 +27,22 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 
-/** How many orders a stream remembers having seen close, so that a late push changes nothing. */
+/**
+ * How many closed orders a stream remembers, so that a late push for one of them changes nothing.
+ */
 private const val MAX_REMEMBERED_CLOSED = 10_000
 
 /**
- * An account's orders on VALR as they change, from an account stream of their own, which is live
- * once VALR has authenticated it. A status push carries an order's identity, type and state; a
- * trade carries what was traded, its fee and its price. So what an order has traded comes only from
- * its trades, and an order that closes is read in full, as the host reads any closed order.
+ * Changes to an account's orders on VALR, over a separate account stream. The stream is live once
+ * VALR has authenticated it. A status push has an order's identity, type and state. A trade push
+ * has the traded size, the price and the fee. The traded fields of an order therefore come only
+ * from its trades. An order that closes is read in full, like any closed order.
  */
 class ValrOrderStream(
     private val client: ValrClientApi,
     private val orders: ValrOrders,
 ) {
-  /** Each collection merges on its own: what a merger holds is of one socket. */
+  /** Each collection has its own merger, because a merger holds the state of one socket. */
   fun subscribe(credential: Credential.ApiKey): Flow<OrderStreamMessage> = flow {
     emitAll(
         orderStream(
@@ -54,12 +56,13 @@ class ValrOrderStream(
 }
 
 /**
- * Merges VALR's pushes into orders: a status with the trades the stream already has, and a trade
- * into the order it is of. An order is in the market its pair is listed as, so the stream's orders
- * and the listings' are one, and a pair VALR lists nowhere fails the stream.
+ * Merges VALR's pushes into orders. A status is combined with the trades that the stream already
+ * has, and a trade is added to its order. Pairs are converted to markets as in the listings, so an
+ * order is the same in the stream and in the listings. A pair that VALR does not list ends the
+ * stream with an error.
  *
- * An order of a type this host does not know is left out of the stream, as it is left out of the
- * closed orders: it is one the host could not have placed, and it does not end the stream.
+ * An order of a type that this host does not know is left out, as it is from the closed orders.
+ * This host could not have placed it, and it does not end the stream.
  */
 internal class ValrOrderMerger(
     private val client: ValrClientApi,
@@ -110,9 +113,9 @@ internal class ValrOrderMerger(
   }
 
   /**
-   * A status keeps the traded fields the stream already has. An unseen order that has traded takes
-   * them from its trades, and an order reaching a closed state is read in full. A push for an order
-   * the stream has seen close changes nothing.
+   * Merges a status push. The traded fields that the stream already has are kept. If a new order
+   * has already traded, they are read from its trades. An order that closes is read in full. A push
+   * for an order that has already closed changes nothing.
    */
   private suspend fun mergeStatus(status: Order, previous: Order?): Order? {
     if (status.id in closed) return null
@@ -128,9 +131,9 @@ internal class ValrOrderMerger(
   }
 
   /**
-   * The order a closing [status] is of, read in full for its fees and average price, or the status
-   * itself when it cannot be read. The push is what says the order closed: a read that still shows
-   * it working, as one made a moment too soon can, keeps the state that was pushed.
+   * Reads the closed order of [status] in full, for its fees and average price. If it cannot be
+   * read, returns the status itself. A read made too soon can still show the order as working. The
+   * pushed state is then kept, because the push is proof that the order closed.
    */
   private suspend fun closedAs(status: Order): Order {
     val read = read(status.id) ?: return status
@@ -138,9 +141,9 @@ internal class ValrOrderMerger(
   }
 
   /**
-   * A trade is added to those of its order, by its ID, so one that is pushed again changes nothing.
-   * An order first seen through its trade is read in full; one that was open before the stream
-   * starts from the trades it had.
+   * Adds a trade to its order. Trades are stored by ID, so a trade that is pushed twice changes
+   * nothing. An order first seen through a trade is read in full. For an order that had traded
+   * before the stream opened, its earlier trades are read first.
    */
   private suspend fun mergeTrade(
       trade: ValrAccountTrade,
@@ -169,9 +172,9 @@ internal class ValrOrderMerger(
   }
 
   /**
-   * The order as the host reads it by its ID, or null when it cannot be read: the account has no
-   * such order, its type is not one this host knows, or the read failed. The stream goes on without
-   * it, and the order's next push reads it again.
+   * Reads the order by its ID. Returns null if the account has no such order, if this host does not
+   * know its type, or if the read failed. The stream then continues without the order, and its next
+   * push reads it again.
    */
   private suspend fun read(orderId: String): Order? =
       try {
@@ -187,7 +190,7 @@ internal class ValrOrderMerger(
   }
 }
 
-/** The VALR pairs a push names, which are found among VALR's markets before it is merged. */
+/** The VALR pairs that a push names. Their markets are looked up before the push is merged. */
 private fun ValrAccountSubMessage.pairSymbols(): List<String> =
     when (this) {
       is ValrAccountSubMessage.OpenOrdersUpdate -> data.map { it.currencyPair }
@@ -202,7 +205,9 @@ private fun Order.withTradedFrom(previous: Order): Order =
         averagePrice = previous.averagePrice,
         totalFees = previous.totalFees)
 
-/** A sized order whose trades cover its size is filled, so its final fill reports the state. */
+/**
+ * Marks an order as filled if its trades cover its size, so that its last fill reports that state.
+ */
 private fun Order.filledWhenComplete(): Order {
   val size =
       when (val type = type) {
@@ -214,5 +219,5 @@ private fun Order.filledWhenComplete(): Order {
   return if (sizeTraded >= size) copy(state = OrderState.FILLED) else this
 }
 
-/** VALR's own words, which are none when it sends them blank. */
+/** The text from VALR, or null if it is blank. */
 private fun String?.orNull(): String? = this?.takeIf { it.isNotBlank() }

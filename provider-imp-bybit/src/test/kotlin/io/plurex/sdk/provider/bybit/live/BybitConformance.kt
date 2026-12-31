@@ -18,9 +18,9 @@ import io.plurex.sdk.provider.bybit.BybitProviderFactory
 import io.plurex.sdk.provider.bybit.client.BybitEnv
 
 /*
- * Bybit's conformance: the slices it is made of, and the glue from a slice to a run of the suite on
- * Bybit's host and venue. Bybit is uniform: spot and the perpetuals are one API, one key and one
- * account in every environment, so a slice is of an environment and of nothing smaller.
+ * Bybit's conformance slices, and the code that runs a slice of the suite on Bybit's host and
+ * venue. Spot and the perpetuals share one API, one key and one account in every environment, so
+ * one slice covers all of them in an environment.
  */
 
 private val HOST = setOf(InstrumentType.SPOT, InstrumentType.PERP, InstrumentType.PERP_INV)
@@ -84,8 +84,8 @@ private const val PROD_KEY =
     "a production key, as $VARIABLES in conformance.prod.env, on an account kept " + "for testing"
 
 /**
- * Demo trading's batch cancel is listed for linear contracts and options alone, and the suite
- * cancels several orders in the first market it is given, so a linear perpetual comes first there.
+ * Bybit documents batch cancel on demo trading only for linear contracts and options. The suite
+ * cancels several orders in the first market of the list, so a linear perpetual comes first.
  */
 private val DEMO_MARKETS =
     listOf(
@@ -94,10 +94,11 @@ private val DEMO_MARKETS =
         Instrument.PerpInv("BTC", "USD"))
 
 /**
- * The slices, in the order to run them: off production first, and no trade before a trade. The host
- * is covered on demo trading, which has production's rules, or on the testnet, or, where Bybit
- * offers neither, on production with real funds. The venue is read on production: demo trading
- * serves no public stream, and the testnet's books are its own.
+ * The slices, in the order to run them. Those outside production come first, and a slice without
+ * trades comes before one with trades. The host is covered on demo trading, which has the same
+ * rules as production, or on the testnet. What Bybit offers on neither is covered on production
+ * with real funds. The venue is read on production, because demo trading has no public streams and
+ * the testnet has its own books.
  */
 internal val BYBIT_PLAN =
     ConformancePlan(
@@ -135,8 +136,8 @@ private const val CHOOSE =
         "binding an IP address."
 
 /**
- * The keys Bybit's slices are run with, and how each is had. What Bybit's own pages could not be
- * made to confirm says so.
+ * The keys that Bybit's slices need, and how to get each one. The text says so where Bybit's own
+ * pages did not confirm a step.
  */
 internal val BYBIT_KEYS =
     listOf(
@@ -179,22 +180,23 @@ internal val BYBIT_KEYS =
                     "perpetual: enough of its coin to do the same."),
     )
 
-/** Bybit's plan, and a slice of it run on Bybit's own host and venue. */
+/** Bybit's plan, and the code that runs a slice of it on Bybit's host and venue. */
 internal val BYBIT_CONFORMANCE =
     ProviderConformance(
         BYBIT_PLAN,
         keys = BYBIT_KEYS,
         host = { setUp, run ->
-          // Everything the environment says is read before Bybit is called at all.
+          // All environment variables are read before the first call to Bybit.
           val account = checkNotNull(setUp.credential)
           val bad = setUp.env.bybitBadCredential(account)
           val missing = setUp.env.bybitMissingOrderId()
           val bybit = BybitEnv.from(setUp.settings)
           val provider = BybitProviderFactory().create(setUp.settings, proxies = null)
           try {
-            // The suite prices its orders from the tickers of the same Bybit the orders go to.
+            // The suite prices its orders from the tickers of the same Bybit environment that takes
+            // the orders.
             BybitTopOfBook(bybit).use { topOfBook ->
-              // Every answer and stream message is held to the contract's rules as well.
+              // Checks every answer and stream message against the contract's rules as well.
               val host = ContractCheckingExecutionHost(provider.hosts().single())
               Conformance.assess(
                   host, account, topOfBook, run.config(host, bad, missing), run::select)

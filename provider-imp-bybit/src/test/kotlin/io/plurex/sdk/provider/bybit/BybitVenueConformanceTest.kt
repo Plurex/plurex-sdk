@@ -17,8 +17,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 /**
- * The venue's conformance suite over Bybit's venue, with Bybit's market data in memory and every
- * answer held to the contract's rules. The markets move as the suite runs.
+ * Runs the venue conformance suite against Bybit's venue. Bybit's market data is held in memory,
+ * and every answer is checked against the contract's rules. The markets move while the suite runs.
  */
 class BybitVenueConformanceTest {
   private val bybit = FakeBybitMarketData().apply { withVenueMarkets() }
@@ -56,7 +56,7 @@ class BybitVenueConformanceTest {
             "BTC-USDT-FUT_20261225",
             "BTC-USD-FUTINV_20261225",
         )
-    // No stream outlives the check that opened it.
+    // Every stream was closed by the check that opened it.
     assertThat(bybit.streams()).isEqualTo(0)
   }
 }

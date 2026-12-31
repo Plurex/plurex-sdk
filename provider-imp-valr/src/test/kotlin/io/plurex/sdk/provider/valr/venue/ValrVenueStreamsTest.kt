@@ -59,7 +59,7 @@ class ValrVenueStreamsTest {
 
   private fun bd(value: String) = BigDecimal(value)
 
-  /** What a socket sends, and then how it ends: with [end], or as VALR closing it. */
+  /** Sets the messages that a socket sends. It then ends with [end], or as if VALR closed it. */
   private fun script(vararg messages: ValrTradeStreamMessage, end: ExecutionHostException? = null) {
     valr.scripted = {
       flow {
@@ -69,7 +69,7 @@ class ValrVenueStreamsTest {
     }
   }
 
-  /** What a stream sent before it ended, and the error it ended with. */
+  /** The messages of a stream before it ended, and the error it ended with. */
   private fun <T> collected(stream: Flow<T>): Pair<List<T>, ExecutionError?> {
     val sent = mutableListOf<T>()
     val ended = runCatching { runBlocking { stream.collect { sent += it } } }.exceptionOrNull()
@@ -101,7 +101,7 @@ class ValrVenueStreamsTest {
         ValrTradeStreamMessage.Subscribed(btcZar),
         ValrTradeStreamMessage.OrderBook(btcZar, firstBook),
         ValrTradeStreamMessage.OrderBook(btcZar, secondBook),
-        // The same book again changes nothing, and nothing is told.
+        // The same book again is not a change, so nothing is sent.
         ValrTradeStreamMessage.OrderBook(
             btcZar, secondBook.copy(lastChange = "2026-12-02T21:30:03Z")))
 
@@ -177,10 +177,12 @@ class ValrVenueStreamsTest {
     valr.tick()
     valr.tick()
     script(
-        // A trade before the pair is taken is in the reset, which is read after it.
+        // A trade that arrives before the subscription is accepted is in the reset, which is read
+        // later.
         ValrTradeStreamMessage.NewTrade(btcZar, trade("early", "60000", "2026-12-02T21:30:29Z")),
         ValrTradeStreamMessage.Subscribed(btcZar),
-        // One of the reset's own, and one older than its newest: each was told already.
+        // One trade that is in the reset, and one that is older than its newest trade. Neither is
+        // sent again.
         ValrTradeStreamMessage.NewTrade(btcZar, trade("BTCZAR-2", "60000", "2026-12-02T21:30:30Z")),
         ValrTradeStreamMessage.NewTrade(btcZar, trade("late", "60000", "2026-12-02T21:30:29Z")),
         ValrTradeStreamMessage.NewTrade(btcZar, trade("new-1", "60001", "2026-12-02T21:30:30Z")),
@@ -314,7 +316,8 @@ class ValrVenueStreamsTest {
 
   @Test
   fun `a candle stream resets with VALR's candles and makes the forming one from the trades`() {
-    // The socket stays open: an error would overtake the candles still on their way.
+    // The socket stays open, because an error would arrive before the candles that are still on
+    // their way.
     valr.scripted = {
       flow {
         emit(ValrTradeStreamMessage.Subscribed(btcZar))
@@ -343,7 +346,7 @@ class ValrVenueStreamsTest {
     assertThat(seed.last().startAt).isEqualTo(Instant.parse("2026-12-02T21:30:00Z"))
     assertThat(seed.last().volume).isEqualTo(AssetValue("BTC", bd("10")))
 
-    // The forming candle with the trade in it: VALR's candle, and the trade on top.
+    // The forming candle is VALR's candle with the new trade added.
     val forming = messages[1].value.single()
     assertThat(forming.startAt).isEqualTo(Instant.parse("2026-12-02T21:30:00Z"))
     assertThat(listOf(forming.open, forming.high, forming.low, forming.close))
@@ -458,7 +461,7 @@ class ValrVenueStreamsTest {
     assertThat(twice?.issues?.map { it.path }).isEqualTo(listOf("instruments[1]"))
     assertThat(unknown?.code).isEqualTo(ErrorCodes.NOT_FOUND)
     assertThat(unknown?.issues?.map { it.path }).isEqualTo(listOf("instruments[1]"))
-    // VALR lists the pair, and sends nothing of one that is not active.
+    // VALR lists the pair, but sends no data for a pair that is not active.
     assertThat(inactive?.code).isEqualTo(ErrorCodes.NOT_SUPPORTED)
     assertThat(inactive?.issues?.map { it.path }).isEqualTo(listOf("instruments[1]"))
     assertThat(valr.sockets).isEmpty()

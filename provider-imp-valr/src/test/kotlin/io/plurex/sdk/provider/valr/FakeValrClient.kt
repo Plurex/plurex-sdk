@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 
-/** An order as the fake holds it, from which each of VALR's order shapes is made. */
+/** An order as the fake stores it. Each of VALR's order formats is built from it. */
 data class FakeValrOrder(
     val id: String,
     val pair: String,
@@ -92,7 +92,7 @@ data class FakeValrOrder(
   }
 }
 
-/** What the order history was asked for. */
+/** The parameters of an order history request. */
 data class FakeValrHistoryRequest(
     val market: Instrument?,
     val skip: Int,
@@ -104,7 +104,7 @@ data class FakeValrHistoryRequest(
     val showZeroVolumeCancels: Boolean? = null,
 )
 
-/** What the trade history was asked for. */
+/** The parameters of a trade history request. */
 data class FakeValrTradesRequest(
     val market: Instrument?,
     val skip: Int,
@@ -114,24 +114,27 @@ data class FakeValrTradesRequest(
 )
 
 /**
- * VALR's client with no VALR behind it. It answers the reads the markets, the portfolio, the
- * transactions and the settings make with what a test sets, and holds orders as a small VALR would:
- * an order placed is held, read, listed and cancelled. Like VALR it accepts an order before it has
- * decided on it, so one it fails is accepted and then reads failed, and it accepts a cancel of any
- * order, whether or not there is one to cancel. It counts the calls it gets.
+ * A fake of VALR's client. A test sets the answers to the market, portfolio, transaction and
+ * settings reads. The fake keeps orders like a small VALR: an order can be placed, read, listed and
+ * cancelled. Like VALR, it accepts an order before deciding on it, so an order that fails is
+ * accepted first and then reads as failed. It also accepts a cancel of any order, even if there is
+ * nothing to cancel. It records the calls it receives.
  *
- * With no [exchange] nothing but a market order trades, at [fillPrice], and nothing is funded. A
- * [FakeValrExchange] gives it an account: balances, positions and leverage that orders move, trades
- * and records they write, and an account stream that pushes them.
+ * Without an [exchange], only a market order trades, at [fillPrice], and no balance is checked. A
+ * [FakeValrExchange] adds an account. Orders then change its balances and positions, and write
+ * trades and records. Its leverage can be set, and an account stream pushes the changes.
  */
 class FakeValrClient : ValrClientApi {
   var pairs: List<ValrCurrencyPair> = emptyList()
 
-  /** The order types of each pair; null gives every pair a market and a limit order. */
+  /** The order types of each pair. If null, every pair takes market and limit orders. */
   var marketOrderTypes: List<ValrMarketOrderTypes>? = null
   var summaries: List<ValrMarketSummary> = emptyList()
 
-  /** The cached symbols, by default those of [pairs], and what a reload of them gives. */
+  /**
+   * The cached symbols, which by default are those of [pairs], and the symbols that a reload
+   * returns.
+   */
   var symbols: Map<String, Instrument>? = null
   var refreshedSymbols: Map<String, Instrument>? = null
 
@@ -149,42 +152,45 @@ class FakeValrClient : ValrClientApi {
   var trades: List<ValrAccountTrade> = emptyList()
   var transactions: List<ValrTransactionRecord> = emptyList()
 
-  /** What the account stream delivers, from when it is collected. */
+  /** The feed that the account stream delivers when it is collected. */
   var accountFeed: () -> Flow<NativeFeedSignal<ValrAccountSubMessage>> = {
     error("No account feed was set")
   }
 
-  /** The key of the one account there is; any other is rejected. Null takes every key. */
+  /** The API key of the only account. Any other key is rejected. If null, every key is accepted. */
   var accountKey: String? = null
 
-  /** The orders held. A test may put orders here. */
+  /** The stored orders. A test can add orders here. */
   val orders = mutableListOf<FakeValrOrder>()
 
-  /** The account the orders trade on, which a [FakeValrExchange] sets as it is made. */
+  /** The account that the orders trade on. A [FakeValrExchange] sets this when it is created. */
   var exchange: FakeValrExchange? = null
 
   /** The ID of the next order placed. */
   fun nextOrderId(): String = "${orders.size + 1}"
 
-  /** The time an order placed here is created at. */
+  /** The creation time of an order placed here. */
   var now: () -> Instant = { Clock.System.now() }
 
-  /** The reason VALR fails an order for after it has accepted it, or null to place it. */
+  /** The reason why VALR fails an order after accepting it, or null to place the order. */
   var failing: (request: Any) -> String? = { null }
 
-  /** How much of an order that [failing] fails has traded before it does. */
+  /** How much of an order has traded before [failing] fails it. */
   var tradedBeforeFailing: BigDecimal = BigDecimal.ZERO
 
   /** The price a market order fills at. */
   var fillPrice: BigDecimal = BigDecimal("60000")
 
-  /** Called with each account call's name and request before it is answered, to fail it. */
+  /**
+   * Called with the name and request of each account call before it is answered. It can throw to
+   * fail the call.
+   */
   var before: (call: String, request: Any?) -> Unit = { _, _ -> }
 
-  /** Every call made, by name. */
+  /** The name of every call made. */
   val calls = mutableListOf<String>()
 
-  /** What was asked of each command, whether or not it was then refused. */
+  /** The request of each command, including those that were refused. */
   val limits = mutableListOf<ValrLimitOrderNew>()
   val stops = mutableListOf<ValrStopLimitOrderNew>()
   val markets = mutableListOf<ValrMarketOrderNew>()
@@ -195,7 +201,7 @@ class FakeValrClient : ValrClientApi {
   val tradesRequests = mutableListOf<FakeValrTradesRequest>()
   val transactionStarts = mutableListOf<Pair<Instant?, Int>>()
 
-  /** The orders held that are still working. */
+  /** The stored orders that are still working. */
   fun working(): List<FakeValrOrder> = orders.filter { it.isOpen() }
 
   private fun called(call: String, credential: Credential.ApiKey, request: Any? = null) {
@@ -287,7 +293,7 @@ class FakeValrClient : ValrClientApi {
     return ValrOrderCreatedResponse(id = held.id)
   }
 
-  /** A limit order rests. VALR names its type for the option it was placed with. */
+  /** A limit order rests. As on VALR, the name of its type shows the option it was placed with. */
   override suspend fun submitLimitOrder(
       credential: Credential.ApiKey,
       newOrder: ValrLimitOrderNew,
@@ -360,8 +366,8 @@ class FakeValrClient : ValrClientApi {
   }
 
   /**
-   * A market order fills at [fillPrice]. As VALR does, one placed by quote amount reports that
-   * amount as its original price, and one placed by base amount an original price of zero.
+   * A market order fills at [fillPrice]. As on VALR, an order placed by quote amount reports that
+   * amount as its original price, and one placed by base amount reports an original price of zero.
    */
   override suspend fun submitMarketOrder(
       credential: Credential.ApiKey,
@@ -406,7 +412,7 @@ class FakeValrClient : ValrClientApi {
         ?: throw noSuchOrder()
   }
 
-  /** The newest order of the pair with the ID, since an ID is unique only among open orders. */
+  /** The newest order of the pair with this ID, because an ID is unique only among open orders. */
   override suspend fun orderStatusByCustomerOrderId(
       credential: Credential.ApiKey,
       pair: Instrument,
@@ -424,9 +430,9 @@ class FakeValrClient : ValrClientApi {
   }
 
   /**
-   * Every order held, newest created first, within the times and statuses asked for. An order
-   * cancelled with nothing traded is listed only when it is asked for, and a failed order unless it
-   * is asked not to be.
+   * Every stored order within the requested times and statuses, newest first by creation time. An
+   * order cancelled with nothing traded is listed only on request. A failed order is listed unless
+   * the request excludes failures.
    */
   override suspend fun orderHistory(
       credential: Credential.ApiKey,
@@ -450,8 +456,8 @@ class FakeValrClient : ValrClientApi {
             statuses,
             excludeFailures,
             showZeroVolumeCancels)
-    // As VALR answered on 2026-11-29: the two flags are refused beside statuses, and with
-    // statuses given an order cancelled with nothing traded is listed.
+    // VALR answered like this on 2026-11-29. It refuses the two flags together with statuses. If
+    // statuses are given, it lists orders that were cancelled with nothing traded.
     if (statuses != null && (excludeFailures != null || showZeroVolumeCancels != null)) {
       throw valrStatusError(
           400,
@@ -483,7 +489,7 @@ class FakeValrClient : ValrClientApi {
     return orders.firstOrNull { it.id == orderId }?.toHistory() ?: throw noSuchOrder()
   }
 
-  /** Newest first: from [startTime] up to [endTime], both included, then by offset. */
+  /** Newest first, from [startTime] up to [endTime], both inclusive, and then by offset. */
   override suspend fun accountTradeHistory(
       credential: Credential.ApiKey,
       market: Instrument?,
@@ -519,7 +525,7 @@ class FakeValrClient : ValrClientApi {
         .take(limit)
   }
 
-  /** Accepted whatever it names: VALR cancels what is there to cancel, and says no more. */
+  /** Accepts any order. VALR cancels it if it can, and does not report whether it did. */
   override suspend fun cancelOrder(credential: Credential.ApiKey, request: ValrOrderRequest) {
     cancels += request
     called("cancelOrder", credential, request)
@@ -558,7 +564,7 @@ class FakeValrClient : ValrClientApi {
     return cancelWorking(pair.toValrSymbol())
   }
 
-  /** The fake holds no conditional orders, so there are none to cancel. */
+  /** The fake has no conditional orders, so there are none to cancel. */
   override suspend fun cancelAllConditionalOrders(
       credential: Credential.ApiKey
   ): List<ValrCancelledOrder> {
@@ -618,8 +624,8 @@ class FakeValrClient : ValrClientApi {
       credential: Credential.ApiKey
   ): Flow<NativeFeedSignal<ValrAccountSubMessage>> = flow {
     calls += "subscribeToAccount"
-    // VALR refuses a key it does not know in the connection request, which is how the socket's
-    // own failure reads.
+    // VALR refuses an unknown key in the connection request, so the refusal reads as a failure of
+    // the socket.
     if (accountKey != null && credential.key != accountKey)
         throw checkNotNull(
             valrHandshakeRefusal(
@@ -642,11 +648,11 @@ class FakeValrClient : ValrClientApi {
   override suspend fun openLoans(credential: Credential.ApiKey) = unused("openLoans")
 }
 
-/** VALR's refusal of a request it cannot act on, with its own words. */
+/** VALR's refusal of a request that it cannot act on, with [message] as its text. */
 fun valrRefusal(message: String): ExecutionHostException =
     valrStatusError(400, """{"code":-11,"message":"$message"}""")
 
-/** A currency pair as VALR lists one, with only what a test varies replaced. */
+/** A currency pair as VALR lists it, where a test can replace some values. */
 fun valrPairFixture(
     symbol: String,
     base: String,
@@ -675,8 +681,8 @@ fun valrPairFixture(
         initialMarginFraction = initialMarginFraction)
 
 /**
- * Three markets as VALR lists them: BTC against ZAR and against USDT on spot, and the USDT
- * perpetual, which is sized to four places and takes up to ten times leverage.
+ * Three markets as VALR lists them: BTC/ZAR and BTC/USDT on spot, and the BTC/USDT perpetual. The
+ * perpetual is sized to four decimal places and allows up to ten times leverage.
  */
 fun FakeValrClient.withMarkets() {
   pairs =
@@ -699,7 +705,9 @@ private val fixtureJson =
       explicitNulls = false
     }
 
-/** The live `/v2/margin/status`, which leaves `marginFraction` out while flat. */
+/**
+ * A real answer of `/v2/margin/status`, which leaves out `marginFraction` if there is no position.
+ */
 fun marginInformationFixture(
     available: String = "190.204376441963171875",
     tradeReserved: String = "0",
@@ -760,7 +768,7 @@ fun valrAccountTradeFixture(
         fee = BigDecimal(fee),
         feeCurrency = feeCurrency)
 
-/** What a stream sent before it ended, and the code it ended with. */
+/** The messages of a stream before it ended, and the error code it ended with. */
 fun <T> collected(stream: Flow<T>): Pair<List<T>, String?> {
   val sent = mutableListOf<T>()
   val ended =
@@ -769,7 +777,7 @@ fun <T> collected(stream: Flow<T>): Pair<List<T>, String?> {
   return sent to (ended as? ExecutionHostException)?.error?.code
 }
 
-/** Answers with each of [answers] in turn, and with the last of them from then on. */
+/** Returns each of [answers] in turn, and then repeats the last one. */
 fun <T> inTurn(vararg answers: T): () -> T {
   var next = 0
   return { answers[minOf(next++, answers.lastIndex)] }

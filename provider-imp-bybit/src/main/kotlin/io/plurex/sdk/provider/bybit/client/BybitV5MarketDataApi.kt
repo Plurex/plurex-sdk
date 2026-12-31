@@ -4,19 +4,19 @@ import io.plurex.sdk.provider.lib.ws.StreamProtocol
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Bybit's public market data, which takes no key: each read is one request, and a stream is one
+ * Bybit's public market data, which needs no API key. Each read is one request. A stream is one
  * connection to the public endpoint of one product. Nothing is kept between calls.
  */
 interface BybitV5MarketDataApi {
 
   /**
-   * Every instrument of [category] that Bybit lists with [status], following its pages to the end.
-   * With no status Bybit lists those that are trading and those not yet open. Spot is listed whole
-   * whatever status is asked for.
+   * Every instrument of [category] that Bybit lists with [status], from all pages. With no status,
+   * Bybit lists the instruments that are trading and those that are not yet open. For spot, Bybit
+   * ignores the status and always lists everything.
    */
   suspend fun getInstruments(category: BybitProductType, status: String?): List<BybitInstrument>
 
-  /** The book of [symbol], to [limit] levels a side. */
+  /** The order book of [symbol], with up to [limit] levels on each side. */
   suspend fun getOrderBook(category: BybitProductType, symbol: String, limit: Int): BybitV5Book
 
   /** The last [limit] trades of [symbol], newest first. */
@@ -26,16 +26,18 @@ interface BybitV5MarketDataApi {
       limit: Int,
   ): List<BybitV5PublicTrade>
 
-  /** The ticker of [symbol], with the time of Bybit's answer; none where Bybit has no ticker. */
+  /**
+   * The ticker of [symbol], with the time of Bybit's answer. The ticker is null if Bybit has none.
+   */
   suspend fun getTicker(category: BybitProductType, symbol: String): BybitV5TickerAnswer
 
-  /** The ticker of every market of [category] that Bybit has one of, in one request. */
+  /** The tickers of all markets of [category] that have one, in one request. */
   suspend fun getTickers(category: BybitProductType): List<BybitV5Ticker>
 
   /**
-   * Candles of [symbol] of one [series], newest first and at most [limit]: those that start at or
-   * before [end], in milliseconds, or the newest where it is null. The first is the candle now
-   * forming unless [end] is before it.
+   * Candles of [symbol] from one [series], newest first and at most [limit]. They start at or
+   * before [end], in milliseconds. If [end] is null they are the newest ones. The first candle is
+   * still forming, unless [end] is before its start.
    */
   suspend fun getKlines(
       series: BybitKlineSeries,
@@ -47,8 +49,8 @@ interface BybitV5MarketDataApi {
   ): List<BybitV5Kline>
 
   /**
-   * Funding rates [symbol] was funded at, newest first and at most [limit]: those at or before
-   * [endTime], in milliseconds, or the newest where it is null.
+   * Past funding rates of [symbol], newest first and at most [limit]. They are at or before
+   * [endTime], in milliseconds. If [endTime] is null they are the newest ones.
    */
   suspend fun getFundingHistory(
       category: BybitProductType,
@@ -58,14 +60,14 @@ interface BybitV5MarketDataApi {
   ): List<BybitV5FundingRate>
 
   /**
-   * One connection to the public stream of [category], spoken by [protocol], opened when the flow
-   * is collected and closed when its collector goes. It ends with an error, never without one, and
-   * does not connect again.
+   * One connection to the public stream of [category], handled by [protocol]. It opens when the
+   * flow is collected and closes when the collector stops. It always ends with an error, and it
+   * does not reconnect.
    */
   fun <T> publicStream(category: BybitProductType, protocol: StreamProtocol<T>): Flow<T>
 }
 
-/** The candles Bybit keeps of a market: of its trades, of its mark price and of its index price. */
+/** The candle series that Bybit has for a market: traded price, mark price and index price. */
 enum class BybitKlineSeries(internal val path: String) {
   TRADED("kline"),
   MARK("mark-price-kline"),

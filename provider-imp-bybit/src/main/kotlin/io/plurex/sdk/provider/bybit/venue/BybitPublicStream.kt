@@ -17,27 +17,28 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * The most topics Bybit takes in one subscription on spot. Every product is asked in such frames.
+ * The most topics that Bybit accepts in one spot subscription. The same limit is used for every
+ * product.
  */
 internal const val BYBIT_TOPICS_PER_FRAME = 10
 
-/** The most characters Bybit takes in the topics of one public connection. */
+/** The most characters that Bybit accepts in the topics of one public connection. */
 internal const val BYBIT_TOPICS_MOST_CHARACTERS = 21_000
 
-/** How the public streams read and write their frames. */
+/** The JSON format of the public streams' frames. */
 internal val BYBIT_STREAM_JSON = Json {
   ignoreUnknownKeys = true
   encodeDefaults = true
 }
 
 /**
- * The topics of [markets] under [topic] as one connection would subscribe to them, held to the most
- * Bybit takes on one connection: 21,000 characters of topics, counted as the list is written. Bybit
- * states no most in markets, so this is refused as a request one stream cannot carry and no most is
- * declared. Throws with [ErrorCodes.VALIDATION_FAILED], before anything is sent.
+ * Checks that the [topic] subscriptions of [markets] fit on one connection. Bybit allows 21,000
+ * characters of topics, counted in the list as it is written. Bybit gives no limit on the number of
+ * markets, so the venue declares none either. A list that is too long is refused with
+ * [ErrorCodes.VALIDATION_FAILED] before anything is sent.
  */
 internal fun requireTopicsFit(topic: String, markets: List<VenueMarket>) {
-  // Each topic in its quotes, the commas between them, and the brackets around them.
+  // Each topic with its quotes, the commas between topics, and the brackets around the list.
   val characters = markets.sumOf { topic.length + 1 + it.symbol.length + 3 } + 1
   if (characters > BYBIT_TOPICS_MOST_CHARACTERS) {
     val message =
@@ -54,20 +55,21 @@ internal fun requireTopicsFit(topic: String, markets: List<VenueMarket>) {
 }
 
 /**
- * One topic of Bybit's public stream, for the markets a venue's stream was opened on: one
- * connection to one product's endpoint, with every market subscribed to as it opens and none added
- * or dropped after. What it holds of each market is its own, and is gone with the connection.
+ * One topic of Bybit's public stream, for the markets of one venue stream. It uses one connection
+ * to the endpoint of one product. It subscribes to every market as it opens, and no market is added
+ * or dropped later. Its state is lost when the connection ends.
  *
- * The markets are subscribed to ten to a frame, the most spot takes in one, each frame numbered.
- * Bybit answers a frame as a whole and echoes its number, which is how an answer is tied to its
- * markets: [subscribed] is told of the markets of a frame Bybit accepted. A frame it refuses ends
- * the stream, naming the market Bybit's answer names, or the frame's markets where it names none.
+ * Each frame subscribes to at most ten markets, which is the limit for spot, and has a number.
+ * Bybit sends one answer for each frame and echoes the number, which shows which markets the answer
+ * is about. When Bybit accepts a frame, [subscribed] is called with its markets. When Bybit refuses
+ * a frame, the stream ends with an error. The error names the market that Bybit's answer names, or
+ * all markets of the frame if it names none.
  *
- * Bybit sends a market's first push as soon as it is subscribed to, which can be before the answer
- * to its frame.
+ * Bybit sends a market's first push as soon as it is subscribed. That can be before the answer to
+ * the frame.
  */
 internal abstract class BybitPublicStream<T>(
-    /** The topic without its market, as `orderbook.50`. */
+    /** The topic without its market, for example `orderbook.50`. */
     private val topic: String,
     protected val markets: List<VenueMarket>,
 ) : StreamProtocol<VenueStreamMessage<T>> {
@@ -103,20 +105,24 @@ internal abstract class BybitPublicStream<T>(
         throw unreadable(pushed, e)
       }
     }
-    // Everything else is the answer to a ping, which says only that the socket is alive.
+    // Everything else is the answer to a ping, which shows only that the socket is alive.
     return if (frame.string("op") == "subscribe") answered(frame) else emptyList()
   }
 
   override fun ping(): String = json.encodeToString(BybitV5Ping())
 
   /**
-   * Bybit accepted the subscription to [markets]. What is returned is delivered: the reset of a
-   * market whose state Bybit does not push and is read here.
+   * Called when Bybit has accepted the subscription to [markets]. The returned messages are
+   * delivered. A stream whose first state is not pushed by Bybit reads it here and returns it as a
+   * reset.
    */
   protected open suspend fun subscribed(markets: List<VenueMarket>): List<VenueStreamMessage<T>> =
       emptyList()
 
-  /** One push of [market]'s topic: [text] as it came, and the same read as [frame]. */
+  /**
+   * Handles one push of [market]'s topic. [text] is the raw message and [frame] is the same message
+   * parsed.
+   */
   protected abstract suspend fun pushed(
       market: VenueMarket,
       text: String,
@@ -127,7 +133,8 @@ internal abstract class BybitPublicStream<T>(
     val asked = answer.string("req_id")?.toIntOrNull()?.let { frames.getOrNull(it) }
     if (answer.string("success") == "true") return asked?.let { subscribed(it) }.orEmpty()
     val said = answer.string("ret_msg").orEmpty()
-    // Spot says "Invalid symbol :[topic]" and a contract "error:handler not found,topic:topic".
+    // Spot answers "Invalid symbol :[topic]". A contract answers "error:handler not
+    // found,topic:topic".
     val refused = (asked ?: markets).filter { said.containsTopic(topicOf(it)) }
     val instruments = refused.ifEmpty { asked ?: markets }.map { it.instrument }
     val named = instruments.joinToString { it.name() }
@@ -152,7 +159,7 @@ internal abstract class BybitPublicStream<T>(
           cause = cause)
 }
 
-/** Whether Bybit's words name [topic] itself, and not a topic it is the start of. */
+/** Whether the text names exactly [topic], and not a longer topic that starts with it. */
 private fun String.containsTopic(topic: String): Boolean {
   var from = indexOf(topic)
   while (from >= 0) {

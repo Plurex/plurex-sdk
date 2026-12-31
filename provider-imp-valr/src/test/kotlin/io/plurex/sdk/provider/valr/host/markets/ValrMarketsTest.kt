@@ -75,7 +75,7 @@ class ValrMarketsTest {
                 ValrMarketOrderTypes("LTCBTC", listOf("MARKET", "LIMIT")),
                 ValrMarketOrderTypes("LTCUSDTPERP", listOf("MARKET", "LIMIT")),
                 ValrMarketOrderTypes("ETHBTC", listOf("MARKET", "LIMIT")),
-                // Simple buy and sell only: not a market.
+                // Only simple buy and sell, so this is not a market.
                 ValrMarketOrderTypes("DOGEUSDC", listOf("SIMPLE")),
                 ValrMarketOrderTypes("BTCUSDTOPT", listOf("MARKET", "LIMIT")))
       }
@@ -102,8 +102,8 @@ class ValrMarketsTest {
 
     val markets = runBlocking { testObj.load() }
 
-    // XRPZAR is not active and VALR says nothing of the orders it takes: it is a market all the
-    // same, and closed. DOGEUSDC is active and takes simple orders alone: it is no market.
+    // XRPZAR is not active and VALR lists no order types for it. It is still a market, with a
+    // closed status. DOGEUSDC is active but takes only simple orders, so it is not a market.
     assertThat(markets.map { it.symbol to it.status })
         .containsExactly(
             "LTCBTC" to MarketStatus.Open,
@@ -154,12 +154,12 @@ class ValrMarketsTest {
         .isEqualTo(TriggerReferencePricePolicy.HostSelected(TriggerReferencePrice.LAST_TRADE))
     assertThat(stop.trigger.buyConditions).isEqualTo(eitherWay)
     assertThat(stop.trigger.sellConditions).isEqualTo(eitherWay)
-    // A stop limit order has no post only on VALR, and spot has no reduce only.
+    // On VALR a stop limit order has no post only option, and spot has no reduce only.
     assertThat(stop.options.supportsPostOnly).isEqualTo(false)
     assertThat(stop.options.supportsReduceOnly).isEqualTo(false)
     assertThat(spot.orderTypes.triggerMarket).isNull()
 
-    // Margin on spot is no setting of the market, whatever margin fraction the pair lists.
+    // Margin on spot is not a market setting, even if the pair has an initial margin fraction.
     assertThat(spot.settingSpecs.leverage).isNull()
     assertThat(spot.settingSpecs.positionMode).isNull()
   }
@@ -181,7 +181,7 @@ class ValrMarketsTest {
     assertThat(perp.orderTypes.triggerLimit).isNull()
     assertThat(perp.orderTypes.triggerMarket).isNull()
 
-    // An initial margin fraction of a tenth allows up to ten times.
+    // An initial margin fraction of a tenth allows up to ten times leverage.
     assertThat(perp.settingSpecs.leverage)
         .isEqualTo(
             MarketLeverageSpec(

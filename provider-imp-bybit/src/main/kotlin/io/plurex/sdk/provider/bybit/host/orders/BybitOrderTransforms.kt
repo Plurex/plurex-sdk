@@ -33,21 +33,21 @@ import java.math.BigDecimal
 import kotlin.time.Instant
 
 /**
- * An order's ID as this host gives it: the market's name, then Bybit's own ID, as in
- * `BTC-USDT-PERP::1234`. Bybit finds an order only within a category, so the ID has to say which.
- * Whoever holds the ID treats it as opaque.
+ * The host's order ID: the market's name, then Bybit's own ID, as in `BTC-USDT-PERP::1234`. The
+ * market is part of the ID because Bybit finds an order only within a category. Callers should
+ * treat the ID as opaque.
  */
 internal fun String.toOrderId(instrument: Instrument): String =
     MarketOrderId(instrument, this).toString()
 
-/** What an order ID of this host says: the market the order is in, and Bybit's own ID for it. */
+/** A parsed order ID of this host: the market of the order and Bybit's own ID for it. */
 internal typealias BybitOrderId = MarketOrderId
 
-/** What [id] says, or null when it is not an ID this host could have given. */
+/** Parses an order ID, or returns null if this host could not have issued [id]. */
 internal fun parseOrderId(id: String): BybitOrderId? =
     marketOrderId(id)?.takeIf { it.instrument.categoryOrNull() != null }
 
-/** Bybit's category for the instrument, or null for a kind of instrument this host has none of. */
+/** Bybit's category for the instrument, or null if this host has no markets of that kind. */
 internal fun Instrument.categoryOrNull(): BybitProductType? =
     when (type) {
       InstrumentType.SPOT -> BybitProductType.spot
@@ -58,7 +58,10 @@ internal fun Instrument.categoryOrNull(): BybitProductType? =
       InstrumentType.OPTION -> null
     }
 
-/** Bybit's category for the instrument; a kind of instrument this host has none of is refused. */
+/**
+ * Bybit's category for the instrument. A kind of instrument that this host does not have is
+ * refused.
+ */
 internal fun Instrument.category(): BybitProductType =
     categoryOrNull()
         ?: throw bybitError(ErrorCodes.NOT_SUPPORTED, "The host bybit has no $type markets")
@@ -87,8 +90,8 @@ internal fun BybitV5OrderStatus.toOrderState(): OrderState =
     }
 
 /**
- * The order in [instrument] as Bybit reports it. The options it was placed with are what Bybit says
- * of them and nothing more: one Bybit leaves out is null.
+ * Converts an order in [instrument] from Bybit's format. Its options are only those that Bybit
+ * reports. An option that Bybit leaves out is null.
  */
 internal fun BybitV5Order.toOrder(instrument: Instrument): Order {
   val side = side.toOrderSide()
@@ -102,8 +105,8 @@ internal fun BybitV5Order.toOrder(instrument: Instrument): Order {
                 when (triggerDirection) {
                   1 -> TriggerCondition.REF_PRICE_GTE
                   2 -> TriggerCondition.REF_PRICE_LTE
-                  // Bybit reports no direction for a spot order, and nothing else of the order
-                  // says which way its trigger fires: it is not reported, never guessed.
+                  // Bybit reports no trigger direction for a spot order, and no other field shows
+                  // it. The condition is therefore left out rather than guessed.
                   else -> null
                 },
             reference =
@@ -111,7 +114,7 @@ internal fun BybitV5Order.toOrder(instrument: Instrument): Order {
                   BybitV5TriggerBy.LastPrice -> TriggerReferencePrice.LAST_TRADE
                   BybitV5TriggerBy.IndexPrice -> TriggerReferencePrice.INDEX
                   BybitV5TriggerBy.MarkPrice -> TriggerReferencePrice.MARK
-                  // Spot reports none, and has only the last traded price to trigger by.
+                  // Spot reports no reference price, and can only trigger on the last traded price.
                   BybitV5TriggerBy.UNKNOWN,
                   null -> TriggerReferencePrice.LAST_TRADE.takeIf { instrument is Instrument.Spot }
                 },
@@ -135,12 +138,12 @@ internal fun BybitV5Order.toOrder(instrument: Instrument): Order {
       side = side,
       instrument = instrument,
       state = orderStatus.toOrderState(),
-      // An order Bybit reports no traded size for has traded nothing.
+      // If Bybit reports no traded size, nothing has traded.
       sizeTraded = cumExecQty ?: BigDecimal.ZERO,
       averagePrice =
           avgPrice?.takeIf { (cumExecQty ?: BigDecimal.ZERO).signum() > 0 && it.signum() > 0 },
       totalFees = cumFeeDetail?.map { (asset, amount) -> AssetValue(asset, fee(amount)) }.orEmpty(),
-      // Bybit reports an order placed with no ID of the caller's as one with a blank ID.
+      // Bybit reports a blank ID for an order that was placed without a client order ID.
       clientOrderId = (orderLinkId ?: order_link_id)?.takeIf { it.isNotEmpty() },
       origin = bybitOrderOrigin(createType),
       reduceOnly = reduceOnly,
@@ -151,8 +154,8 @@ internal fun BybitV5Order.toOrder(instrument: Instrument): Order {
 }
 
 /**
- * A limit order has a price. One Bybit reports without it is an answer that cannot be used, and is
- * never read as an order at a price of zero.
+ * The price of a limit order. If Bybit leaves it out, the answer cannot be used. It is never read
+ * as a price of zero.
  */
 private fun BybitV5Order.limitPrice(): BigDecimal =
     price
@@ -169,8 +172,8 @@ private fun BybitV5Order.fee(amount: String): BigDecimal =
 internal fun BybitV5Order.createdAtMillis(): Long = bybitMillis(createdTime, "order $orderId")
 
 /**
- * When Bybit last changed the order, in milliseconds. Null where Bybit gives no time, which is a
- * blank one or none: the order then reports no time of its last change.
+ * When Bybit last changed the order, in milliseconds. Null if Bybit gives no time or a blank one,
+ * and the order then has no time of last change.
  */
 internal fun BybitV5Order.updatedAtMillis(): Long? =
     updatedTime
@@ -181,8 +184,8 @@ internal fun BybitV5Order.updatedAtMillis(): Long? =
 internal fun BybitV5Execution.executedAtMillis(): Long = bybitMillis(execTime, "execution $execId")
 
 /**
- * A time as Bybit writes one, in milliseconds. One that cannot be read is an answer that cannot be
- * used: what happened is never given the time of the epoch for want of its own.
+ * Parses a time from Bybit, in milliseconds. A time that cannot be read is an error, so that it is
+ * never replaced by the epoch.
  */
 internal fun bybitMillis(time: String, of: String): Long =
     time.toLongOrNull()
@@ -191,8 +194,8 @@ internal fun bybitMillis(time: String, of: String): Long =
             "Bybit reported the time of $of as '$time', which cannot be read")
 
 /**
- * An order on one side of a hedged position opens it or closes it, by the side it trades; an order
- * on a one-way position was placed with no effect.
+ * Whether an order opens or closes one side of a hedged position, from the side that it trades.
+ * Null for an order on a one-way position, which is placed without an effect.
  */
 private fun BybitV5Order.positionEffect(side: OrderSide): PositionEffect? =
     when (positionIdx) {
@@ -202,7 +205,8 @@ private fun BybitV5Order.positionEffect(side: OrderSide): PositionEffect? =
     }
 
 /**
- * Bybit has post only as a time in force of its own, which rests as an order good till cancelled.
+ * Bybit has post only as a separate time in force. Such an order rests like one that is good till
+ * cancelled.
  */
 private fun BybitV5Order.limitTimeInForce(): LimitOrderTif? =
     when (timeInForce) {
@@ -213,7 +217,7 @@ private fun BybitV5Order.limitTimeInForce(): LimitOrderTif? =
       else -> null
     }
 
-/** Known exactly when the time in force is. */
+/** Null exactly when [limitTimeInForce] is null. */
 private fun BybitV5Order.postOnly(): Boolean? =
     limitTimeInForce()?.let { timeInForce == BybitV5TimeInForce.PostOnly.name }
 
@@ -224,7 +228,7 @@ private fun BybitV5Order.marketTimeInForce(): MarketOrderTif? =
       else -> null
     }
 
-/** A fee with no currency is in the asset the market settles in. */
+/** A fee without a currency is in the market's settlement asset. */
 internal fun BybitV5Execution.toFill(instrument: Instrument): Fill {
   val feeAsset =
       feeCurrency.takeIf { it.isNotBlank() }

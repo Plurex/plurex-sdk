@@ -32,7 +32,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
-/** Each public stream, spoken to frame by frame as Bybit speaks. */
+/** Tests each public stream, frame by frame, with frames like those that Bybit sends. */
 class BybitVenueStreamsTest {
   private val now = Instant.parse("2026-12-02T10:00:30Z")
   private val clock =
@@ -134,7 +134,7 @@ class BybitVenueStreamsTest {
     assertThat(reset.single().instrument).isEqualTo(spot.instrument)
     assertThat(whole.bids).containsExactly(level("59999", "1"), level("59998", "2"))
     assertThat(whole.asks).containsExactly(level("60001", "3"), level("60002", "4"))
-    // The matching engine's time, and not the time Bybit sent it.
+    // The matching engine's time, and not the time when Bybit sent the push.
     assertThat(whole.observedAt).isEqualTo(Instant.fromEpochMilliseconds(1_796_205_600_000))
     assertThat(whole.receivedAt).isEqualTo(now)
     val changed = (update.single() as Update).value
@@ -197,7 +197,7 @@ class BybitVenueStreamsTest {
         book("orderbook.1.BTCUSDT", "snapshot", update, bid, ask)
 
     val reset = stream.receive(top("""["59999","1"]""", """["60001","3"]""", 1))
-    // Bybit sends the same again every three seconds while nothing changes.
+    // Bybit repeats the same book every three seconds while nothing changes.
     val same = stream.receive(top("""["59999.0","1.00"]""", """["60001","3"]""", 1))
     val resized = stream.receive(top("""["59999","2"]""", """["60001","3"]""", 2))
     val emptied = stream.receive(top("""["59999","2"]""", "", 3))
@@ -230,7 +230,7 @@ class BybitVenueStreamsTest {
         }
     stream.open()
 
-    // What is pushed before the reset is in the read, or is not promised.
+    // A trade pushed before the reset is dropped, because the recent trades normally include it.
     val early = stream.receive(tradePush("BTCUSDT", "BTCUSDT-2" to 200))
     val reset = stream.receive(accepted())
     val update =
@@ -243,7 +243,7 @@ class BybitVenueStreamsTest {
     assertThat(reset.map { it.instrument }).containsExactly(spot.instrument, ethSpot.instrument)
     assertThat((reset.first() as Reset).value.map { it.id })
         .containsExactly("BTCUSDT-1", "BTCUSDT-2")
-    // The trade the read had is not sent twice, and the rest are oldest first.
+    // The trade that was in the read is not sent again. The other trades are oldest first.
     val pushed = (update.single() as Update).value
     assertThat(pushed.map { it.id }).containsExactly("BTCUSDT-3", "BTCUSDT-4")
     assertThat(pushed.first())
@@ -305,7 +305,8 @@ class BybitVenueStreamsTest {
 
     val statistics = (second.single() as Update).value
     assertThat((first.single() as Update).value.volumeBase).isEqualTo(BigDecimal("101"))
-    // What the first change said is still there, with what Bybit sent whole at the start.
+    // The value from the first change is still there, together with the values of the first whole
+    // ticker.
     assertThat(statistics.volumeBase).isEqualTo(BigDecimal("101"))
     assertThat(statistics.high).isEqualTo(BigDecimal("62000"))
     assertThat(statistics.open).isEqualTo(BigDecimal("59000"))
@@ -492,13 +493,13 @@ class BybitVenueStreamsTest {
                 .error
                 .code)
         .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
-    // A topic of a market the stream was not opened on is not this stream's.
+    // A topic of a market that this stream did not subscribe to is ignored.
     assertThat(stream.receive(book("orderbook.50.XRPUSDT", "snapshot", 1, "", ""))).isEmpty()
   }
 
   @Test
   fun `the topics of one stream are held to the characters Bybit takes on one connection`() {
-    // "kline.720.<19 characters>" in its quotes and with its comma is 32 characters.
+    // The topic "kline.720.<19 characters>" is 32 characters with its quotes and comma.
     val long = spot.copy(symbol = "A".repeat(19))
 
     requireTopicsFit("kline.720", List(656) { long })

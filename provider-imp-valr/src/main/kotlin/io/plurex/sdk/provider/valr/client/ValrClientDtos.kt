@@ -224,8 +224,8 @@ data class ValrAccount(
 )
 
 /**
- * A currency, which VALR sends as its code or as an object describing it. The object's `shortName`
- * is the code (`ZAR`); its `symbol` can be the sign the currency is written with (`R`).
+ * A currency, which VALR sends either as its code or as an object. The `shortName` of the object is
+ * the code (`ZAR`). Its `symbol` can be the currency sign (`R`).
  */
 object ValrCurrencySerializer : KSerializer<String> {
   override val descriptor: SerialDescriptor =
@@ -447,10 +447,10 @@ private const val INSUFFICIENT_BALANCE = "Insufficient Balance"
 private const val NATIVE_DESCRIPTION_LIMIT = 500
 
 /**
- * The error for a response whose status is not the one the call answers with. VALR tells its
- * refusals apart by HTTP status; [body], `{"code": ..., "message": ...}`, gives its own code and
- * words. [notFound] is what a 404 means for the call: [ErrorCodes.ORDER_NOT_FOUND] on a call that
- * names one order. [retryAfter] is how long VALR said to wait, when it said so.
+ * The error for a response with an unexpected status. VALR distinguishes its refusals by HTTP
+ * status. [body] is `{"code": ..., "message": ...}`, with VALR's own code and message. [notFound]
+ * is the error code for a 404, which is [ErrorCodes.ORDER_NOT_FOUND] for a call that names one
+ * order. [retryAfter] is how long VALR asked to wait, if it did.
  */
 internal fun valrStatusError(
     status: Int,
@@ -483,7 +483,7 @@ internal fun valrStatusError(
     403 -> error(ErrorCodes.ACCESS_DENIED, "VALR denied access")
     404 -> error(notFound, "VALR did not find what was requested")
     400 ->
-        // VALR has no code of its own for this; its words are the only sign.
+        // VALR has no separate code for this. Only the message shows it.
         if (INSUFFICIENT_BALANCE in body)
             error(ErrorCodes.INSUFFICIENT_FUNDS, "VALR found insufficient balance")
         else error(ErrorCodes.REJECTED, "VALR refused the request")
@@ -492,8 +492,8 @@ internal fun valrStatusError(
 }
 
 /**
- * A failure of the client, as the kit's error. [nativeCode] and [nativeDescription] are VALR's own,
- * when VALR answered with them.
+ * A failure of the client, as an SDK error. [nativeCode] and [nativeDescription] are the ones VALR
+ * answered with, if it did.
  */
 internal fun valrError(
     code: String,
@@ -514,7 +514,7 @@ internal fun valrError(
             instruments = instruments),
         cause)
 
-/** VALR, as a failure to reach it names it. */
+/** The name of the exchange in an error about failing to reach it. */
 internal const val VALR = "VALR"
 
 private val json = Json {
@@ -522,7 +522,7 @@ private val json = Json {
   explicitNulls = false
 }
 
-/** The response's body, once its status is [expected]; any other status is its error. */
+/** The response's body if its status is [expected]. Any other status throws an error. */
 internal suspend fun HttpResponse.valrChecked(
     expected: HttpStatusCode = HttpStatusCode.OK,
     notFound: String = ErrorCodes.NOT_FOUND,
@@ -532,7 +532,7 @@ internal suspend fun HttpResponse.valrChecked(
   return text
 }
 
-/** The response's body as [T], once its status is [expected]. */
+/** The response's body as [T] if its status is [expected]. Any other status throws an error. */
 internal suspend inline fun <reified T> HttpResponse.valrBody(
     expected: HttpStatusCode = HttpStatusCode.OK,
     notFound: String = ErrorCodes.NOT_FOUND,
@@ -541,7 +541,7 @@ internal suspend inline fun <reified T> HttpResponse.valrBody(
   return try {
     json.decodeFromString(text)
   } catch (e: IllegalArgumentException) {
-    // A SerializationException, or a field's own parse failing, such as a decimal's.
+    // This is a SerializationException, or a field that cannot be parsed, such as a decimal.
     throw valrError(ErrorCodes.UPSTREAM_FAILURE, "deserialization failed", cause = e)
   }
 }

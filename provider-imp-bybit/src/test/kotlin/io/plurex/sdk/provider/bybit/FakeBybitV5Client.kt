@@ -13,27 +13,27 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 
 /**
- * Bybit's client with no Bybit behind it. It answers the reads the markets and the portfolio make
- * with what a test sets, and holds orders as a small Bybit would: an order placed is held, found,
- * listed and cancelled, and an order it does not hold, or holds closed, is refused with the code
- * Bybit refuses it with, as is a second open order with one orderLinkId. It keeps the settings it
- * is asked to make, serves a transaction log in windows as Bybit does, and has for a private stream
- * whatever feed a test gives it, of which [pushingFeed] pushes each order as it is placed and as it
- * is cancelled. It counts the calls it gets, and has no answer for anything else.
+ * A fake of Bybit's client. A test sets the answers to the market and portfolio reads. The fake
+ * keeps orders like a small Bybit: an order can be placed, found, listed and cancelled. It uses
+ * Bybit's own error codes to refuse an unknown order, a closed order, and a second open order with
+ * the same orderLinkId. It keeps the settings that it is given, and serves a transaction log in
+ * windows as Bybit does. A test supplies the feed of the private stream. [pushingFeed] is a feed
+ * that pushes each order when it is placed and when it is cancelled. The fake records the calls it
+ * receives, and supports nothing else.
  *
- * Given an [account], it trades: the wallet, the positions and the settings are that account's, an
- * order the account cannot fund is refused, and an order that is a market order or is priced
- * through the account's book fills at once, with its execution, its rows of the transaction log and
- * a push of the order as filled.
+ * With an [account], the fake also trades. The wallet, the positions and the settings are then
+ * those of the account, and an order that the account cannot fund is refused. A market order, or a
+ * limit order priced through the account's book, fills at once. The fill adds an execution and
+ * transaction log rows, and pushes the filled order.
  */
 class FakeBybitV5Client : BybitV5ClientApi {
   var instruments: Map<BybitProductType, List<BybitInstrument>> = emptyMap()
 
-  /** The cached symbols of each category, and what a reload of them gives. */
+  /** The cached symbols of each category, and the symbols that a reload returns. */
   var symbols: Map<BybitProductType, Map<String, Instrument>> = emptyMap()
   var refreshedSymbols: Map<BybitProductType, Map<String, Instrument>>? = null
 
-  /** What Bybit still describes of the markets it no longer lists. */
+  /** The markets that are no longer listed but that Bybit still describes. */
   var delisted: Map<Pair<BybitProductType, String>, Instrument> = emptyMap()
 
   var accountInfo: () -> BybitV5AccountInfo = { error("No account info was set") }
@@ -45,74 +45,76 @@ class FakeBybitV5Client : BybitV5ClientApi {
       }
 
   /**
-   * The account orders trade on. Null, nothing trades: the wallet and the positions are what a test
-   * sets, and a market order is held as filled with nothing traded.
+   * The account that orders trade on. If it is null, nothing trades: the test sets the wallet and
+   * the positions, and a market order is stored as filled with nothing traded.
    */
   var account: FakeBybitAccount? = null
 
-  /** Gives the fake an account that trades at [book], holding [coins]. */
+  /** Gives the fake an account that holds [coins] and trades at [book]. */
   fun trading(book: FakeBook, coins: Map<String, String>): FakeBybitAccount =
       FakeBybitAccount(book, coins) { category, symbol ->
             instruments[category].orEmpty().first { it.symbol == symbol }
           }
           .also { account = it }
 
-  /** The key of the one account there is; any other is rejected. Null takes every key. */
+  /** The API key of the only account. Any other key is rejected. If null, every key is accepted. */
   var accountKey: String? = null
 
-  /** The orders held, each under the category it is listed in. A test may put orders here. */
+  /** The stored orders, each with its category. A test can add orders here. */
   val orders = mutableListOf<BybitV5Order>()
 
-  /** The IDs of orders Bybit goes on listing among its working orders though they have closed. */
+  /** The IDs of closed orders that Bybit still lists among its working orders. */
   val listedOnceClosed = mutableSetOf<String>()
 
-  /** The executions held, by category. */
+  /** The stored executions, by category. */
   var executions: Map<BybitProductType, List<BybitV5Execution>> = emptyMap()
 
-  /** The most open orders a page holds. */
+  /** The largest number of open orders on a page. */
   var openOrderPageSize = 50
 
-  /** The time an order placed here is created at. */
+  /** The creation time of an order placed here. */
   var now: () -> Long = System::currentTimeMillis
 
-  /** Called with each order call's name and request before it is answered, to fail it. */
+  /**
+   * Called with the name and request of each order call before it is answered. It can throw to fail
+   * the call.
+   */
   var before: (call: String, request: Any?) -> Unit = { _, _ -> }
 
-  /** Every call made, by name. */
+  /** The name of every call made. */
   val calls = mutableListOf<String>()
   val refreshes = mutableListOf<BybitProductType>()
 
-  /** What was asked of each order command, whether or not it was then refused. */
+  /** The request of each order command, including those that were refused. */
   val placed = mutableListOf<BybitV5NewOrder>()
   val cancels = mutableListOf<BybitV5CancelOrder>()
   val batchCancels = mutableListOf<BybitV5BatchCancelOrderRequest>()
   val cancelAlls = mutableListOf<BybitV5CancelAllOrders>()
 
-  /** The windows the histories were asked for, as category, start and end. */
+  /** The time windows of the history requests, as category, start and end. */
   val historyWindows = mutableListOf<Triple<BybitProductType, Long?, Long?>>()
 
-  /** The settings asked for, whether or not they were then refused. */
+  /** The settings requested, including those that were refused. */
   val leverageSets = mutableListOf<BybitLeverageSet>()
   val positionModeSets = mutableListOf<PositionModeSet>()
 
-  /** The rows of the transaction log, in any order, and the most of them a page holds. */
+  /** The rows of the transaction log, in any order, and the largest number of them on a page. */
   var transactionLog: List<BybitV5TransactionLogEntry> = emptyList()
   var transactionLogPageSize = 50
 
-  /** What the private stream of an account delivers, from when it is collected. */
+  /** The feed that an account's private stream delivers when it is collected. */
   var accountFeed: () -> Flow<NativeFeedSignal<BybitV5AccountSubMessage>> = {
     error("No account feed was set")
   }
 
-  /** The orders held that are still working. */
+  /** The stored orders that are still working. */
   fun working(): List<BybitV5Order> = orders.filter { it.isOpen() }
 
   private val feeds = mutableListOf<Channel<NativeFeedSignal<BybitV5AccountSubMessage>>>()
 
   /**
-   * A private stream that is live as soon as it is collected, and then pushes each order whole, as
-   * Bybit's order topic does, when it is placed, when it fills and when it is cancelled. For
-   * [accountFeed].
+   * A private stream that is live as soon as it is collected. It pushes the whole order, as Bybit's
+   * order topic does, when an order is placed, filled or cancelled. Use it as [accountFeed].
    */
   fun pushingFeed(): Flow<NativeFeedSignal<BybitV5AccountSubMessage>> = flow {
     val pushes = Channel<NativeFeedSignal<BybitV5AccountSubMessage>>(Channel.UNLIMITED)
@@ -217,10 +219,10 @@ class FakeBybitV5Client : BybitV5ClientApi {
   }
 
   /**
-   * An order rests when it is a limit order or waits on a trigger; a market order fills. On an
-   * [account], an order fills when the book trades it: a market order, and a limit order priced at
-   * or through the other side. One that is to fill at once or be cancelled, and does not trade, is
-   * cancelled, as is a post only order that would trade.
+   * Without an [account], a limit order or an order with a trigger rests, and a market order fills.
+   * With an [account], a market order fills, and so does a limit order that reaches the other side
+   * of the book. An order that must fill immediately or be cancelled is cancelled if it does not
+   * trade. A post only order is cancelled if it would trade.
    */
   override suspend fun placeOrder(
       credentials: Credential.ApiKey,
@@ -228,7 +230,7 @@ class FakeBybitV5Client : BybitV5ClientApi {
   ): BybitV5OrderResponse {
     placed += order
     called("placeOrder", credentials, order)
-    // As Bybit answers a second open order with one orderLinkId, on spot and on a contract.
+    // Bybit refuses a second open order with the same orderLinkId, on spot and on contracts.
     val spot = order.category == BybitProductType.spot
     if (!order.orderLinkId.isNullOrEmpty() &&
         orders.any {
@@ -270,7 +272,8 @@ class FakeBybitV5Client : BybitV5ClientApi {
             cumExecFee = BigDecimal.ZERO.takeIf { account != null },
             orderType = order.orderType,
             triggerPrice = order.triggerPrice,
-            // As Bybit does: an order placed with no direction, as every spot order is, reads 0.
+            // As on Bybit, an order placed without a direction reads back as 0. That includes every
+            // spot order.
             triggerDirection = order.triggerDirection ?: 0,
             triggerBy = order.triggerBy,
             createType = "CreateByUser".takeIf { order.category != BybitProductType.spot },
@@ -295,8 +298,9 @@ class FakeBybitV5Client : BybitV5ClientApi {
   private val readBefore = mutableSetOf<String>()
 
   /**
-   * Fires the order if its trigger is at the touch, from the second read of it on, as if a trade
-   * had come there. Its limit, where it has one, is taken to be through the touch.
+   * Fires the order's trigger if the trigger price is within the best bid and ask, as if a trade
+   * had happened there. This happens from the second read of the order on. A limit price is not
+   * checked: the order always fills.
    */
   private fun fireAtTouch(orderId: String) {
     val account = account ?: return
@@ -318,7 +322,7 @@ class FakeBybitV5Client : BybitV5ClientApi {
     push(fill.order)
   }
 
-  /** The price [book] trades the order at now, or null when it does not trade it. */
+  /** The price at which [book] trades the order now, or null if it does not trade. */
   private fun BybitV5NewOrder.tradesAt(book: FakeBook): BigDecimal? =
       when {
         triggerPrice != null -> null
@@ -327,15 +331,15 @@ class FakeBybitV5Client : BybitV5ClientApi {
         else -> book.bid.takeIf { price!! <= it }
       }
 
-  /** As Bybit answers a cancel of an order it does not hold, and of one it holds closed. */
+  /** Bybit's answer to a cancel of an order that is unknown or already closed. */
   private fun noSuchOrder(category: BybitProductType): ExecutionHostException =
       if (category == BybitProductType.spot) bybitRetCodeError(170213, "Order does not exist.")!!
       else bybitRetCodeError(110001, "order not exists or too late to cancel")!!
 
   /**
-   * Cancels the open order named. On spot Bybit looks only among the orders its filter names, which
-   * with no filter are those that work: an order that waits on a trigger is found among the stop
-   * orders alone.
+   * Cancels the named open order. On spot, Bybit looks only among the orders that its filter names.
+   * With no filter those are the ordinary working orders. An order that waits on a trigger is found
+   * only with the stop order filter.
    */
   private fun cancelHeld(
       category: BybitProductType,
@@ -410,8 +414,8 @@ class FakeBybitV5Client : BybitV5ClientApi {
   }
 
   /**
-   * The orders [category] is asked for. A lookup by the caller's ID in either category of
-   * derivatives is answered with the orders of both, whatever symbol is asked for, as Bybit does.
+   * The stored orders that match a query. As on Bybit, a lookup by orderLinkId in either
+   * derivatives category returns orders of both, and ignores the symbol.
    */
   private fun held(
       category: BybitProductType,
@@ -429,7 +433,7 @@ class FakeBybitV5Client : BybitV5ClientApi {
                 (orderLinkId == null || it.orderLinkId == orderLinkId)
           }
 
-  /** The working orders only: one that has closed is in the history. */
+  /** Only the working orders. A closed order is in the history. */
   override suspend fun getOrders(
       credentials: Credential.ApiKey,
       category: BybitProductType,
@@ -466,11 +470,13 @@ class FakeBybitV5Client : BybitV5ClientApi {
     val from = cursor?.toInt() ?: 0
     val size = minOf(limit, openOrderPageSize)
     val page = open.drop(from).take(size)
-    // Bybit gives a cursor with every page that has an order, and a blank one with a page of none.
+    // Bybit sends a cursor with every page that has an order, and a blank one with an empty page.
     return BybitListResult(page, if (page.isEmpty()) "" else "${from + page.size}")
   }
 
-  /** Every order held, working or not, newest created first, within the times asked for. */
+  /**
+   * Every stored order, working or not, newest first by creation time, within the requested times.
+   */
   override suspend fun getOrdersHistory(
       credentials: Credential.ApiKey,
       category: BybitProductType,
@@ -504,7 +510,7 @@ class FakeBybitV5Client : BybitV5ClientApi {
     return BybitCategoryListResult(category, history)
   }
 
-  /** An order closed with nothing traded is listed only by its status, and for a day. */
+  /** An order that closed with nothing traded is listed only by status, and only for one day. */
   private fun BybitV5Order.isListed(statuses: List<BybitV5OrderStatus>): Boolean {
     val untraded = orderStatus in UNTRADED && (cumExecQty?.signum() ?: 0) == 0
     return if (statuses.isEmpty()) !untraded
@@ -514,7 +520,7 @@ class FakeBybitV5Client : BybitV5ClientApi {
             (updatedTime ?: createdTime).toLong() >= now() - 1.days.inWholeMilliseconds
   }
 
-  /** Newest first, a page at a time by a cursor that counts what came before. */
+  /** Newest first, one page at a time. The cursor counts the executions already returned. */
   override suspend fun getExecutions(
       credentials: Credential.ApiKey,
       category: BybitProductType,
@@ -565,8 +571,9 @@ class FakeBybitV5Client : BybitV5ClientApi {
   }
 
   /**
-   * As the live endpoint serves its log: newest first, both ends of a window inclusive, at most 7
-   * days a request, and a cursor on every page that has a row, the last one included.
+   * Serves the log like the real endpoint: newest first, with both ends of a window inclusive and
+   * at most 7 days in one request. Every page that has a row also has a cursor, including the last
+   * one.
    */
   override suspend fun getTransactionLog(
       credentials: Credential.ApiKey,
@@ -632,12 +639,12 @@ private val OPEN =
 
 private fun BybitV5Order.isOpen() = orderStatus in OPEN
 
-/** A linear contract settles in USDC when its symbol says so, and in USDT otherwise. */
+/** A linear contract settles in USDC if its symbol says so, and otherwise in USDT. */
 private fun BybitV5Order.settlesIn(coin: String): Boolean =
     category != BybitProductType.linear ||
         (if (symbol.endsWith("PERP") || symbol.endsWith("USDC")) "USDC" else "USDT") == coin
 
-/** Answers with each of [answers] in turn, and with the last of them from then on. */
+/** Returns each of [answers] in turn, and then repeats the last one. */
 fun <T> inTurn(vararg answers: T): () -> T {
   var next = 0
   return { answers[minOf(next++, answers.lastIndex)] }
@@ -654,7 +661,7 @@ fun accountInfoFixture(mode: String): BybitV5AccountInfo =
     bybitJson.decodeFromString(
         """{"marginMode":"$mode","updatedTime":"1706778702000","unifiedMarginStatus":5,"dcpStatus":"OFF","timeWindow":0,"smpGroup":0,"isMasterTrader":false,"spotHedgingStatus":"OFF"}""")
 
-/** A unified wallet as Bybit sent one, with only what a test varies replaced. A blank is "". */
+/** A real unified wallet from Bybit, where a test can replace some values. A blank value is "". */
 fun unifiedWalletFixture(
     totalEquity: String = "70.04614686",
     totalMarginBalance: String = "69.86496983",

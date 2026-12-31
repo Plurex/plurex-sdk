@@ -28,11 +28,11 @@ class ValrLeverageSettingsTest {
   private val perp = Instrument.Perp("BTC", "USDT")
   private val spot = Instrument.Spot("BTC", "USDT")
 
-  /** An account with futures on, in markets whose perpetual takes one to ten times. */
+  /** An account with futures enabled. The perpetual allows one to ten times leverage. */
   private val client = FakeValrClient().apply { withMarkets() }
   private val settings = ValrLeverageSettings(client)
 
-  /** The host, which holds a call to the market's own spec before the settings are asked. */
+  /** The host checks a call against the market's specs before it uses the settings. */
   private val host = ValrExecutionHost(client, warmMarkets(client))
 
   private val testObj =

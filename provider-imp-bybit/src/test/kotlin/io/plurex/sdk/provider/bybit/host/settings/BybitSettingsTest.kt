@@ -33,10 +33,10 @@ class BybitSettingsTest {
   private val btcUsdcPerp = Instrument.Perp("BTC", "USDC")
   private val btcPerpInv = Instrument.PerpInv("BTC", "USD")
 
-  /** The positions asked for, as category and symbol. */
+  /** The positions requested, as category and symbol. */
   private val asked = mutableListOf<Pair<BybitProductType, String?>>()
 
-  /** A cross margined account whose every market has one position, one-way and at 10 times. */
+  /** A cross margin account. Every market has a one-way position with 10 times leverage. */
   private val client =
       FakeBybitV5Client().apply {
         withMarkets()
@@ -47,7 +47,10 @@ class BybitSettingsTest {
         }
       }
 
-  /** The settings as the host serves them, held to what the host declares and its markets say. */
+  /**
+   * The host whose settings are tested. It checks each call against its capabilities and its
+   * markets.
+   */
   private val testObj = BybitExecutionHost(client, warmMarkets(client))
 
   private fun bd(value: String) = BigDecimal(value)
@@ -114,12 +117,12 @@ class BybitSettingsTest {
   fun `a market Bybit lists no position for has its one mode, and is not known where it has two`() {
     client.positions = { _, _, _ -> emptyList() }
 
-    // The USDC and the inverse perpetual are one-way and nothing else.
+    // The USDC perpetual and the inverse perpetual support only one-way positions.
     for (oneWay in listOf(btcUsdcPerp, btcPerpInv)) {
       assertThat(runBlocking { testObj.getMarketPositionMode(account, oneWay) })
           .isEqualTo(PositionMode.NETTING)
     }
-    // The USDT perpetual is one-way or hedged, and Bybit has not said which.
+    // The USDT perpetual can be one-way or hedged, and Bybit did not report which.
     assertThat(codeOf { testObj.getMarketPositionMode(account, btcPerp) })
         .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
   }
@@ -214,8 +217,8 @@ class BybitSettingsTest {
   fun `a setting that is the one asked for already is set`() {
     client.trading(FakeBook(bd("60000"), bd("60001")), mapOf("USDT" to "100"))
 
-    // The contracts start one-way, at 10 times. Bybit answers each of these as not modified, which
-    // its client takes for set.
+    // The contracts start as one-way with 10 times leverage. Bybit answers each of these calls with
+    // "not modified", which the client treats as success.
     assertThat(runBlocking { testObj.setMarketLeverage(account, btcPerp, bd("10")) })
         .isEqualTo(MarketLeverageSetting.Enabled(bd("10")))
     assertThat(
@@ -240,7 +243,7 @@ class BybitSettingsTest {
     assertThat(client.calls).isEmpty()
   }
 
-  /** Answers with each of [answers] in turn, whatever is asked. */
+  /** Returns each of [answers] in turn, for any request. */
   private fun <T> inTurnOf(vararg answers: T): (BybitProductType, String?, String?) -> T {
     var next = 0
     return { _, _, _ -> answers[minOf(next++, answers.lastIndex)] }

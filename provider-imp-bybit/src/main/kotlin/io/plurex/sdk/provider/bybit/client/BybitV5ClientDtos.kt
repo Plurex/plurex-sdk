@@ -109,9 +109,8 @@ data class BybitPriceFilter(
 )
 
 /**
- * The words Bybit documents for an instrument's status. An instrument's own
- * [BybitInstrument.status] is kept as Bybit sent it, so that a word that is none of these is still
- * read.
+ * The instrument statuses that Bybit documents. [BybitInstrument.status] keeps the text that Bybit
+ * sent, so that an unknown status can still be read.
  */
 object BybitV5InstrumentStatus {
   /** A contract in its pre-market. */
@@ -127,9 +126,9 @@ object BybitV5InstrumentStatus {
 }
 
 /**
- * One entry of instruments-info. [deliveryTime] is when a dated contract is delivered and zero on a
- * perpetual that is not being delisted. [fundingInterval] is in minutes, and it and the limits of
- * the funding rate are zero on a contract that is not funded.
+ * One entry of instruments-info. [deliveryTime] is when a dated contract is delivered. It is zero
+ * on a perpetual, unless the perpetual is being delisted. [fundingInterval] is in minutes. The
+ * interval and the funding rate limits are zero on a contract that has no funding.
  */
 @Serializable
 data class BybitInstrument(
@@ -140,7 +139,7 @@ data class BybitInstrument(
     val priceFilter: BybitPriceFilter,
     val settleCoin: String? = null,
     val contractType: BybitContractType? = null,
-    /** Bybit's word for what the instrument is of, as a share is. Empty where it has none. */
+    /** Bybit's name for the kind of asset, such as a share. Empty if Bybit gives none. */
     val symbolType: String? = null,
     val status: String? = null,
     val leverageFilter: BybitV5LeverageFilter? = null,
@@ -234,9 +233,8 @@ enum class BybitV5MarketUnit {
 }
 
 /**
- * Who placed an order, when [createType] proves it: the user, Bybit liquidating, or Bybit for a
- * reason of its own (deleveraging, a forced close, a delivery). Null for every other kind of
- * creator.
+ * Who placed an order, if [createType] proves it: the user, a liquidation by Bybit, or Bybit for
+ * another reason (deleveraging, a forced close or a delivery). Null for every other value.
  */
 internal fun bybitOrderOrigin(createType: String?): OrderOrigin? =
     when (createType) {
@@ -250,8 +248,8 @@ internal fun bybitOrderOrigin(createType: String?): OrderOrigin? =
     }
 
 /**
- * The requested sizing of a market order: derivative qty is contracts; spot qty is in [marketUnit],
- * and without it the unit is unknown, so null.
+ * The requested size of a market order. The qty of a derivative is in contracts. The qty of a spot
+ * order is in [marketUnit], and the result is null without it because the unit is unknown.
  */
 internal fun bybitMarketSizing(
     instrument: Instrument,
@@ -333,7 +331,9 @@ data class BybitV5CancelOrder(
     val symbol: String,
     val orderId: String? = null,
     val orderLinkId: String? = null,
-    /** Spot only: which of its orders to look among. Absent, Bybit looks among those that work. */
+    /**
+     * Spot only: which kind of order to look for. Without it, Bybit looks among the working orders.
+     */
     val orderFilter: BybitV5OrderFilter? = null,
 )
 
@@ -409,10 +409,12 @@ data class BybitV5Order(
     val marketUnit: String? = null,
     @SerialName("orderLinkId") val orderLinkId: String? = null,
     val order_link_id: String? = null,
-    /** The last traded price when the order was placed; blank where Bybit gives none. */
+    /** The last traded price when the order was placed. Blank if Bybit gives none. */
     val lastPriceOnCreated: String? = null,
     val createdTime: String,
-    /** When Bybit last changed the order, in milliseconds; blank or absent where it gives none. */
+    /**
+     * When Bybit last changed the order, in milliseconds. Blank or absent if Bybit gives no time.
+     */
     val updatedTime: String? = null,
     val orderStatus: BybitV5OrderStatus,
     val orderId: String,
@@ -444,13 +446,15 @@ data class BybitV5Order(
     val slLimitPrice: BigDecimal? = null,
     val triggerDirection: Int? = null, // Trigger direction. 1: rise, 2: fall
     val triggerBy: BybitV5TriggerBy? = null,
-    /** What created the order, absent on spot. Text, because Bybit adds values. */
+    /** What created the order. Absent on spot. It is text because Bybit adds new values. */
     val createType: String? = null,
-    /** As the order was placed. */
+    /** The value the order was placed with. */
     val reduceOnly: Boolean? = null,
-    /** A [BybitV5TimeInForce] as the order was placed. Text, because Bybit adds values. */
+    /**
+     * The [BybitV5TimeInForce] the order was placed with. It is text because Bybit adds new values.
+     */
     val timeInForce: String? = null,
-    /** The position the order is for: 0 one-way, 1 the hedged long, 2 the hedged short. */
+    /** The position the order is for: 0 is one-way, 1 is the hedged long, 2 is the hedged short. */
     val positionIdx: Int? = null,
 )
 
@@ -593,7 +597,7 @@ data class BybitV5Response<T>(
 internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostException? {
   fun error(code: String, message: String) = bybitError(code, message, retCode, retMsg)
   return when (retCode) {
-    // A position mode, or a leverage, that is set already is the one asked for.
+    // The position mode or the leverage already has the requested value, so this is a success.
     0,
     110025,
     110043 -> null
@@ -608,8 +612,9 @@ internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostExcep
     10006,
     10018,
     10429 -> error(ErrorCodes.RATE_LIMITED, retMsg)
-    // Bybit did not finish, so an order or a cancel may have happened. These are never a refusal: a
-    // program told that it was refused would send it again.
+    // Bybit did not finish, so the order or the cancel may have happened. These codes are never
+    // reported as a refusal, because a program that is told of a refusal would send the request
+    // again.
     10000, // Server Timeout
     170007, // Timeout waiting for response from backend server
     170146, // Order creation timeout
@@ -630,11 +635,11 @@ internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostExcep
     110008,
     110010,
     170142 -> error(ErrorCodes.ORDER_ALREADY_CLOSED, retMsg)
-    // A key Bybit does not know, a signature the key's secret did not make, and a key that expired.
+    // An unknown key, a signature that does not match the key's secret, and an expired key.
     10003,
     10004,
     33004 -> error(ErrorCodes.CREDENTIAL_REJECTED, retMsg)
-    // A key without the permission, and one called from an address it is not bound to.
+    // A key without the permission, and a key used from an IP address that it is not bound to.
     10005,
     10010 -> error(ErrorCodes.ACCESS_DENIED, retMsg)
 
@@ -654,7 +659,7 @@ internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostExcep
     175007,
     110001 -> error(ErrorCodes.ORDER_NOT_FOUND, retMsg)
 
-    // A portfolio margined account has no leverage to set: it is off for the account, at Bybit.
+    // A portfolio margin account has no leverage to set. Bybit turns leverage off for the account.
     110038 ->
         error(
             ErrorCodes.REJECTED,
@@ -666,8 +671,8 @@ internal fun bybitRetCodeError(retCode: Int, retMsg: String): ExecutionHostExcep
 }
 
 /**
- * A failure of the client, as the kit's error. [retCode] and [retMsg] are Bybit's own, when Bybit
- * answered with them.
+ * A failure of the client, as an SDK error. [retCode] and [retMsg] are the ones Bybit answered
+ * with, if it did.
  */
 internal fun bybitError(
     code: String,
@@ -704,8 +709,9 @@ private val json = Json {
 }
 
 /**
- * What a response with no answer of Bybit's in it means, by its HTTP status. Bybit answers a key it
- * cannot read at all with 401 and nothing else, where a key it reads and does not know gets 10003.
+ * The error code for a response with no Bybit answer in its body, from the HTTP status. Bybit
+ * answers 401 with an empty body to a key that it cannot parse. A well-formed key that it does not
+ * know gets 10003 instead.
  */
 @PublishedApi
 internal fun HttpResponse.statusCode(): String =
@@ -742,9 +748,8 @@ internal suspend inline fun <reified T> HttpResponse.bybitV5ResponseBody(): Bybi
             time = empty.time)
       }
   val error = bybitRetCodeError(answer.retCode, answer.retMsg)?.error
-  // Bybit failed while it handled the request, so a code that is not known is no refusal: it may
-  // have
-  // happened.
+  // Bybit failed while it handled the request. An unknown code is therefore not a refusal, because
+  // the action may have happened.
   if (status.value >= 500 && error?.code == ErrorCodes.REJECTED)
       throw bybitError(ErrorCodes.UPSTREAM_FAILURE, error.message, answer.retCode, answer.retMsg)
   if (error?.code == ErrorCodes.RATE_LIMITED)
@@ -758,9 +763,10 @@ internal suspend inline fun <reified T> HttpResponse.bybitV5ResponseBody(): Bybi
 }
 
 /**
- * How long until the limit a request ran into resets: Bybit gives the time it does in a header, and
- * [answeredAt], its own time, in the answer. Null when it does not give both, or when the limit in
- * the header has reset already: the header is of the account's limit alone, and not of the others.
+ * How long until the rate limit that a request hit is reset. Bybit gives the reset time in a
+ * header, and [answeredAt], its own clock, in the answer. Null if either is missing, or if the
+ * reset time has passed. The header covers only the account's limit, so a reset time in the past
+ * means that another limit was hit.
  */
 @PublishedApi
 internal fun HttpResponse.limitResetsIn(answeredAt: Long?): Duration? {
@@ -768,15 +774,16 @@ internal fun HttpResponse.limitResetsIn(answeredAt: Long?): Duration? {
   return answeredAt?.let { resetsAt - it }?.takeIf { it > 0 }?.milliseconds
 }
 
-/** What Bybit says to an address it has stopped answering for calling too often. */
+/** Bybit's message to an IP address that it has blocked for sending requests too often. */
 private const val TOO_FREQUENT = "access too frequent"
 
 /**
- * How long Bybit asks such an address to wait: https://bybit-exchange.github.io/docs/v5/rate-limit
+ * How long Bybit asks a blocked address to wait:
+ * https://bybit-exchange.github.io/docs/v5/rate-limit
  */
 private val TOO_FREQUENT_WAIT = 10.minutes
 
-/** The failure of an answer that is not in Bybit's format, whose body is [text]. */
+/** The error for an answer that is not in Bybit's format. [text] is its body. */
 @PublishedApi
 internal fun HttpResponse.unreadable(text: String, cause: Exception): ExecutionHostException =
     if (status.value == 403 && text.contains(TOO_FREQUENT, ignoreCase = true))

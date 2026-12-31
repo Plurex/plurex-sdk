@@ -86,10 +86,10 @@ class BybitOrdersTest {
 
   private fun CancelResult.code(): String? = (this as? CancelResult.Failed)?.error?.code
 
-  /** The calls made of Bybit's order endpoints, which is every call but the markets' load. */
+  /** The calls made to Bybit's order endpoints. The calls that load the markets are left out. */
   private fun orderCalls() = client.calls.filterNot { it.contains("ymbolsToInstruments") }
 
-  /** An order Bybit holds, working unless [status] says otherwise. */
+  /** Stores an order at the fake Bybit. It is working unless [status] says otherwise. */
   private fun hold(
       category: BybitProductType,
       symbol: String,
@@ -177,7 +177,7 @@ class BybitOrdersTest {
                 origin = OrderOrigin.User,
                 type = Order.Limit(bd("0.002"), bd("50000")),
             ))
-    // Bybit's answer to the create is its decision: the order is not read back.
+    // Bybit's answer to the create request is final, so the order is not read back.
     assertThat(orderCalls()).containsExactly("placeOrder")
   }
 
@@ -191,7 +191,7 @@ class BybitOrdersTest {
         .containsExactly(
             BybitV5TimeInForce.IOC, BybitV5TimeInForce.FOK, BybitV5TimeInForce.PostOnly)
 
-    // Bybit cannot be told both, so the order is refused before Bybit is called.
+    // Bybit cannot take both options, so the order is refused before Bybit is called.
     val refused = errorOf {
       testObj.submit(account, limit(timeInForce = LimitOrderTif.IOC, postOnly = true))
     }
@@ -238,7 +238,7 @@ class BybitOrdersTest {
         .containsExactly(BybitV5OrderType.Market)
     assertThat(client.placed.map { it.timeInForce }.distinct())
         .containsExactly(BybitV5TimeInForce.IOC)
-    // Spot has no reduce only and no position to name.
+    // Spot has no reduce only and no position index.
     assertThat(client.placed.map { it.reduce_only }.distinct()).containsExactly(null)
     assertThat(client.placed.map { it.positionIdx }.distinct()).containsExactly(null)
 
@@ -331,7 +331,8 @@ class BybitOrdersTest {
                     NewOrder.TriggerMarket(
                         MarketSizing.Notional(bd("100")), MarketOrderTif.IOC, trigger)))
 
-    // Bybit does not say which way a spot trigger fires, so neither does the order read back.
+    // Bybit does not report which way a spot trigger fires, so the order read back has no
+    // condition.
     val readBack = Trigger(bd("50500"), condition = null, TriggerReferencePrice.LAST_TRADE)
     assertThat((limit.type as Order.TriggerLimit).trigger).isEqualTo(readBack)
     assertThat((market.type as Order.TriggerMarket).trigger).isEqualTo(readBack)
@@ -351,7 +352,7 @@ class BybitOrdersTest {
     assertThat(offIncrement?.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
     assertThat(offIncrement?.issues?.map { it.path }).isEqualTo(listOf("order.limit.size"))
 
-    // Spot offers no reduce only, and the inverse perpetual no position effect.
+    // Spot does not offer reduce only, and the inverse perpetual does not offer a position effect.
     val refused =
         listOf(
             limit(instrument = spot, size = "0.001", reduceOnly = true),
@@ -406,7 +407,7 @@ class BybitOrdersTest {
     val missing =
         listOf(
             "BTC-USDT-PERP::2",
-            // The order is in another market than the ID names.
+            // The order is in a different market from the one in the ID.
             "BTC-USDT-SPOT::1",
             "1",
             "BTC-USDT-PERP::",
@@ -473,7 +474,8 @@ class BybitOrdersTest {
     assertThat(byClientId("inverse-order").clientOrderId).isEqualTo("inverse-order")
     assertThat(byClientId("spot-order").id).isEqualTo("BTC-USDT-SPOT::s-1")
     assertThat(byClientId("spot-order").state).isEqualTo(OrderState.FILLED)
-    // In one market, an order of another market that Bybit answers with is not taken for it.
+    // Bybit can answer a lookup in one market with an order of another market. That order is not
+    // used.
     assertThat(inMarket(inverse, "shared").id).isEqualTo("BTC-USD-PERPINV::i-2")
     assertThat(inMarket(perp, "shared").id).isEqualTo("BTC-USDT-PERP::p-1")
     assertThat(codeOf { inMarket(spot, "shared") }).isEqualTo(ErrorCodes.ORDER_NOT_FOUND)
@@ -527,7 +529,7 @@ class BybitOrdersTest {
             "BTC-USDT-SPOT::s-1",
             "BTC-USD-PERPINV::i-1",
         )
-    // No cursor of this listing was ever given out.
+    // This listing never issues a cursor, so any cursor is refused.
     assertThat(codeOf { testObj.listOpen(account, OrdersScope.Global, "1") })
         .isEqualTo(ErrorCodes.INVALID_REQUEST)
   }
@@ -545,7 +547,7 @@ class BybitOrdersTest {
 
     assertThat(everywhere.items.map { it.id }).containsExactly("BTC-USDT-PERP::open")
     assertThat(inPerp.items.map { it.id }).containsExactly("BTC-USDT-PERP::open")
-    // A page of nothing but what has closed is empty, and is not the end of Bybit's listing.
+    // A page that holds only closed orders is empty, but it is not the end of Bybit's listing.
     assertThat(inSpot.items).isEmpty()
     assertThat(inSpot.nextCursor).isNotNull()
   }
@@ -567,9 +569,9 @@ class BybitOrdersTest {
     assertThat(first.items.map { it.id })
         .containsExactly("BTC-USDT-PERP::p-1", "BTC-USDT-PERP::p-2")
     assertThat(second.items.map { it.id }).containsExactly("BTC-USDT-PERP::p-3")
-    // Bybit ends a listing with a blank cursor, which is no cursor.
+    // Bybit ends a listing with a blank cursor, which counts as no cursor.
     assertThat(last).isEqualTo(Page(emptyList()))
-    // The cursor given out is the host's own, and not Bybit's, which was "2".
+    // The returned cursor is the host's own and not Bybit's, which was "2".
     assertThat(first.nextCursor).isNotEqualTo("2")
   }
 
@@ -590,7 +592,8 @@ class BybitOrdersTest {
         }
     client.calls.clear()
 
-    // Bybit's own cursor, anything else, and the cursors of another market and another listing.
+    // Bybit's own cursor, an invalid text, and the cursors of another market and of another
+    // listing.
     for (cursor in listOf("1", "not a cursor", ofSpot, ofFills)) {
       assertThat(codeOf { testObj.listOpen(account, OrdersScope.ByInstrument(perp), cursor) })
           .isEqualTo(ErrorCodes.INVALID_REQUEST)
@@ -795,7 +798,7 @@ class BybitOrdersTest {
     val last = runBlocking { testObj.listFills(account, query, first.nextCursor) }
 
     assertThat(first.items.map { it.id }).containsExactly("fill-2", "fill-1")
-    // Bybit gives a cursor with a page that has a fill, and none with the page after the last.
+    // Bybit sends a cursor with a page that has a fill, and none with the page after the last one.
     assertThat(last).isEqualTo(Page(emptyList()))
     val fill = first.items.last()
     assertThat(fill.id).isEqualTo("fill-1")
@@ -806,11 +809,11 @@ class BybitOrdersTest {
     assertThat(fill.price).isEqualTo(bd("50000"))
     assertThat(fill.size).isEqualTo(bd("0.25"))
     assertThat(fill.role).isEqualTo(TradeRole.MAKER)
-    // A fee with no currency is in the asset a linear contract settles in.
+    // A fee without a currency is in the settlement asset of a linear contract.
     assertThat(fill.fees.single().asset).isEqualTo("USDT")
     assertThat(fill.fees.single().value).isEqualTo(bd("0.001"))
     assertThat(fill.realizedPnl).isNull()
-    // No time is asked for: an order's fills are found whenever they were.
+    // The request has no time range, so an order's fills are found however old they are.
     assertThat(client.historyWindows).isEmpty()
     assertThat(codeOf { testObj.listFills(account, FillsQuery.ByOrderId("order-1"), null) })
         .isEqualTo(ErrorCodes.ORDER_NOT_FOUND)
@@ -833,7 +836,7 @@ class BybitOrdersTest {
         }
     client.calls.clear()
 
-    // Bybit's own cursor, anything else, and the cursors of another order and another listing.
+    // Bybit's own cursor, an invalid text, and the cursors of another order and of another listing.
     for (cursor in listOf("1", "not a cursor", ofOther, ofMarket)) {
       assertThat(codeOf { testObj.listFills(account, query, cursor) })
           .isEqualTo(ErrorCodes.INVALID_REQUEST)
@@ -906,7 +909,7 @@ class BybitOrdersTest {
         .containsExactlyInAnyOrder(
             *(history.values.flatten().map { it.execId } - "spot-too-old").toTypedArray())
     assertThat(fills.first { it.id == "inverse-old" }.instrument).isEqualTo(inverse)
-    // A fee with no currency is in the base asset of an inverse contract.
+    // A fee without a currency is in the base asset of an inverse contract.
     assertThat(fills.first { it.id == "inverse-old" }.fees.single().asset).isEqualTo("BTC")
     assertThat(
             client.historyWindows.filter { (_, start, end) ->
@@ -966,7 +969,7 @@ class BybitOrdersTest {
     hold(BybitProductType.linear, "BTCUSDT", "filled", BybitV5OrderStatus.Filled)
     hold(BybitProductType.spot, "BTCUSDT", "cancelled", BybitV5OrderStatus.Cancelled, "mine")
 
-    // Bybit answers both alike, with the order not found.
+    // Bybit gives the same answer for a closed order and an unknown one: order not found.
     val closed = errorOf { testObj.cancel(account, OrderIdentifier.ById("BTC-USDT-PERP::filled")) }
     assertThat(closed?.code).isEqualTo(ErrorCodes.ORDER_ALREADY_CLOSED)
     assertThat(closed?.nativeCode).isEqualTo("110001")
@@ -1002,7 +1005,7 @@ class BybitOrdersTest {
     }
     val id = "BTC-USDT-PERP::filled"
 
-    // Closed or never held is not known, so the caller is told neither.
+    // It is not known whether the order is closed or never existed, so neither is reported.
     assertThat(codeOf { testObj.cancel(account, OrderIdentifier.ById(id)) })
         .isEqualTo(ErrorCodes.RATE_LIMITED)
     val results = runBlocking { testObj.cancelSeveral(account, OrderIdentifiers.ByIds(listOf(id))) }
@@ -1035,8 +1038,8 @@ class BybitOrdersTest {
     }
 
     assertThat(client.working()).isEmpty()
-    // Asked first among the orders that work, where Bybit does not find it, and then by its ID
-    // among the stop orders.
+    // The first cancel looks among the working orders, where Bybit does not find the order. The
+    // second looks for its ID among the stop orders.
     assertThat(client.cancels)
         .containsExactly(
             BybitV5CancelOrder(BybitProductType.spot, "BTCUSDT", orderId = "stop-1"),
@@ -1056,7 +1059,7 @@ class BybitOrdersTest {
                 "BTCUSDT",
                 orderId = "stop-3",
                 orderFilter = BybitV5OrderFilter.StopOrder))
-    // Once cancelled it is a closed order, as any other is.
+    // Once cancelled, it is a closed order like any other.
     assertThat(codeOf { testObj.cancel(account, OrderIdentifier.ById("BTC-USDT-SPOT::stop-1")) })
         .isEqualTo(ErrorCodes.ORDER_ALREADY_CLOSED)
   }

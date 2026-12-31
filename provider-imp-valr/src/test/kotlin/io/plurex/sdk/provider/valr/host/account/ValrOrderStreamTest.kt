@@ -40,12 +40,12 @@ class ValrOrderStreamTest {
   private val orderId = "BTC-USDT-SPOT::order-1"
   private val client = FakeValrClient().apply { withMarkets() }
 
-  /** The stream as the host serves it. */
+  /** The host whose order stream is tested. */
   private val testObj = ValrExecutionHost(client, warmMarkets(client))
 
   private fun bd(value: String) = BigDecimal(value)
 
-  /** A status push of a limit buy of 0.1 at 100, of which [remaining] is left. */
+  /** A status push of a limit buy of 0.1 at 100, with [remaining] not yet traded. */
   private fun status(
       type: String,
       remaining: String,
@@ -85,7 +85,7 @@ class ValrOrderStreamTest {
       NativeFeedSignal.Message(
           ValrAccountSubMessage.NewAccountTrade(valrTrade(id, quantity, fee, orderId)))
 
-  /** The order as VALR holds it, which the host's reads answer from. */
+  /** The order as VALR stores it, which the host's reads return. */
   private fun held(
       status: String,
       remaining: String,
@@ -111,7 +111,7 @@ class ValrOrderStreamTest {
     client.accountFeed = { flow { signals.forEach { emit(it) } } }
   }
 
-  /** The feed once live, and the updates the stream sends for it after its reset. */
+  /** Sends [signals] on a live feed and returns the stream's updates after its reset. */
   private fun updates(
       vararg signals: NativeFeedSignal<ValrAccountSubMessage>
   ): List<OrderStreamMessage.Update> {
@@ -130,10 +130,10 @@ class ValrOrderStreamTest {
 
     val reset = sent.single() as OrderStreamMessage.Reset
     assertThat(reset.orders.map { it.id to it.state }).containsExactly(orderId to OrderState.LIVE)
-    // The feed is opened first, and the open orders are read after it.
+    // The feed is opened first, and the open orders are read after that.
     assertThat(client.calls.first()).isEqualTo("subscribeToAccount")
     assertThat(client.calls.drop(1).toSet()).isEqualTo(setOf("openOrders", "symbolsToInstruments"))
-    // VALR's feed ended, and a stream that stops ends with an error.
+    // VALR's feed ended, and the end of a stream is always an error.
     assertThat(code).isEqualTo(ErrorCodes.UNAVAILABLE)
   }
 
@@ -165,7 +165,7 @@ class ValrOrderStreamTest {
     assertThat(full.order.averagePrice).isNotNull().isEqualByComparingTo(bd("100"))
     assertThat(full.order.totalFees).containsExactly(AssetValue("USDT", bd("0.3")))
     assertThat(updates.map { it.order.id }.distinct()).containsExactly(orderId)
-    // Nothing was read of VALR for it: the trades said it all.
+    // Nothing more was read from VALR, because the trades had all the data.
     assertThat(client.calls.distinct())
         .containsExactly("subscribeToAccount", "openOrders", "symbolsToInstruments")
   }
@@ -177,7 +177,7 @@ class ValrOrderStreamTest {
     val updates =
         updates(
             status(ValrStatusTypes.PLACED, remaining = "0.1"),
-            // VALR has closed the order by the time its closing status is pushed.
+            // VALR has already closed the order when it pushes the closing status.
             status(ValrStatusTypes.CANCELLED, remaining = "0.06").also { client.orders += summary },
             trade("t1", "0.04", fee = "0.1"))
 
@@ -192,7 +192,8 @@ class ValrOrderStreamTest {
     client.orders += held(ValrStatusTypes.PARTIALLY_FILLED, remaining = "0.06")
     val earlier = valrTrade("t1", "0.04", "0.1")
     client.trades = listOf(earlier)
-    // The reset reads the order's trades, and the next read of them has the trade just pushed.
+    // The reset reads the order's trades. The next read of them includes the trade that was just
+    // pushed.
     var reads = 0
     client.before = { call, _ ->
       if (call == "accountTradeHistory" && ++reads == 2)
@@ -233,8 +234,8 @@ class ValrOrderStreamTest {
 
   @Test
   fun `a closing status is the order's close, whatever a read of the order then shows`() {
-    // VALR still shows the first order working, as it was when the stream opened, and has no
-    // word of the second.
+    // VALR still shows the first order as working, as it was when the stream opened. It does not
+    // know the second order.
     client.orders += held(ValrStatusTypes.PLACED, remaining = "0.1")
 
     val updates =
@@ -242,7 +243,7 @@ class ValrOrderStreamTest {
             status(ValrStatusTypes.CANCELLED, remaining = "0.1"),
             status(ValrStatusTypes.PLACED, remaining = "0.1", orderId = "order-2"),
             status(ValrStatusTypes.EXPIRED, remaining = "0.1", orderId = "order-2"),
-            // A late push for an order that has closed changes nothing.
+            // A late push for a closed order changes nothing.
             status(ValrStatusTypes.PLACED, remaining = "0.1"),
             trade("t9", "0.1", fee = "0.3", orderId = "order-2"))
 
@@ -268,7 +269,7 @@ class ValrOrderStreamTest {
                 remaining = "0",
                 orderId = "swap-1",
                 orderType = ValrOrderTypes.SIMPLE_SWAP),
-            // Its trade reads the order, which the host cannot read either.
+            // The trade makes the stream read the order, which the host cannot convert either.
             trade("t1", "0.1", fee = "0.3", orderId = "swap-2"),
             status(ValrStatusTypes.PLACED, remaining = "0.1"))
 
@@ -290,9 +291,9 @@ class ValrOrderStreamTest {
                 failedReason = null),
             status(ValrStatusTypes.PLACED, remaining = "0.1"),
             status(ValrStatusTypes.ORDER_MODIFIED, remaining = "0.1", price = "101"),
-            // The same order again, at another scale, is no change.
+            // The same order with the price at another scale is not a change.
             status(ValrStatusTypes.ORDER_MODIFIED, remaining = "0.1", price = "101.00"),
-            // A status VALR sends blank is working, and names nothing.
+            // An order with a blank status counts as working, and the status text is left out.
             status(" ", remaining = "0.1", price = "102"))
 
     assertThat(updates.map { it.change })
@@ -318,7 +319,7 @@ class ValrOrderStreamTest {
                         .copy(price = bd("101"), status = ValrStatusTypes.ORDER_MODIFIED)
                         .toOpen(),
                     resting.copy(id = "order-2").toOpen()))),
-        // No open orders name no pair, and change nothing.
+        // An empty list of open orders names no pair and changes nothing.
         NativeFeedSignal.Message(ValrAccountSubMessage.OpenOrdersUpdate(emptyList())))
 
     val (sent, _) = collected(testObj.subscribeToOrders(account))

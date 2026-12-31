@@ -74,7 +74,7 @@ class ValrTradeStreamTest {
     assertThat(
             books.read("""{"type":"SUBSCRIBED","message":"AGGREGATED_ORDERBOOK_UPDATE:BTCZAR"}"""))
         .containsExactly(ValrTradeStreamMessage.Subscribed(btcZar))
-    // An answer for another event, or a pair that was not asked for, is nothing of this stream's.
+    // An answer for another event, or for a pair that was not requested, is ignored.
     assertThat(books.read("""{"type":"SUBSCRIBED","message":"NEW_TRADE:BTCZAR"}""")).isEmpty()
     assertThat(
             books.read("""{"type":"SUBSCRIBED","message":"AGGREGATED_ORDERBOOK_UPDATE:ETHZAR"}"""))
@@ -191,7 +191,7 @@ class ValrTradeStreamTest {
 
     assertThat(error?.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
     assertThat(error?.nativeDescription).isEqualTo("Something went wrong")
-    // It names no pair, so it may be of any the stream was opened for.
+    // The error names no pair, so it can concern any pair of the stream.
     assertThat(error?.instruments).isEqualTo(listOf(btcZar, btcPerp))
   }
 
