@@ -11,6 +11,18 @@ for market data.
 
 VALR has one environment, `prod`, with real funds. The plugin uses it with nothing set.
 
+## Market data with an API key
+
+You can read VALR's market data with no API key. If you send your VALR key with the call, this changes:
+
+| | With no key | With your key |
+|---|---|---|
+| an order book, or recent trades | can be up to half a minute old | current |
+| a stream | VALR closes it after fifteen minutes | has no fifteen-minute limit |
+
+Send the key with `venues_with(credential)` in Python, or the same call in your language's client. A key that can only
+view is enough.
+
 ## Closed orders with nothing traded
 
 VALR does not say how long it lists an order that closed with nothing traded. Each market says that its closed orders
