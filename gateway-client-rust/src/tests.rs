@@ -278,6 +278,18 @@ async fn a_venues_client_refuses_a_request_that_names_another_venue() {
 }
 
 #[tokio::test]
+async fn a_venues_client_keeps_to_the_message_size_you_set() {
+    let (gateway, _) = start().await;
+    let venue = || gateway.venue("bybit", None);
+    let request = || venues::SubscribeToPricesRequest { instruments: vec![btc_perp()], ..Default::default() };
+
+    let mut within = venue().subscribe_to_prices(request()).await.unwrap().into_inner();
+    assert!(within.message().await.is_ok());
+    let mut beyond = venue().max_decoding_message_size(1).subscribe_to_prices(request()).await.unwrap().into_inner();
+    assert_eq!(beyond.message().await.unwrap_err().code(), Code::OutOfRange);
+}
+
+#[tokio::test]
 async fn a_stream_carries_its_credential_and_a_coin_named_in_another_script() {
     let (gateway, asked) = start().await;
     let instrument = Instrument {

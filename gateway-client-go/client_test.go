@@ -293,6 +293,11 @@ func TestAVenueIsCalledWithTheCredentialItTakes(t *testing.T) {
 		t.Errorf("sent %v", sent)
 	}
 
+	var none *plurex.APIKeyCredential
+	must(client.Venue("bybit", none).ListVenues(t.Context(), &venuesv1.ListVenuesRequest{}))(t)
+	if sent := calls.credential(t, "ListVenues"); sent != nil {
+		t.Errorf("sent %v for a nil credential", sent)
+	}
 	must(client.Venue("bybit", live(t)).ListVenues(t.Context(), &venuesv1.ListVenuesRequest{}))(t)
 	if sent := calls.credential(t, "ListVenues"); sent.GetProviderId() != "bybit" {
 		t.Errorf("sent %v", sent)

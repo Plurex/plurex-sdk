@@ -70,11 +70,11 @@ func NewGatewayClient(conn grpc.ClientConnInterface) *GatewayClient {
 // Venue is one venue: its markets and its market data. The venue's ID is put in every request, so you leave VenueId out.
 // A request that names another venue fails with codes.InvalidArgument and is not sent.
 //
-// The credential is optional: give nil for none. If you give one, every call carries it. A venue says whether it takes
+// The credential is optional: give nil for none, or a nil *APIKeyCredential. If you give one, every call carries it. A venue says whether it takes
 // one, whether it requires one, and which provider's key it is. A venue that takes none ignores it.
 func (c *GatewayClient) Venue(venueID string, credential AccountCredential) venuesv1.VenueServiceClient {
 	conn := c.conn
-	if credential != nil {
+	if key, ok := credential.(*APIKeyCredential); credential != nil && !(ok && key == nil) {
 		conn = carrying{conn, credential}
 	}
 	return venuesv1.NewVenueServiceClient(ofVenue{conn, venueID})

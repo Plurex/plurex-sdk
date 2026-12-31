@@ -1,4 +1,4 @@
-use tonic::codec::Streaming;
+use tonic::codec::{CompressionEncoding, Streaming};
 use tonic::service::interceptor::InterceptedService;
 use tonic::transport::Channel;
 use tonic::{IntoRequest, Response, Status};
@@ -61,6 +61,30 @@ calls! {
 impl VenueClient {
     pub(crate) fn new(id: String, calls: VenueServiceClient<InterceptedService<Channel, Carrying>>) -> Self {
         Self { id, calls }
+    }
+
+    /// Compresses requests with `encoding`. The gateway must support it, or it fails the call.
+    #[must_use]
+    pub fn send_compressed(self, encoding: CompressionEncoding) -> Self {
+        Self { calls: self.calls.send_compressed(encoding), ..self }
+    }
+
+    /// Accepts responses compressed with `encoding`.
+    #[must_use]
+    pub fn accept_compressed(self, encoding: CompressionEncoding) -> Self {
+        Self { calls: self.calls.accept_compressed(encoding), ..self }
+    }
+
+    /// The largest message, in bytes, that this client reads. It is 4 MB unless you set it.
+    #[must_use]
+    pub fn max_decoding_message_size(self, limit: usize) -> Self {
+        Self { calls: self.calls.max_decoding_message_size(limit), ..self }
+    }
+
+    /// The largest message, in bytes, that this client sends. It has no limit unless you set it.
+    #[must_use]
+    pub fn max_encoding_message_size(self, limit: usize) -> Self {
+        Self { calls: self.calls.max_encoding_message_size(limit), ..self }
     }
 
     fn name(&self, venue_id: &mut String) -> Result<(), Status> {
