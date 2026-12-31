@@ -20,26 +20,27 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Binance in memory for one account, as its documents say it behaves: a spot account, a USDⓈ-M one
- * and a COIN-M one, which trade on the books of [market] and tell the account's streams of each
- * change. It takes the key and the secret of [account] and refuses any other.
+ * An in-memory Binance for one account, which behaves as Binance's documentation describes. It has
+ * a spot, a USDⓈ-M and a COIN-M account. They trade on the books of [market], and send each change
+ * to the account's streams. Only the key and secret of [account] are accepted.
  *
- * The books of [market] are deep and do not come to an order, so an order trades whole as it is
- * placed, at the best price, or rests until it is cancelled. A futures account can be told
- * otherwise: that there is less to trade with, or that a resting order trades. A futures order that
- * waits for a trigger is held by the algo service until [tick] moves a price to it.
+ * The books of [market] are deep, and their prices never move to meet a resting order. An order
+ * therefore either trades in full at the best price when it is placed, or rests until it is
+ * cancelled. A test can change this for a futures account, by limiting how much there is to trade
+ * with or by making a resting order trade. The algo service holds a futures order with a trigger
+ * until [tick] moves the price to it.
  */
 internal class FakeBinanceExchange(
     val market: FakeBinanceMarketData,
     private val account: Credential.ApiKey,
 ) : BinanceClientApi {
-  /** Every request that was made, those refused among them. */
+  /** Every request that was made, including those that were refused. */
   val asked = CopyOnWriteArrayList<Asked>()
 
-  /** The time it is at Binance. */
+  /** The current time at Binance. */
   var now: () -> Long = System::currentTimeMillis
 
-  /** Whether the futures account is hedged, which is one setting for USDⓈ-M and for COIN-M. */
+  /** Whether the futures accounts are hedged. USDⓈ-M and COIN-M share this setting. */
   var hedged = false
 
   val spot = FakeBinanceSpot(this)
@@ -48,35 +49,41 @@ internal class FakeBinanceExchange(
   val futures = listOf(usdm, coinm)
 
   /**
-   * Whether the algo service says what a fired order became before the matching engine says
-   * anything of the new order, or after. Demo Trading does both.
+   * Whether the algo service reports which order a triggered algo order became before the matching
+   * engine first reports that order. If false, it reports it afterwards. Demo Trading does both.
    */
   var algoServiceFirst = false
 
   /**
-   * Whether an algo order whose trigger was reached is still listed as open while what it became
-   * is. On Demo Trading it is not.
+   * Whether a triggered algo order is still listed as open while the order it became is open. On
+   * Demo Trading it is not.
    */
   var listsFiredAsOpen = false
 
-  /** How many more reads of an algo order say that it does not exist, as they can of a new one. */
+  /**
+   * How many more reads of an algo order will say that it does not exist, as Binance can for a new
+   * one.
+   */
   var algoReadsThatMiss = 0
 
   /**
-   * Whether an algo order stays on its way to the matching engine, as `TRIGGERING`, from when its
-   * trigger is reached until [placeFiring].
+   * Whether an algo order stays in the `TRIGGERING` state after its trigger is reached, until
+   * [placeFiring] is called.
    */
   var holdsFiring = false
 
-  /** Called as each request arrives, before it is answered, for what happens meanwhile. */
+  /**
+   * Called when each request arrives and before it is answered, so that a test can change something
+   * in between.
+   */
   var onAsked: (Asked) -> Unit = {}
 
   private val feeds = CopyOnWriteArrayList<Pair<BinanceProduct, Channel<String>>>()
 
-  /** How many of the account's streams are open now. */
+  /** How many of the account's streams are open. */
   fun streams(): Int = feeds.size
 
-  /** Every market moves once, and each algo order whose trigger that reaches is fired. */
+  /** Moves every market once, and triggers each order whose trigger price is reached. */
   @Synchronized
   fun tick() {
     market.tick()
@@ -84,10 +91,10 @@ internal class FakeBinanceExchange(
     spot.fireReached()
   }
 
-  /** The matching engine is given the order of each algo order that is on its way to it. */
+  /** Places the matching engine order of each algo order that is in the `TRIGGERING` state. */
   @Synchronized fun placeFiring() = futures.forEach { it.placeFiring() }
 
-  /** Tells every stream open on [product]'s account of [event]. */
+  /** Sends [event] to every open stream of [product]'s account. */
   fun push(product: BinanceProduct, event: JsonObject) {
     feeds.filter { it.first == product }.forEach { it.second.trySend(event.toString()) }
   }
@@ -116,7 +123,7 @@ internal class FakeBinanceExchange(
   ): JsonElement {
     requireKey(credential)
     check(path == listOf("v1", "listenKey") && product != BinanceProduct.spot) { "No such $path" }
-    // While a key is good, making one answers with the same one.
+    // While a listen key is valid, a request to create one returns the same key.
     return if (method == BinanceSend.POST) json("listenKey" to listenKey(product)) else json()
   }
 
@@ -150,7 +157,10 @@ internal class FakeBinanceExchange(
         }
       }
 
-  /** A socket in memory: [taken] is given each frame the protocol sends, and what to answer on. */
+  /**
+   * An in-memory WebSocket. [taken] is called with each frame that the protocol sends, and with the
+   * channel to answer on.
+   */
   private fun <T> spoken(
       protocol: StreamProtocol<T>,
       taken: (frame: JsonObject, inbox: Channel<String>) -> Unit,

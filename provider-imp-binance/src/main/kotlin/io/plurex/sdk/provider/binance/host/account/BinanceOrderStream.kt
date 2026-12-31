@@ -39,14 +39,15 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
-/** Binance ends a listen key an hour after it was last kept alive. */
+/**
+ * How often a listen key is kept alive. Binance ends a key one hour after it was last kept alive.
+ */
 internal val BINANCE_LISTEN_KEY_KEEP_ALIVE = 30.minutes
 
 /**
- * An account's orders on Binance as they change, from the user data stream of each API the host is
- * made for: one connection an API, and the stream is live once each of them is. A report holds the
- * order whole, with what has traded, so a report is the order after it and nothing is added up
- * here.
+ * Streams the changes to an account's orders on Binance, from the user data stream of each of the
+ * host's APIs. There is one connection for each API, and the stream is live once all of them are.
+ * Each report contains the whole order, including the total traded, so nothing is added up here.
  */
 class BinanceOrderStream(
     private val client: BinanceClientApi,
@@ -74,7 +75,7 @@ class BinanceOrderStream(
         ))
   }
 
-  /** The feeds of the host's APIs as one, which is live once each of them is. */
+  /** The feeds of all the host's APIs, combined into one. It is live once all of them are. */
   internal fun feed(credential: Credential.ApiKey): Flow<BinanceUserSignal> = channelFlow {
     val followed = BinanceProduct.entries.filter { it in products }
     val live = AtomicInteger(0)
@@ -98,9 +99,9 @@ class BinanceOrderStream(
       if (product == BinanceProduct.spot) spotFeed(credential) else futuresFeed(credential, product)
 
   /**
-   * Spot's feed. Binance drops the socket of a key it does not take without a word, so the key is
-   * shown to the REST API first, with a read that any key that reads an account can make: a key
-   * Binance refuses ends the stream with why.
+   * Spot's feed. If Binance does not accept a key, it closes the WebSocket without giving a reason.
+   * The key is therefore first tried on the REST API, with a read that is allowed for any key that
+   * can read an account. If Binance refuses the key there, the stream ends with that error.
    */
   private fun spotFeed(credential: Credential.ApiKey): Flow<BinanceUserSignal> = flow {
     client.signedGet(
@@ -112,9 +113,9 @@ class BinanceOrderStream(
   }
 
   /**
-   * A futures API's feed, on the listen key Binance gives the account, which is kept alive for as
-   * long as the stream is collected. The key is the account's and not this stream's, so it is not
-   * closed when the stream is: another stream of the account's is on the same key.
+   * A futures API's feed, which uses the account's listen key. The key is kept alive while the
+   * stream is collected. The key belongs to the account, and other streams of the same account
+   * share it, so it is not closed when this stream ends.
    */
   private fun futuresFeed(
       credential: Credential.ApiKey,
@@ -134,21 +135,23 @@ class BinanceOrderStream(
 }
 
 /**
- * A pushed order as the host reads the same order, in the market its symbol is listed as, so that
- * the stream's orders and the listings' are one. An order of a symbol the host leaves out, as a
- * dated future is, is left out. A futures push does not say when its order was made: that is what
- * the stream already holds for the order, and for one it first sees, the time of the push, which is
- * then the report that Binance took it.
+ * Converts pushed orders to the host's orders, so that an order in the stream matches the same
+ * order in the listings. An order is left out if the host leaves out its symbol, as with a dated
+ * future. A futures push does not say when the order was created. The time comes from the order
+ * that the stream already holds, or from the push itself if the order is new to the stream. That
+ * push is then normally the report that Binance accepted the order.
  *
- * An algo order and the order it became are one order here, told under one ID, so that what it
- * trades is told once. That is the ID it was placed with. The matching engine's reports often come
- * before the algo service says that the trigger was reached, and they name the algo order the order
- * was. What the service says after the engine has closed the order is not told.
+ * An algo order and the order that it becomes in the matching engine are reported as one order, so
+ * that its trades are reported only once. It keeps the ID that it was placed with. The matching
+ * engine's reports often arrive before the algo service says that the trigger was reached, but they
+ * contain the ID of the algo order. Anything that the algo service reports after the matching
+ * engine has closed the order is ignored.
  *
- * Where a report names none, a first report of an order that an open algo order could have become
- * is held against the algo order as Binance has it now ([algoOrder]). Where Binance does not say in
- * time, the order is told under the matching engine's ID, and goes on being told under that one
- * alone: when Binance says what it was, the algo order is told as cancelled with nothing traded.
+ * If the first report of an order has no algo order ID, the order may still have come from an open
+ * algo order. Any algo order that could match is then read again with [algoOrder]. If Binance does
+ * not give the link in time, the order is reported under the matching engine's ID, and keeps that
+ * ID from then on. If Binance gives the link later, the algo order is reported as cancelled with
+ * nothing traded.
  */
 internal class BinanceOrderMerger(
     private val markets: BinanceMarkets,
@@ -164,16 +167,21 @@ internal class BinanceOrderMerger(
           null
         },
 ) : OrderMerger<BinancePush> {
-  /** The open algo orders that Binance has not said became anything. */
+  /**
+   * The open algo orders that have not yet become an order in the matching engine, as far as
+   * Binance has said.
+   */
   private val waiting = mutableMapOf<Pair<BinanceProduct, Long>, BinanceAlgoOrder>()
 
-  /** The orders of the matching engine told under their own IDs, by those, the oldest first. */
+  /**
+   * The IDs of the matching engine orders that were reported under their own IDs, oldest first.
+   */
   private val toldAsItself = LinkedHashSet<String>()
 
-  /** The algo orders that the matching engine's reports have been told as, the oldest first. */
+  /** The algo orders whose IDs were used to report matching engine orders, oldest first. */
   private val toldAsPlaced = LinkedHashSet<Pair<BinanceProduct, Long>>()
 
-  /** Takes note of an algo order that is open when the stream starts, or that has changed. */
+  /** Records an algo order that is open when the stream starts, or that has changed. */
   fun waitsFor(product: BinanceProduct, algo: BinanceAlgoOrder) {
     val key = product to algo.algoId
     val waits =
@@ -245,7 +253,7 @@ internal class BinanceOrderMerger(
       if (id in toldAsItself || cached(id) != null) return listOfNotNull(held?.let { givenUp(it) })
     }
     val finished = algo.algoStatus == BinanceAlgoStatus.FINISHED
-    // The matching engine's own reports have closed it already.
+    // The matching engine's own reports have already closed it.
     if (held == null && (finished || told)) return emptyList()
     val order =
         if (finished && became != null) {
@@ -253,7 +261,7 @@ internal class BinanceOrderMerger(
           algo.toOrder(
               instrument, native, held?.createdAt, traded = message.traded ?: BigDecimal.ZERO)
         } else {
-          // What it has traded since its trigger is the matching engine's to tell.
+          // Only the matching engine's reports say what it has traded since its trigger.
           val whole = if (held == null) made(product, algo) else algo
           whole.toOrder(instrument, createdAt = held?.createdAt, traded = BigDecimal.ZERO)
         }
@@ -268,9 +276,9 @@ internal class BinanceOrderMerger(
   }
 
   /**
-   * The algo order that [message] says its order was, or null when it names none. The trigger can
-   * be reached before the service has reported the algo order, or can find it, so one that is not
-   * found is read again, for a second at most.
+   * The algo order that [message] names as the source of its order, or null if it names none. The
+   * trigger can be reached before the algo service has reported the algo order, or before a read
+   * can find it. If it is not found, it is therefore read again, for up to a second.
    */
   private suspend fun named(message: BinanceOrderPush): BinanceAlgoOrder? {
     val algoId = message.algoId ?: return null
@@ -287,7 +295,10 @@ internal class BinanceOrderMerger(
     return fired.learn(message.product, was.copy(actualOrderId = message.order.orderId.toString()))
   }
 
-  /** The algo order that became the order of [message], among those that could have. */
+  /**
+   * Finds the algo order that became the order in [message], among the open algo orders that could
+   * match it.
+   */
   private suspend fun firedAs(message: BinanceOrderPush): BinanceAlgoOrder? {
     val native = message.order
     if (!fired.isUnknown(message.product, native.symbol, native.orderId)) return null
@@ -304,7 +315,10 @@ internal class BinanceOrderMerger(
         }
   }
 
-  /** [algo] with the time it was placed, which is read where no report has said it. */
+  /**
+   * Returns [algo] with the time that it was placed. The time is read from Binance if no report has
+   * given it.
+   */
   private suspend fun made(product: BinanceProduct, algo: BinanceAlgoOrder): BinanceAlgoOrder =
       if (algo.createTime != null) algo
       else {
@@ -312,11 +326,14 @@ internal class BinanceOrderMerger(
         algo.copy(createTime = read?.createTime)
       }
 
-  /** An algo order whose life is told under the ID of the order it became. */
+  /** Closes an algo order that is now reported under the ID of the order it became. */
   private fun givenUp(held: Order) =
       MergedOrder(order = held.copy(state = OrderState.CANCELLED), nativeType = "TRIGGERED")
 
-  /** Reports can be behind what was read, and an order that has traded has not traded less. */
+  /**
+   * Reports can be older than what has already been read. The traded size of an order never goes
+   * down, so the larger one is kept.
+   */
   private fun Order.notBehind(held: Order?): Order =
       if (held == null || held.sizeTraded <= sizeTraded) this
       else copy(sizeTraded = held.sizeTraded, averagePrice = held.averagePrice)
@@ -326,7 +343,9 @@ internal class BinanceOrderMerger(
     if (size > MOST_TOLD) remove(first())
   }
 
-  /** A read that a stream can do without: when it fails, the stream goes on with what it has. */
+  /**
+   * Runs a read that the stream can do without. If it fails, the stream continues with what it has.
+   */
   private suspend fun <T> orNull(read: suspend () -> T?): T? =
       try {
         read()
@@ -337,11 +356,11 @@ internal class BinanceOrderMerger(
   private companion object {
     const val MOST_TOLD = 10_000
 
-    /** How often, and how far apart, the algo order that a report names is read. */
+    /** How many times an algo order named by a report is read, and the pause between reads. */
     const val NAMED_READS = 6
     val NAMED_PAUSE = 200.milliseconds
 
-    /** How many algo orders are read to find what one order was. */
+    /** The most algo orders that are read to find the source of one order. */
     const val MOST_READ = 10
   }
 }

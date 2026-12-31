@@ -20,7 +20,10 @@ import kotlin.time.TestTimeSource
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
-/** What a futures market declares as its maximum leverage, before and after an account's call. */
+/**
+ * Tests the maximum leverage that a futures market declares, before and after an account makes a
+ * call.
+ */
 class BinanceLeverageMaximumsTest {
   private val binance = FakeBinanceClient()
   private val markets = warmMarkets(FakeBinanceExchangeInfo())
@@ -44,7 +47,8 @@ class BinanceLeverageMaximumsTest {
           .isEqualTo(ErrorCodes.VALIDATION_FAILED)
       assertThat(taken).isEqualTo(MarketLeverageSetting.Enabled(BigDecimal(40)))
       assertThat(maximum(perp)).isEqualTo(BigDecimal(40))
-      // The other API's markets are told apart, and nothing has asked about them.
+      // The markets of the other API are unaffected, because their maximums have not been
+      // requested.
       assertThat(maximum(inverse)).isEqualTo(BigDecimal(150))
     }
     assertThat(binance.asked.map { it.path }).containsExactly("v1/leverageBracket", "v1/leverage")

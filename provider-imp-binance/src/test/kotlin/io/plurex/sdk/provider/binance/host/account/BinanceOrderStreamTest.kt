@@ -38,8 +38,8 @@ import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 
 /**
- * An account's order stream. Spot's frames are those its test network sent, in the order it sent
- * them; a futures API's are as its pages give them.
+ * Tests an account's order stream. The spot frames are those that its test network sent, in the
+ * same order. The futures frames come from the examples in Binance's documentation.
  */
 class BinanceOrderStreamTest {
   private val binance = FakeBinanceClient()
@@ -49,7 +49,10 @@ class BinanceOrderStreamTest {
   private val sent = mutableListOf<String>()
   private val sender = TextSender { sent += it }
 
-  /** `ORDER_TRADE_UPDATE` as Binance's page gives it, a market order filled in part. */
+  /**
+   * The `ORDER_TRADE_UPDATE` example from Binance's documentation, for a partly filled market
+   * order.
+   */
   private val futuresUpdate =
       """{"e":"ORDER_TRADE_UPDATE","E":1568879465651,"T":1568879465650,"o":{"s":"BTCUSDT",
         "c":"TEST","S":"SELL","o":"MARKET","f":"GTC","q":"0.004","p":"0","ap":"56000","sp":"0",
@@ -79,7 +82,7 @@ class BinanceOrderStreamTest {
         .containsExactly(
             """{"id":1,"method":"userDataStream.subscribe.signature","params":{"apiKey":"key","timestamp":1700000000000,"signature":"d3f14de848b7ef46613b47bb4469308f73c43159fa92c62862a1bf5846ac0e30"}}""")
     assertThat(answered).containsExactly(NativeFeedSignal.Live)
-    // A ping is a request of its own number, and its answer says only that the socket is alive.
+    // A ping has its own request ID, and its answer shows only that the connection is alive.
     assertThat(testObj.ping()).isEqualTo("""{"id":2,"method":"ping"}""")
     assertThat(runBlocking { testObj.received(frames[1], sender) }).isEmpty()
   }
@@ -117,8 +120,8 @@ class BinanceOrderStreamTest {
             .flatMap { runBlocking { testObj.received(it, sender) } }
             .map { (it as NativeFeedSignal.Message).native as BinanceOrderPush }
 
-    // Six reports among the eleven events: placed, cancelled, and two market orders each taken
-    // and then filled.
+    // Six of the eleven events are order reports. One order was placed and then cancelled, and two
+    // market orders were each accepted and then filled.
     assertThat(pushes.map { "${it.order.orderId} ${it.execution} ${it.order.status}" })
         .containsExactly(
             "332270 NEW NEW",
@@ -127,7 +130,8 @@ class BinanceOrderStreamTest {
             "332272 TRADE FILLED",
             "332274 NEW NEW",
             "332274 TRADE FILLED")
-    // The report of a cancel is made with the cancel's ID, and names the order's.
+    // The report of a cancel has the client order ID of the cancel, and the order's ID in another
+    // field.
     assertThat(pushes[1].order.clientOrderId).isEqualTo("plx-ws1")
     assertThat(pushes[1].rejectReason).isNull()
     assertThat(pushes[3].order.cummulativeQuoteQty).isNumber("11.079154")
@@ -153,7 +157,8 @@ class BinanceOrderStreamTest {
             "332272 Opened",
             "332272 Filled",
             "332274 Opened",
-            // A market order's first report says it is taken, and the second that it filled.
+            // The first report of a market order says that it was accepted, and the second that it
+            // filled.
             "332274 Filled",
         )
     val filled = updates[3].order
@@ -161,7 +166,8 @@ class BinanceOrderStreamTest {
     assertThat(filled.averagePrice).isNumber("55395.77")
     assertThat(filled.createdAt).isEqualTo(Instant.fromEpochMilliseconds(1796289884150))
     assertThat(filled.type).isInstanceOf(Order.Market::class)
-    // A report's transaction time is when its order last changed: placed, and then cancelled.
+    // The transaction time of a report is when the order last changed. Here that is when it was
+    // placed, and then when it was cancelled.
     assertThat(updates.take(2).map { it.order.updatedAt?.toEpochMilliseconds() })
         .containsExactly(1796289882405, 1796289883776)
     assertThat(updates[1].order.createdAt).isEqualTo(Instant.fromEpochMilliseconds(1796289882405))
@@ -206,9 +212,10 @@ class BinanceOrderStreamTest {
     assertThat(filled.order.state).isEqualTo(OrderState.LIVE)
     assertThat(filled.order.sizeTraded).isNumber("0.001")
     assertThat(filled.order.averagePrice).isNumber("56000")
-    // A futures report does not say when its order was made: the first seen is taken as that.
+    // A futures report does not include the order's creation time, so the time of its first report
+    // is used.
     assertThat(filled.order.createdAt).isEqualTo(Instant.fromEpochMilliseconds(1568879465650))
-    // Its time of the trade is when the order last changed.
+    // The trade time in the report is when the order last changed.
     assertThat(filled.order.updatedAt).isEqualTo(Instant.fromEpochMilliseconds(1568879465650))
   }
 
@@ -261,7 +268,7 @@ class BinanceOrderStreamTest {
     val finished = algoUpdate("FINISHED", """"ai":"8886774","ap":"56000","aq":"0.004"""")
 
     assertThat(told(algoUpdate("NEW", """"ai":"""""))).containsExactly("algo-2148719 LIVE 0")
-    // The matching engine speaks of the order before the algo service says anything of it.
+    // The matching engine reports the order before the algo service does.
     assertThat(told(futuresUpdate)).containsExactly("8886774 LIVE 0.001")
     assertThat(told(algoUpdate("TRIGGERED", """"ai":"8886774","ap":"56000","aq":"0.001"""")))
         .containsExactly("algo-2148719 CANCELLED 0")
@@ -293,7 +300,8 @@ class BinanceOrderStreamTest {
         partly.replace("PARTIALLY_FILLED", "FILLED").replace(""""z":"0.001"""", """"z":"0.004"""")
 
     assertThat(told(algoUpdate("NEW", """"ai":"""""))).containsExactly("algo-2148719 LIVE 0")
-    // The order of the reports, and the field that names the algo order, are Demo Trading's.
+    // The order of these reports, and the field with the algo order's ID, are as seen on Demo
+    // Trading.
     assertThat(told(partly)).containsExactly("algo-2148719 LIVE 0.001")
     assertThat(told(filled)).containsExactly("algo-2148719 FILLED 0.004")
     assertThat(told(algoUpdate("TRIGGERING", """"ai":"""""))).isEmpty()
@@ -327,7 +335,7 @@ class BinanceOrderStreamTest {
         partly.replace("PARTIALLY_FILLED", "FILLED").replace(""""z":"0.001"""", """"z":"0.004"""")
 
     assertThat(told(partly)).containsExactly("algo-2148719 LIVE 0.001")
-    // What the service says late takes nothing back.
+    // A late report from the algo service does not undo anything.
     assertThat(told(algoUpdate("NEW", """"ai":"""""))).containsExactly("algo-2148719 LIVE 0.001")
     assertThat(told(filled)).containsExactly("algo-2148719 FILLED 0.004")
     assertThat(told(algoUpdate("TRIGGERED", """"ai":"8886774","ap":"0","aq":"0""""))).isEmpty()
@@ -394,7 +402,10 @@ class BinanceOrderStreamTest {
           createTime = 1_568_879_000_000,
           actualOrderId = became?.toString())
 
-  /** `ALGO_UPDATE` with the fields Binance's page gives it, of a stop sold at market. */
+  /**
+   * An `ALGO_UPDATE` with the fields from Binance's documentation, for a stop that sells at the
+   * market price.
+   */
   private fun algoUpdate(status: String, more: String) =
       """{"e":"ALGO_UPDATE","T":1750515742297,"E":1750515742303,"o":{"caid":"plx-1",
         "aid":2148719,"at":"CONDITIONAL","o":"STOP_MARKET","s":"BTCUSDT","S":"SELL","ps":"BOTH",

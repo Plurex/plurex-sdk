@@ -13,20 +13,20 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /**
- * The USDⓈ-M or the COIN-M account of a Binance in memory: a wallet for each asset it is margined
- * in, across its positions, a leverage for each symbol, its positions, and its orders, trades and
- * income. Nothing is funded or liquidated.
+ * The USDⓈ-M or COIN-M account of the in-memory Binance. It has a wallet for each margin asset, a
+ * leverage for each symbol, and its positions, orders, trades and income. All positions use cross
+ * margin. There is no funding and no liquidation.
  *
- * Its algo service holds the orders that wait for a trigger, numbered apart. As an order's trigger
- * is reached it is `TRIGGERING`; the matching engine takes a new order for it, and it is
- * `TRIGGERED`, or refuses one, and it is `REJECTED`; and it is `FINISHED` once that order has
+ * Its algo service holds the orders with a trigger, and numbers them separately. When the trigger
+ * is reached, the order becomes `TRIGGERING`. It then becomes `TRIGGERED` if the matching engine
+ * accepts a new order for it, or `REJECTED` if not. It becomes `FINISHED` when that new order has
  * closed.
  */
 internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: BinanceProduct) :
     FakeBinanceAccount(exchange, product) {
   private val inverse = product == BinanceProduct.coinm
 
-  /** One side of a position: [size] is under zero where it is short. */
+  /** One side of a position. [size] is negative for a short position. */
   private class Position(var size: BigDecimal, var entry: BigDecimal)
 
   private class Income(
@@ -41,7 +41,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
 
   val wallets = sortedMapOf<String, BigDecimal>()
 
-  /** The leverage of each symbol, which is 20 until it is set. */
+  /** The leverage of each symbol. It is 20 until it is set. */
   val leverages = mutableMapOf<String, Int>()
   private val positions = mutableMapOf<Pair<String, String>, Position>()
   private val income = mutableListOf<Income>()
@@ -49,25 +49,26 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
   val algoOrders = mutableListOf<FakeBinanceAlgoOrder>()
   private var algoIds = 2_000_000L
 
-  /** Whether the account has no position. */
+  /** Whether the account has no open position. */
   fun flat(): Boolean = positions.values.all { it.size.signum() == 0 }
 
-  /** Puts [amount] of [asset] in the wallet, as a transfer from the spot account does. */
+  /** Adds [amount] of [asset] to the wallet, as a transfer from the spot account does. */
   fun transfer(asset: String, amount: BigDecimal) = post("TRANSFER", asset, amount, null)
 
   /**
-   * The most an order finds to trade with as it is placed, or null for as much as it wants. What is
-   * left of a market order, or of one that is immediate or cancel, expires, and of any other rests.
+   * The most that an order can trade when it is placed, or null for no limit. The rest of a market
+   * order or an immediate or cancel order then expires. The rest of any other order stays in the
+   * book.
    */
   var depth: BigDecimal? = null
 
-  /** Trades [size] of a resting [order], at its own price. */
+  /** Trades [size] of a resting [order] at the order's own price. */
   fun trade(order: FakeBinanceOrder, size: BigDecimal) {
     fill(listed.getValue(order.symbol), order, order.price, size)
     finishWhatBecame(order)
   }
 
-  /** Fires each algo order whose trigger the prices have reached. */
+  /** Triggers each algo order whose trigger price has been reached. */
   fun fireReached() =
       algoOrders.filter { it.waits && it.reachedAt(workingPrice(it)) }.forEach { fire(it) }
 
@@ -107,7 +108,8 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
             read(algo) +
                 json(
                     "actualType" to algo.asks.type,
-                    // Binance's own example has the size of an order that never fired here.
+                    // Binance's own example has the order's size here, even though that order never
+                    // triggered.
                     "actualQty" to algo.asks.quantity.toPlainString()))
       }
       "DELETE v1/algoOrder" -> {
@@ -151,7 +153,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
         else -> error("$product has no ${request.method} ${request.path}")
       }
 
-  /** One mode for the two futures accounts, set while neither has an order or a position. */
+  /**
+   * Sets the position mode, which both futures accounts share. It can change only while neither has
+   * an open order or a position.
+   */
   private fun setHedged(hedged: Boolean): JsonObject {
     if (hedged == exchange.hedged) refuse(-4059, "No need to change position side.")
     if (exchange.futures.any { futures -> futures.orders.any { it.open } })
@@ -175,7 +180,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
 
   private fun leverage(symbol: BinanceSymbol): Int = leverages[symbol.symbol] ?: 20
 
-  /** Each symbol's own: more on Bitcoin's than on any other. */
+  /** The maximum leverage of each symbol, which is higher for Bitcoin than for the others. */
   private fun maximumLeverage(symbol: BinanceSymbol): Int =
       when {
         symbol.baseAsset != "BTC" -> 75
@@ -183,7 +188,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
         else -> 150
       }
 
-  /** Two brackets for each symbol, of which the first has its maximum. */
+  /** Two brackets for each symbol. The first has the symbol's maximum leverage. */
   private fun leverageBrackets(): JsonElement =
       listed.values
           .map { symbol ->
@@ -206,12 +211,15 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
 
   private fun mark(symbol: BinanceSymbol): BigDecimal = exchange.market.mark(product, symbol.symbol)
 
-  /** What [size] of a symbol is worth at [price], in the asset the symbol is margined in. */
+  /** The value of [size] of a symbol at [price], in the symbol's margin asset. */
   private fun worth(symbol: BinanceSymbol, size: BigDecimal, price: BigDecimal): BigDecimal =
       if (inverse) size.multiply(symbol.contractSize).divide(price, MathContext.DECIMAL64)
       else size * price
 
-  /** What a position of [size] from [entry] has made at [price], in its margin asset. */
+  /**
+   * The profit of a position of [size], opened at [entry], when the price is [price]. It is in the
+   * margin asset.
+   */
   private fun profit(
       symbol: BinanceSymbol,
       size: BigDecimal,
@@ -290,9 +298,9 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
   }
 
   /**
-   * USDⓈ-M answers with the symbols that have a position or an open order, and COIN-M with every
-   * contract of the pair that is trading. A hedged account's position is two rows on USDⓈ-M and on
-   * COIN-M three, of which the one for both sides is empty.
+   * USDⓈ-M returns the symbols that have a position or an open order. COIN-M returns every contract
+   * of the `pair` that is trading. For a hedged account, USDⓈ-M returns two rows for each symbol.
+   * COIN-M returns three, and the row for both sides is empty.
    */
   private fun positionRisk(request: Asked): JsonElement {
     val asked =
@@ -365,7 +373,9 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     return answered(order)
   }
 
-  /** The order a request states, for either service. */
+  /**
+   * Builds the order that a request describes, for the matching engine or for the algo service.
+   */
   private fun Asked.order(
       symbol: BinanceSymbol,
       side: String,
@@ -400,7 +410,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     )
   }
 
-  /** The matching engine takes [order], calling [taken] before it says so, or refuses it. */
+  /**
+   * Places [order] in the matching engine, or refuses it. If it is accepted, [taken] is called
+   * before the order is reported.
+   */
   private fun enter(symbol: BinanceSymbol, order: FakeBinanceOrder, taken: () -> Unit = {}) {
     val limited = order.type == "LIMIT"
     val timeInForce = order.timeInForce
@@ -410,8 +423,8 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     val takes = !limited || if (order.buys) price >= ask else price <= bid
     requireRoom(symbol, order, if (limited) price else touch)
 
-    // USDⓈ-M refuses an order that cannot do what it says, and keeps nothing of it. COIN-M
-    // documents no such refusal: there the order expires.
+    // USDⓈ-M refuses a post only order that would take and a fill or kill order that cannot fill,
+    // and keeps no record of them. COIN-M documents no such refusal, so there the order expires.
     val finds = depth?.min(order.quantity) ?: order.quantity
     val fails =
         if (timeInForce == "GTX") takes
@@ -483,7 +496,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
       if (algo.workingType == "MARK_PRICE") exchange.market.mark(product, algo.asks.symbol)
       else exchange.market.last(product, algo.asks.symbol)
 
-  /** The new order has the algo order's client ID, as it does on Demo Trading. */
+  /**
+   * Triggers an algo order. The new order has the same client order ID as the algo order, as on
+   * Demo Trading.
+   */
   private fun fire(algo: FakeBinanceAlgoOrder) {
     fun become(status: String) {
       algo.status = status
@@ -525,7 +541,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     if (!order.open) become("FINISHED")
   }
 
-  /** Places the order of each algo order whose trigger is reached and that has become none. */
+  /**
+   * Places the matching engine order of each algo order that has triggered but has not become an
+   * order yet.
+   */
   fun placeFiring() = algoOrders.filter { it.status == "TRIGGERING" }.forEach { fire(it) }
 
   private fun cancelAlgo(algo: FakeBinanceAlgoOrder) {
@@ -534,7 +553,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     reportAlgo(algo)
   }
 
-  /** The algo order a request names by either ID, whatever its symbol: none is asked for. */
+  /**
+   * The algo order in a request, found by either ID. Binance does not ask for a symbol here, so
+   * none is checked.
+   */
   private fun Asked.algoOrder(): FakeBinanceAlgoOrder? {
     val id = parameters["algoId"]
     val clientId = parameters["clientAlgoId"]
@@ -566,7 +588,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
         .listed()
   }
 
-  /** Binance finds an algo order for ninety days, and three where it closed with no trade. */
+  /**
+   * Whether Binance still returns an algo order. It does so for ninety days, or for three days if
+   * the order closed without trading.
+   */
   private fun kept(algo: FakeBinanceAlgoOrder): Boolean {
     val age = now() - algo.asks.time
     val untraded = algo.status in listOf("CANCELED", "EXPIRED") && algo.became == null
@@ -636,7 +661,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
                 "reduce only).")
   }
 
-  /** Whether an order can only make a position smaller. */
+  /** Whether an order can only reduce a position. */
   private fun reduces(order: FakeBinanceOrder): Boolean =
       when (order.positionSide) {
         "LONG" -> !order.buys
@@ -644,7 +669,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
         else -> order.reduceOnly
       }
 
-  /** An order that reduces needs a position to reduce, and any other the margin to open with. */
+  /**
+   * Checks that an order can be accepted. An order that reduces needs a position to reduce, and any
+   * other order needs enough margin.
+   */
   private fun requireRoom(symbol: BinanceSymbol, order: FakeBinanceOrder, price: BigDecimal) {
     val size = positions[order.symbol to order.positionSide]?.size ?: BigDecimal.ZERO
     val closing = if ((size.signum() > 0) != order.buys) size.abs() else BigDecimal.ZERO
@@ -657,7 +685,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
         refuse(-2019, "Margin is insufficient.")
   }
 
-  /** [size] of the order trades at [price], for a fee of a twentieth of a percent of its value. */
+  /** Trades [size] of the order at [price]. The fee is 0.05 percent of the value. */
   private fun fill(
       symbol: BinanceSymbol,
       order: FakeBinanceOrder,
@@ -686,7 +714,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     order.executed += size
     order.other += value
     order.status = if (order.remaining.signum() == 0) "FILLED" else "PARTIALLY_FILLED"
-    // An order last changed when it traded: the two are one time.
+    // The order's last change has the same time as the trade.
     val at = now()
     order.updated = at
     val trade = FakeBinanceTrade(nextTradeId(), order, price, size, value, fee, asset, realized, at)
@@ -697,7 +725,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     report(order, "TRADE", trade)
   }
 
-  /** The price a position of both sizes would have been opened at whole. */
+  /** The average entry price of a position after adding to it. */
   private fun averageEntry(
       symbol: BinanceSymbol,
       held: BigDecimal,
@@ -712,7 +740,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     else whole.divide(held + added, 8, RoundingMode.HALF_UP)
   }
 
-  /** Binance numbers the rows of each kind of income on their own. */
+  /** Adds a row of income. Binance numbers the rows of each income type separately. */
   private fun post(type: String, asset: String, amount: BigDecimal, trade: FakeBinanceTrade?) {
     wallets[asset] = wallet(asset) + amount
     val number = income.count { it.type == type } + 1L
@@ -727,7 +755,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     return answered(order)
   }
 
-  /** The algo service follows the order it made until that order closes. */
+  /** Marks an algo order as finished when the order it became closes. */
   private fun finishWhatBecame(order: FakeBinanceOrder) {
     if (order.open) return
     val algo = algoOrders.find { it.became === order } ?: return
@@ -736,7 +764,9 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
     reportAlgo(algo)
   }
 
-  /** An order as it is answered when it is placed or cancelled: not when, nor what it traded at. */
+  /**
+   * The response to placing or cancelling an order. It has no creation time and no average price.
+   */
   private fun answered(order: FakeBinanceOrder): JsonObject =
       JsonObject(
           read(order) - listOf("time", "avgPrice", "cumQuote", "cumBase") +
@@ -770,7 +800,10 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
           "updateTime" to order.updated,
       )
 
-  /** Binance finds an order for ninety days, and for three where it was closed with no trade. */
+  /**
+   * Whether Binance still returns an order. It does so for ninety days, or for three days if the
+   * order closed without trading.
+   */
   private fun kept(order: FakeBinanceOrder): Boolean {
     val age = now() - order.time
     val untraded = !order.open && order.executed.signum() == 0
@@ -849,7 +882,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
               "asset" to it.asset,
               "info" to it.info,
               "time" to it.time,
-              // A number on USDⓈ-M, and the same written as text on COIN-M.
+              // USDⓈ-M sends this as a number, and COIN-M sends it as a string.
               "tranId" to if (inverse) it.number.toString() else it.number,
               "tradeId" to it.trade?.id?.toString().orEmpty(),
           )
@@ -857,7 +890,7 @@ internal class FakeBinanceFutures(exchange: FakeBinanceExchange, product: Binanc
         .listed()
   }
 
-  /** The time a history is asked for: the last seven days where neither end of it is given. */
+  /** The time range of a history request. The default is the last seven days. */
   private fun Asked.week(): Pair<Long, Long> {
     val to = whole("endTime") ?: now()
     return (whole("startTime") ?: (to - WEEK + 1)) to to

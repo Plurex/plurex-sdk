@@ -62,33 +62,42 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
 
-/** The most orders and trades spot and USDⓈ-M list in one answer; COIN-M lists fewer orders. */
+/**
+ * The most orders or trades that spot and USDⓈ-M return in one response. COIN-M returns fewer
+ * orders.
+ */
 private const val HISTORY_PAGE = 1000
 private const val COINM_ORDERS_PAGE = 100
 
 /**
- * How often, and how far apart, an algo order whose trigger is reached is read until Binance says
- * what it became.
+ * How many times an algo order is read after its trigger is reached, until Binance says which order
+ * it became, and the pause between reads.
  */
 private const val SETTLING_READS = 5
 private val SETTLING_PAUSE = 200.milliseconds
 
-/** How long after an order is made Binance is taken to have said what it was before. */
+/**
+ * How long after an order is created Binance is expected to have said whether it came from an algo
+ * order.
+ */
 private val NAMED_WITHIN = 1.minutes
 
-/** How many pages of one order's trades are followed: more than any order's trades fill. */
+/**
+ * The most pages of one order's trades that are read. No order should have more trades than this.
+ */
 private const val MOST_PAGES_OF_ONE_ORDER = 20
 
 /**
- * An account's orders and fills on Binance. Binance finds an order only within its symbol, so an
- * order's ID is the market's name and Binance's own number ([toOrderId]), and one that does not
- * read as that is the ID of no order. Every listing but that of the open orders is of one market
- * for the same reason.
+ * Places, cancels and lists an account's orders on Binance, and lists its fills. Binance can find
+ * an order only within its symbol. An order's ID therefore contains the market's name and Binance's
+ * own number ([toOrderId]), and an ID in any other form matches no order. For the same reason,
+ * every listing except the open orders covers only one market.
  *
- * A futures order that waits for a trigger is held by Binance's algo service, which numbers it
- * apart, so its ID says so ([toAlgoOrderId]). When its trigger is reached the service places an
- * order in the matching engine, with a number of its own. To the host the two are one order, under
- * the ID it was placed with: that ID reads, cancels and lists the fills of what it became.
+ * On futures, an order with a trigger is held by Binance's algo service. The service has its own
+ * order numbers, so the order's ID shows that it belongs there ([toAlgoOrderId]). When the trigger
+ * is reached, the service places an order in the matching engine, and that order has a different
+ * number. The host treats the two as one order, under the ID it was placed with. That ID can be
+ * used to read the order, to cancel it and to list its fills, both before and after the trigger.
  */
 class BinanceOrders(
     private val client: BinanceClientApi,
@@ -96,15 +105,20 @@ class BinanceOrders(
     private val products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
     private val clock: Clock = Clock.System,
 ) {
-  /** What the algo orders the host knows of became, which its listings and its stream share. */
+  /**
+   * The known links from algo orders to the orders they became. The host's listings and its stream
+   * share them.
+   */
   internal val fired = BinanceFiredOrders()
 
   /**
-   * Places [order] exactly as it is stated, once it has passed the rules of its market. Spot
-   * answers with the order as it stands once the matching engine has taken it, which is the answer.
-   * A futures API's answer leaves out what an order traded at, so there the answer is what was
-   * asked for under the ID Binance gave it, pending, and the order is read for the rest. An order
-   * for the algo service is answered as the service took it.
+   * Places [order] exactly as given, after checking it against the rules of its market.
+   *
+   * Spot responds after the matching engine has accepted the order, and that response is returned.
+   * A futures API's response does not include the average price. For futures, this therefore
+   * returns the order as requested, with Binance's ID and the pending state, and the caller reads
+   * the order for the rest. For an order with a trigger on futures, the algo service's response is
+   * returned.
    */
   suspend fun submit(credential: Credential.ApiKey, order: NewOrder): Order {
     val market = markets.get(order.instrument)
@@ -159,8 +173,9 @@ class BinanceOrders(
             .read<BinanceOrder>()
     if (spot) return placed.toOrder(market.instrument)
     fired.learnOrdinary(product, market.symbol, placed.orderId)
-    // A futures API answers with the time it took the order, as the time of its last change. That
-    // is when the order was made, and the clock stands in for that alone where Binance gives none.
+    // A futures API returns the time that it accepted the order as the time of the last change.
+    // This is also the creation time. If Binance sends no time, only the creation time falls back
+    // to the local clock.
     val taken = placed.updateTime?.let { Instant.fromEpochMilliseconds(it) }
     return Order(
         id = placed.orderId.toOrderId(order.instrument),
@@ -188,14 +203,15 @@ class BinanceOrders(
   suspend fun get(credential: Credential.ApiKey, order: OrderIdentifier): Order =
       find(credential, order) ?: throw ExecutionHostException(orderNotFound(order.words()))
 
-  /** Each order asked for with its own read, since Binance reads one at a time. */
+  /** Reads each order with a separate request, because Binance reads one at a time. */
   suspend fun getSeveral(credential: Credential.ApiKey, orders: OrderIdentifiers): List<Order> =
       orders.each().mapNotNull { (_, order) -> find(credential, order) }
 
   /**
-   * The open orders, newest first, all in one page: Binance lists every open order of a symbol or
-   * of an account at once. Those of an account are the open orders of each of the host's APIs. The
-   * orders of a futures API are those in its matching engine and those its algo service holds.
+   * The open orders, newest first, in a single page. Binance returns every open order of a symbol
+   * or of an account at once. For an account, the orders of all the host's APIs are combined. For a
+   * futures API, they include the orders in the matching engine and those that the algo service
+   * holds.
    */
   suspend fun listOpen(
       credential: Credential.ApiKey,
@@ -217,18 +233,20 @@ class BinanceOrders(
   }
 
   /**
-   * The closed orders of one market, newest first by when they were made, which is the time
-   * Binance's history is asked by and the time a bound is on. Binance lists the orders of a symbol
-   * and has no listing of an account's, so there is none of every market.
+   * The closed orders of one market, newest first by creation time. Binance's order history is also
+   * searched by creation time, so the time bounds of the query apply to it. Binance lists orders by
+   * symbol only, so closed orders cannot be listed for the whole account.
    *
-   * Spot answers with the newest orders made by a time, so its history is followed a page at a time
-   * for as far back as Binance keeps it. A futures API answers a window of seven days, so its
-   * history is followed a window at a time, for the ninety days Binance keeps an order.
+   * Spot returns the newest orders created before a given time. Its history is therefore read back
+   * one page at a time, for as long as Binance keeps it. A futures API accepts a window of at most
+   * seven days. Its history is therefore read back one window at a time, for the ninety days that
+   * Binance keeps an order.
    *
-   * An algo order that closed before its trigger is listed by when it was placed. One that became
-   * an order is listed once: under its own ID where the two were made in the same window, and
-   * otherwise in the window of the order it became, under that order's ID, so that a listing
-   * bounded from a time on does not leave out an order that traded after it.
+   * An algo order that closed before its trigger was reached is listed by the time it was placed.
+   * An algo order that became an order is listed once. If both were created in the same window, it
+   * is listed under its own ID. If not, it is listed under the ID of the order it became, in that
+   * order's window. This way, a listing with a start time does not miss an algo order that was
+   * placed before that time and triggered after it.
    */
   suspend fun listClosed(
       credential: Credential.ApiKey,
@@ -265,7 +283,7 @@ class BinanceOrders(
               timeOf = { it.time ?: 0 }) { to ->
                 orders(from = null, to = to, limit = HISTORY_PAGE)
               }
-      // A listing bounded from a time on ends at the first order made before it.
+      // If the listing has a start time, it ends at the first order created before that time.
       val within = rows.filter { after == null || (it.time ?: 0) >= after }
       return Page(
           within.map { it.toOrder(instrument) }.closed(), next.takeIf { within.size == rows.size })
@@ -293,10 +311,12 @@ class BinanceOrders(
   }
 
   /**
-   * The fills of one order or of one market, newest first. Binance lists the trades of a symbol and
-   * has no listing of an account's, so there is none of every market. A market's are followed back
-   * as its closed orders are. The fills of an algo order are those of the order it became, under
-   * the ID that was asked for; in a market's listing a fill names the order that traded.
+   * The fills of one order or of one market, newest first. Binance lists trades by symbol only, so
+   * fills cannot be listed for the whole account. The fills of a market are read back in the same
+   * way as its closed orders.
+   *
+   * The fills of an algo order are those of the order it became, and they carry the algo order's
+   * ID. In the listing of a market, a fill has the ID of the order in the matching engine.
    */
   suspend fun listFills(
       credential: Credential.ApiKey,
@@ -346,13 +366,14 @@ class BinanceOrders(
             }
 
     if (order != null) {
-      // One order's trades are few: they are read from the first on, and are one page.
+      // One order has few trades, so they are read from the first one and returned as a single
+      // page.
       requireNoCursor(cursor)
       if (!spot) {
-        // A futures API lists trades within seven days, the last seven unless it is told which,
-        // so an order's are asked for from when it was made to when it last changed.
+        // A futures API lists trades within a window of seven days, which is the last seven days by
+        // default. The order's trades are therefore read from its creation time to its last change.
         val native =
-            // An order the account never had has no fills, as on spot.
+            // An order that the account never had has no fills, as on spot.
             matched(credential, market, "orderId" to order) ?: return Page(emptyList())
         val now = clock.now().toEpochMilliseconds()
         var from = native.time ?: (now - BINANCE_FUTURES_WINDOW.inWholeMilliseconds + 1)
@@ -419,15 +440,15 @@ class BinanceOrders(
   }
 
   /**
-   * Cancels one order. Binance answers a cancel of an order it has closed as it answers one of an
-   * order it never held, so an order that is not found is read, to say which of the two it is. The
-   * read is what tells them apart, so when it fails this throws what it failed with: the caller is
-   * never told that an order does not exist when the host could not find out.
+   * Cancels one order. Binance gives the same error for an order that has closed and for one that
+   * never existed. If the order is not found, it is therefore read to find out which it is. If that
+   * read fails, its error is thrown. The caller is never told that an order does not exist when the
+   * host could not check.
    *
-   * An order the algo service holds is cancelled there, and once it has become an order in the
-   * matching engine, that order is cancelled. A client's ID is the matching engine's order first,
-   * and the algo service's where the matching engine has no open order of that ID, as it is when an
-   * order is read.
+   * An order in the algo service is cancelled there. If it has already become an order in the
+   * matching engine, that order is cancelled instead. A client order ID is tried in the matching
+   * engine first. If no open order there has that ID, the algo service is tried. Orders are read in
+   * the same way.
    */
   suspend fun cancel(credential: Credential.ApiKey, order: OrderIdentifier) {
     val located = located(order) ?: throw ExecutionHostException(orderNotFound(order.words()))
@@ -443,7 +464,7 @@ class BinanceOrders(
         if (open) return cancelAlgo(credential, market, "algoId" to waiting.algoId.toString())
       }
       val held = read(credential, located)
-      // Binance may not have shown the algo order until now, or may not show it yet.
+      // Binance may only now be showing the algo order, or may not be showing it yet.
       val algoId =
           if (held != null)
               held.takeIf { !it.state.isClosed() }?.let { parseOrderId(it.id)?.algoId() }
@@ -456,7 +477,7 @@ class BinanceOrders(
     }
   }
 
-  /** A result for each identifier as it was given, in the order given: each is its own cancel. */
+  /** Cancels each order separately. Returns one result for each identifier, in the order given. */
   suspend fun cancelSeveral(
       credential: Credential.ApiKey,
       orders: OrderIdentifiers,
@@ -470,11 +491,14 @@ class BinanceOrders(
   }
 
   /**
-   * Cancels every open order of a market, which Binance does in one request, or of the account,
-   * which it does not: there every symbol that has an open order is cancelled in turn. It goes by
-   * Binance's own symbols, so it cancels the orders the host leaves out of its listings too, and
-   * one whose market it cannot tell holds up no other. A listing that cannot be read is a cancel
-   * that failed, unless none can.
+   * Cancels every open order of a market or of the whole account. Binance can cancel all orders of
+   * one symbol in a single request, but not all orders of an account. For an account, each symbol
+   * with open orders is therefore cancelled in turn.
+   *
+   * This uses Binance's own symbols. It therefore also cancels orders that the host leaves out of
+   * its listings, and an unknown symbol does not stop the others from being cancelled. If one
+   * listing of open orders cannot be read, that counts as a failed cancel. If none can be read, the
+   * first error is thrown.
    */
   suspend fun cancelAll(credential: Credential.ApiKey, scope: OrdersScope) {
     when (scope) {
@@ -501,8 +525,8 @@ class BinanceOrders(
             } catch (e: ExecutionHostException) {
               Result.failure(e)
             }
-        // The algo service is read first, so that an order is in one listing or the other even
-        // when its trigger is reached between the two.
+        // The algo service is read first. An order whose trigger is reached between the two reads
+        // then still appears in at least one of them.
         val listings =
             products.flatMap { product ->
               listOfNotNull(
@@ -528,9 +552,9 @@ class BinanceOrders(
   }
 
   /**
-   * Every open order of the account, on each of the host's APIs, but those the host leaves out. An
-   * order that waits for a trigger is among them, and so is what it became. [waiting] is given each
-   * order the algo services hold.
+   * Every open order of the account on each of the host's APIs, except those that the host leaves
+   * out. This includes orders that are waiting for a trigger and the orders that they became.
+   * [waiting] is called with each order that the algo services list as open.
    */
   internal suspend fun openOrders(
       credential: Credential.ApiKey,
@@ -547,9 +571,10 @@ class BinanceOrders(
           }
 
   /**
-   * The order of [product]'s algo service numbered [algoId], or null when it has none. One whose
-   * trigger is reached is read until Binance says what it became, for a second at most. [isFired]
-   * says that the trigger is known to be reached, whether or not the service says so yet.
+   * The order numbered [algoId] in [product]'s algo service, or null if there is none. If its
+   * trigger has been reached, it is read again until Binance says which order it became, for up to
+   * a second. [isFired] means that the trigger is known to have been reached, even if the service
+   * does not say so yet.
    */
   internal suspend fun settled(
       credential: Credential.ApiKey,
@@ -571,8 +596,9 @@ class BinanceOrders(
   }
 
   /**
-   * The algo order that [read] finds. Binance can answer that an order it has just taken does not
-   * exist, so one that is not found is read again, for a second at most.
+   * The algo order that [read] finds. For a short time after Binance accepts an order, it can say
+   * that the order does not exist. If it is not found, it is therefore read again, for up to a
+   * second.
    */
   private suspend fun shown(read: suspend () -> BinanceAlgoOrder?): BinanceAlgoOrder? {
     repeat(SETTLING_READS) {
@@ -584,7 +610,7 @@ class BinanceOrders(
     return read()
   }
 
-  /** The order of [product]'s matching engine numbered [orderId], or null when it has none. */
+  /** The order numbered [orderId] in [product]'s matching engine, or null if there is none. */
   internal suspend fun engineOrder(
       credential: Credential.ApiKey,
       product: BinanceProduct,
@@ -593,8 +619,8 @@ class BinanceOrders(
   ): BinanceOrder? = matched(credential, product, symbol, "orderId" to orderId.toString())
 
   /**
-   * Places a futures order that waits for a trigger, through the algo service. The service answers
-   * with the order as it holds it.
+   * Places a futures order with a trigger through the algo service, and returns the order from the
+   * service's response.
    */
   private suspend fun submitAlgo(
       credential: Credential.ApiKey,
@@ -655,11 +681,13 @@ class BinanceOrders(
   }
 
   /**
-   * Cancels an order of the algo service, or the order it became. The service finds an order by its
-   * number alone, so the order is read first, to hold it to the market its ID names and to tell
-   * which of the two there is to cancel. Its trigger can be reached before the cancel, which the
-   * service then refuses, so the order is followed until Binance says what it became. When Binance
-   * does not say so in time the cancel fails, and says that the order stands.
+   * Cancels an order in the algo service, or the order that it became. The service finds an order
+   * by its number alone. The order is therefore read first, to check that it belongs to the market
+   * in its ID and to see which of the two must be cancelled.
+   *
+   * If the trigger is reached before the cancel arrives, the service refuses the cancel. The order
+   * is then read until Binance says which order it became, and that order is cancelled. If Binance
+   * does not say in time, the cancel fails with an error that says that the order is still open.
    */
   private suspend fun cancelAlgo(
       credential: Credential.ApiKey,
@@ -706,8 +734,9 @@ class BinanceOrders(
   }
 
   /**
-   * What a cancel that Binance refused with [refusal] failed for, once the order is read. An order
-   * that is still open is not said to be missing, whatever the refusal says.
+   * The error for a cancel that Binance refused with [refusal], after the order has been read as
+   * [held]. If the order is still open, the error never says that it does not exist, even if the
+   * refusal did.
    */
   private fun closedOr(refusal: ExecutionHostException, held: Order?): ExecutionHostException {
     val error =
@@ -728,9 +757,10 @@ class BinanceOrders(
       "Binance did not cancel $order, which is still open. Cancel it again"
 
   /**
-   * What cancels every open order of a symbol. The orders that wait for a trigger are cancelled
-   * before those in the matching engine, so one whose trigger is reached meanwhile is cancelled
-   * there. One that is on its way from the one to the other as they are cancelled is followed.
+   * The requests that cancel every open order of a symbol. Orders waiting for a trigger are
+   * cancelled before those in the matching engine. If a trigger is reached in between, the order is
+   * then cancelled in the matching engine. An order that is still moving from one to the other is
+   * followed and cancelled by [cancelFiring].
    */
   private fun cancelsIn(
       credential: Credential.ApiKey,
@@ -747,7 +777,10 @@ class BinanceOrders(
         })
   }
 
-  /** Cancels what each algo order of a symbol whose trigger has been reached becomes. */
+  /**
+   * Cancels the matching engine order of each algo order of a symbol whose trigger has been
+   * reached.
+   */
   private suspend fun cancelFiring(
       credential: Credential.ApiKey,
       product: BinanceProduct,
@@ -775,7 +808,10 @@ class BinanceOrders(
     }
   }
 
-  /** Spot refuses to cancel every order of a symbol that has none, which is nothing to cancel. */
+  /**
+   * Cancels every open order in one listing. Spot returns an error if the symbol has no open
+   * orders, and that error is ignored.
+   */
   private suspend fun cancelListing(
       credential: Credential.ApiKey,
       product: BinanceProduct,
@@ -803,7 +839,10 @@ class BinanceOrders(
           .signedGet(credential, product, product.path("openOrders"), listOf("symbol" to symbol))
           .read()
 
-  /** The conditional orders the algo service lists as open, and none on spot, which has no such. */
+  /**
+   * The conditional orders that the algo service lists as open. Spot has no algo service, so its
+   * list is empty.
+   */
   private suspend fun openAlgoIn(
       credential: Credential.ApiKey,
       product: BinanceProduct,
@@ -820,11 +859,13 @@ class BinanceOrders(
   }
 
   /**
-   * The open orders of an API as the host's, each once: an order that was an algo order is given
-   * under the ID it was placed with. [algo] was read before [orders], so an order whose trigger was
-   * reached between the two can be in both, and is never in neither. What an order in the matching
-   * engine was is looked up where the host does not know it, and an algo order that turns out to
-   * have become one of [orders] is that one.
+   * Converts the open orders of one API to the host's orders, with each order listed once. An order
+   * that came from an algo order has the ID that it was placed with.
+   *
+   * [algo] must be read before [orders]. An order whose trigger is reached between the two reads
+   * can then appear in both, but is never missing from both. If the host does not know whether an
+   * order in the matching engine came from an algo order, it looks this up. An algo order that
+   * became one of [orders] is listed only as that order.
    */
   private suspend fun openAs(
       credential: Credential.ApiKey,
@@ -863,11 +904,13 @@ class BinanceOrders(
   }
 
   /**
-   * Finds what each of [unknown], orders of [symbol] in the matching engine, was, and answers with
-   * the algo orders read for it. Those made in the last seven days are listed at once; of older
-   * ones, and of those on their way to the matching engine, only the ones in [waiting] can be
-   * found. An order that none became is remembered as that, once it is old enough for Binance to
-   * have said.
+   * Finds which algo order, if any, each of [unknown] came from. These are orders of [symbol] in
+   * the matching engine. Returns the algo orders that were read to find out.
+   *
+   * Algo orders created in the last seven days are read with one listing. An older one can be found
+   * only if it is in [waiting]. Those still on their way to the matching engine are read again one
+   * at a time. If an order came from no algo order, that is remembered, but only once the order is
+   * old enough for Binance to have given the link.
    */
   private suspend fun lookUp(
       credential: Credential.ApiKey,
@@ -895,8 +938,8 @@ class BinanceOrders(
   }
 
   /**
-   * The algo order that [order] was, with the time it was placed, or null when the host knows of
-   * none.
+   * The algo order that became [order], with the time that it was placed, or null if the host does
+   * not know of one.
    */
   private suspend fun firedAs(
       credential: Credential.ApiKey,
@@ -908,7 +951,10 @@ class BinanceOrders(
     return algoOrder(credential, product, "algoId" to was.algoId.toString()) ?: was
   }
 
-  /** The algo orders of [symbol] made from [from] to [to], which are at most a window apart. */
+  /**
+   * The algo orders of [symbol] created from [from] to [to]. The two times must be at most one
+   * window apart.
+   */
   private suspend fun algoMade(
       credential: Credential.ApiKey,
       product: BinanceProduct,
@@ -947,19 +993,20 @@ class BinanceOrders(
   private suspend fun find(credential: Credential.ApiKey, order: OrderIdentifier): Order? =
       located(order)?.let { read(credential, it) }
 
-  /** Where an order is looked for: its market, and what Binance is asked for it by. */
+  /** Where to look for an order: its market, and the parameter that identifies it in a request. */
   private data class Located(
       val market: NamedSymbol,
       val parameter: Pair<String, String>,
-      /** Whether [parameter] is the algo service's. */
+      /** Whether [parameter] is for the algo service. */
       val algo: Boolean = false,
-      /** What the algo service is asked by, where the matching engine has no such order. */
+      /** The parameter for the algo service, used if the matching engine has no such order. */
       val clientAlgoId: Pair<String, String>? = null,
   )
 
   /**
-   * Where an order is, or null for an ID that is none of this host's. A client's ID is found only
-   * with its market, which the capabilities say, and on a futures API may be of either service.
+   * Where to look for an order, or null if this host could not have created the ID. A client order
+   * ID can be found only within its market, as the capabilities declare. On a futures API, it may
+   * belong to either the matching engine or the algo service.
    */
   private fun located(order: OrderIdentifier): Located? =
       when (order) {
@@ -998,10 +1045,12 @@ class BinanceOrders(
   }
 
   /**
-   * The order a client's ID is of on a futures API, when the matching engine has [order] of that
-   * ID. It is that order while it is open. Binance lets the ID of a closed order be used again, so
-   * once it is closed, an order of the algo service's with the ID is the one if it is open, or if
-   * it is the later of the two. An order that a trigger made is the algo order it was.
+   * Finds the order that a client order ID refers to on a futures API, when the matching engine has
+   * [order] with that ID.
+   *
+   * If [order] is open, it is the result. Binance allows the ID of a closed order to be used again.
+   * If [order] is closed, an algo order with the same ID is therefore the result if it is open or
+   * was created later. If [order] came from an algo order, the result has the algo order's ID.
    */
   private suspend fun byClientId(
       credential: Credential.ApiKey,
@@ -1022,7 +1071,7 @@ class BinanceOrders(
     return if (!other.state.isClosed() || other.createdAt > found.createdAt) other else found
   }
 
-  /** An order of the matching engine, or null when Binance has none. */
+  /** An order in the matching engine, or null if Binance has none. */
   private suspend fun matched(
       credential: Credential.ApiKey,
       market: NamedSymbol,
@@ -1041,7 +1090,10 @@ class BinanceOrders(
         .read()
   }
 
-  /** An order of the algo service in [market]; the service is asked with no symbol. */
+  /**
+   * An order in the algo service, or null if it does not belong to [market]. The service does not
+   * take a symbol, so the symbol is checked here.
+   */
   private suspend fun algoOrder(
       credential: Credential.ApiKey,
       market: NamedSymbol,
@@ -1063,7 +1115,10 @@ class BinanceOrders(
           }
           ?.let { fired.learn(product, it) }
 
-  /** An algo order as the host's, with the order it became read where it has become one. */
+  /**
+   * Converts an algo order to the host's order. If it has become an order in the matching engine,
+   * that order is read as well.
+   */
   private suspend fun became(
       credential: Credential.ApiKey,
       market: NamedSymbol,
@@ -1084,23 +1139,28 @@ class BinanceOrders(
     val CLOSED_ORDER_CURSORS = ListingCursors("binance-closed-orders", size = 3)
     val FILL_CURSORS = ListingCursors("binance-fills", size = 3)
 
-    /** The one kind of order the host uses the algo service for: one that waits for a trigger. */
+    /** The only type of algo order that the host uses: one that waits for a trigger. */
     const val CONDITIONAL = "CONDITIONAL"
 
-    /** How Binance may refuse a cancel of an algo order that is no longer waiting. */
+    /**
+     * The errors with which Binance may refuse to cancel an algo order that is no longer waiting.
+     */
     val REFUSALS =
         setOf(ErrorCodes.ORDER_NOT_FOUND, ErrorCodes.REJECTED, ErrorCodes.INVALID_REQUEST)
   }
 }
 
-/** The most orders a futures API lists in one answer. */
+/** The most orders that a futures API returns in one response. */
 private fun BinanceProduct.ordersPage(): Int =
     if (this == BinanceProduct.coinm) COINM_ORDERS_PAGE else HISTORY_PAGE
 
-/** A path of [product]'s API, under its version. */
+/** A path under this product's API, starting with its version. */
 internal fun BinanceProduct.path(vararg names: String): List<String> = listOf(version) + names
 
-/** An answer of Binance's read as [T]; one that does not read as it is a failure of Binance's. */
+/**
+ * Reads a response from Binance as [T]. If it cannot be read, the error is reported as a failure of
+ * Binance.
+ */
 internal inline fun <reified T> JsonElement.read(): T =
     try {
       BINANCE_JSON.decodeFromJsonElement<T>(this)
@@ -1121,11 +1181,13 @@ private fun TimeBound?.words(): String =
 
 private fun FillsQuery.words(): String = (this as? FillsQuery.ByOrderId)?.orderId.orEmpty()
 
-/** The size of an order with a trigger, which Binance takes in no other terms. */
+/**
+ * The size of an order with a trigger. Binance accepts only a size in the base asset for these.
+ */
 private fun MarketSizing.quantity(): String =
     when (this) {
       is MarketSizing.Size -> size.toPlainString()
-      // The market's rules have refused one sized in the quote asset before this.
+      // The market's rules have already refused an order sized in the quote asset.
       is MarketSizing.Notional ->
           throw binanceError(
               ErrorCodes.VALIDATION_FAILED,
@@ -1133,16 +1195,16 @@ private fun MarketSizing.quantity(): String =
     }
 
 /**
- * What a futures order says of the position it is for. A hedged account's order names the side of
- * the position, and Binance takes no reduce only with one: an order that closes a side can only
- * reduce it.
+ * The parameters of a futures order that describe its position. An order on a hedged account names
+ * the side of the position. Binance does not accept reduce only together with a side, because an
+ * order that closes a side can only reduce it.
  */
 private fun NewOrder.positionParameters(): List<Pair<String, String?>> =
     listOf(
         "positionSide" to positionSide(side, positionEffect),
         "reduceOnly" to reduceOnly.toString().takeIf { positionEffect == null })
 
-/** The way a trigger is reached, which the market's rules hold an order to stating. */
+/** The direction in which a trigger is reached. The market's rules require an order to give it. */
 private fun Trigger.stated() =
     condition
         ?: throw binanceError(
@@ -1150,9 +1212,9 @@ private fun Trigger.stated() =
             "A trigger on an order you submit must state its condition")
 
 /**
- * Binance has post only as an order type on spot and as a time in force on a futures API, so it
- * cannot be told an order is post only and also to fill at once or be cancelled. Such an order is
- * refused: it is never sent as one or the other.
+ * Post only is an order type on spot and a time in force on futures. An order therefore cannot be
+ * both post only and immediate or cancel, or both post only and fill or kill. Such an order is
+ * refused here, so that it is never sent with only one of the two.
  */
 private fun requirePostOnlyRests(type: NewOrder.Type) {
   val (at, timeInForce, postOnly) =

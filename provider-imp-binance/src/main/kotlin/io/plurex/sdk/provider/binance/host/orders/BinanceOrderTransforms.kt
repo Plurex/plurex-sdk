@@ -40,10 +40,13 @@ import java.math.MathContext
 import kotlin.time.Instant
 
 /*
- * Binance's orders and trades as the host's orders and fills, and the host's names for them.
+ * Converts Binance's orders and trades to the host's orders and fills, and builds their IDs.
  */
 
-/** The API of Binance's an instrument trades on, or null for a kind the host has none of. */
+/**
+ * The Binance API that an instrument trades on, or null if the host does not support that type of
+ * instrument.
+ */
 internal fun Instrument.productOrNull(): BinanceProduct? =
     when (type) {
       InstrumentType.SPOT -> BinanceProduct.spot
@@ -54,30 +57,35 @@ internal fun Instrument.productOrNull(): BinanceProduct? =
       InstrumentType.OPTION -> null
     }
 
-/** The API an instrument trades on; a kind of instrument this host has none of is refused. */
+/**
+ * The Binance API that an instrument trades on. It throws if the host does not support that type of
+ * instrument.
+ */
 internal fun Instrument.product(): BinanceProduct =
     productOrNull()
         ?: throw binanceError(ErrorCodes.NOT_SUPPORTED, "The host binance has no $type markets")
 
 /**
- * An order's ID as the host gives it: the market's name and Binance's own number for the order,
- * which is one of its symbol and is found only with it.
+ * The host's ID for an order: the market's name and Binance's order number. Binance's number can be
+ * looked up only together with the symbol.
  */
 internal fun Long.toOrderId(instrument: Instrument): String =
     MarketOrderId(instrument, toString()).toString()
 
 /**
- * The ID of an order that a futures API's algo service holds. The service numbers its orders apart
- * from the matching engine, so the ID says that the number is the service's.
+ * The host's ID for an order in a futures API's algo service. The service numbers its orders
+ * separately from the matching engine, so the ID marks the number as belonging to the service.
  */
 internal fun Long.toAlgoOrderId(instrument: Instrument): String =
     MarketOrderId(instrument, "$ALGO_ID$this").toString()
 
-/** The algo service's number for this order, or null for an order of the matching engine. */
+/**
+ * The algo service's number for this order, or null if the order belongs to the matching engine.
+ */
 internal fun MarketOrderId.algoId(): Long? =
     nativeId.takeIf { it.startsWith(ALGO_ID) }?.removePrefix(ALGO_ID)?.toLongOrNull()
 
-/** What [id] says, or null when it is not an ID this host could have given. */
+/** Parses [id], or returns null if this host could not have created it. */
 internal fun parseOrderId(id: String): MarketOrderId? =
     marketOrderId(id)?.takeIf {
       val product = it.instrument.productOrNull()
@@ -88,7 +96,10 @@ internal fun parseOrderId(id: String): MarketOrderId? =
 
 private const val ALGO_ID = "algo-"
 
-/** A trade's ID as the host gives it: Binance numbers a symbol's trades, so the symbol is in it. */
+/**
+ * The host's ID for a trade. Binance numbers the trades of each symbol separately, so the ID
+ * includes the symbol.
+ */
 internal fun fillId(symbol: String, tradeId: Long): String = "$symbol:$tradeId"
 
 internal fun OrderSide.toBinanceSide(): String =
@@ -107,9 +118,9 @@ private fun orderSide(side: String): OrderSide =
     }
 
 /**
- * An order's state from Binance's status. One that expired was cancelled by Binance: an immediate
- * order's rest, a fill or kill that could not fill, an order that would have traded with its own
- * account.
+ * Converts Binance's order status to an order state. An expired order was cancelled by Binance.
+ * Examples are the unfilled part of an immediate or cancel order, a fill or kill order that could
+ * not fill, and an order that would have traded with the same account.
  */
 internal fun binanceOrderState(status: String): OrderState =
     when (status) {
@@ -129,9 +140,9 @@ internal fun binanceOrderState(status: String): OrderState =
     }
 
 /**
- * The side of a hedged position an order is for, as Binance names it: a buy opens the long side and
- * closes the short, and a sell the other way. An order that states no effect is for the one
- * position of an account that is not hedged.
+ * The side of a hedged position that an order applies to, as Binance names it. A buy opens the long
+ * side or closes the short side, and a sell does the opposite. An order with no position effect
+ * applies to the single position of an account that is not hedged.
  */
 internal fun positionSide(side: OrderSide, effect: PositionEffect?): String =
     when (effect) {
@@ -152,9 +163,9 @@ private fun positionEffect(side: OrderSide, positionSide: String?): PositionEffe
     }
 
 /**
- * Spot's order type for an order that waits on a trigger. A stop loss triggers when the price has
- * moved against the order, up to a buy's trigger or down to a sell's, and a take profit when it has
- * moved the other way.
+ * The spot order type for an order with a trigger. A stop loss triggers when the price moves
+ * against the order: up to the trigger for a buy, or down to it for a sell. A take profit triggers
+ * when the price moves the other way.
  */
 internal fun spotTriggerType(side: OrderSide, condition: TriggerCondition, limit: Boolean): String {
   val against = (side == OrderSide.BUY) == (condition == TriggerCondition.REF_PRICE_GTE)
@@ -166,7 +177,10 @@ internal fun spotTriggerType(side: OrderSide, condition: TriggerCondition, limit
   }
 }
 
-/** The futures order type for a trigger: a stop is spot's stop loss, and the rest is as on spot. */
+/**
+ * The futures order type for an order with a trigger. Futures call spot's stop loss a stop. The
+ * rules are otherwise the same as for [spotTriggerType].
+ */
 internal fun futuresTriggerType(
     side: OrderSide,
     condition: TriggerCondition,
@@ -181,7 +195,7 @@ internal fun futuresTriggerType(
   }
 }
 
-/** The price a futures trigger is measured against, as Binance names it. */
+/** Binance's name for the price that a futures trigger is compared with. */
 internal fun workingType(reference: TriggerReferencePrice?): String =
     when (reference) {
       TriggerReferencePrice.MARK -> BinanceWorkingType.MARK_PRICE
@@ -199,7 +213,10 @@ private fun triggerReference(workingType: String?): TriggerReferencePrice? =
       else -> null
     }
 
-/** The way a trigger of [type] is reached: the reverse of the two above. */
+/**
+ * The direction in which a trigger of [type] is reached. This is the reverse of [spotTriggerType]
+ * and [futuresTriggerType].
+ */
 private fun triggerCondition(side: OrderSide, type: String): TriggerCondition {
   val against = type.startsWith("STOP")
   return if ((side == OrderSide.BUY) == against) TriggerCondition.REF_PRICE_GTE
@@ -216,14 +233,18 @@ private fun limitTif(timeInForce: String?): LimitOrderTif? =
     }
 
 /**
- * An order of Binance's as the host's order in [instrument]. What has traded is averaged from what
- * spot says was paid for it, and is the average a futures API states. Binance reports fees with an
- * order's trades and not with the order, so an order has none here. Its last change is at the time
- * Binance gives for one: `updateTime` where the order is read, listed or placed on a futures API,
- * and the time of the transaction where spot answers a placing or either stream reports a change.
+ * Converts a Binance order to the host's order in [instrument].
  *
- * A futures order Binance made itself says so in the client ID it gave it. An order of a type the
- * host does not place is read as what it now is on the book.
+ * The futures APIs send the average price. For spot it is calculated from the total paid in the
+ * quote asset. Binance reports fees with an order's trades and not with the order, so the order has
+ * none.
+ *
+ * The time of the last change is `updateTime` when an order is read or listed, and when it is
+ * placed on a futures API. It is the transaction time in spot's response to placing an order, and
+ * in the reports of both kinds of stream.
+ *
+ * If Binance itself created a futures order, the client order ID shows that. An order whose type
+ * the host does not support is returned as the type that it now has in the book.
  */
 internal fun BinanceOrder.toOrder(instrument: Instrument, createdAt: Instant? = null): Order {
   val spot = instrument.type == InstrumentType.SPOT
@@ -283,7 +304,7 @@ internal fun BinanceOrder.toOrder(instrument: Instrument, createdAt: Instant? = 
             BinanceOrderType.TAKE_PROFIT_LIMIT,
             BinanceOrderType.STOP ->
                 Order.TriggerLimit(size, limitPrice, trigger(), limitTif(timeInForce), false)
-            // Spot's take profit is a market order, and a futures API's a limit order.
+            // `TAKE_PROFIT` is a market order on spot and a limit order on futures.
             BinanceOrderType.TAKE_PROFIT ->
                 if (spot) Order.TriggerMarket(bySize, trigger(), MarketOrderTif.IOC)
                 else Order.TriggerLimit(size, limitPrice, trigger(), limitTif(timeInForce), false)
@@ -295,18 +316,19 @@ internal fun BinanceOrder.toOrder(instrument: Instrument, createdAt: Instant? = 
 }
 
 /**
- * An order of the algo service as the host's order in [instrument], which it is for the whole of
- * its life: while it waits for its trigger, and after that as [became], the order it became in the
- * matching engine. So its state, and what it has traded, are those of [became] once there is one,
- * and its ID, its client's ID, its trigger and the time it was made are always its own.
+ * Converts an algo order to the host's order in [instrument]. The two are one order throughout,
+ * both while it waits for its trigger and after it becomes [became] in the matching engine. Once
+ * [became] is given, the state and the traded size come from it. The ID, the client order ID, the
+ * trigger and the creation time always come from the algo order.
  *
- * An order whose trigger was not reached has traded nothing. Where it became an order and that
- * order cannot be read, it has traded what a report of the service's said, [traded], if there is
- * one. With neither, one that has finished is cancelled where Binance gives no price for a trade;
- * where it gives one the order did trade, and how much cannot be told, so it is a failure to read.
+ * An order whose trigger was not reached has traded nothing. If it became an order that cannot be
+ * read, the traded size is [traded], from a report of the algo service, if that is given. If
+ * neither is available and the order has finished, the result depends on whether Binance sent an
+ * average price. Without a price, the order is treated as cancelled. With a price, it did trade but
+ * the size is unknown, so this throws.
  *
- * An order that closes a whole position has no size, and an order of a type the host does not
- * place, such as a trailing stop, is read as a market order.
+ * An order that closes a whole position has no size. An order whose type the host does not support,
+ * such as a trailing stop, is returned as a market order.
  */
 internal fun BinanceAlgoOrder.toOrder(
     instrument: Instrument,
@@ -375,7 +397,7 @@ internal fun BinanceAlgoOrder.toOrder(
   )
 }
 
-/** Whether [order], in the matching engine, is one this algo order could have become. */
+/** Whether this algo order could have become [order] in the matching engine. */
 internal fun BinanceAlgoOrder.couldBecome(order: BinanceOrder): Boolean {
   val limited = orderType == BinanceOrderType.STOP || orderType == BinanceOrderType.TAKE_PROFIT
   val size = quantity?.takeIf { it.signum() > 0 }
@@ -385,7 +407,9 @@ internal fun BinanceAlgoOrder.couldBecome(order: BinanceOrder): Boolean {
       (size == null || order.origQty == null || order.origQty <= size)
 }
 
-/** An algo order's state from its status, where the order it became is not known. */
+/**
+ * Converts an algo order's status to an order state, for when the order it became is not known.
+ */
 private fun binanceAlgoState(status: String, filled: Boolean): OrderState =
     when (status) {
       BinanceAlgoStatus.NEW,
@@ -402,8 +426,8 @@ private fun binanceAlgoState(status: String, filled: Boolean): OrderState =
     }
 
 /**
- * Who made a futures order. Binance gives the orders it makes to liquidate a position, to reduce
- * one against a counterparty and to settle a contract client IDs of its own.
+ * Finds who created a futures order. Binance uses its own client order IDs for the orders that it
+ * creates to liquidate a position, to auto-deleverage one or to settle a contract.
  */
 private fun futuresOrigin(clientOrderId: String?, type: String): OrderOrigin {
   val id = clientOrderId.orEmpty()
@@ -416,9 +440,9 @@ private fun futuresOrigin(clientOrderId: String?, type: String): OrderOrigin {
 }
 
 /**
- * A trade of Binance's as a fill in [market]. Its fee is in whichever asset Binance charged it in,
- * and none is listed where it charged nothing. A futures trade says what it realized, in the asset
- * the contract settles in.
+ * Converts a Binance trade to a fill in [market]. The fee is in the asset that Binance charged it
+ * in, and there is no fee entry if nothing was charged. A futures trade also has its realized
+ * profit or loss, in the asset that the contract settles in.
  */
 internal fun BinanceAccountTrade.toFill(market: NamedSymbol): Fill {
   val instrument = market.instrument
@@ -455,8 +479,8 @@ internal fun BinanceAccountTrade.toFill(market: NamedSymbol): Fill {
 }
 
 /**
- * Spot's report of a change to an order as the order after it. The report of a cancel is made with
- * an ID of the cancel's own, and names the order's in its place.
+ * Converts spot's report of a change to the order as it is after the change. The report of a cancel
+ * has the client order ID of the cancel request, and has the order's own ID in a separate field.
  */
 internal fun BinanceExecutionReport.toBinanceOrder(): BinanceOrder =
     BinanceOrder(
@@ -477,7 +501,7 @@ internal fun BinanceExecutionReport.toBinanceOrder(): BinanceOrder =
         transactTime = transactTime,
     )
 
-/** A futures API's report of a change to an order as the order after it. */
+/** Converts a futures API's report of a change to the order as it is after the change. */
 internal fun BinanceOrderTradeUpdate.toBinanceOrder(): BinanceOrder =
     BinanceOrder(
         symbol = symbol,
@@ -500,8 +524,9 @@ internal fun BinanceOrderTradeUpdate.toBinanceOrder(): BinanceOrder =
     )
 
 /**
- * A futures API's report of a change to an algo order as the order after it, which says when the
- * change was, [at]. That is when the order was made only where the report is that it was taken.
+ * Converts a futures API's report of a change to the algo order as it is after the change. [at] is
+ * the time of the change. It is also the creation time, but only if the report is that the order
+ * was accepted.
  */
 internal fun BinanceAlgoUpdate.toAlgoOrder(at: Long?): BinanceAlgoOrder =
     BinanceAlgoOrder(

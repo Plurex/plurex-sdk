@@ -27,35 +27,37 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** The markets subscribed to in one frame, whose states are then read together. */
+/** How many markets are subscribed to in one frame. Their states are then read together. */
 internal const val BINANCE_MARKETS_PER_FRAME = 10
 
 /**
- * The least time between two frames sent to Binance. Spot takes five messages a second on a
- * connection, the answers to its own pings among them, and closes one that sends more.
+ * The minimum time between two frames sent to Binance. Spot accepts five messages a second on a
+ * connection, including replies to its own pings, and closes a connection that sends more.
  */
 internal val BINANCE_FRAME_SPACING = 400.milliseconds
 
-/** How long Binance keeps a connection: it closes one at 24 hours. */
+/** How long Binance keeps a connection open. It closes every connection at 24 hours. */
 internal val BINANCE_CONNECTION_LIFETIME = 24.hours
 
 /**
- * One kind of Binance's public streams, for the markets a venue's stream was opened on: one
- * connection to one product's endpoint, with every market subscribed to as it opens and none added
- * or dropped after. What it holds of each market is its own, and is gone with the connection.
+ * The base of Binance's public streams, with one subclass for each kind. Each stream is one
+ * connection to one product's endpoint. It subscribes to every market as it opens, and none are
+ * added or removed later. The state it holds for each market belongs to it, and is lost when the
+ * connection ends.
  *
- * Binance pushes a market's state only when it changes, and a quiet market's not at all, so a
- * market's reset is read from the REST API once Binance has accepted its subscription: [subscribed]
- * is told of the markets of a frame it accepted. The markets are subscribed to a frame at a time,
- * each frame once the frame before has been answered and its markets read, so that what Binance
- * pushes meanwhile is of the few markets already followed, and so that the frames stay under the
- * rate Binance takes them at.
+ * Most of Binance's streams push a market only when it changes, and push nothing for a quiet
+ * market. The reset of each market is therefore read from the REST API after Binance accepts its
+ * subscription, in [subscribed]. The markets are subscribed to one frame at a time. The next frame
+ * is sent only after Binance has answered the last one and its markets have been read. This limits
+ * what Binance pushes in the meantime to a few markets, and keeps the frames under Binance's rate
+ * limit.
  *
- * Binance pings with a frame of the protocol's own, which is answered below what a stream sees, so
- * the ping that keeps frames coming is a request to list the subscriptions, which it answers.
+ * Binance's own pings are WebSocket ping frames, which are answered at a lower level, so this class
+ * never sees them. To keep messages arriving, [ping] sends a request to list the subscriptions,
+ * which Binance answers.
  *
- * Binance closes a connection at 24 hours, and before a server of its own restarts; either is
- * [ErrorCodes.VENUE_CLOSED_STREAM].
+ * Binance closes a connection at 24 hours, and also before it restarts a server. Both are reported
+ * as [ErrorCodes.VENUE_CLOSED_STREAM].
  */
 internal abstract class BinancePublicStream<T>(
     protected val markets: List<VenueMarket>,
@@ -69,27 +71,28 @@ internal abstract class BinancePublicStream<T>(
   private var lastSent: TimeMark? = null
   private val marks = timeSource
 
-  /** The frame whose answer is awaited, by its place in [frames]. */
+  /** The index in [frames] of the frame that is waiting for an answer. */
   private var asked = 0
   private var shuttingDown = false
 
-  /** The name of Binance's stream of [market], as `btcusdt@depth@100ms`. */
+  /** The name of Binance's stream for [market], such as `btcusdt@depth@100ms`. */
   protected abstract fun streamOf(market: VenueMarket): String
 
   /**
-   * The markets a push is of: the one whose symbol it names, unless a kind names them otherwise.
+   * The markets that a push belongs to. By default this is the market whose symbol is in the push.
+   * Some kinds of stream override it.
    */
   protected open fun marketsOf(frame: JsonObject): List<VenueMarket> =
       listOfNotNull(frame.string("s")?.let { bySymbol[it] })
 
   /**
-   * Binance accepted the subscription to [markets]. What is returned is delivered: the reset of
-   * each market, read here.
+   * Called when Binance has accepted the subscription to [markets]. It reads the reset of each
+   * market, and the returned messages are delivered.
    */
   protected open suspend fun subscribed(markets: List<VenueMarket>): List<VenueStreamMessage<T>> =
       emptyList()
 
-  /** One push of [market]'s stream. */
+  /** Handles one push from [market]'s stream. */
   protected abstract suspend fun pushed(
       market: VenueMarket,
       frame: JsonObject,
@@ -111,8 +114,8 @@ internal abstract class BinancePublicStream<T>(
       return emptyList()
     }
     if ("id" in frame || "error" in frame) return answered(frame, sender)
-    // Spot's endpoint wraps a push in the name of its stream, which is how a push that does not
-    // name its symbol is told from another's.
+    // Spot's endpoint wraps each push with the name of its stream. Some pushes do not contain their
+    // symbol, and the stream name identifies their market.
     val wrapped = frame["data"].asObject()
     val push = wrapped ?: frame
     return try {
@@ -144,11 +147,17 @@ internal abstract class BinancePublicStream<T>(
         else -> null
       }
 
-  /** The market a stream is of, from its name, as `btcusdt@depth5@100ms` is of `BTCUSDT`. */
+  /**
+   * The market of a stream, found from the stream's name. For example, `btcusdt@depth5@100ms`
+   * belongs to `BTCUSDT`.
+   */
   private fun streamMarket(stream: String?): VenueMarket? =
       stream?.substringBefore('@')?.let { byStreamSymbol[it] }
 
-  /** Asks for the streams of the frame that is next, no sooner than Binance takes frames. */
+  /**
+   * Subscribes to the streams of the next frame, after waiting for as long as Binance's rate limit
+   * requires.
+   */
   private suspend fun subscribe(sender: TextSender) {
     val frame = frames.getOrNull(asked) ?: return
     lastSent?.let { delay(BINANCE_FRAME_SPACING - it.elapsedNow()) }
@@ -166,8 +175,9 @@ internal abstract class BinancePublicStream<T>(
   }
 
   /**
-   * An answer to a request: to the subscription awaited, which is accepted with a result of null
-   * and refused with an error, or to a ping, which says only that the socket is alive.
+   * Handles Binance's answer to a request. For the pending subscription, a null result means
+   * accepted and an error means refused. The answer to a ping shows only that the connection is
+   * alive.
    */
   private suspend fun answered(
       answer: JsonObject,
@@ -176,7 +186,7 @@ internal abstract class BinancePublicStream<T>(
     val error = answer["error"] as? JsonObject ?: answer.takeIf { "code" in it }
     val frame = frames.getOrNull(asked)
     if (error != null) {
-      // Binance refuses a frame whole, and does not say which of its markets is at fault.
+      // Binance refuses the whole frame, and does not say which of its markets is at fault.
       val refused = (frame ?: markets).map { it.instrument }
       throw binanceError(
           ErrorCodes.UPSTREAM_FAILURE,
@@ -205,13 +215,16 @@ internal abstract class BinancePublicStream<T>(
   private companion object {
     const val SERVER_SHUTDOWN = "serverShutdown"
 
-    /** A ping's number, which no subscription has: those count from one. */
+    /** The request ID of a ping. Subscriptions never use it, because their IDs start at one. */
     const val PING_ID = 0
     val LIFETIME_MARGIN = 1.minutes
   }
 }
 
-/** [read] of each of these markets, all at once, each with its market and in their order. */
+/**
+ * Calls [read] for all of these markets at the same time. Returns each market with its result, in
+ * the original order.
+ */
 internal suspend fun <R> List<VenueMarket>.together(
     read: suspend (VenueMarket) -> R
 ): List<Pair<VenueMarket, R>> = coroutineScope {

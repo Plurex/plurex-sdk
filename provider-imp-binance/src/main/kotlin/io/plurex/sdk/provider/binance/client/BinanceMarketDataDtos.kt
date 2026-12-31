@@ -11,15 +11,16 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 
 /*
- * Binance's public market data as it sends it. One class reads an answer of all three products
- * where they differ only in the fields they carry, and a field a product does not send is null.
+ * Binance's public market data in the form that Binance sends it. Where the responses of the three
+ * products differ only in their fields, one class reads all of them. A field that a product does
+ * not send is null.
  */
 
 @Serializable data class BinanceExchangeInfo(val symbols: List<BinanceSymbol> = emptyList())
 
 /**
- * One symbol of a product's exchange information. Spot says [status]; USDⓈ-M says [status] and what
- * kind of contract it is; COIN-M says [contractStatus] and the size of a contract.
+ * One symbol in a product's exchange information. Spot sends [status]. USDⓈ-M sends [status] and
+ * the contract type. COIN-M sends [contractStatus] and the contract size.
  */
 @Serializable
 data class BinanceSymbol(
@@ -28,40 +29,46 @@ data class BinanceSymbol(
     val status: String? = null,
     val contractStatus: String? = null,
     val contractType: String? = null,
-    /** What a futures symbol is a contract on, in Binance's word: a coin, a share and so on. */
+    /**
+     * Binance's name for the kind of underlying asset of a futures contract, such as a coin or an
+     * equity.
+     */
     val underlyingType: String? = null,
     val deliveryDate: Long? = null,
     val baseAsset: String,
     val quoteAsset: String,
     val marginAsset: String? = null,
-    /** A number where every other decimal of Binance's is a string. */
+    /** Binance sends this as a number, although it sends every other decimal as a string. */
     @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
     val contractSize: BigDecimal? = null,
     val orderTypes: List<String> = emptyList(),
     val timeInForce: List<String> = emptyList(),
-    /** How many decimals spot takes of the quote asset, as in a market order sized in it. */
+    /**
+     * How many decimals spot accepts for amounts of the quote asset, such as the size of a market
+     * order in the quote asset.
+     */
     val quoteAssetPrecision: Int? = null,
     val quoteOrderQtyMarketAllowed: Boolean? = null,
     val isSpotTradingAllowed: Boolean? = null,
     val filters: List<BinanceFilter> = emptyList(),
 ) {
-  /** The symbol's status in Binance's own word, whichever field its product puts it in. */
+  /** The symbol's status as Binance names it, from whichever field its product uses. */
   val state: String?
     get() = status ?: contractStatus
 
   fun filter(type: String): BinanceFilter? = filters.firstOrNull { it.filterType == type }
 }
 
-/** One filter of a symbol, with the fields of whichever [filterType] it is. */
+/** One filter of a symbol. Which fields it has depends on its [filterType]. */
 @Serializable
 data class BinanceFilter(
     val filterType: String,
     val tickSize: BigDecimal? = null,
     val stepSize: BigDecimal? = null,
     val minQty: BigDecimal? = null,
-    /** The least value of an order: spot's `NOTIONAL` and `MIN_NOTIONAL` filters name it so. */
+    /** The minimum value of an order, as named in spot's `NOTIONAL` and `MIN_NOTIONAL` filters. */
     val minNotional: BigDecimal? = null,
-    /** The least value of an order as USDⓈ-M's `MIN_NOTIONAL` filter names it. */
+    /** The minimum value of an order, as named in USDⓈ-M's `MIN_NOTIONAL` filter. */
     val notional: BigDecimal? = null,
     val applyMinToMarket: Boolean? = null,
     val applyToMarket: Boolean? = null,
@@ -84,7 +91,7 @@ object BinanceSymbolStatus {
   const val SETTLING = "SETTLING"
   const val CLOSE = "CLOSE"
 
-  /** Spot's words for a pair it takes no order on. */
+  /** The statuses of a spot symbol that is not accepting orders. */
   const val END_OF_DAY = "END_OF_DAY"
   const val HALT = "HALT"
   const val BREAK = "BREAK"
@@ -93,10 +100,10 @@ object BinanceSymbolStatus {
 object BinanceContractType {
   const val PERPETUAL = "PERPETUAL"
 
-  /** A perpetual of an equity, a commodity or a market not yet listed, on USDⓈ-M. */
+  /** A USDⓈ-M perpetual on an equity, a commodity or a market that is not yet listed. */
   const val TRADIFI_PERPETUAL = "TRADIFI_PERPETUAL"
 
-  /** A perpetual Binance is closing down, whose positions it settles. */
+  /** A perpetual that Binance is closing down. Binance settles its open positions. */
   const val PERPETUAL_DELIVERING = "PERPETUAL_DELIVERING"
   const val CURRENT_MONTH = "CURRENT_MONTH"
   const val NEXT_MONTH = "NEXT_MONTH"
@@ -107,7 +114,7 @@ object BinanceContractType {
   val DATED = setOf(CURRENT_MONTH, NEXT_MONTH, CURRENT_QUARTER, NEXT_QUARTER)
 }
 
-/** How one USDⓈ-M perpetual is funded, where Binance has set it apart from its default. */
+/** The funding terms of one USDⓈ-M perpetual, sent only if they differ from Binance's default. */
 @Serializable
 data class BinanceFundingInfo(
     val symbol: String,
@@ -119,9 +126,10 @@ data class BinanceFundingInfo(
 )
 
 /**
- * A book read to some depth. [lastUpdateId] is the number of the last change in it, which the
- * changes of the depth stream are numbered by. A futures product says when the book was sent, [E],
- * and when the matching engine made it, [T]; spot says neither.
+ * An order book read to a given depth. [lastUpdateId] is the ID of the last update included in it,
+ * from the same sequence as the update IDs of the depth stream. A futures product also sends
+ * [eventTime], when the book was sent, and [transactionTime], when the matching engine produced it.
+ * Spot sends neither.
  */
 @Serializable
 data class BinanceDepth(
@@ -132,7 +140,7 @@ data class BinanceDepth(
     val asks: List<List<BigDecimal>> = emptyList(),
 )
 
-/** The best bid and ask of a futures symbol, with the number of the change that made it. */
+/** The best bid and ask of a futures symbol, with the ID of the update that produced it. */
 @Serializable
 data class BinanceBookTicker(
     val symbol: String,
@@ -145,8 +153,8 @@ data class BinanceBookTicker(
 )
 
 /**
- * The best bid and ask of a symbol as either read gives it: a side with no order is null.
- * [updateId] numbers the change that made it, as the best bid and ask stream numbers its own.
+ * The best bid and ask of a symbol, from either kind of read. A side with no orders is null.
+ * [updateId] is the ID of the update that produced it, from the same sequence as the stream's.
  */
 data class BinanceTop(
     val bid: Pair<BigDecimal, BigDecimal>?,
@@ -166,8 +174,8 @@ data class BinanceSpotTrade(
 )
 
 /**
- * One aggregate trade: the fills of one taker order at one price, which is what a futures product
- * streams as a trade. [id] is the aggregate's own number.
+ * One aggregate trade, which combines the fills of one taker order at one price. The futures
+ * products stream these as their trades. [id] is the ID of the aggregate trade.
  */
 @Serializable
 data class BinanceAggTrade(
@@ -178,7 +186,7 @@ data class BinanceAggTrade(
     @SerialName("m") val isBuyerMaker: Boolean,
 )
 
-/** A trade as the venue reads it, whichever product it is of. */
+/** A trade of any product, in the form that the venue uses. */
 data class BinancePublicTrade(
     val id: Long,
     val price: BigDecimal,
@@ -188,9 +196,9 @@ data class BinancePublicTrade(
 )
 
 /**
- * The statistics of a symbol over the last 24 hours. [volume] is in the base asset on spot and
- * USDⓈ-M, which give [quoteVolume] beside it, and in contracts on COIN-M, which gives [baseVolume].
- * Binance answers for a symbol it has stopped serving with no field at all.
+ * The statistics of a symbol over the last 24 hours. On spot and USDⓈ-M, [volume] is in the base
+ * asset, and [quoteVolume] is sent as well. On COIN-M, [volume] is in contracts, and [baseVolume]
+ * is sent as well. For a symbol that Binance no longer serves, the response has no fields at all.
  */
 @Serializable
 data class BinanceTicker(
@@ -206,12 +214,12 @@ data class BinanceTicker(
     val closeTime: Long? = null,
 )
 
-/** The price a symbol last traded at. */
+/** The price of a symbol's last trade. */
 @Serializable data class BinancePrice(val symbol: String, val price: BigDecimal)
 
 /**
- * A symbol's last price and how far it moved over the last 24 hours. [priceChangePercent] is in
- * percent, so `-1.5` is a fall of one and a half percent.
+ * A symbol's last price and its change over the last 24 hours. [priceChangePercent] is a
+ * percentage, so `-1.5` is a fall of 1.5 percent.
  */
 @Serializable
 data class BinanceDayTicker(
@@ -221,8 +229,8 @@ data class BinanceDayTicker(
 )
 
 /**
- * The mark and index price of a futures symbol and the funding indicated for it. A dated contract
- * has a next funding time of zero, and a rate that is zero or blank.
+ * The mark price, index price and indicative funding of a futures symbol. For a dated contract, the
+ * next funding time is zero and the rate is zero or blank.
  */
 @Serializable
 data class BinancePremiumIndex(
@@ -244,9 +252,10 @@ data class BinanceOpenInterest(
 )
 
 /**
- * One candle, from its row. [volume] is the row's sixth value and [otherVolume] its eighth: the
- * base and the quote asset's on spot and USDⓈ-M, contracts and the base asset's on COIN-M, and both
- * zero on a candle of the mark or the index price.
+ * One candle. Binance sends it as an array, in which [volume] is the sixth value and [otherVolume]
+ * is the eighth. On spot and USDⓈ-M they are the volumes in the base and the quote asset. On COIN-M
+ * they are the number of contracts and the volume in the base asset. Both are zero for candles of
+ * the mark or index price.
  */
 data class BinanceKline(
     val openTime: Long,
@@ -258,15 +267,15 @@ data class BinanceKline(
     val otherVolume: BigDecimal?,
 )
 
-/** The candles Binance keeps of a market: of its trades, of its mark price and of its index. */
+/** The kinds of candle that Binance has: of trades, of the mark price and of the index price. */
 enum class BinanceKlineSeries(internal val path: String) {
   TRADED("klines"),
   MARK("markPriceKlines"),
-  /** Asked for by pair, not by symbol: the index is of the pair. */
+  /** Requested by `pair` and not by symbol, because all contracts of a pair share one index. */
   INDEX("indexPriceKlines"),
 }
 
-/** One funding of a perpetual: when, at what rate, and the mark price it was charged on. */
+/** One funding of a perpetual: its time, its rate and the mark price used to calculate it. */
 @Serializable
 data class BinanceFundingRate(
     val symbol: String,

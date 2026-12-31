@@ -11,7 +11,7 @@ import kotlin.time.Duration
 import kotlin.time.TimeSource
 import kotlinx.coroutines.runBlocking
 
-/** The markets [client] has now, loaded as the plugin loads them before its host is called. */
+/** The markets of [client], already loaded, as they are when the plugin's host is in use. */
 fun warmMarkets(
     client: BinanceMarketDataApi,
     products: Set<BinanceProduct> = BinanceProduct.entries.toSet(),
@@ -21,7 +21,7 @@ fun warmMarkets(
       runBlocking { it.refresh(Duration.INFINITE) }
     }
 
-/** Binance's venue over [client], with its market catalogue loaded as the plugin loads it. */
+/** The Binance venue for [client], with its market catalogue already loaded. */
 fun warmVenue(client: BinanceMarketDataApi, clock: Clock = Clock.System): BinanceExecutionVenue =
     BinanceExecutionVenue(
         client,

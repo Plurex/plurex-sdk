@@ -18,15 +18,15 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 
 /*
- * What Binance answers an account's calls with, on its three APIs. One class reads an answer of
- * each API where they differ only in the fields one of them leaves out.
+ * Binance's responses to account calls on its three APIs. Where the responses of the APIs differ
+ * only in which fields they leave out, one class reads all of them.
  */
 
 /**
- * An order as it is read, listed and answered when placed or cancelled. Spot says what has traded
- * in the quote asset ([cummulativeQuoteQty]) and a futures API the average price ([avgPrice]); an
- * answer to placing or cancelling has the time of the change ([transactTime], [updateTime]) and not
- * the time the order was made ([time]).
+ * An order, as Binance returns it when the order is read, listed, placed or cancelled. Spot sends
+ * the total traded in the quote asset ([cummulativeQuoteQty]), and the futures APIs send the
+ * average price ([avgPrice]). A response to placing or cancelling has the time of that change
+ * ([transactTime] or [updateTime]), but not the time the order was created ([time]).
  */
 @Serializable
 data class BinanceOrder(
@@ -54,10 +54,10 @@ data class BinanceOrder(
 )
 
 /**
- * An order of a futures API's algo service, which waits there for its trigger. When the trigger is
- * reached the service places an order in the matching engine, and [actualOrderId] is that order's
- * number. What it traded is that order's to say: Binance also answers with an `actualQty` here,
- * which it gives for an order whose trigger was never reached too, so it is not read.
+ * An order held by a futures API's algo service until its trigger is reached. The service then
+ * places an order in the matching engine, and [actualOrderId] is the ID of that order. The traded
+ * size must be read from that order. Binance also sends an `actualQty` here, but it is not used,
+ * because Binance sends it even for an order whose trigger was never reached.
  */
 @Serializable
 data class BinanceAlgoOrder(
@@ -83,7 +83,7 @@ data class BinanceAlgoOrder(
     @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
     val actualPrice: BigDecimal? = null,
 ) {
-  /** The number of the order it became, or null while its trigger has not been reached. */
+  /** The ID of the order in the matching engine, or null if the trigger has not been reached. */
   val becameOrderId: Long?
     get() = actualOrderId?.toLongOrNull()?.takeIf { it > 0 }
 }
@@ -91,13 +91,13 @@ data class BinanceAlgoOrder(
 object BinanceAlgoStatus {
   const val NEW = "NEW"
 
-  /** The trigger is reached, and the order is on its way to the matching engine. */
+  /** The trigger has been reached, and the order is on its way to the matching engine. */
   const val TRIGGERING = "TRIGGERING"
 
-  /** The order it became is in the matching engine. */
+  /** The resulting order is in the matching engine. */
   const val TRIGGERED = "TRIGGERED"
 
-  /** The order it became was filled or cancelled in the matching engine. */
+  /** The resulting order was filled or cancelled in the matching engine. */
   const val FINISHED = "FINISHED"
   const val CANCELED = "CANCELED"
   const val REJECTED = "REJECTED"
@@ -130,7 +130,10 @@ object BinanceOrderType {
   const val TAKE_PROFIT = "TAKE_PROFIT"
   const val TAKE_PROFIT_LIMIT = "TAKE_PROFIT_LIMIT"
 
-  /** The conditional types of a futures API, which it takes only through its algo service. */
+  /**
+   * The conditional order types of the futures APIs, which accept them only through the algo
+   * service.
+   */
   const val STOP = "STOP"
   const val STOP_MARKET = "STOP_MARKET"
   const val TAKE_PROFIT_MARKET = "TAKE_PROFIT_MARKET"
@@ -143,7 +146,7 @@ object BinanceTimeInForce {
   const val IOC = "IOC"
   const val FOK = "FOK"
 
-  /** Good till crossing: a futures order that is cancelled if it would take, which is post only. */
+  /** Good till crossing. This is post only on futures: the order is cancelled if it would take. */
   const val GTX = "GTX"
 }
 
@@ -159,8 +162,8 @@ object BinanceSide {
 }
 
 /**
- * One trade of an account. Spot says which side the account was with [isBuyer] and [isMaker], and a
- * futures API with [buyer] and [maker], and it adds what the trade realized.
+ * One trade of an account. Spot uses [isBuyer] and [isMaker] to describe the account's side of the
+ * trade. The futures APIs use [buyer] and [maker], and also send the realized profit or loss.
  */
 @Serializable
 data class BinanceAccountTrade(
@@ -194,8 +197,8 @@ data class BinanceFuturesBalance(
 )
 
 /**
- * A futures account. The totals are those of the account as one, which USDⓈ-M states in USD for an
- * account that margins its assets together, and COIN-M does not state.
+ * A futures account. The totals are for the whole account. USDⓈ-M sends them in USD if the account
+ * uses multi-assets margin. COIN-M does not send them.
  */
 @Serializable
 data class BinanceFuturesAccount(
@@ -206,10 +209,10 @@ data class BinanceFuturesAccount(
     val assets: List<BinanceFuturesAsset> = emptyList(),
 )
 
-/** Whether a USDⓈ-M account margins its assets together. */
+/** Whether a USDⓈ-M account uses multi-assets margin, where all of its assets share one margin. */
 @Serializable data class BinanceMultiAssetsMargin(val multiAssetsMargin: Boolean)
 
-/** One asset of a futures account, with the margin its positions and orders hold of it. */
+/** One asset of a futures account, with the margin that its positions and orders use. */
 @Serializable
 data class BinanceFuturesAsset(
     val asset: String,
@@ -222,8 +225,8 @@ data class BinanceFuturesAsset(
 )
 
 /**
- * One side of an account's position in a symbol. [positionAmt] is signed: under zero is short.
- * COIN-M says the leverage with it; USDⓈ-M says it in the symbol's configuration.
+ * One side of an account's position in a symbol. [positionAmt] is negative for a short position.
+ * COIN-M includes the leverage here, but USDⓈ-M returns it in the symbol's configuration.
  */
 @Serializable
 data class BinancePositionRisk(
@@ -247,21 +250,21 @@ data class BinanceSymbolConfig(
     val leverage: BigDecimal? = null,
 )
 
-/** A futures symbol's leverage brackets: the larger the position, the lower the leverage. */
+/** The leverage brackets of a futures symbol. A larger position has a lower maximum leverage. */
 @Serializable
 data class BinanceLeverageBrackets(
     val symbol: String,
     val brackets: List<BinanceLeverageBracket> = emptyList(),
 )
 
-/** One bracket, with the highest leverage a position in it can have. */
+/** One leverage bracket, with the highest leverage allowed for a position in it. */
 @Serializable
 data class BinanceLeverageBracket(
     @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
     val initialLeverage: BigDecimal? = null,
 )
 
-/** The answer to setting a symbol's leverage. */
+/** The response to a request to set a symbol's leverage. */
 @Serializable
 data class BinanceLeverage(
     val symbol: String? = null,
@@ -272,8 +275,8 @@ data class BinanceLeverage(
 @Serializable data class BinancePositionMode(val dualSidePosition: Boolean)
 
 /**
- * One row of a futures account's income history. [tranId] is the row's own within its [incomeType],
- * and [tradeId] the trade of a row that came of one.
+ * One row of a futures account's income history. [tranId] is unique only within its [incomeType].
+ * [tradeId] is set if the row came from a trade.
  */
 @Serializable
 data class BinanceIncome(
@@ -289,13 +292,18 @@ data class BinanceIncome(
 
 @Serializable data class BinanceListenKey(val listenKey: String)
 
-/** Spot's report of one change to an order, as its user data stream pushes it. */
+/** Spot's report of one change to an order, pushed on the user data stream. */
 @Serializable
 data class BinanceExecutionReport(
     @SerialName("s") val symbol: String,
-    /** The ID this request was made with: the cancel's own when the report is of a cancel. */
+    /**
+     * The client order ID of the request that caused this report. For a cancel, it is the ID of the
+     * cancel request.
+     */
     @SerialName("c") val clientOrderId: String? = null,
-    /** The ID the order was placed with, on the report of its cancel. */
+    /**
+     * The client order ID that the order was placed with. It is sent in the report of a cancel.
+     */
     @SerialName("C") val originalClientOrderId: String? = null,
     @SerialName("S") val side: String,
     @SerialName("o") val type: String,
@@ -314,7 +322,7 @@ data class BinanceExecutionReport(
     @SerialName("T") val transactTime: Long? = null,
 )
 
-/** A futures API's report of one change to an order, inside its `ORDER_TRADE_UPDATE` event. */
+/** A futures API's report of one change to an order, sent in an `ORDER_TRADE_UPDATE` event. */
 @Serializable
 data class BinanceOrderTradeUpdate(
     @SerialName("s") val symbol: String,
@@ -336,14 +344,14 @@ data class BinanceOrderTradeUpdate(
     @SerialName("R") val reduceOnly: Boolean? = null,
     @SerialName("ps") val positionSide: String? = null,
     /**
-     * The algo order this order was until its trigger was reached, and 0 for an order that was
-     * none. Binance's documents do not explain the field; Demo Trading fills it on USDⓈ-M and
-     * COIN-M.
+     * The ID of the algo order that this order came from, or 0 if it did not come from one.
+     * Binance's documentation does not explain this field, but Demo Trading sends it on both USDⓈ-M
+     * and COIN-M.
      */
     @SerialName("si") val algoId: Long? = null,
 )
 
-/** A futures API's report of a change to an algo order, inside its `ALGO_UPDATE` event. */
+/** A futures API's report of a change to an algo order, sent in an `ALGO_UPDATE` event. */
 @Serializable
 data class BinanceAlgoUpdate(
     @SerialName("aid") val algoId: Long,
@@ -375,11 +383,11 @@ data class BinanceAlgoUpdate(
     @SerialName("aq")
     @Serializable(with = FlexibleNullableBigDecimalSerializer::class)
     val executedQty: BigDecimal? = null,
-    /** Why the matching engine did not take the order it was to become. */
+    /** Why the matching engine refused the order after its trigger was reached. */
     @SerialName("rm") val failure: String? = null,
 )
 
-/** A value Binance sends as a string on one API and as a number on another; blank is null. */
+/** A value that Binance sends as a string on one API and as a number on another. Blank is null. */
 internal object FlexibleStringSerializer : KSerializer<String?> {
   override val descriptor = PrimitiveSerialDescriptor("BinanceFlexibleString", PrimitiveKind.STRING)
 

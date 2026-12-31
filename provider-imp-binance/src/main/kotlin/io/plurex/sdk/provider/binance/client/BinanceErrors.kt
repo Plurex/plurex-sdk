@@ -7,12 +7,12 @@ import io.plurex.sdk.execution.Instrument
 import kotlin.time.Duration
 import kotlinx.serialization.Serializable
 
-/** What Binance answers a request it refuses with, on every product. */
+/** The body of the response when Binance refuses a request. It is the same for every product. */
 @Serializable data class BinanceErrorBody(val code: Int? = null, val msg: String? = null)
 
 /**
- * A failure of the client, as the kit's error. [code] and [msg] are Binance's own, when Binance
- * answered with them.
+ * Builds the SDK's error for a failed call to Binance. [code] and [msg] are Binance's own, if it
+ * sent them.
  */
 internal fun binanceError(
     errorCode: String,
@@ -34,13 +34,13 @@ internal fun binanceError(
         cause)
 
 /**
- * What a refusal of Binance's means: by its own code where it gave one, and by the HTTP [status]
- * where it gave none. The codes are those of the error pages of spot and of both futures products,
- * which number the same faults alike.
+ * Converts a refusal from Binance to an SDK error. It uses Binance's own code if there is one, and
+ * the HTTP [status] if not. The codes come from the error pages of spot and of both futures
+ * products, which use the same numbers for the same errors.
  *
- * Binance answers 429 when an address has used its request weight, and 418 when it has gone on
- * asking and is banned for a while; both are [ErrorCodes.RATE_LIMITED], and [retryAfter] is how
- * long Binance said to wait.
+ * Binance answers 429 when an IP address has used up its request weight. It answers 418 when the
+ * address keeps sending requests after that and is banned for a while. Both become
+ * [ErrorCodes.RATE_LIMITED], and [retryAfter] is how long Binance said to wait.
  */
 internal fun binanceRefusal(
     status: Int,
@@ -70,7 +70,8 @@ internal fun binanceRefusal(
         error(
             when (status) {
               401 -> ErrorCodes.CREDENTIAL_REJECTED
-              // The firewall in front of the API, which answers before Binance does.
+              // This comes from the firewall in front of the API, before the request reaches
+              // Binance.
               403 -> ErrorCodes.ACCESS_DENIED
               503 -> ErrorCodes.UNAVAILABLE
               504 -> ErrorCodes.UPSTREAM_TIMEOUT
@@ -82,14 +83,15 @@ internal fun binanceRefusal(
     -1008,
     -1016 -> error(ErrorCodes.UNAVAILABLE)
     -1007 -> error(ErrorCodes.UPSTREAM_TIMEOUT)
-    // The request reached Binance outside the time it was signed for: nothing was done, and the
-    // same request made again is a new one.
+    // The request arrived outside the time window it was signed for, so Binance did nothing. It is
+    // safe to send again, because it is signed again with a new timestamp.
     -1021 -> error(ErrorCodes.UNAVAILABLE)
     -1000,
     -1006 -> error(ErrorCodes.UPSTREAM_FAILURE)
-    // A key Binance cannot read, a signature the key's secret did not make, and a key it does not
-    // know. -2015 is also a key without the permission and one called from an address it is not
-    // bound to: Binance says all three in one code, and the first is the one it is read as.
+    // The key is malformed (-2014), the signature does not match the key's secret (-1022), or
+    // Binance does not know the key (-2015). Binance also uses -2015 for a key that lacks the
+    // permission and for a call from an IP address that the key does not allow. These cases cannot
+    // be told apart, so all are reported as a rejected credential.
     -1022,
     -2014,
     -2015 -> error(ErrorCodes.CREDENTIAL_REJECTED)
@@ -108,11 +110,11 @@ internal fun binanceRefusal(
     -2024,
     -4050,
     -4051 -> error(ErrorCodes.INSUFFICIENT_FUNDS)
-    // The matching engine's refusals, which it tells apart only in words.
+    // Refusals by the matching engine. Only the message text says which kind each one is.
     -1010,
     -2010,
     -2011 -> error(matchingEngineCode(code, words.orEmpty()))
-    // A filter of the symbol the order broke, which spot says as a failure of the filter.
+    // The order failed one of the symbol's filters. On spot, the message says "Filter failure".
     -1013 ->
         error(if (words?.contains("Filter failure") == true) VALIDATION else ErrorCodes.REJECTED)
     -1111,
@@ -120,14 +122,13 @@ internal fun binanceRefusal(
     -4164 -> error(VALIDATION)
     else ->
         when {
-          // Binance failed or timed out while it handled the request, whatever its code: it may
-          // have
-          // happened.
+          // Binance failed or timed out while it handled the request, whatever its code. The
+          // request may have taken effect.
           status == 408 -> error(ErrorCodes.UPSTREAM_TIMEOUT)
           status >= 500 -> error(ErrorCodes.UPSTREAM_FAILURE)
-          // A parameter Binance could not read, or one it does not take: the request was wrong.
+          // Binance could not read a parameter, or does not accept it, so the request was wrong.
           code in -1199..-1100 -> error(ErrorCodes.INVALID_REQUEST)
-          // What a futures order broke of its symbol's price and quantity rules.
+          // A futures order broke one of its symbol's price or quantity rules.
           code in -4014..-4001 || code in -4024..-4016 || code == -4029 || code == -4030 ->
               error(VALIDATION)
           else -> error(ErrorCodes.REJECTED)
@@ -138,9 +139,10 @@ internal fun binanceRefusal(
 private const val VALIDATION = ErrorCodes.VALIDATION_FAILED
 
 /**
- * What the matching engine refused an order or a cancel for, by the words Binance documents for it.
- * An order it cannot find to cancel is one it never had or one that has closed, which it does not
- * tell apart: [ErrorCodes.ORDER_NOT_FOUND] here, and whoever cancels reads the order to tell.
+ * Finds why the matching engine refused an order or a cancel, from the message text that Binance
+ * documents. When Binance cannot find an order to cancel, it does not say whether the order never
+ * existed or has already closed. This returns [ErrorCodes.ORDER_NOT_FOUND] for both, and the code
+ * that cancels then reads the order to find out which it is.
  */
 private fun matchingEngineCode(code: Int, words: String): String =
     when {

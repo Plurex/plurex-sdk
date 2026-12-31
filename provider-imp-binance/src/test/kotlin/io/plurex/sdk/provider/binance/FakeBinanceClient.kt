@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-/** One request an account's call made of Binance, as the fake was asked it. */
+/** One account request that the fake received. */
 internal data class Asked(
     val method: String,
     val product: BinanceProduct,
@@ -29,10 +29,10 @@ internal data class Asked(
 )
 
 /**
- * Binance's account API in memory: each request is answered by what the test scripted for its
- * method and path, and is kept in [asked]. A script answers with JSON as Binance would, or throws
- * with [refuse] as the client does on a refusal. The futures accounts have no algo orders unless a
- * test scripts some.
+ * An in-memory version of Binance's account API. Each request gets the response that the test set
+ * for its method and path, and is recorded in [asked]. A test's response is either JSON in
+ * Binance's format, or a call to [refuse], which throws as the real client does. The futures
+ * accounts have no algo orders unless a test adds some.
  */
 internal class FakeBinanceClient : BinanceClientApi {
   val asked = mutableListOf<Asked>()
@@ -46,12 +46,15 @@ internal class FakeBinanceClient : BinanceClientApi {
     }
   }
 
-  /** What a futures socket and spot's WebSocket API push, for a test to feed. */
+  /** Messages for a test to push on a futures user data stream or on spot's WebSocket API. */
   val pushes = Channel<String>(Channel.UNLIMITED)
   val sentOnStreams = mutableListOf<String>()
   val listenKeysFollowed = mutableListOf<String>()
 
-  /** Answers [method] requests to [path] of [product], as `GET`, `spot`, `v3/order`. */
+  /**
+   * Sets the response to [method] requests for [path] of [product], such as `GET`, `spot` and
+   * `v3/order`.
+   */
   fun on(method: String, product: BinanceProduct, path: String, answer: (Asked) -> String) {
     scripts["$method ${product.name} $path"] = answer
   }
@@ -112,7 +115,9 @@ internal class FakeBinanceClient : BinanceClientApi {
 
   override fun <T> spotUserStream(protocol: StreamProtocol<T>): Flow<T> = spoken(protocol)
 
-  /** A socket in memory: [protocol] is opened, and then read each of [pushes] as a frame. */
+  /**
+   * An in-memory WebSocket. It opens [protocol], and then passes it each of [pushes] as a frame.
+   */
   private fun <T> spoken(protocol: StreamProtocol<T>): Flow<T> = flow {
     val sender = TextSender { sentOnStreams += it }
     protocol.opened(sender)
@@ -120,25 +125,28 @@ internal class FakeBinanceClient : BinanceClientApi {
   }
 }
 
-/** A refusal as the client throws one: Binance's own code and words, read as what they mean. */
+/** Throws a refusal as the client does, from Binance's own code and message. */
 internal fun refuse(code: Int, msg: String, status: Int = 400): Nothing =
     throw binanceRefusal(status, code, msg)
 
-/** The exchange information of the recorded symbols, and nothing else of the market data. */
+/** The recorded exchange information. It supports no other market data. */
 internal class FakeBinanceExchangeInfo(
     private val delegate: BinanceMarketDataApi = unscripted(),
 ) : BinanceMarketDataApi by delegate {
   var reads = 0
 
-  /** Each symbol spot was asked about alone. */
+  /** The symbols that were requested from spot one at a time. */
   val spotAskedAbout = mutableListOf<String>()
   private val listedSince = mutableListOf<Pair<BinanceProduct, BinanceSymbol>>()
 
-  /** What a read fails with while it is set, and how long any read takes. */
+  /** The error that reads fail with while it is set, and how long each read takes. */
   var fails: ExecutionHostException? = null
   var takes: Duration = Duration.ZERO
 
-  /** Lists [base] against USDT on [product], as BTC is listed there but for what [but] changes. */
+  /**
+   * Lists [base] against USDT on [product]. The symbol is a copy of `BTCUSDT`, with the changes
+   * that [but] makes.
+   */
   fun lists(
       product: BinanceProduct,
       base: String,
@@ -179,7 +187,7 @@ internal class FakeBinanceExchangeInfo(
       decoded("${product.name}-exchangeInfo.json")
 }
 
-/** A market data API of which nothing is to be asked. */
+/** A market data API that fails if anything is requested from it. */
 private fun unscripted(): BinanceMarketDataApi =
     java.lang.reflect.Proxy.newProxyInstance(
         BinanceMarketDataApi::class.java.classLoader,

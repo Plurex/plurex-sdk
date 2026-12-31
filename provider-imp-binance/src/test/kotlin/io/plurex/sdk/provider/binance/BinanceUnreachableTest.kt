@@ -18,19 +18,19 @@ import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 
 /**
- * The plugin for Binance when Binance cannot be reached: nobody listens where its requests go. It
- * is made all the same. It lists its host and its venue, and to load their markets fails with
- * `UNAVAILABLE` and does not hang. A host that has its markets still reads them while Binance is
- * away, and a call or a stream on an account fails with `UNAVAILABLE`.
+ * Tests the Binance plugin when Binance cannot be reached, by sending its requests to a port where
+ * nothing listens. The plugin can still be created, and it lists its host and its venue. Loading
+ * their markets fails with `UNAVAILABLE` and does not hang. A host that has already loaded its
+ * markets can still list them. Any call or stream for an account fails with `UNAVAILABLE`.
  *
- * These are tests of the plugin and not checks of the conformance suite: the suite's checks run
- * against the exchange itself, which cannot be made to go away.
+ * These tests are separate from the conformance suite, because that suite can run against the real
+ * exchange, which cannot be made unreachable.
  */
 class BinanceUnreachableTest {
-  /** A port of this machine that nothing listens on. */
+  /** A local port on which nothing is listening. */
   private val closed = ServerSocket(0).use { it.localPort }
 
-  /** Settings with each of Binance's addresses set to the closed port. */
+  /** Settings that point every Binance address at the closed port. */
   private fun settings(): ProviderSettings {
     val rest = "http://127.0.0.1:$closed"
     val stream = "ws://127.0.0.1:$closed"
@@ -46,12 +46,15 @@ class BinanceUnreachableTest {
     return ProviderSettings(BINANCE_ID, settings::get)
   }
 
-  /** The plugin as a gateway makes it. */
+  /** The plugin, created as a gateway creates it. */
   private fun provider() = BinanceProvider(settings())
 
   private val account = Credential.ApiKey(BINANCE_ID, "a-key", "a-secret")
 
-  /** The code [call] fails with. It is given a quarter of a minute, and takes a moment. */
+  /**
+   * The error code that [call] fails with. The limit is 15 seconds, but it should fail almost at
+   * once.
+   */
   private fun codeOf(call: suspend () -> Any?): String? = runBlocking {
     withTimeout(15.seconds) {
       (runCatching { call() }.exceptionOrNull() as? ExecutionHostException)?.error?.code

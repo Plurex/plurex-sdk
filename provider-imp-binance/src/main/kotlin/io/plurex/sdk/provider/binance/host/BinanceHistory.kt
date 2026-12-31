@@ -9,30 +9,33 @@ import io.plurex.sdk.provider.binance.client.binanceError
 import kotlin.time.Duration.Companion.days
 
 /*
- * How an account's history is listed newest first from an exchange that lists it by time. Spot
- * answers a listing bounded only from above with the newest rows under the bound, so its listings
- * step back a page at a time. A futures API answers only within a window of time, and is not said
- * to answer a window that holds more than a page with its newest rows, so its listings step back a
- * window at a time and read each window whole.
+ * Pages through an account's history newest first, although Binance lists it by time.
+ *
+ * If a spot request has only an end time, Binance returns the newest rows before that time, so spot
+ * listings step back one page at a time. A futures API returns only the rows within a time window.
+ * Its documentation does not say that it returns the newest rows when a window holds more than a
+ * page. Futures listings therefore step back one window at a time, and read each window in full.
  */
 
-/** The longest stretch of time a futures API lists orders, trades or income of in one request. */
+/**
+ * The longest time range that a futures API accepts in one request for orders, trades or income.
+ */
 internal val BINANCE_FUTURES_WINDOW = 7.days
 
 /**
- * How far back a futures listing is followed: Binance keeps three months of an account's trades,
- * and drops an order ninety days after it was made.
+ * How far back a futures listing goes. Binance keeps an account's trades for three months, and
+ * drops an order ninety days after it was created.
  */
 internal val BINANCE_FUTURES_RETENTION = 90.days
 
-/** One row of a history: when it is of, and what tells it from every other row of its listing. */
+/** One row of a history, with its time and an ID that is unique within its listing. */
 internal class Dated<R>(val row: R, val time: Long, val id: String)
 
 /**
- * Every row between [from] and [to], both included, of a listing that answers a window with at most
- * [limit] rows. A window that is answered with a full page holds more, on one side of what was
- * answered or the other, so the window is read again on each side of it until every answer is short
- * of a page.
+ * Returns every row from [from] to [to], inclusive, from a listing that returns at most [limit]
+ * rows per request. A full page means that the window may hold more rows, either before or after
+ * those returned. The function then reads the window again on each side of them, until every
+ * response is shorter than a page.
  */
 internal suspend fun <R> rowsBetween(
     from: Long,
@@ -55,10 +58,12 @@ internal suspend fun <R> rowsBetween(
 }
 
 /**
- * One page of a listing that is read a window at a time, newest first: the rows of the newest
- * window not yet read that holds any, as [window] reads them, and a cursor to the window before it.
- * The listing ends at [oldest]. A cursor says where its page starts, where the listing ends and
- * which listing it is of ([scope]), and is taken back by that listing alone.
+ * Returns one page, newest first, of a listing that is read one window at a time. The page holds
+ * the rows that [window] returns for the newest unread window that has any, and a cursor to the
+ * window before it. The listing ends at [oldest].
+ *
+ * A cursor holds the start of its page, the end of the listing and the listing's [scope]. A cursor
+ * from another listing is rejected.
  */
 internal suspend fun <T> pageOfWindows(
     cursors: ListingCursors,
@@ -89,16 +94,18 @@ internal suspend fun <T> pageOfWindows(
 }
 
 /**
- * Where a listing that steps back a page at a time stands: the rows at or before [at], under
- * [below].
+ * The position in a listing that steps back one page at a time. It covers the rows at or before the
+ * time [at] whose number is less than [below].
  */
 internal class PageBack(val at: Long?, val below: Long)
 
 /**
- * One page of a listing that is read a page at a time, newest first, from an API that answers a
- * bound from above with the newest [limit] rows under it. Rows are numbered upwards as they are
- * made, so the next page is asked for from the time of the oldest row of this one, and is the rows
- * numbered under it: rows that share that time are neither left out nor listed twice.
+ * Returns one page, newest first, of a listing that is read one page at a time. The API must return
+ * the newest [limit] rows at or before a given time.
+ *
+ * Row numbers increase as rows are created. The next page is therefore requested from the time of
+ * the oldest row of this page, and keeps only rows with lower numbers. Rows that share that time
+ * are neither missed nor listed twice.
  */
 internal suspend fun <R> pageBack(
     cursors: ListingCursors,

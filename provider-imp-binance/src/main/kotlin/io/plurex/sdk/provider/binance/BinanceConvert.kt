@@ -13,19 +13,24 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /*
- * What a symbol of Binance's is as the kit names and measures it, the same for the host's market
- * of it and the venue's.
+ * How a Binance symbol maps to the SDK's instruments and contract details. The host's markets and
+ * the venue's markets both use these functions.
  */
 
-/** Whether the contract can carry the names of both assets, without which no instrument is it. */
+/**
+ * Whether an instrument can hold the names of both assets. If it cannot, no instrument exists for
+ * this symbol.
+ */
 internal val BinanceSymbol.isNameable: Boolean
   get() = isAssetName(baseAsset) && isAssetName(quoteAsset)
 
 /**
- * The instrument a symbol of [product] is, or null for one no instrument names: a contract of a
- * kind the kit has none of, or a symbol of an asset the contract cannot name. A perpetual of USDⓈ-M
- * is one whatever it is of: a coin, or the equity or commodity Binance lists apart as
- * `TRADIFI_PERPETUAL`. A dated contract expires on the day of its delivery, in UTC.
+ * The instrument for a symbol of [product]. It is null if the SDK has no instrument for that kind
+ * of contract, or if an instrument cannot hold the name of an asset.
+ *
+ * Every USDⓈ-M perpetual is an [Instrument.Perp], whatever its underlying asset. This includes the
+ * equities and commodities that Binance lists separately as `TRADIFI_PERPETUAL`. A dated contract
+ * expires on its delivery day, in UTC.
  */
 internal fun BinanceSymbol.toInstrument(product: BinanceProduct): Instrument? {
   fun expiry(): LocalDate? =
@@ -53,9 +58,10 @@ internal fun BinanceSymbol.toInstrument(product: BinanceProduct): Instrument? {
 }
 
 /**
- * How a symbol's sizes are measured, or null where Binance does not say what a contract settles in.
- * Spot and USDⓈ-M count in the base asset, one to a contract. A COIN-M contract is a fixed amount
- * of the quote asset, which Binance states, and settles in the coin.
+ * How a symbol's sizes are measured. It is null if Binance does not say what a contract settles in,
+ * or gives no size for a COIN-M contract. On spot and USDⓈ-M, one contract is one unit of the base
+ * asset. A COIN-M contract is a fixed amount of the quote asset, which Binance states, and it
+ * settles in the base asset.
  */
 internal fun BinanceSymbol.contractDetails(product: BinanceProduct): ContractDetails? =
     when (product) {
@@ -73,12 +79,13 @@ internal fun BinanceSymbol.contractDetails(product: BinanceProduct): ContractDet
       }
     }
 
-/** Whether an instrument is a perpetual, which is funded. */
+/** Whether an instrument is a perpetual. Only perpetuals have funding. */
 internal fun Instrument.isPerpetual(): Boolean =
     this is Instrument.Perp || this is Instrument.PerpInv
 
 /**
- * The pair a futures symbol is of, which its index price is asked for by: the symbol up to the
- * underscore that sets a contract apart, as `BTCUSD` of `BTCUSD_PERP` and of `BTCUSDT_261225`.
+ * Binance's `pair` name for a futures symbol, which is needed to request its index price. It is the
+ * part of the symbol before the underscore: `BTCUSD` for `BTCUSD_PERP`, and `BTCUSDT` for
+ * `BTCUSDT_261225`.
  */
 internal fun pairOf(symbol: String): String = symbol.substringBefore('_')

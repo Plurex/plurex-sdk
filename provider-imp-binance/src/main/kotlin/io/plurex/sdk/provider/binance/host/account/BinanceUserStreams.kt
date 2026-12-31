@@ -30,52 +30,60 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
-/** One change to an order as a user data stream pushed it, on the API it is of. */
+/** One change to an order, pushed by the user data stream of [product]. */
 sealed interface BinancePush {
   val product: BinanceProduct
 }
 
 /**
- * A change to an order of the matching engine: the order after it. A futures push does not say when
- * its order was made, and says when the change was.
+ * A change to an order in the matching engine, with the order as it is after the change. A futures
+ * push has the time of the change, but not the time that the order was created.
  */
 data class BinanceOrderPush(
     override val product: BinanceProduct,
     val order: BinanceOrder,
-    /** Binance's word for what happened to the order, as `NEW`, `TRADE` or `CANCELED`. */
+    /** Binance's name for what happened to the order, such as `NEW`, `TRADE` or `CANCELED`. */
     val execution: String,
-    /** Why Binance rejected the order, when it did and said why. */
+    /**
+     * Why Binance rejected the order. It is null if the order was not rejected or Binance gave no
+     * reason.
+     */
     val rejectReason: String? = null,
-    /** The algo order that became this order, when Binance says. */
+    /** The ID of the algo order that became this order, if Binance sends it. */
     val algoId: Long? = null,
 ) : BinancePush
 
-/** A change to an order of a futures API's algo service: the order after it. */
+/**
+ * A change to an order in a futures API's algo service, with the order as it is after the change.
+ */
 data class BinanceAlgoPush(
     override val product: BinanceProduct,
     val order: BinanceAlgoOrder,
-    /** What the order it became has traded, when Binance says. */
+    /** How much the resulting matching engine order has traded, if Binance sends it. */
     val traded: BigDecimal? = null,
-    /** Why the matching engine did not take the order it was to become, when Binance said why. */
+    /**
+     * Why the matching engine refused the order after its trigger was reached, if Binance gave a
+     * reason.
+     */
     val rejectReason: String? = null,
 ) : BinancePush
 
 internal typealias BinanceUserSignal = NativeFeedSignal<BinancePush>
 
-/** What Binance gives as the reason of an order it did not reject. */
+/** The reason that Binance sends for an order that was not rejected. */
 private const val NO_REJECTION = "NONE"
 
-/** The request that subscribes, which the pings count on from. */
+/** The ID of the subscription request. The IDs of the pings count up from it. */
 private const val SUBSCRIPTION = 1L
 
 /**
- * Spot's user data as it is spoken on the WebSocket API: the subscription is the first frame,
- * signed with the account's key, and the feed is live once Binance answers it. Every report of an
- * order after that is delivered; what else the account's stream says, of its balances, is not.
+ * Reads spot's user data from the WebSocket API. The first frame is the subscription, signed with
+ * the account's key, and the feed is live once Binance answers it. Every order report after that is
+ * delivered. Other events, such as balance changes, are ignored.
  *
- * Binance drops the socket, with no frame, on a key it does not know and on a signature that is not
- * the key's, so a stream that is closed before it is live says nothing of why: whoever opens one
- * shows the key to the REST API first, which does say.
+ * If the key is unknown or the signature does not match it, Binance closes the WebSocket without a
+ * message. A stream that closes before it is live therefore gives no reason. The caller must first
+ * try the key on the REST API, which does give one.
  */
 internal class BinanceSpotUserStream(
     private val credential: Credential.ApiKey,
@@ -100,7 +108,8 @@ internal class BinanceSpotUserStream(
   override suspend fun received(text: String, sender: TextSender): List<BinanceUserSignal> {
     val frame = text.frame()
     if ("id" in frame) {
-      // An answer: to the subscription, or to a ping, which says only that the socket is alive.
+      // This is an answer to the subscription or to a ping. The answer to a ping shows only that
+      // the connection is alive.
       if (frame.long("id") != SUBSCRIPTION) return emptyList()
       val status = frame.long("status")?.toInt() ?: 0
       if (status == 200) return listOf(NativeFeedSignal.Live)
@@ -135,11 +144,11 @@ internal class BinanceSpotUserStream(
 }
 
 /**
- * A futures account's user data, on the socket its listen key opens: there is nothing to subscribe
- * to, so the feed is live once Binance answers the first frame sent, which asks what the socket
- * follows. Every report of an order after that is delivered, of the matching engine's orders and of
- * the algo service's. Binance ends a listen key that was not kept alive, and says so before it
- * closes the socket.
+ * Reads a futures account's user data from the WebSocket that its listen key opens. No subscription
+ * is needed. The first frame sent asks Binance to list the subscriptions, and the feed is live once
+ * Binance answers. Every order report after that is delivered, from both the matching engine and
+ * the algo service. If a listen key is not kept alive, Binance ends it, and sends an event before
+ * it closes the WebSocket.
  */
 internal class BinanceFuturesUserStream(private val product: BinanceProduct) :
     PrivateStreamProtocol<BinanceUserSignal> {
@@ -219,8 +228,8 @@ private fun unreadable(cause: Exception?) =
         cause = cause)
 
 /**
- * How long Binance asks for before it is called again: a refusal on its WebSocket API gives the
- * time it may be, and the time it was sent.
+ * How long Binance asks the caller to wait before the next request. A refusal on its WebSocket API
+ * contains the time at which to retry and the time at which it was sent.
  */
 private fun JsonObject.retryAfter(): Duration? {
   val data = this["data"].asObject() ?: return null

@@ -59,17 +59,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * The markets Binance's host takes orders on, from the exchange information of the [products] it is
- * made for: spot, and the perpetuals of USDⓈ-M and of COIN-M. Each trades on Binance's own venue.
- * Dated futures are the venue's alone.
+ * The markets of the Binance host, from the exchange information of its [products]: spot, USDⓈ-M
+ * perpetuals and COIN-M perpetuals. Orders in all of them trade on the Binance venue. Dated futures
+ * are available on the venue but not on the host.
  *
- * They are loaded by [refresh], and refreshed from then on until [close], as [MarketCatalogue]
- * says.
+ * The first [refresh] loads the markets. They are then refreshed in the background until [close],
+ * as [MarketCatalogue] describes.
  *
- * It is also where a symbol of Binance's is read back, for what Binance lists by symbol: the open
- * orders of an account, its positions, and the orders its streams push. That needs a symbol's name
- * alone, a [NamedSymbol], and not its rules, so it goes by every symbol Binance has ever answered
- * with, whether or not the host takes orders on it.
+ * This class also converts Binance's symbols back to instruments. The host needs this for an
+ * account's open orders, its positions and the orders that its streams push. Only the symbol's name
+ * is needed for that, as a [NamedSymbol], and not its trading rules. It therefore works for every
+ * symbol that Binance has ever returned, even if the host does not accept orders on it.
  */
 class BinanceMarkets(
     private val client: BinanceMarketDataApi,
@@ -78,7 +78,9 @@ class BinanceMarkets(
 ) : AutoCloseable {
   @Volatile private var names = Names()
 
-  /** Each API is asked by one call at a time, and holds up no other API's. */
+  /**
+   * Allows only one lookup at a time for each API. A lookup on one API does not block the others.
+   */
   private val asking = BinanceProduct.entries.associateWith { Mutex() }
   private val asked = ConcurrentHashMap<Pair<BinanceProduct, String>, Asked>()
 
@@ -93,13 +95,14 @@ class BinanceMarkets(
   fun get(instrument: Instrument): Market = catalogue.get(instrument)
 
   /**
-   * What a symbol of [product] is, for an order or a position in it, or null for one the host
-   * leaves out: a dated future, or a symbol of an asset the contract cannot name.
+   * The name and instrument of a symbol of [product], for an order or a position in it. It is null
+   * if the host leaves the symbol out, because it is a dated future or because an instrument cannot
+   * hold the name of its asset.
    *
-   * Binance is asked about a symbol it has not answered with yet, as one it has just listed is, at
-   * most once a minute. One it does not list either, or lists as a kind of contract not known here,
-   * is a failure and names the symbol: an order or a position is there, and to leave it out would
-   * say that it is not.
+   * If the symbol is not known, for example because it has just been listed, Binance is asked about
+   * it at most once a minute. The call fails if Binance does not list the symbol either, or lists
+   * it as an unknown kind of contract. The error names the symbol. Leaving the symbol out silently
+   * would hide an order or a position that does exist.
    */
   suspend fun named(product: BinanceProduct, symbol: String): NamedSymbol? {
     if (!names.has(product, symbol)) ask(product, symbol)
@@ -111,15 +114,16 @@ class BinanceMarkets(
     return names.of(product, symbol)
   }
 
-  /** As [named] where Binance has answered with the symbol, and null where not. It asks nothing. */
+  /** Like [named], but returns null for an unknown symbol and never calls Binance. */
   fun ifKnown(product: BinanceProduct, symbol: String): NamedSymbol? = names.of(product, symbol)
 
-  /** The symbol of [instrument], which need not be one the host takes orders on now. */
+  /** The symbol of [instrument]. The host does not have to be accepting orders on it now. */
   fun named(instrument: Instrument): NamedSymbol =
       names.of(instrument) ?: NamedSymbol(catalogue.get(instrument))
 
   /**
-   * Every market of the host's products that an instrument names and that has rules to trade by.
+   * Loads every market of the host's products that an instrument can name and that has trading
+   * rules.
    */
   suspend fun load(): List<Market> =
       BinanceProduct.entries
@@ -131,13 +135,15 @@ class BinanceMarkets(
           }
           .flatten()
 
-  /** When Binance was asked about a symbol, and what the asking failed with where it did. */
+  /** When Binance was last asked about a symbol, and the error if that request failed. */
   private class Asked(val at: TimeMark, val failure: ExecutionHostException?)
 
   /**
-   * Spot answers about one symbol. A futures API answers only with all it has. The calls that wait
-   * while one asks take what it is told: the names, or the failure, which stands for a few seconds
-   * so that Binance is not asked again by each of them in turn.
+   * Asks Binance about [symbol]. Spot can return a single symbol, but a futures API always returns
+   * all of them.
+   *
+   * Calls that wait for a request in progress use its result. A failure is reused for a few
+   * seconds, so that the waiting calls do not each repeat the request.
    */
   private suspend fun ask(product: BinanceProduct, symbol: String) {
     asking.getValue(product).withLock {
@@ -163,8 +169,8 @@ class BinanceMarkets(
   }
 
   /**
-   * A symbol that cannot be told, for a kind of contract not known here, keeps the name it had, and
-   * is not known where it had none.
+   * Stores the names of [symbols]. A symbol with an unknown kind of contract is skipped: it keeps
+   * the name it already had, or stays unknown if it had none.
    */
   private fun keep(product: BinanceProduct, symbols: List<BinanceSymbol>) {
     val told =
@@ -174,7 +180,7 @@ class BinanceMarkets(
     synchronized(this) { names += told }
   }
 
-  /** Null for a symbol that Binance lists and the host leaves out. */
+  /** A symbol maps to null if Binance lists it but the host leaves it out. */
   private class Names(
       private val bySymbol: Map<Pair<BinanceProduct, String>, NamedSymbol?> = emptyMap()
   ) {
@@ -197,13 +203,13 @@ class BinanceMarkets(
 }
 
 /**
- * A symbol of Binance's as the host names it, which is enough to find, read and cancel what is in
- * it. The rules a new order is held to are its [Market]'s.
+ * A Binance symbol and its instrument. This is enough to find, read and cancel orders in it. The
+ * rules for new orders are in its [Market].
  */
 class NamedSymbol(
     val symbol: String,
     val instrument: Instrument,
-    /** What a contract settles in. Spot settles in nothing. */
+    /** The asset that a contract settles in. It is null for spot. */
     val settlementAsset: String?,
 ) {
   constructor(
@@ -216,15 +222,18 @@ private fun BinanceSymbol.named(product: BinanceProduct): NamedSymbol? =
         ?.takeIf { it.type in HOSTED }
         ?.let { NamedSymbol(symbol, it, marginAsset?.takeIf { asset -> asset.isNotBlank() }) }
 
-/** Whether the host leaves the symbol out: a dated future, or one the contract cannot name. */
+/**
+ * Whether the host leaves the symbol out, because it is a dated future or because an instrument
+ * cannot name it.
+ */
 private fun BinanceSymbol.isLeftOut(product: BinanceProduct): Boolean =
     !isNameable || (product != BinanceProduct.spot && contractType in BinanceContractType.DATED)
 
 /**
- * Whether the host takes orders on a market, from Binance's word for the symbol. It does on one
- * that is trading, and on none in a state Binance documents as taking no new order. Any other word
- * is kept as Binance's own, and is never read as open. The venue reads the same words in
- * [io.plurex.sdk.provider.binance.venue.binanceVenueStatus].
+ * Converts Binance's status for a symbol to the host's market status. The market is open only if
+ * the symbol is trading. It is closed in every state in which Binance documents that it accepts no
+ * new orders. Any other status is kept as Binance's own word, and is never treated as open. The
+ * venue converts the same statuses in [io.plurex.sdk.provider.binance.venue.binanceVenueStatus].
  */
 internal fun binanceHostStatus(word: String?): MarketStatus =
     when (word) {
@@ -245,9 +254,9 @@ private val GTC_IOC_FOK = listOf(LimitOrderTif.GTC, LimitOrderTif.IOC, LimitOrde
 private val EITHER_WAY = listOf(TriggerCondition.REF_PRICE_GTE, TriggerCondition.REF_PRICE_LTE)
 
 /**
- * A leverage is a whole number, from 1 to the symbol's own maximum. Binance tells that maximum to
- * an account alone, so this is the highest it has, on `BTCUSDT` for one, until
- * [io.plurex.sdk.provider.binance.host.settings.BinanceLeverageMaximums] knows the symbol's.
+ * Leverage is a whole number, from 1 to the symbol's maximum. Binance sends that maximum only to a
+ * signed request. Until [io.plurex.sdk.provider.binance.host.settings.BinanceLeverageMaximums] has
+ * read it, this is the highest maximum of any symbol, such as that of `BTCUSDT`.
  */
 private val LEVERAGE =
     MarketLeverageSpec(
@@ -258,7 +267,7 @@ private val LEVERAGE =
         setEffectScope = MarketSettingEffectScope.MARKET,
     )
 
-/** One setting for USDⓈ-M and COIN-M together: every symbol of both is hedged, or none is. */
+/** USDⓈ-M and COIN-M share one setting, so either every symbol of both is hedged or none is. */
 private val POSITION_MODE =
     MarketPositionModeSpec(
         supportedModes = listOf(PositionMode.NETTING, PositionMode.HEDGING),
@@ -267,17 +276,18 @@ private val POSITION_MODE =
     )
 
 /**
- * The host's market of a symbol of [product], with its order rules from the symbol's filters, or
- * null for a symbol the host has no market of: a dated future, a spot pair not traded on spot, or
- * one with no price or quantity step.
- * - A limit order is good till cancelled, immediate or cancel, or fill or kill. Post only is spot's
- *   `LIMIT_MAKER` order type and a futures API's `GTX` time in force, where the symbol lists it.
- * - A market order is sized in the base asset, and on spot in the quote asset too where the symbol
- *   says so. Binance fills what it can at once and cancels the rest.
- * - An order can wait on a trigger: a stop and a take profit, which between them trigger either way
- *   for either side. Spot measures the trigger against the last traded price. On a futures API the
- *   order says whether that or the mark price is the one, and Binance's algo service holds the
- *   order until then. A trigger limit order there can be post only, as a limit order can.
+ * The host's market for a symbol of [product], with its order rules taken from the symbol's
+ * filters. It is null if the host has no market for the symbol. That is so for a dated future, for
+ * a spot symbol without spot trading, and for a symbol with no price or quantity step.
+ * - A limit order can be good till cancelled, immediate or cancel, or fill or kill. Post only is
+ *   the `LIMIT_MAKER` order type on spot and the `GTX` time in force on futures. It is supported
+ *   only if the symbol lists it.
+ * - A market order is sized in the base asset. On spot it can also be sized in the quote asset if
+ *   the symbol allows it. Binance fills what it can at once and cancels the rest.
+ * - Trigger orders use Binance's stop and take profit types. Together these allow a trigger in
+ *   either direction for both buys and sells. Spot compares the trigger with the last traded price.
+ *   On futures, the order chooses between the last traded price and the mark price, and Binance's
+ *   algo service holds the order until it triggers. A futures trigger limit order can be post only.
  * - A futures order can be reduce only, and can open or close one side of a hedged position.
  */
 internal fun BinanceSymbol.toMarket(product: BinanceProduct): Market? {
@@ -313,7 +323,8 @@ internal fun BinanceSymbol.toMarket(product: BinanceProduct): Market? {
           supportedTimeInForce = listOf(MarketOrderTif.IOC),
           supportsPositionEffect = !spot,
       )
-  // A market order has a lot of its own, which states no step where it is the limit order's.
+  // Market orders have their own lot size filter. If that has no step, the step for limit orders
+  // applies.
   val marketLot = filter(BinanceFilterType.MARKET_LOT_SIZE)
   val marketSize =
       SizeConstraints(
@@ -339,7 +350,8 @@ internal fun BinanceSymbol.toMarket(product: BinanceProduct): Market? {
   return Market(
       instrument = instrument,
       symbol = symbol,
-      // Futures drop one 3 days after it was placed, and spot 90 days after it closed.
+      // A closed order that never traded is dropped 3 days after it was placed on futures, and 90
+      // days after it closed on spot.
       untradedClosedOrdersListed = UntradedClosedOrdersListed.Temporarily,
       contractDetails = details,
       orderTypes =

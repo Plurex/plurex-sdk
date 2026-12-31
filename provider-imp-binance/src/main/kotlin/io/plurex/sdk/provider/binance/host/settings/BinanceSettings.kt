@@ -18,19 +18,19 @@ import io.plurex.sdk.provider.binance.host.orders.read
 import io.plurex.sdk.provider.binance.pairOf
 import java.math.BigDecimal
 
-/** What Binance answers a change of the position mode to the mode the account is in with. */
+/** The error code that Binance sends if the account is already in the requested position mode. */
 private const val NO_NEED_TO_CHANGE_POSITION_SIDE = "-4059"
 
 /**
- * An account's leverage in a futures market of Binance's, and the position mode of its futures
- * account, which is one for USDⓈ-M and COIN-M together. Whether a market has the setting, and what
- * it accepts for it, is for whoever calls to have checked against the market: nothing here asks.
+ * Reads and sets an account's leverage in a futures market, and its position mode. USDⓈ-M and
+ * COIN-M share one position mode. This class does not check that the market has the setting or
+ * accepts the value, so the caller must check first.
  */
 class BinanceSettings(private val client: BinanceClientApi) {
 
   /**
-   * USDⓈ-M says an account's leverage in a symbol with the symbol's configuration, and COIN-M with
-   * the position, which it lists whether or not one is held.
+   * Reads the account's leverage in a symbol. USDⓈ-M returns it in the symbol's configuration.
+   * COIN-M returns it with the position, which it lists even if the account holds none.
    */
   suspend fun leverage(credential: Credential.ApiKey, market: Market): MarketLeverageSetting {
     val product = market.instrument.product()
@@ -59,7 +59,7 @@ class BinanceSettings(private val client: BinanceClientApi) {
     else MarketLeverageSetting.Unknown()
   }
 
-  /** Sets the leverage of the symbol; the answer is the leverage Binance says it now has. */
+  /** Sets the leverage of the symbol, and returns the leverage that Binance then reports. */
   suspend fun setLeverage(
       credential: Credential.ApiKey,
       market: Market,
@@ -91,9 +91,9 @@ class BinanceSettings(private val client: BinanceClientApi) {
   }
 
   /**
-   * Sets the mode of every futures market, USDⓈ-M and COIN-M, through the API [market] trades on.
-   * Binance refuses a change to the mode the account is already in, which is the mode asked for,
-   * and so is no failure. It refuses one while the account has a position or an open order on
+   * Sets the position mode of every USDⓈ-M and COIN-M market, through the API that [market] trades
+   * on. Binance returns an error if the account is already in that mode, which is treated as
+   * success. Binance also refuses the change while the account has a position or an open order on
    * either API.
    */
   suspend fun setPositionMode(

@@ -4,10 +4,12 @@ import io.plurex.sdk.execution.ProviderEnvironment
 import io.plurex.sdk.execution.ProviderSettings
 
 /**
- * The three APIs of Binance the provider plugin speaks, each with hosts and limits of its own:
- * spot, the USDⓈ-M futures, whose contracts are linear, and the COIN-M futures, whose contracts are
- * inverse. Each is a component of Binance: a surface, an account and, in some environments, a key
- * of its own. [api] and [version] are the start of every REST path of the product.
+ * The three Binance APIs that the plugin uses: spot, USDⓈ-M futures with linear contracts, and
+ * COIN-M futures with inverse contracts. Each has its own addresses and rate limits.
+ *
+ * Each product is a component of the Binance provider. It is a separate API and a separate account
+ * and, in some environments, has its own API key. [api] and [version] are the start of every REST
+ * path of the product.
  */
 enum class BinanceProduct(internal val api: String, internal val version: String) {
   spot("api", "v3"),
@@ -15,14 +17,17 @@ enum class BinanceProduct(internal val api: String, internal val version: String
   coinm("dapi", "v1");
 
   companion object {
-    /** The environments Binance has. */
+    /** The environments that Binance has. */
     val ENVIRONMENTS: Set<ProviderEnvironment> = ProviderEnvironment.entries.toSet()
 
-    /** The environment the setting `env` names: production where it is absent. */
+    /** The environment given by the `env` setting. The default is production. */
     fun environment(settings: ProviderSettings): ProviderEnvironment =
         ProviderEnvironment.from(settings, BINANCE, ENVIRONMENTS)
 
-    /** The components [environment] has: spot alone on the test network, all three elsewhere. */
+    /**
+     * The components that [environment] has. The test network has only spot, and the others have
+     * all three.
+     */
     fun of(environment: ProviderEnvironment): Set<BinanceProduct> =
         when (environment) {
           ProviderEnvironment.TEST -> setOf(spot)
@@ -31,10 +36,11 @@ enum class BinanceProduct(internal val api: String, internal val version: String
         }
 
     /**
-     * The components the setting `components` names, as `spot,usdm`: every one the environment has
-     * where it is absent. The plugin's host and venue are of them alone, for a key that is not good
-     * on every one. Throws on a name that is no component's and on one the environment does not
-     * have, so that a gateway does not start on other components than it was told to.
+     * The components given by the `components` setting, such as `spot,usdm`. The default is every
+     * component that the environment has. The plugin's host and venue then use only these, which
+     * allows a key that does not work on all of them. It throws if a name is not a component, or if
+     * the environment does not have it. This stops a gateway from starting with different
+     * components from those it was given.
      */
     fun from(settings: ProviderSettings): Set<BinanceProduct> {
       val environment = environment(settings)
@@ -69,9 +75,10 @@ enum class BinanceProduct(internal val api: String, internal val version: String
 }
 
 /**
- * Which of a futures product's stream endpoints a public stream is read from. USDⓈ-M serves its
- * books and its best bids and asks at one path and the rest of its market data at another, and a
- * stream asked of the wrong one is accepted and never sent; spot and COIN-M serve all at one.
+ * Which endpoint serves a public stream. USDⓈ-M serves order books and best bids and asks at one
+ * path, and the rest of its market data at another. If a stream is requested at the wrong path,
+ * Binance accepts the subscription but never sends any data. Spot and COIN-M serve every stream at
+ * one endpoint.
  */
 enum class BinanceStreamChannel {
   BOOKS,
@@ -79,10 +86,10 @@ enum class BinanceStreamChannel {
 }
 
 /**
- * Where Binance is reached: the base URL of each product's REST API and of its streams, and of
- * spot's WebSocket API. They are those of the environment the setting `env` names, production's
- * where it names none, each with the base URL a setting gives in its place. A futures product an
- * environment does not have has no address there.
+ * The base URLs of Binance: the REST API and the streams of each product, and spot's WebSocket API.
+ * They depend on the environment given by the `env` setting, which defaults to production. Other
+ * settings can replace each base URL. If an environment does not have a futures product, that
+ * product's URLs are null.
  */
 data class BinanceEndpoints(
     val spotRest: String = "https://api.binance.com",
@@ -105,7 +112,10 @@ data class BinanceEndpoints(
         BinanceProduct.coinm -> had(coinmRest, product)
       }
 
-  /** Where a public stream of [product] is opened, to be subscribed to once it is open. */
+  /**
+   * The URL at which to open a public stream of [product]. The subscriptions are sent after it
+   * opens.
+   */
   internal fun publicStreamUrl(product: BinanceProduct, channel: BinanceStreamChannel): String =
       when (product) {
         BinanceProduct.spot -> "$spotStream/stream"
@@ -117,7 +127,7 @@ data class BinanceEndpoints(
         BinanceProduct.coinm -> "${had(coinmStream, product)}/ws"
       }
 
-  /** Where the user data of a futures account is read, by the listen key it was given. */
+  /** The URL of a futures account's user data stream, for the given listen key. */
   internal fun userStreamUrl(product: BinanceProduct, listenKey: String): String =
       when (product) {
         BinanceProduct.spot -> error("Spot's user data is read on its WebSocket API")
@@ -150,7 +160,7 @@ data class BinanceEndpoints(
             coinmStream = "wss://demo-dstream.binance.com",
         )
 
-    /** Where [environment] is reached. */
+    /** The base URLs of [environment]. */
     fun of(environment: ProviderEnvironment): BinanceEndpoints =
         when (environment) {
           ProviderEnvironment.PROD -> BinanceEndpoints()
@@ -158,7 +168,7 @@ data class BinanceEndpoints(
           ProviderEnvironment.DEMO -> DEMO
         }
 
-    /** The environment's, with each base URL a setting names in its place. */
+    /** The base URLs of the environment, with any that [settings] replace. */
     fun from(settings: ProviderSettings): BinanceEndpoints {
       val environment = of(BinanceProduct.environment(settings))
       fun url(name: String, otherwise: String?) = settings[name]?.trimEnd('/') ?: otherwise

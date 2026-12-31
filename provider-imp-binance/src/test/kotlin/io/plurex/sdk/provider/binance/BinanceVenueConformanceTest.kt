@@ -19,8 +19,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 /**
- * The venue's conformance suite over Binance's venue, with Binance's market data in memory and
- * every answer held to the contract's rules. The markets move as the suite runs.
+ * Runs the venue conformance suite on the Binance venue, with in-memory market data. Every response
+ * is checked against the contract's rules. The markets move while the suite runs.
  */
 class BinanceVenueConformanceTest {
   private val binance = FakeBinanceMarketData()
@@ -59,14 +59,14 @@ class BinanceVenueConformanceTest {
             "BTC-USDT-FUT_$delivery",
             "BTC-USD-FUTINV_$delivery",
         )
-    // What is skipped is only what is of a venue that takes a credential.
+    // The only skipped checks are those for a venue that takes a credential.
     assertThat(report.skipped.map { it.check.name }, report.format())
         .containsExactlyInAnyOrder(
             "A call without the credential the venue requires is refused",
             "A credential the venue does not accept is refused",
         )
     assertThat(report.records.count { it.passed }).isEqualTo(156)
-    // No stream outlives the check that opened it.
+    // Every stream is closed by the end of the check that opened it.
     assertThat(binance.streams()).isEqualTo(0)
   }
 }

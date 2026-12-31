@@ -3,19 +3,22 @@ package io.plurex.sdk.provider.binance.host.orders
 import io.plurex.sdk.provider.binance.client.BinanceAlgoOrder
 import io.plurex.sdk.provider.binance.client.BinanceProduct
 
-/** How many orders of each kind are remembered, the oldest forgotten first. */
+/** How many orders of each kind are remembered. The oldest are forgotten first. */
 private const val MOST_REMEMBERED = 10_000
 
 /**
- * What the host has learned of which orders in the matching engine were algo orders until their
- * trigger was reached. Nothing on such an order, as it is read or listed, says what it was: the
- * algo order names the order it became, and a report on the user data stream names the algo order.
- * So the host remembers each one it is told of, and gives the order in its listings and its stream
- * under the ID it was placed with. It remembers too the orders it knows were never algo orders, so
- * as not to look them up again.
+ * Remembers which orders in the matching engine were algo orders before their trigger was reached.
+ *
+ * Such an order does not show this when it is read or listed. The link is given only by the algo
+ * order, which names the order it became, and by a report on the user data stream, which names the
+ * algo order. The host remembers each link that it sees, so that its listings and its stream can
+ * show the order under the ID it was placed with. It also remembers which orders were never algo
+ * orders, so that it does not look them up again.
  */
 internal class BinanceFiredOrders {
-  /** An order by its number, which each service counts in each symbol. */
+  /**
+   * Identifies an order by its number. Each service numbers the orders of each symbol separately.
+   */
   private data class Numbered(val product: BinanceProduct, val symbol: String, val number: Long)
 
   private class Bounded<V> : LinkedHashMap<Numbered, V>() {
@@ -25,12 +28,12 @@ internal class BinanceFiredOrders {
   private val fired = Bounded<BinanceAlgoOrder>()
   private val ordinary = Bounded<Unit>()
 
-  /** When each algo order was made, which a report of a change to one does not say. */
+  /** When each algo order was created. A report of a later change does not include this time. */
   private val made = Bounded<Long>()
 
   /**
-   * Remembers what [algo] became, if it has become an order, and answers with [algo], which has the
-   * time it was made where the host has ever been told it.
+   * Remembers which order [algo] became, if it has become one. Returns [algo], with its creation
+   * time filled in if the host has ever seen it.
    */
   @Synchronized
   fun learn(product: BinanceProduct, algo: BinanceAlgoOrder): BinanceAlgoOrder {
@@ -41,7 +44,7 @@ internal class BinanceFiredOrders {
     return whole
   }
 
-  /** The algo order that became [orderId], or null when Binance has told the host of none. */
+  /** The algo order that became [orderId], or null if the host does not know of one. */
   @Synchronized
   fun of(product: BinanceProduct, symbol: String, orderId: Long): BinanceAlgoOrder? =
       fired[Numbered(product, symbol, orderId)]
@@ -52,7 +55,10 @@ internal class BinanceFiredOrders {
     ordinary[Numbered(product, symbol, orderId)] = Unit
   }
 
-  /** Whether nothing is known of [orderId]: neither what it was, nor that it was never another. */
+  /**
+   * Whether the host knows nothing about [orderId]: not that it came from an algo order, and not
+   * that it did not.
+   */
   @Synchronized
   fun isUnknown(product: BinanceProduct, symbol: String, orderId: Long): Boolean =
       Numbered(product, symbol, orderId).let { it !in fired && it !in ordinary }

@@ -19,7 +19,7 @@ import io.plurex.sdk.provider.binance.isNumber
 import kotlin.time.Instant
 import org.junit.jupiter.api.Test
 
-/** The venue's markets, from exchange information recorded from Binance's production. */
+/** Tests the venue's markets, with exchange information recorded from Binance's production API. */
 class BinanceVenueMarketsTest {
   private val now = Instant.parse("2026-12-03T00:00:00Z")
 
@@ -80,7 +80,7 @@ class BinanceVenueMarketsTest {
     assertThat(market("NEO-BTC-SPOT").status).isEqualTo(VenueMarketStatus.Other("BREAK"))
     assertThat(market("GAIB-USDT-PERP").status)
         .isEqualTo(VenueMarketStatus.Other("PENDING_TRADING"))
-    // A contract is settling until the time Binance gave for its delivery, and gone after.
+    // A contract is settling until its delivery time has passed, and delisted after that.
     val later = now.toEpochMilliseconds() + 1
     val earlier = now.toEpochMilliseconds() - 1
     assertThat(binanceVenueStatus(BinanceSymbolStatus.SETTLING, later, now))

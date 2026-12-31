@@ -15,7 +15,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** One order an account of the fake has or had. */
+/** One order of an account, open or closed. */
 internal class FakeBinanceOrder(
     val id: Long,
     val clientId: String,
@@ -30,13 +30,13 @@ internal class FakeBinanceOrder(
     val quoteQuantity: BigDecimal = BigDecimal.ZERO,
     val positionSide: String = "BOTH",
     val reduceOnly: Boolean = false,
-    /** The algo order this one was until its trigger was reached. */
+    /** The ID of the algo order that this order came from, if any. */
     val algoId: Long? = null,
 ) {
   var status = "NEW"
   var executed: BigDecimal = BigDecimal.ZERO
 
-  /** What was traded, in the asset the size is not in. */
+  /** The amount traded, in the asset that the size is not in. */
   var other: BigDecimal = BigDecimal.ZERO
   var averagePrice: BigDecimal = BigDecimal.ZERO
   var updated = time
@@ -49,11 +49,11 @@ internal class FakeBinanceOrder(
     get() = quantity - executed
 }
 
-/** One order of a futures account's algo service, which waits there for its trigger. */
+/** One order in a futures account's algo service, which holds it until its trigger is reached. */
 internal class FakeBinanceAlgoOrder(
     val id: Long,
     val clientId: String,
-    /** What the matching engine is asked for once the trigger is reached. */
+    /** The order to place in the matching engine when the trigger is reached. */
     val asks: FakeBinanceOrder,
     val type: String,
     val triggerPrice: BigDecimal,
@@ -68,12 +68,15 @@ internal class FakeBinanceAlgoOrder(
   val waits
     get() = status == "NEW"
 
-  /** A stop triggers as the price moves against the order, and a take profit as it moves for it. */
+  /**
+   * A stop triggers when the price moves against the order, and a take profit when it moves in the
+   * order's favour.
+   */
   fun reachedAt(price: BigDecimal): Boolean =
       if (asks.buys == type.startsWith("STOP")) price >= triggerPrice else price <= triggerPrice
 }
 
-/** One trade of an account of the fake. */
+/** One trade of an account. */
 internal class FakeBinanceTrade(
     val id: Long,
     val order: FakeBinanceOrder,
@@ -87,7 +90,8 @@ internal class FakeBinanceTrade(
 )
 
 /**
- * What an account on each of Binance's APIs has: its orders and its trades, and how each is asked.
+ * The common part of the fake accounts on each of Binance's APIs: the orders, the trades and how
+ * requests refer to them.
  */
 internal abstract class FakeBinanceAccount(
     protected val exchange: FakeBinanceExchange,
@@ -99,7 +103,7 @@ internal abstract class FakeBinanceAccount(
   protected val listed: Map<String, BinanceSymbol> =
       fakeListing(product, Clock.System).associateBy { it.symbol }
 
-  /** Every filter of a symbol with all its fields, of which the plugin reads some. */
+  /** Every filter of each symbol, with all of its fields. The plugin reads only some of them. */
   private val filters: Map<String, Map<String, JsonObject>> =
       parsed("${product.name}-exchangeInfo.json")
           .jsonObject
@@ -126,11 +130,11 @@ internal abstract class FakeBinanceAccount(
   protected fun best(symbol: String): Pair<BigDecimal, BigDecimal> =
       exchange.market.best(product, symbol)
 
-  /** The symbol a request names, which has to be one Binance lists. */
+  /** The symbol in a request. Binance must list it. */
   protected fun Asked.symbol(): BinanceSymbol =
       listed[need("symbol")] ?: refuse(-1121, "Invalid symbol.")
 
-  /** The symbol a new order is for, which has to be trading. */
+  /** The symbol of a new order. It must be trading. */
   protected fun Asked.tradingSymbol(): BinanceSymbol =
       symbol().also {
         if (it.state != BinanceSymbolStatus.TRADING) refuse(-1013, "Market is closed.")
@@ -139,7 +143,10 @@ internal abstract class FakeBinanceAccount(
   protected fun filter(symbol: BinanceSymbol, type: String, field: String): BigDecimal? =
       filters.getValue(symbol.symbol)[type]?.get(field)?.jsonPrimitive?.content?.toBigDecimal()
 
-  /** The order a request names, by either ID: the newest, where a client ID was used again. */
+  /**
+   * The order in a request, found by either ID. If a client order ID was used more than once, this
+   * is the newest order.
+   */
   protected fun Asked.order(): FakeBinanceOrder? {
     val symbol = symbol().symbol
     val id = parameters["orderId"]
@@ -158,14 +165,14 @@ internal abstract class FakeBinanceAccount(
     return orders.filter { it.open && (symbol == null || it.symbol == symbol) }
   }
 
-  /** The most rows a request asks for, of at most [most]. */
+  /** The number of rows that a request asks for, which can be at most [most]. */
   protected fun Asked.limit(standard: Int, most: Int): Int {
     val limit = whole("limit")?.toInt() ?: standard
     if (limit !in 1..most) refuse(-1130, "Data sent for parameter 'limit' is not valid.")
     return limit
   }
 
-  /** The client ID of a new order, which no open order may have. */
+  /** The client order ID of a new order. No open order may already use it. */
   protected fun Asked.newClientId(taken: () -> Nothing): String {
     val id = clientId("newClientOrderId")
     if (orders.any { it.open && it.clientId == id }) taken()
@@ -191,7 +198,9 @@ internal fun Asked.need(name: String): String =
     parameters[name]?.takeIf { it.isNotBlank() }
         ?: refuse(-1102, "Mandatory parameter '$name' was not sent, was empty/null, or malformed.")
 
-/** A parameter Binance takes in some requests, and refuses in this one. */
+/**
+ * Refuses a request that has the parameter [name], which Binance accepts only in other requests.
+ */
 internal fun Asked.refuseSent(name: String) {
   if (name in parameters) refuse(-1106, "Parameter '$name' sent when not required.")
 }
@@ -214,7 +223,7 @@ internal fun String.whole(name: String): Long =
 internal fun BigDecimal.isMultipleOf(step: BigDecimal): Boolean =
     step.signum() == 0 || remainder(step).signum() == 0
 
-/** A decimal as Binance writes one, with eight places. */
+/** Formats a decimal as Binance does, with eight decimal places. */
 internal fun BigDecimal.written(): String = setScale(8, RoundingMode.HALF_UP).toPlainString()
 
 internal fun json(vararg fields: Pair<String, Any?>): JsonObject =

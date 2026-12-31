@@ -16,7 +16,10 @@ import org.junit.jupiter.api.Test
 class BinanceHistoryTest {
   private val cursors = ListingCursors("test-history", size = 3)
 
-  /** A listing of rows numbered as they were made, each at the time of its number times ten. */
+  /**
+   * A listing of 25 rows, numbered in the order they were created. The time of each is its number
+   * times ten.
+   */
   private val rows = (1L..25L).map { Dated(it, time = it * 10, id = it.toString()) }
 
   private fun codeOf(block: suspend () -> Unit): String? =
@@ -66,7 +69,7 @@ class BinanceHistoryTest {
     val week = 7.days.inWholeMilliseconds
     val newest = 100 * week
     val windows = mutableListOf<Pair<Long, Long>>()
-    // Something only in the third week back.
+    // Only the third week back has any rows.
     val window: suspend (Long, Long) -> List<String> = { from, to ->
       windows += from to to
       if (newest - 2 * week - 5 in from..to) listOf("found") else emptyList()
@@ -76,7 +79,7 @@ class BinanceHistoryTest {
       pageOfWindows(cursors, "scope", null, newest, oldest = newest - 4 * week, window)
     }
 
-    // The empty weeks are passed over in the one call, and the page is the first week with rows.
+    // One call skips the empty weeks, and the page holds the first week that has rows.
     assertThat(first.items).containsExactly("found")
     assertThat(windows)
         .containsExactly(
@@ -91,7 +94,7 @@ class BinanceHistoryTest {
     }
     assertThat(rest.items).isEmpty()
     assertThat(rest.nextCursor).isNull()
-    // The last window ends at the oldest instant listed, and none is read past it.
+    // The last window ends at the oldest time in the listing, and nothing older is read.
     assertThat(windows.last()).isEqualTo(newest - 4 * week to newest - 4 * week)
   }
 
@@ -112,7 +115,7 @@ class BinanceHistoryTest {
 
   @Test
   fun `pages are stepped back by time, and rows that share the time of a page's end come once`() {
-    // Rows 10 to 14 are of one instant, which the first page ends inside.
+    // Rows 10 to 14 have the same time, and the first page ends among them.
     val listing =
         (1L..25L).map { number -> number to if (number in 10L..14L) 100L else number * 10 }
     val read: suspend (Long?) -> List<Pair<Long, Long>> = { to ->

@@ -29,7 +29,10 @@ import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
-/** The client's requests and its reading of Binance's answers, over an engine in memory. */
+/**
+ * Checks the client's requests, and how it reads Binance's responses, with an in-memory HTTP
+ * engine.
+ */
 class BinanceClientTest {
   private val requests = mutableListOf<HttpRequestData>()
   private var answers = ArrayDeque<Triple<HttpStatusCode, String, String?>>()
@@ -108,7 +111,7 @@ class BinanceClientTest {
       testObj.signedGet(ACCOUNT, BinanceProduct.usdm, listOf("v3", "positionRisk"))
     }
 
-    // A listen key is asked for with the key alone, and nothing signed.
+    // A listen key request sends only the API key and has no signature.
     assertThat(requests[0].url.toString()).isEqualTo("https://dapi.binance.com/dapi/v1/listenKey")
     assertThat(requests[0].method.value).isEqualTo("POST")
     assertThat(requests[0].headers["X-MBX-APIKEY"]).isEqualTo("key")
@@ -157,7 +160,7 @@ class BinanceClientTest {
         .isEqualTo(
             "PLUREX_PROVIDER_BINANCE_COMPONENTS names 'usdm', but Binance's test environment " +
                 "does not have it. It has spot")
-    // A futures API is never reached where the environment has none.
+    // A futures API cannot be reached if the environment does not have it.
     val reached = runCatching { BinanceEndpoints.from(test).rest(BinanceProduct.coinm) }
     assertThat(reached.exceptionOrNull()?.message)
         .isEqualTo("Binance has no coinm in the environment chosen for this provider plugin")
@@ -269,8 +272,8 @@ class BinanceClientTest {
     assertThat(futuresTop.bid?.first).isNumber("56157.7")
     assertThat(futuresTop.updateId).isEqualTo(12316668931274)
     assertThat(futuresTop.time).isEqualTo(1796287450620)
-    // Spot's own best bid and ask carry no number to order them by, so the top of its book is
-    // read as a book, which does.
+    // Spot's best bid and ask endpoint sends no update ID. The top of the book is therefore read as
+    // an order book, which has one.
     assertThat(spotTop.ask?.second).isNumber("0.28945")
     assertThat(spotTop.updateId).isEqualTo(104188730746)
     assertThat(spotTop.time).isNull()

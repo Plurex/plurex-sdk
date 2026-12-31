@@ -23,9 +23,9 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 /**
- * The host's conformance suite over Binance's host, with Binance in memory and every answer and
- * stream message held to the contract's rules: on spot, on USDⓈ-M and on COIN-M in one run, as one
- * account trades them.
+ * Runs the host conformance suite on the Binance host, with an in-memory Binance. Every response
+ * and stream message is checked against the contract's rules. One run covers spot, USDⓈ-M and
+ * COIN-M for the same account.
  */
 class BinanceHostConformanceTest {
   private val market = FakeBinanceMarketData()
@@ -37,8 +37,8 @@ class BinanceHostConformanceTest {
 
   /**
    * Runs the whole suite on an account that holds USDT and BTC on spot, USDT on USDⓈ-M and BTC on
-   * COIN-M, and that traded a month ago in each, so that its transactions are followed back to
-   * then.
+   * COIN-M. The account also traded on each of them a month ago, so the transaction listing has to
+   * go back that far.
    */
   private fun assess(allowOrdersToTrade: Boolean): ConformanceReport {
     val aMonthAgo = System.currentTimeMillis() - 30.days.inWholeMilliseconds
@@ -52,7 +52,8 @@ class BinanceHostConformanceTest {
       tradedThen(BinanceProduct.coinm, "BTCUSD_PERP", "1")
       binance.now = System::currentTimeMillis
       heldBefore = held()
-      // The markets move as an order is read, so that a trigger at the touch is reached.
+      // The markets move each time an order is read, so that a trigger at the best price is
+      // reached.
       binance.onAsked = { asked ->
         if (asked.method == "GET" && asked.path in setOf("v1/algoOrder", "v3/order")) binance.tick()
       }
@@ -84,7 +85,8 @@ class BinanceHostConformanceTest {
                     reads.minOf { it.parameters.getValue("startTime").toLong() } <= aMonthAgo
                   })
           .isEqualTo(listOf(true, true))
-      // Nothing is left working or held, every setting is as it was, and no stream is left open.
+      // No order is left open, no balance is locked, every setting is restored, and no stream is
+      // left open.
       assertThat((listOf(binance.spot) + binance.futures).flatMap { it.orders }.filter { it.open })
           .isEmpty()
       assertThat(binance.futures.flatMap { it.algoOrders }.filter { it.waits }).isEmpty()
@@ -111,11 +113,14 @@ class BinanceHostConformanceTest {
   private fun ConformanceReport.skips(): Map<String, String> =
       skipped.associate { it.check.name to (it.result as CheckResult.Skipped).reason }
 
-  /** What the account holds: the coins of spot, and the wallets of each futures account. */
+  /** What the account holds: the spot balances, and the wallets of each futures account. */
   private fun held(): List<Map<String, BigDecimal>> =
       listOf(binance.spot.coins.toMap()) + binance.futures.map { it.wallets.toMap() }
 
-  /** What no run checks: what a market or the host does not declare, or has no case of. */
+  /**
+   * The checks that every run skips, because the market or the host does not declare the feature,
+   * or has nothing to check.
+   */
   private val alwaysSkipped =
       mapOf(
           "The leverage of $spot is read and set" to
@@ -151,7 +156,8 @@ class BinanceHostConformanceTest {
   fun `the host passes the conformance suite with every order resting, and leaves the account as it was`() {
     val report = assess(allowOrdersToTrade = false)
 
-    // Beside what is always skipped, the seven checks of each market that let an order trade.
+    // Apart from the checks that are always skipped, each market skips the seven that let an order
+    // trade.
     assertThat(report.skips(), name = report.format())
         .isEqualTo(
             alwaysSkipped +
@@ -178,8 +184,8 @@ class BinanceHostConformanceTest {
             alwaysSkipped +
                 ("A hedged $spot holds a long and a short at once" to "$spot has no positions"))
     assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(16 to 87)
-    // Orders traded on each API and were traded back, so what the account holds is what it held
-    // less the fees and the spread it paid: none of it is ever more.
+    // Orders traded on each API and were traded back. The account therefore holds what it held
+    // before, less the fees and the spread, and never more of any asset.
     for ((before, after) in heldBefore.zip(held())) {
       assertThat(after == before).isEqualTo(false)
       for ((asset, amount) in before) assertThat(after.getValue(asset) <= amount, asset).isTrue()

@@ -49,8 +49,8 @@ import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 
 /**
- * A futures order that waits for a trigger, from its placing to what its trigger makes of it, over
- * Binance in memory. The host gives it one ID for all of its life.
+ * Tests a futures order with a trigger, from when it is placed to what happens after its trigger is
+ * reached, against an in-memory Binance. The host gives the order one ID throughout.
  */
 class BinanceFuturesTriggerTest {
   private class Account(val instrument: Instrument, val product: BinanceProduct, size: String) {
@@ -65,7 +65,7 @@ class BinanceFuturesTriggerTest {
           override fun now() = Instant.fromEpochMilliseconds(this@Account.now())
         }
 
-    /** A host that has been told nothing of the account, as after a restart. */
+    /** A host that knows nothing about the account, as after a restart. */
     fun newHost() =
         ContractCheckingExecutionHost(BinanceExecutionHost(binance, warmMarkets(market), clock))
 
@@ -79,7 +79,7 @@ class BinanceFuturesTriggerTest {
     val best
       get() = market.best(product, symbol)
 
-    /** A buy that waits for the price of the best ask, which the next trade is at. */
+    /** A buy with its trigger at the best ask, which is the price of the next trade. */
     fun stop(
         type: (Trigger) -> NewOrder.Type = {
           NewOrder.TriggerMarket(MarketSizing.Size(size), MarketOrderTif.IOC, it)
@@ -97,17 +97,19 @@ class BinanceFuturesTriggerTest {
             reduceOnly = false,
             type = type(Trigger(price, TriggerCondition.REF_PRICE_GTE, reference)))
 
-    /** A stop whose order rests under the book once it is fired. */
+    /** A stop whose order rests in the book after its trigger is reached. */
     fun resting() =
         stop({
           NewOrder.TriggerLimit(size, best.first, LimitOrderTif.GTC, postOnly = true, trigger = it)
         })
 
-    /** A limit order that rests, with the client's ID the stops have. */
+    /** A limit order that rests, with the same client order ID as the stops. */
     fun limit() =
         stop().copy(type = NewOrder.Limit(size, best.first, LimitOrderTif.GTC, postOnly = true))
 
-    /** Does [what] as a request arrives, once, [after] others of the kind have. */
+    /**
+     * Runs [what] once, when a matching request arrives, after skipping the first [after] of them.
+     */
     fun onceAsked(method: String, path: String, after: Int = 0, what: () -> Unit) {
       var left = after
       binance.onAsked = { asked ->
@@ -139,7 +141,7 @@ class BinanceFuturesTriggerTest {
     suspend fun get(id: String) = host.getOrder(ACCOUNT, OrderIdentifier.ById(id))
   }
 
-  /** The order stream of [host], as a program that adds up its fills follows it. */
+  /** Follows the order stream of [host], as a program that adds up its fills would. */
   private class Followed(host: ExecutionHost) {
     val messages = CopyOnWriteArrayList<OrderStreamMessage>()
     private val following =
@@ -154,7 +156,9 @@ class BinanceFuturesTriggerTest {
 
     fun updates() = messages.drop(1).map { it as OrderStreamMessage.Update }
 
-    /** The most each order was told to have traded, over every ID. */
+    /**
+     * The total traded according to the stream: the highest traded size of each order ID, added up.
+     */
     fun traded(): BigDecimal =
         updates()
             .groupBy { it.order.id }
@@ -284,7 +288,8 @@ class BinanceFuturesTriggerTest {
         val fills = host.listFills(ACCOUNT, FillsQuery.ByOrderId(order.id)).items
         assertThat(fills.map { it.orderId }).containsExactly(order.id)
         assertThat(fills.single().size.compareTo(size)).isEqualTo(0)
-        // A market's fills name the order that traded, whose own ID is good too.
+        // A market's fills have the ID of the matching engine order, which can also be used to read
+        // it.
         val ofMarket = host.listFills(ACCOUNT, FillsQuery.ByInstrument(instrument)).items.single()
         assertThat(ofMarket.orderId.substringAfter("::")).isEqualTo(became.id.toString())
         assertThat(get(ofMarket.orderId).state).isEqualTo(OrderState.FILLED)
@@ -318,7 +323,7 @@ class BinanceFuturesTriggerTest {
     val order = host.submitOrder(ACCOUNT, resting())
     binance.tick()
 
-    // The host that placed it, which was told nothing since, and one that was told nothing at all.
+    // One host placed the order but has heard nothing since. The other has heard nothing at all.
     for (host in listOf(host, newHost())) {
       val listed = host.listOpenOrders(ACCOUNT, OrdersScope.ByInstrument(instrument)).items
       assertThat(listed.map { it.id }).containsExactly(order.id)
@@ -328,7 +333,7 @@ class BinanceFuturesTriggerTest {
 
   @Test
   fun `an order that no trigger made is looked up once, when it is old enough to tell`() = onEach {
-    // It was placed elsewhere.
+    // A different host placed the order.
     host.submitOrder(ACCOUNT, limit())
     val other = newHost()
     fun lookedUp() = binance.asked.count { it.path == "v1/allAlgoOrders" }
@@ -342,7 +347,7 @@ class BinanceFuturesTriggerTest {
     repeat(3) { assertThat(list()).isEqualTo(1) }
     assertThat(lookedUp()).isEqualTo(soon + 1)
 
-    // The host that placed it has no need to.
+    // The host that placed it does not need to look it up.
     open()
     assertThat(lookedUp()).isEqualTo(soon + 1)
   }
@@ -358,7 +363,7 @@ class BinanceFuturesTriggerTest {
     host = newHost()
 
     assertThat(open().map { it.id.substringAfter("::") }).containsExactly(became.id.toString())
-    // Once the order is read by the ID it was placed with, the host knows.
+    // After the order is read by the ID it was placed with, the host knows the link.
     assertThat(get(order.id).state).isEqualTo(OrderState.LIVE)
     assertThat(open().map { it.id }).containsExactly(order.id)
   }
@@ -377,7 +382,8 @@ class BinanceFuturesTriggerTest {
       val open = open().single()
 
       assertThat(futures.algoOrders.single().became?.open).isEqualTo(true)
-      // One that waited longer than a week, and that neither listing names, is found by neither.
+      // If the order waited longer than a week and is in neither listing, the host cannot find its
+      // link.
       val named = listed || age == 0 || path == "v1/openOrders"
       if (named) assertThat(open.id).isEqualTo(order.id)
     }
@@ -419,7 +425,8 @@ class BinanceFuturesTriggerTest {
   @Test
   fun `a cancel follows an order whose trigger is reached to what it becomes`() = onEach {
     binance.holdsFiring = true
-    // Its trigger is reached as the cancel arrives, and it is a while on its way.
+    // The trigger is reached as the cancel arrives, and the order takes a while to reach the
+    // matching engine.
     val order = host.submitOrder(ACCOUNT, resting())
     onceAsked("DELETE", "v1/algoOrder") {
       binance.tick()
@@ -565,7 +572,8 @@ class BinanceFuturesTriggerTest {
       val listed = (stream.messages.first() as OrderStreamMessage.Reset).orders.single().id
       futures.trade(became, size.divide(BigDecimal(2)))
       stream.until(2)
-      // Reading the order tells the host what it was, which changes nothing the stream has said.
+      // Reading the order tells the host where it came from, which must not change the ID that the
+      // stream uses.
       get(order.id)
       futures.trade(became, size.divide(BigDecimal(2)))
       stream.until(3)
@@ -582,7 +590,7 @@ class BinanceFuturesTriggerTest {
 
   @Test
   fun `an order the matching engine refuses once it is fired is rejected`() = onEach {
-    // It may only reduce a position, and the account has none.
+    // The order is reduce only, but the account has no position.
     val order = host.submitOrder(ACCOUNT, stop().copy(reduceOnly = true))
     binance.tick()
 
