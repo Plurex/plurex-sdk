@@ -15,7 +15,7 @@ import kotlinx.coroutines.delay
 
 /**
  * What a run against a venue found. A venue conforms when no check [failed] and the run had what it
- * needed to start: the venue's description, a credential where one is required, and markets to
+ * needed to start: the venue's description, a credential if the venue requires one, and markets to
  * check in.
  */
 data class VenueConformanceReport(
@@ -68,14 +68,14 @@ object VenueConformance {
   const val UNDESCRIBED = "undescribed-venue"
 
   /**
-   * Runs every check against [venue], one after another, and reports what each found. Every check
-   * only reads: no order is placed, nothing is changed anywhere, and no account is needed.
+   * Runs every check against [venue], one after another, and reports what each found. The checks
+   * only read. They place no orders and change nothing, and they need no account.
    *
-   * [credential] is passed to a venue that takes one; a venue that requires one is not run without
-   * it. The run reads every market the venue lists, picks one market of each kind of instrument to
-   * check in, and plans its checks from what the venue and those markets declare: what is declared
-   * is read and followed, and what is not declared must be refused. [select] leaves a check out of
-   * the run.
+   * [credential] is passed to a venue that takes one. If the venue requires one and none is given,
+   * no check is run. The run reads every market the venue lists and picks one of each kind of
+   * instrument to check in. It then plans its checks from what the venue and those markets declare.
+   * What is declared is read and followed, and what is not declared must be refused. A check for
+   * which [select] returns false is left out of the run.
    */
   suspend fun assess(
       venue: ExecutionVenue,
@@ -83,7 +83,7 @@ object VenueConformance {
       config: VenueConformanceConfig = VenueConformanceConfig(),
       select: (VenueCheck) -> Boolean = { true },
   ): VenueConformanceReport {
-    // A venue that cannot say what it is has a report like any other, and no check is run.
+    // If the venue cannot describe itself, still return a report, but run no checks.
     val described =
         try {
           venue.venue
@@ -124,8 +124,9 @@ object VenueConformance {
   }
 
   /**
-   * The checks, in the order they run: of [venue] as it describes itself, of each of [markets] (the
-   * markets to check in), and of what [catalogue] (every market the venue lists) has beside them.
+   * The checks, in the order they run. They cover the [venue]'s description of itself and each of
+   * [markets], the markets to check in. [catalogue] is every market the venue lists. The checks
+   * that open one stream on several markets take the other markets from it.
    */
   fun checks(
       venue: Venue,
@@ -165,7 +166,7 @@ object VenueConformance {
 
     val kinds = markets.flatMap { market -> streamKindsOf(venue, market).map { it to market } }
     for ((kind, market) in kinds) add(VenueStreamCheck(kind, market).of(market))
-    // Several markets on one stream, once for each kind of stream in each stream group.
+    // Open one stream on several markets, once for each kind of stream in each stream group.
     for ((kind, market) in kinds.distinctBy { (kind, market) -> kind.name to market.streamGroup }) {
       val most = venue.streamGroups.find { it.id == market.streamGroup }?.maxMarketsPerStream
       val count = minOf(config.streamMarkets, most ?: Int.MAX_VALUE)
@@ -182,12 +183,12 @@ object VenueConformance {
     add(UnrequiredVenueCredentialCheck())
   }
 
-  /** Says which market a check that is made once for each market is of. */
+  /** Records the market of a check that is made once for each market. */
   private fun VenueCheck.of(market: VenueMarket): VenueCheck = apply {
     instrument = market.instrument
   }
 
-  /** A check that throws what it should not is a failed check, not a failed run. */
+  /** Runs a check. If it throws an unexpected exception, the check fails and the run goes on. */
   private suspend fun guarded(run: suspend () -> CheckResult): CheckResult {
     val started = TimeSource.Monotonic.markNow()
     return try {

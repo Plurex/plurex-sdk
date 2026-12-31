@@ -8,15 +8,16 @@ import io.plurex.sdk.provider.bybit.client.BybitV5MarketDataApi
 import io.plurex.sdk.provider.bybit.client.BybitV5Ticker
 
 /**
- * The products of Bybit that are observed. Options are left out: Bybit lists them one base coin at
- * a time, and the client asks for none, so it is given those of BTC alone.
+ * The Bybit products that are observed. Options are left out. Bybit lists them for one base coin at
+ * a time, and the client does not name a coin, so Bybit would return only the options on BTC.
  */
 internal val BYBIT_PRODUCTS =
     listOf(BybitProductType.spot, BybitProductType.linear, BybitProductType.inverse)
 
 /**
- * The statuses a product's instruments are asked for by. No status is Bybit's own listing, of what
- * is trading and what is not yet open; the others are those it lists only when asked.
+ * The statuses to request a product's instruments by. With no status, Bybit lists the instruments
+ * that are trading and those that are not open yet. It lists the other statuses only when asked for
+ * them.
  */
 private val BYBIT_STATUSES =
     listOf(
@@ -27,20 +28,20 @@ private val BYBIT_STATUSES =
     )
 
 /**
- * Every market of Bybit's spot, linear and inverse products, whatever its status. A product's
- * prices are read in one request.
+ * Every market of Bybit's spot, linear and inverse products, whatever its status. For each product,
+ * one request reads the prices.
  */
 internal suspend fun observeBybit(client: BybitV5MarketDataApi): List<ObservedMarket> =
     BYBIT_PRODUCTS.flatMap { product ->
-      // Spot has one listing, whatever status is asked for.
+      // Spot returns the same list whatever status is requested.
       val statuses = if (product == BybitProductType.spot) listOf(null) else BYBIT_STATUSES
       val instruments = statuses.flatMap { client.getInstruments(product, it) }
       bybitMarkets(product, instruments, client.getTickers(product))
     }
 
 /**
- * The instruments of one [product] as markets, each with the last price of its ticker. An
- * instrument Bybit gave more than once is taken as it was first given.
+ * The instruments of one [product] as markets, each with the last price from its ticker. If Bybit
+ * returned an instrument more than once, the first one is used.
  */
 internal fun bybitMarkets(
     product: BybitProductType,
@@ -56,7 +57,7 @@ internal fun bybitMarkets(
             symbol = it.symbol,
             base = it.baseCoin,
             quote = it.quoteCoin,
-            // Bybit sends an empty name where it has none, as on spot.
+            // Bybit sends an empty name when there is no settlement coin, as on spot.
             settlement = it.settleCoin?.takeIf { coin -> coin.isNotEmpty() },
             kind = bybitKind(product, it.contractType),
             status = it.status,

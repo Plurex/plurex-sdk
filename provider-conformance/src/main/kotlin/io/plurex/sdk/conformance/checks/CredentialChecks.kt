@@ -7,8 +7,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 
 /**
- * A credential that no account holds is refused with CREDENTIAL_REJECTED, on a read and on a
- * listing alike.
+ * A credential that belongs to no account is refused with CREDENTIAL_REJECTED, for a read and for a
+ * listing.
  */
 class BadCredentialCheck :
     Check("A credential that belongs to no account is rejected", CheckScope.CREDENTIALS) {
@@ -46,8 +46,8 @@ class BadCredentialCheck :
 }
 
 /**
- * A credential that no account holds places no order. The order is priced to rest, so that if a
- * host wrongly takes it, there is only an order to cancel.
+ * A credential that belongs to no account cannot place an order. The order is priced to rest, so
+ * that if a host wrongly accepts it, there is only an order to cancel.
  */
 class BadCredentialCommandCheck(private val market: Market) :
     Check("A credential that belongs to no account cannot place an order", CheckScope.CREDENTIALS) {
@@ -81,7 +81,7 @@ class BadCredentialCommandCheck(private val market: Market) :
     return "rejected"
   }
 
-  /** The order is on whichever account the host took the credential for: both are tried. */
+  /** Tries both credentials, because the order can be on whichever account the host used. */
   override suspend fun rollback(context: CheckContext) {
     val orderId = taken ?: return
     val bad = context.config.badCredential ?: return
@@ -98,9 +98,9 @@ class BadCredentialCommandCheck(private val market: Market) :
 }
 
 /**
- * A credential that no account holds can open no stream: each stream the host declares is refused
- * when asked for, or fails as it opens, with the credential as the reason. A stream that ends with
- * no error, or stays open, would be taken for an outage and reopened for ever.
+ * A credential that belongs to no account cannot open a stream. Each stream that the host declares
+ * is refused when it is requested, or fails as it opens, with CREDENTIAL_REJECTED. If a stream
+ * ended with no error or stayed open, a program would take it for an outage and reopen it for ever.
  */
 class BadCredentialStreamCheck :
     Check(
@@ -129,7 +129,9 @@ class BadCredentialStreamCheck :
     return "${streams.size} streams rejected"
   }
 
-  /** Throws what the stream was refused or failed with, and otherwise says what it did. */
+  /**
+   * Throws the error that the stream was refused or failed with. Otherwise describes what it did.
+   */
   private suspend fun outcome(context: CheckContext, open: () -> Flow<Any>): String =
       coroutineScope {
         val within = context.config.streamPatience
@@ -147,8 +149,8 @@ class BadCredentialStreamCheck :
 }
 
 /**
- * A credential the host cannot use is refused before anything is sent anywhere: one of a kind the
- * host does not take, and one for another provider.
+ * A credential the host cannot use is refused before anything is sent. The check tries a kind of
+ * credential that the host does not accept, and a credential for another provider.
  */
 class WrongCredentialCheck :
     Check("A credential the host does not accept is refused", CheckScope.CREDENTIALS) {

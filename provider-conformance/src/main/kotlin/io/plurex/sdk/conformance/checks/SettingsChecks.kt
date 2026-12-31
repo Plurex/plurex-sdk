@@ -13,9 +13,9 @@ private fun MarketState.leverage(): MarketLeverageSetting? =
     }
 
 /**
- * The account's leverage in a market is read. Where the market lets it be set, it is set to another
- * value the market accepts, read back from the setting and from the account's state, and then put
- * back.
+ * The account's leverage in a market can be read. If the market allows it to be set, the check sets
+ * another value that the market accepts. It reads that value back from the setting and from the
+ * account's state, and then restores the original.
  */
 class LeverageSettingCheck(private val market: Market) :
     Check("The leverage of ${market.instrument} is read and set", CheckScope.SETTINGS) {
@@ -29,7 +29,7 @@ class LeverageSettingCheck(private val market: Market) :
             SkipClass.NOT_DECLARED,
             "Neither the host nor $instrument declares that its leverage can be read")
     val initial = host.getMarketLeverage(context.credential, instrument)
-    // Asked again, since a host can learn the market's own maximum from the account's call.
+    // Read the market again, because a host can learn its real maximum from the account's call.
     val spec = host.getMarket(instrument).settingSpecs.leverage!!
     if (initial is MarketLeverageSetting.Enabled) {
       ensure(initial.leverage >= spec.min) {
@@ -42,7 +42,8 @@ class LeverageSettingCheck(private val market: Market) :
         (initial as? MarketLeverageSetting.Enabled)?.leverage
             ?: return "the leverage is $initial, which the check could not put back, so it is " +
                 "not set"
-    // An exchange can lower a market's maximum under the leverage an account has in it.
+    // An exchange can lower a market's maximum below the leverage that an account already has
+    // there.
     if (from > spec.max)
         return "the leverage is $from, above the market's maximum of ${spec.max}, so the check " +
             "could not put it back and does not set it"
@@ -81,8 +82,8 @@ class LeverageSettingCheck(private val market: Market) :
 
 /**
  * A leverage above the market's maximum or below its minimum is refused with VALIDATION_FAILED, and
- * the leverage stays as it was. The value below the minimum is still above zero, so it is not a
- * request to turn leverage off; a call that sets leverage never does that.
+ * the leverage does not change. The value below the minimum is still above zero, so it cannot be
+ * read as a request to turn leverage off. A call that sets leverage never does that.
  */
 class LeverageOutOfRangeCheck(private val market: Market) :
     Check("A leverage ${market.instrument} does not accept is refused", CheckScope.SETTINGS) {
@@ -95,9 +96,9 @@ class LeverageOutOfRangeCheck(private val market: Market) :
         skip(
             SkipClass.NOT_DECLARED,
             "Neither the host nor $instrument declares that its leverage can be set")
-    // What to put back, should the host take what it says it does not.
+    // The value to restore if the host wrongly accepts one of these.
     val before = host.getMarketState(context.credential, instrument).leverage()
-    // Asked again, since a host can learn the market's own maximum from the account's call.
+    // Read the market again, because a host can learn its real maximum from the account's call.
     val spec = host.getMarket(instrument).settingSpecs.leverage!!
     original = (before as? MarketLeverageSetting.Enabled)?.leverage
     val beyond = spec.max + spec.step.max(BigDecimal.ONE)
@@ -126,8 +127,8 @@ class LeverageOutOfRangeCheck(private val market: Market) :
 }
 
 /**
- * The account's position mode in a market is read. Where the market lets it be set, it is set to
- * each other mode the market offers, read back, and then put back.
+ * The account's position mode in a market can be read. If the market allows it to be set, the check
+ * sets each other mode the market offers, reads it back, and then restores the original.
  */
 class PositionModeSettingCheck(private val market: Market) :
     Check("The position mode of ${market.instrument} is read and set", CheckScope.SETTINGS) {
@@ -187,7 +188,7 @@ class UnofferedPositionModeCheck(private val market: Market) :
             ?: skip(
                 SkipClass.NOTHING_TO_CHECK,
                 "$instrument offers every position mode, so there is none to refuse")
-    // What to put back, should the host take what it says it does not.
+    // The mode to restore if the host wrongly accepts this one.
     if (host.host.readsPositionMode(market))
         original = host.getMarketPositionMode(context.credential, instrument)
     expectValidationFailure("Setting the position mode $unoffered", inOneField = true) {

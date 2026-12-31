@@ -36,11 +36,11 @@ class PricesTest {
     fun compared(a: Map<String, ReferencePrice>?, b: Map<String, ReferencePrice>?) =
         comparable(a, b)?.let { it.first.price.toPlainString() to it.second.price.toPlainString() }
 
-    // A spot price is held against a spot price, and a perpetual's against a perpetual's.
+    // A spot price is compared with a spot price, and a perpetual's with a perpetual's.
     assertThat(compared(both, prices("BTC/USDC" at "101"))).isEqualTo("100" to "101")
     assertThat(compared(both, prices(market("BTC/USDC", "98", kind = MarketKind.PERPETUAL))))
         .isEqualTo("99" to "98")
-    // With no kind in common it is each one's reference price.
+    // With no kind in common, each name's reference price is used.
     assertThat(compared(prices("BTC/USDT" at "100"), prices(perpetual))).isEqualTo("100" to "99")
     assertThat(compared(both, null)).isNull()
   }

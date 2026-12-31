@@ -7,9 +7,9 @@ import java.math.BigDecimal
 data class TopOfBook(val bid: BigDecimal?, val ask: BigDecimal?)
 
 /**
- * The one thing you must supply to run the kit. A check has to price an order so that it rests or
- * so that it trades, and an execution host has no market data. Give it the market's top of book
- * from wherever you read prices.
+ * The one thing you must supply to run the suite. A check has to price an order so that it rests or
+ * so that it trades, but an execution host has no market data. Return the market's top of book from
+ * wherever you read prices.
  */
 fun interface TopOfBookSource {
   suspend fun topOfBook(instrument: Instrument): TopOfBook

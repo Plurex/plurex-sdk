@@ -4,9 +4,9 @@ import io.plurex.sdk.execution.*
 import java.math.BigDecimal
 
 /**
- * A state a run puts the account in before its checks and undoes after them. [prepare] and
- * [restore] each return what they did, and throw when they cannot do it: a run whose fixture cannot
- * be prepared runs no check.
+ * A state that a run puts the account in before its checks and undoes after them. [prepare] and
+ * [restore] each return a description of what they did, and throw when they cannot do it. If a
+ * fixture cannot be prepared, the run makes no checks.
  */
 interface Fixture {
   val name: String
@@ -16,18 +16,18 @@ interface Fixture {
   suspend fun restore(context: CheckContext): String
 }
 
-/** One fixture as it went: what it did, or why it failed. */
+/** The result of one fixture: what it did, or why it failed. */
 data class FixtureRecord(val name: String, val outcome: String, val failure: Throwable? = null) {
   val failed: Boolean
     get() = failure != null
 }
 
 /**
- * An account holding nothing the run did not put there. The run does not start on an account that
- * holds a position unless it is allowed to. On an account that only the run uses, every open order
- * is cancelled before and after the checks, and none may be left. On any account, the positions
- * after the run must be those before it: the run closes no position itself, since that would be a
- * trade nobody asked for, and reports each one left.
+ * Keeps the run's own orders and positions apart from anything else on the account. The run does
+ * not start on an account that holds a position unless that is allowed. If only the run uses the
+ * account, every open order is cancelled before and after the checks, and none may be left. On any
+ * account, the positions after the run must be the same as before it. The run reports a position
+ * that is left but does not close it, because that would be a trade nobody asked for.
  */
 class CleanAccountFixture : Fixture {
   override val name = "A clean account"
@@ -72,7 +72,7 @@ class CleanAccountFixture : Fixture {
           }
           .associate { (side, size) -> side to size.stripTrailingZeros() }
 
-  /** The open orders, as far as the host lists them: null when it lists none of them. */
+  /** The open orders that the host can list, or null when it cannot list any. */
   private suspend fun openOrders(context: CheckContext): List<Order>? {
     val host = context.host
     val listing = host.host.capabilities.listOpenOrders
@@ -89,15 +89,15 @@ class CleanAccountFixture : Fixture {
   }
 
   /**
-   * Cancels every open order, all at once where the host can and one by one where it cannot, and
-   * says how many there were.
+   * Cancels every open order and returns how many there were. It cancels them all at once if the
+   * host can, and one by one if not.
    */
   private suspend fun cancelOpenOrders(context: CheckContext): String {
     val host = context.host
     val open = openOrders(context)
     if (open != null && open.isEmpty()) return "0"
     if (host.host.capabilities.cancelAllOrders.supportsGlobal) {
-      // A failure here leaves the orders to the cancels that follow.
+      // If this fails, the orders are cancelled one by one below.
       runCatching { host.cancelAllOrders(context.credential, OrdersScope.Global) }
     }
     if (open == null) return "an unknown number of"
@@ -108,8 +108,8 @@ class CleanAccountFixture : Fixture {
 }
 
 /**
- * Sets each market's leverage to what the run worked out it needs to fund its smallest order, and
- * puts back the leverage the account had.
+ * Sets each market's leverage to the value in [leverage], which is what the run needs to fund its
+ * smallest order there. Afterwards it puts back the leverage the account had.
  */
 class TradingLeverageFixture(private val leverage: Map<Instrument, BigDecimal>) : Fixture {
   override val name = "Leverage that funds the minimum order"

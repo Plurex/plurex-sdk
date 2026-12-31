@@ -7,8 +7,8 @@ import io.plurex.sdk.provider.binance.client.BinanceProduct
 import io.plurex.sdk.provider.binance.client.BinanceSymbol
 
 /**
- * Every symbol of Binance's spot, USDⓈ-M and COIN-M products, whatever its status. A product's
- * prices, and their changes over the day, are read in one request.
+ * Every symbol of Binance's spot, USDⓈ-M and COIN-M products, whatever its status. For each
+ * product, one request reads the prices and their changes over the day.
  */
 internal suspend fun observeBinance(client: BinanceMarketDataApi): List<ObservedMarket> =
     BinanceProduct.entries.flatMap { product ->
@@ -16,7 +16,7 @@ internal suspend fun observeBinance(client: BinanceMarketDataApi): List<Observed
           product, client.getExchangeInfo(product).symbols, client.getDayTickers(product))
     }
 
-/** The symbols of one [product] as markets, each with the last price Binance has of it. */
+/** The symbols of one [product] as markets, each with the last price Binance gives for it. */
 internal fun binanceMarkets(
     product: BinanceProduct,
     symbols: List<BinanceSymbol>,
@@ -29,7 +29,7 @@ internal fun binanceMarkets(
         symbol = it.symbol,
         base = it.baseAsset,
         quote = it.quoteAsset,
-        // A futures symbol's margin asset is what it settles in; spot names none.
+        // A futures symbol settles in its margin asset. A spot symbol has none.
         settlement = it.marginAsset?.takeIf { asset -> asset.isNotEmpty() },
         kind = binanceKind(product, it.contractType),
         status = it.state,

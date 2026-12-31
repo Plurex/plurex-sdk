@@ -5,7 +5,7 @@ import io.plurex.sdk.execution.*
 import kotlin.time.Instant
 import kotlinx.coroutines.coroutineScope
 
-/** What a host says about itself is consistent. */
+/** The host's description of itself is consistent, and the host accepts the run's credential. */
 class HostDescriptionCheck : Check("The host's description is consistent", CheckScope.DESCRIPTION) {
   override suspend fun perform(context: CheckContext): String {
     val host = context.host.host
@@ -31,9 +31,9 @@ class HostDescriptionCheck : Check("The host's description is consistent", Check
 }
 
 /**
- * The market listing ends; every market is of a kind the host says it lists, trades on a venue the
- * host names, and has a status that says something; and a market read on its own matches its entry
- * in the listing.
+ * The market listing can be read to its end. Every market is of a kind the host declares, trades on
+ * a venue the host names, and has a status that is not blank. A market that is read by itself
+ * matches its entry in the listing.
  */
 class MarketsListingCheck : Check("The markets are listed and read back", CheckScope.DESCRIPTION) {
   override suspend fun perform(context: CheckContext): String {
@@ -63,7 +63,7 @@ class MarketsListingCheck : Check("The markets are listed and read back", CheckS
     return "${markets.size} markets, ${context.markets.size} read back"
   }
 
-  /** What in a market's rules contradicts itself or the host's description, or null. */
+  /** How a market's rules contradict each other or the host's description, or null. */
   private fun incoherence(capabilities: HostCapabilities, market: Market): String? {
     val status = market.status
     if (status is MarketStatus.Other && status.nativeDescription.isBlank())
@@ -123,9 +123,10 @@ class MarketsListingCheck : Check("The markets are listed and read back", CheckS
 }
 
 /**
- * A read the host says it does not support is refused with NOT_SUPPORTED: each variant of a read
- * the host does not declare, each setting a market does not have, and each stream the host does not
- * have. Only reads are tried, since a command the host wrongly accepted would change the account.
+ * A read that the host does not support is refused with NOT_SUPPORTED. The check tries each variant
+ * of a read that the host does not declare, each setting that a market does not have, and each
+ * stream that the host does not have. It tries no commands, because a command that the host wrongly
+ * accepted would change the account.
  */
 class UnsupportedReadsCheck :
     Check("A read that is not supported is refused with NOT_SUPPORTED", CheckScope.DESCRIPTION) {
@@ -228,8 +229,9 @@ class UnsupportedReadsCheck :
   }
 
   /**
-   * What a stream that should not open does: it is refused when it is asked for, or it fails once
-   * it is followed, and either is thrown here. One that opens is answered with what it sent.
+   * Follows a stream that should not open. If the stream is refused when it is opened, or fails
+   * while it is followed, the error is thrown. If it does open, the return value describes what it
+   * sent.
    */
   private suspend fun <T> firstOf(
       context: CheckContext,

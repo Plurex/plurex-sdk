@@ -19,9 +19,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 
 /**
- * Something a [FakeExecutionHost] can be told to get wrong, to show that a check catches it. Where
- * a fault concerns one market, the fake gets it wrong in that market only, so that only one check
- * fails.
+ * Something that a [FakeExecutionHost] can be told to get wrong, to show that a check catches it. A
+ * fault that concerns one market appears in only one market, so that only one check fails.
  */
 enum class Fault {
   // The description.
@@ -102,22 +101,22 @@ enum class Fault {
 }
 
 /**
- * A small in-memory exchange with one account: a spot market, a linear perpetual with every
+ * A small in-memory exchange with one account. It has a spot market, a linear perpetual with every
  * setting, and an inverse perpetual. A limit order rests unless it crosses the top of the order
- * book the fake is made with; then it fills there, as a market order does. A trigger order waits,
- * and one whose trigger is at the touch fires once it has been read, as if a trade had come there.
- * Fills move balances and positions and post transactions, and both streams report what happens. It
- * behaves as it declares, except for the [faults] it is given.
+ * book that the fake is given. If it crosses, it fills there, as a market order does. A trigger
+ * order waits. If its trigger is at the touch, it fires the second time it is read, as if a trade
+ * had happened there. Fills change balances and positions and post transactions, and both streams
+ * report what happens. The fake behaves as it declares, except for the [faults] it is given.
  *
- * [slow] makes it an exchange whose reads lag behind what it accepts: an order is first not found,
- * then pending, then as it really is, and a cancelled order reads as working once more.
+ * With [slow], the exchange's reads lag behind what it accepts. A new order is first not found,
+ * then pending, then in its real state. A cancelled order is shown as live once more.
  *
- * Without [reportsTriggerCondition] it is an exchange that does not report which way a trigger
- * fires: a trigger order reads back with no condition, and that is not a fault.
+ * Without [reportsTriggerCondition], the exchange does not report which way a trigger fires. A
+ * trigger order is then read back with no condition, which is not a fault.
  *
- * With [leverageOff] it is an account whose leverage is turned off at the exchange: every market
- * that has the setting reads it as disabled, and any attempt to set it is rejected, since setting
- * it cannot turn it on.
+ * With [leverageOff], leverage is turned off for the account at the exchange. Every market with the
+ * setting reports it as disabled. Any attempt to set it is rejected, because setting a leverage
+ * cannot turn it on.
  */
 class FakeExecutionHost(
     private val faults: Set<Fault> = emptySet(),
@@ -128,30 +127,31 @@ class FakeExecutionHost(
     usdt: BigDecimal = BigDecimal("1000"),
     btc: BigDecimal = BigDecimal("0.01"),
     private val slow: Boolean = false,
-    /** Nobody else trades, so no trigger is reached. */
+    /** If true, nobody else trades, so no trigger is reached. */
     private val quiet: Boolean = false,
     /**
-     * An order that shrinks a position is under the least value unless it says that it only
-     * reduces, as when the price has moved since the position was opened.
+     * If true, an order that shrinks a position is refused as below the minimum value unless it is
+     * marked reduce only. This happens when the price has moved since the position was opened.
      */
     private val closesOnlyByReducing: Boolean = false,
     private val reportsTriggerCondition: Boolean = true,
     private val leverageOff: Boolean = false,
     /**
-     * The key of its one account. The host accepts the credentials of the provider the key names,
-     * and of that kind of key: a paper account's key makes it a paper host, simulating [ID].
+     * The key of the one account. The host accepts only credentials of this kind and for the
+     * provider that this key names. With a paper account's key, the host is a paper host that
+     * simulates [ID].
      */
     val account: Credential = Credential.ApiKey(ID, "key", "secret"),
-    /** The host's ID, which is its provider's unless another is given. */
+    /** The host's ID. By default it is the provider's ID. */
     private val id: String = account.providerId,
-    /** The host a paper host simulates. */
+    /** The ID of the host that a paper host simulates. */
     private val models: String = ID,
-    /** The venue the host names for its markets. Its [markets] name the same one. */
+    /** The venue that the host names for its markets. The [markets] must name the same one. */
     private val venueId: String = VENUE_ID,
 ) : ExecutionHost {
   private val providerId = account.providerId
 
-  /** The markets as the host lists them, the last of them wrongly where a fault says so. */
+  /** The markets as the host lists them. Some faults make the last one wrong. */
   private val markets: List<Market> =
       markets.dropLast(1) +
           markets.takeLast(1).map {
@@ -180,15 +180,18 @@ class FakeExecutionHost(
   private var lastId = 0
   private var keptOneOpen = false
 
-  /** For a slow exchange: how many reads of an order are still to hide it, and its state before. */
+  /**
+   * For a slow exchange: how many more reads hide an order, and each cancelled order as it was
+   * before.
+   */
   private val unseen = mutableMapOf<String, Int>()
   private val beforeCancel = mutableMapOf<String, Order>()
 
-  /** Every leverage and every position mode it was asked to set, in the order it was asked. */
+  /** Every leverage and every position mode that the host was asked to set, in order. */
   val leverageSets = mutableListOf<Pair<Instrument, BigDecimal>>()
   val positionModeSets = mutableListOf<Pair<Instrument, PositionMode>>()
 
-  /** Every order it was asked to accept, whether or not it did. */
+  /** Every order that was submitted to the host, whether or not it was accepted. */
   val submitted = mutableListOf<NewOrder>()
 
   override val host =
@@ -214,7 +217,8 @@ class FakeExecutionHost(
     get() = host.capabilities
 
   init {
-    // A deposit, and an order that traded and was charged a fee, from before any default window.
+    // A deposit, and an order that traded and was charged a fee, both older than any default
+    // window.
     val then = Clock.System.now() - 9.days
     val old =
         Order(
@@ -267,8 +271,8 @@ class FakeExecutionHost(
   private fun balance(asset: String) = balances[asset] ?: BigDecimal.ZERO
 
   /**
-   * Adds [amount] to the account, or takes it off when it is negative, as a paper host's funding
-   * does, and returns the wallet as it then stands. Taking more than the account holds is refused.
+   * Adds [amount] to the account, or takes it away if it is negative, as a paper host's funding
+   * does. Returns the new state of the wallet. Taking more than the account holds is refused.
    */
   fun fund(credential: Credential, amount: AssetValue): Wallet {
     known(credential)
@@ -413,7 +417,7 @@ class FakeExecutionHost(
     if (spec != null && ((anyAbove && leverage > spec.max) || (anyUnder && leverage < spec.min)))
         capabilities.requireSetMarketLeverage(market, spec.min)
     else capabilities.requireSetMarketLeverage(market, leverage)
-    // No set turns on what is off for the account: that is done at the exchange.
+    // Setting a leverage does not turn leverage on for the account. That is done at the exchange.
     if (leverageOff) refuse(ErrorCodes.REJECTED, "Leverage is off for the account")
     if (!has(Fault.FORGETS_A_LEVERAGE_IT_WAS_SET, instrument, PERP))
         this.leverage[instrument] = leverage
@@ -450,7 +454,7 @@ class FakeExecutionHost(
 
   // Reading orders.
 
-  /** An order as a read shows it now, which for a slow exchange trails what it is. */
+  /** The order as a read shows it now. On a slow exchange this lags behind its real state. */
   private fun shown(order: Order, advance: Boolean): Order? {
     if (!slow) return order
     val hidden = unseen[order.id] ?: 0
@@ -530,8 +534,8 @@ class FakeExecutionHost(
   }
 
   /**
-   * For [Fault.LISTS_UNTRADED_ORDERS_IT_SAYS_IT_NEVER_DOES], which lists an order late: when asked
-   * again.
+   * Used by [Fault.LISTS_UNTRADED_ORDERS_IT_SAYS_IT_NEVER_DOES], which lists an order only from the
+   * second time that it is asked.
    */
   private val askedForUntraded = ConcurrentHashMap.newKeySet<Pair<String, ClosedOrdersQuery>>()
 
@@ -613,7 +617,9 @@ class FakeExecutionHost(
 
   // Submitting orders.
 
-  /** The market as its rules are applied, which a fault makes laxer than it declares. */
+  /**
+   * The market with the rules that the fake applies. Some faults make them looser than it declares.
+   */
   private fun asApplied(market: Market): Market {
     if (market.instrument != SPOT) return market
     val limit = market.orderTypes.limit
@@ -648,7 +654,7 @@ class FakeExecutionHost(
   }
 
   /**
-   * What an order of [size] at [price] takes of the collateral asset, at the account's leverage.
+   * Refuses an order of [size] at [price] if the account's balance cannot fund it at its leverage.
    */
   private fun requireFunds(market: Market, order: NewOrder, price: BigDecimal, size: BigDecimal) {
     val instrument = market.instrument
@@ -697,7 +703,7 @@ class FakeExecutionHost(
     val touch = if (order.side == OrderSide.BUY) ask else bid
     val sizes = market.orderTypes.limit.size
     val type = order.type
-    // What the order trades now, and at what price; null when it trades nothing yet.
+    // The size and price that the order trades now, or null when it does not trade yet.
     val trades: Pair<BigDecimal, BigDecimal>? =
         when (type) {
           is NewOrder.Limit -> {
@@ -751,7 +757,7 @@ class FakeExecutionHost(
         Order(
             id = "${++lastId}",
             createdAt = made,
-            // It last changed when it was put on the book, a moment after it was made.
+            // The order last changed when it went on the book, a moment after it was created.
             updatedAt =
                 if (has(Fault.LAST_CHANGES_AN_ORDER_BEFORE_IT_WAS_MADE, instrument))
                     made - 1.seconds
@@ -855,7 +861,7 @@ class FakeExecutionHost(
     if (reached) refuse(ErrorCodes.REJECTED, "The order would trigger at once")
   }
 
-  /** Fires [order] if its trigger is at the touch, from the second read of it on. */
+  /** Fires [order] if its trigger is at the touch and the order has been read before. */
   private fun fireAtTouch(order: Order) {
     val (trigger, size) =
         when (val type = order.type) {
@@ -892,14 +898,16 @@ class FakeExecutionHost(
   private fun hedged(instrument: Instrument) =
       modes[instrument] == PositionMode.HEDGING && Fault.NETS_A_HEDGED_POSITION !in faults
 
-  /** When [order] changes now: this moment, and always after the change before it. */
+  /** The time of a change to [order] now. It is always later than the order's previous change. */
   private fun changedAfter(order: Order): Instant {
     val now = Clock.System.now()
     val before = order.updatedAt ?: return now
     return if (now > before) now else before + 1.milliseconds
   }
 
-  /** Moves the balances and the position by one fill, records it, and returns the fee charged. */
+  /**
+   * Updates the balances and the position for one fill, records it, and returns the fee charged.
+   */
   private fun fill(
       market: Market,
       order: NewOrder,
@@ -944,7 +952,7 @@ class FakeExecutionHost(
     return AssetValue(feeAsset, fee)
   }
 
-  /** One fill of [order]: the fill itself, and the postings it makes to the balances. */
+  /** Records one fill of [order], and the postings that it makes. */
   private fun record(
       order: Order,
       size: BigDecimal,
@@ -1008,7 +1016,7 @@ class FakeExecutionHost(
                 if (has(Fault.MOVES_AN_ORDERS_LAST_CHANGE_BACK, order.instrument)) order.createdAt
                 else changedAfter(order))
     orders[order.id] = cancelled
-    // The first order cancelled only, so that one check meets it.
+    // Only the first cancelled order is kept open, so that only one check fails.
     if (has(Fault.KEEPS_A_CANCELLED_ORDER_OPEN, order.instrument) && !keptOneOpen) {
       keptOneOpen = true
       stillListedOpen += order.id
@@ -1016,11 +1024,11 @@ class FakeExecutionHost(
     publish(OrderChange.Cancelled, cancelled)
   }
 
-  /** Cancels one order as a single cancel does, throwing what a single cancel fails with. */
+  /** Cancels one order, and throws the error if it cannot be cancelled. */
   private fun cancelOne(identifier: OrderIdentifier) {
     val found = find(identifier)
     if (found.state != OrderState.LIVE) {
-      // Listed open until it is cancelled once more, which is how the fault is cleared.
+      // The fault keeps the order listed as open until it is cancelled a second time.
       stillListedOpen -= found.id
       if (has(Fault.CANCELS_A_CLOSED_ORDER_AGAIN, found.instrument)) return
       refuse(ErrorCodes.ORDER_ALREADY_CLOSED, "The order is ${found.state}")
@@ -1142,15 +1150,15 @@ class FakeExecutionHost(
     }
   }
 
-  // What a test asks of it.
+  // Questions that a test can ask.
 
-  /** The orders it holds that are still working. */
+  /** The orders on the host that are still open. */
   fun working(): List<Order> = orders.values.filter { it.state == OrderState.LIVE }
 
-  /** Every order it has accepted in this run, whatever became of it. */
+  /** Every order that the host has accepted in this run, whatever its state now. */
   fun accepted(): List<Order> = orders.values.filter { it.id != "old-1" }
 
-  /** The positions it holds, as sizes by market and side; empty when the account is flat. */
+  /** The sizes of the open positions, by market and side. Empty when the account has none. */
   fun positions(): Map<String, BigDecimal> =
       (longs.mapKeys { "${it.key.name()} long" } + shorts.mapKeys { "${it.key.name()} short" })
           .filterValues { it.signum() > 0 }
@@ -1162,13 +1170,15 @@ class FakeExecutionHost(
 
   fun balanceOf(asset: String): BigDecimal = balance(asset)
 
-  /** How many streams are being followed now. */
+  /** How many streams are open now. */
   fun streams(): Int = orderStreams.size + transactionStreams.size
 
   companion object {
     const val ID = "fake"
 
-    /** The venue its markets trade on: the fake exchange's own, a [FakeExecutionVenue]'s ID. */
+    /**
+     * The venue that the fake's markets trade on, which is also the ID of a [FakeExecutionVenue].
+     */
     const val VENUE_ID = FakeExecutionVenue.ID
 
     val SPOT = Instrument.Spot("BTC", "USDT")
@@ -1180,7 +1190,7 @@ class FakeExecutionHost(
     private val paged = CursorQueryCapability(true, CursorResultOrdering.CHRONOLOGICAL)
     private val not = CursorQueryCapability.NOT_SUPPORTED
 
-    /** Everything but reading an order by its client order ID in one market. */
+    /** Every capability except reading an order by its client order ID in one market. */
     val FULL =
         HostCapabilities(
             getOrder = GetOrderCapabilities(true, false),
@@ -1240,7 +1250,9 @@ class FakeExecutionHost(
             supportsPositionEffect = true)
     private val bothWays = listOf(TriggerCondition.REF_PRICE_GTE, TriggerCondition.REF_PRICE_LTE)
 
-    /** A spot market: a market buy is given by notional and a market sell by size; no settings. */
+    /**
+     * A spot market with no settings. A market buy is sized by notional and a market sell by size.
+     */
     val SPOT_MARKET =
         Market(
             instrument = SPOT,
@@ -1272,8 +1284,8 @@ class FakeExecutionHost(
         )
 
     /**
-     * A linear perpetual whose contract is a thousandth of a coin, with every order type and every
-     * setting.
+     * A linear perpetual with every order type and every setting. One contract is a thousandth of a
+     * coin.
      */
     val PERP_MARKET =
         Market(
@@ -1355,9 +1367,9 @@ class FakeExecutionHost(
         )
 
     /**
-     * An inverse perpetual whose contract is one dollar, so a position's value is its size whatever
-     * the price: limit orders only, leverage in steps of a half, and netting as the only position
-     * mode.
+     * An inverse perpetual whose contract is one dollar, so a position's value is its size at any
+     * price. It has limit orders only and leverage in steps of a half, and netting is its only
+     * position mode.
      */
     val INVERSE_MARKET =
         Market(
@@ -1393,7 +1405,9 @@ class FakeExecutionHost(
 
     val MARKETS = listOf(SPOT_MARKET, PERP_MARKET, INVERSE_MARKET)
 
-    /** The spot market with limit orders only, for a host that has only what it must have. */
+    /**
+     * The spot market with limit orders only, for a host that has only the required capabilities.
+     */
     val PLAIN_SPOT_MARKET =
         SPOT_MARKET.copy(orderTypes = OrderTypes(limit = SPOT_MARKET.orderTypes.limit))
   }

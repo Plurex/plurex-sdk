@@ -61,7 +61,7 @@ class ConformanceKeysTest {
 
     assertThat(both.conformanceCredential(spot))
         .isEqualTo(Credential.ApiKey("binance", "spot", "spot-secret"))
-    // The components with no key of their own are run with the provider's.
+    // Components without their own key use the provider's key.
     assertThat(both.conformanceCredential(futures))
         .isEqualTo(Credential.ApiKey("binance", "plain", "plain-secret"))
   }
@@ -140,7 +140,7 @@ class ConformanceKeysTest {
   private val test = keys(ProviderEnvironment.TEST, "Fake, the test network", "spot")
   private val demo = keys(ProviderEnvironment.DEMO, "Fake, demo trading")
 
-  /** The comment above the variables of [of], as its environment's file holds it. */
+  /** The comment above the variables of [of], as it is in the environment's file. */
   private fun comment(of: ProviderKeys, providerId: String) =
       of.block(providerId).lines().filter { it.startsWith("#") }.joinToString("\n")
 
@@ -156,7 +156,7 @@ class ConformanceKeysTest {
             "PLUREX_CONFORMANCE_MY_BROKER_KEY",
             "PLUREX_CONFORMANCE_MY_BROKER_SECRET",
             "PLUREX_CONFORMANCE_MY_BROKER_PASSPHRASE")
-    // What is written is what is looked up: a key put where the block says is the run's key.
+    // A run looks up the same variables that the block tells the reader to fill in.
     val written = test.variables("binance").associateWith { "value-of-$it" }
     assertThat(written::get.conformanceCredential(spot).key)
         .isEqualTo("value-of-PLUREX_CONFORMANCE_BINANCE_SPOT_KEY")
@@ -270,14 +270,14 @@ class ConformanceKeysTest {
                 comment(test, "binance") +
                 "\nPLUREX_CONFORMANCE_BINANCE_SPOT_SECRET=changeme\n")
     assertThat(Files.exists(root.resolve("conformance.demo.env"))).isTrue()
-    // An environment the provider has no key in is not touched.
+    // An environment that the provider has no key for is not touched.
     assertThat(Files.exists(root.resolve("conformance.prod.env"))).isFalse()
     assertThat(said.none { "a-real-key" in it }).isTrue()
     assertThat(said).contains("conformance.test.env: added PLUREX_CONFORMANCE_BINANCE_SPOT_SECRET")
     assertThat(said)
         .contains("conformance.test.env: left unchanged: PLUREX_CONFORMANCE_BINANCE_SPOT_KEY")
 
-    // Made again, nothing changes.
+    // Running it again changes nothing.
     val before = Files.readString(kept)
     bootstrapKeysFiles(root, "binance", listOf(test, demo)) {}
     assertThat(Files.readString(kept)).isEqualTo(before)

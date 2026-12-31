@@ -58,7 +58,10 @@ class ConformanceTest {
   private fun reasons(report: ConformanceReport): Map<String, String> =
       report.skipped.associate { it.check.name to (it.result as CheckResult.Skipped).reason }
 
-  /** The account is as it was before the run: no order, no position, no setting changed. */
+  /**
+   * Checks that the account is as it was before the run: no open order or position, no changed
+   * setting.
+   */
   private fun assertNothingLeft(host: FakeExecutionHost, what: String = "") {
     assertThat(host.working(), name = "$what orders left working").isEmpty()
     assertThat(host.positions(), name = "$what positions left open").isEmpty()
@@ -69,7 +72,10 @@ class ConformanceTest {
     }
   }
 
-  /** What a host that declares everything is skipped for: what one of its markets does not have. */
+  /**
+   * The checks skipped on a host that declares everything, because one of its markets lacks
+   * something.
+   */
   private val skippedOfEverything =
       listOf(
           "The leverage of $SPOT is read and set",
@@ -103,14 +109,14 @@ class ConformanceTest {
     assertThat(report.fixtures.filter { it.failed }, name = report.format()).isEmpty()
     assertThat(report.conforms).isTrue()
     assertThat(report.notes).isEmpty()
-    // The markets were picked, one of each kind, by what the account holds.
+    // The run picked one market of each kind, according to what the account holds.
     assertThat(report.markets).isEqualTo(FakeExecutionHost.MARKETS)
     assertThat(namesOf(report.skipped))
         .containsExactlyInAnyOrder(*skippedOfEverything.toTypedArray())
     assertThat(report.records.size).isEqualTo(Conformance.checks(report.markets).size)
     assertThat(report.records.map { it.check.scope }.toSet()).isEqualTo(CheckScope.entries.toSet())
     assertNothingLeft(host)
-    // Orders traded, and what they traded was traded back, for the fees alone.
+    // Orders traded and were traded back, so the account lost only the fees.
     assertThat(host.accepted().count { it.sizeTraded.signum() > 0 }).isEqualTo(18)
     assertThat(host.balanceOf("BTC").setScale(4, java.math.RoundingMode.HALF_UP))
         .isEqualTo(BigDecimal("0.0100"))
@@ -139,7 +145,7 @@ class ConformanceTest {
     assertThat(report.conforms).isTrue()
     assertThat(namesOf(report.skipped))
         .containsExactlyInAnyOrder(*skippedOfEverything.toTypedArray())
-    // Each trigger order was placed with a condition, and read back with none.
+    // Each trigger order was placed with a condition, and was read back without one.
     val triggers = { type: Any? ->
       when (type) {
         is NewOrder.TriggerLimit -> type.trigger
@@ -183,7 +189,7 @@ class ConformanceTest {
             instrument = Instrument.Perp("ETH", "USDT"),
             symbol = "ETHUSDT-PERP",
             status = MarketStatus.Other("PreLaunch"))
-    // Only what is not open is of the inverse kind, so no market of that kind is checked in.
+    // The only inverse market is not open, so no market of that kind is checked.
     val closingOnly = FakeExecutionHost.INVERSE_MARKET.copy(status = MarketStatus.ClosingOnly)
     val host =
         FakeExecutionHost(
@@ -337,7 +343,10 @@ class ConformanceTest {
               "A credential the host does not accept is refused",
       )
 
-  /** [fake], with the order left off the postings that [unnamed] picks, in listing and stream. */
+  /**
+   * Runs against [fake] with the order removed from the postings that [unnamed] picks, in the
+   * listing and in the stream.
+   */
   private fun namingNoOrderOn(
       fake: FakeExecutionHost,
       unnamed: (Transaction) -> Boolean,
@@ -423,7 +432,7 @@ class ConformanceTest {
       assertThat(report.fixtures.filter { it.failed }, name = "$fault\n${report.format()}")
           .isEmpty()
       assertThat(report.conforms).isFalse()
-      // What a failed check left behind, its rollback undid.
+      // The rollback undid what the failed check left behind.
       assertNothingLeft(host, "$fault:")
     }
   }
@@ -456,7 +465,8 @@ class ConformanceTest {
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
     assertThat(report.conforms).isTrue()
     assertThat(host.working()).isEmpty()
-    // What every host has is still held to: orders rest, are read and cancelled by ID, and trade.
+    // What every host must have is still checked: orders rest, are read and cancelled by ID, and
+    // trade.
     assertThat(namesOf(report.records.filter { it.passed }))
         .containsExactlyInAnyOrder(
             "The host's description is consistent",
@@ -483,7 +493,7 @@ class ConformanceTest {
             "A credential that belongs to no account cannot place an order",
             "A credential the host does not accept is refused",
         )
-    // Each skip names what the host, or the market, does not declare.
+    // Each skip names what the host or the market does not declare.
     val reasons = reasons(report)
     assertThat(reasons.getValue("Several orders are read at once in $SPOT"))
         .isEqualTo("The host does not declare reading several orders at once (getOrders)")
@@ -497,7 +507,7 @@ class ConformanceTest {
         .isEqualTo("The host does not declare a listing of transactions (listTransactions)")
     assertThat(reasons.getValue("A client order ID already on an open order is refused in $SPOT"))
         .isEqualTo("The host does not declare a client order ID on an order")
-    // Every read it does not declare was tried, and refused as not supported.
+    // Every read that the host does not declare was tried and refused as not supported.
     val unsupported = report.records.first { it.check.name.startsWith("A read that is not") }
     assertThat((unsupported.result as CheckResult.Passed).message)
         .isEqualTo("21 unsupported reads refused")
@@ -645,7 +655,7 @@ class ConformanceTest {
                 InstrumentType.SPOT, markets, balances.toMap().mapValues { BigDecimal(it.value) })
             ?.instrument
 
-    // The most traded pair the account can pay for, not the first listed.
+    // Picks the most traded market that the account can pay for, not the first one listed.
     assertThat(picked("USDT" to "100")).isEqualTo(Instrument.Spot("BTC", "USDT"))
     assertThat(picked("ZAR" to "100")).isEqualTo(Instrument.Spot("BTC", "ZAR"))
     assertThat(picked("ETH" to "1")).isEqualTo(Instrument.Spot("ETH", "USDT"))
@@ -662,7 +672,7 @@ class ConformanceTest {
 
   @Test
   fun `a spot account buys only when it can pay for the order with some to spare`() {
-    // The least order is of 0.001 BTC, which costs 60 USDT.
+    // The smallest order is 0.001 BTC, which costs 60 USDT.
     fun side(usdt: String, btc: String) = runBlocking {
       val host = FakeExecutionHost(usdt = BigDecimal(usdt), btc = BigDecimal(btc))
       CheckContext(
@@ -676,7 +686,7 @@ class ConformanceTest {
 
     assertThat(side(usdt = "66", btc = "1")).isEqualTo(OrderSide.BUY)
     assertThat(side(usdt = "62", btc = "1")).isEqualTo(OrderSide.SELL)
-    // With nothing to sell it buys, so that the host says what is missing.
+    // With nothing to sell, the account buys, so that the host reports what is missing.
     assertThat(side(usdt = "62", btc = "0")).isEqualTo(OrderSide.BUY)
   }
 
@@ -745,7 +755,8 @@ class ConformanceTest {
     val linear = FakeExecutionHost.PERP_MARKET
     assertThat(same(inverse, "100", inverse.instrument.quote, "48364.55")).isTrue()
     assertThat(same(inverse, "100", inverse.instrument.quote, "48365")).isFalse()
-    // As Demo Trading gave them: the amount is cut off, and the average it gives is rounded.
+    // Values from Demo Trading. The amount is cut off, and the average worked out from it is
+    // rounded.
     assertThat(same(inverse, "100", inverse.instrument.quote, "49929.85", "49929.6")).isTrue()
     assertThat(same(inverse, "100", inverse.instrument.quote, "49929.95", "49929.6")).isFalse()
     assertThat(same(linear, "1", linear.instrument.base, "48364.55")).isFalse()
@@ -781,7 +792,8 @@ class ConformanceTest {
 
     val report = assess(host, config = config.copy(markets = listOf(FakeExecutionHost.PERP_MARKET)))
 
-    // Two contracts at 60001 are 120 USDT: with a fifth to spare, 8 USDT funds them at 19 times.
+    // Two contracts at 60001 are worth 120 USDT. With a fifth to spare, 8 USDT funds them at 19
+    // times.
     assertThat(host.leverageSets.first()).isEqualTo(FakeExecutionHost.PERP to BigDecimal(19))
     assertThat(host.leverageSets.last()).isEqualTo(FakeExecutionHost.PERP to BigDecimal.TEN)
     assertThat(host.leverageOf(FakeExecutionHost.PERP_MARKET)).isEqualTo(BigDecimal.TEN)
@@ -805,9 +817,11 @@ class ConformanceTest {
             ?.code
 
     assertThat(read()).isEqualTo(MarketLeverageSetting.Disabled)
-    // A leverage the market accepts is valid, and it is the account's state that refuses it.
+    // The market accepts this leverage, so the request is valid. It is refused because leverage is
+    // off.
     assertThat(codeOfSetting("5")).isEqualTo(ErrorCodes.REJECTED)
-    // One the market does not accept is a fault of the request, whatever the account's state.
+    // The market does not accept this leverage, so the request itself is wrong, whatever the
+    // account's state.
     assertThat(codeOfSetting("0")).isEqualTo(ErrorCodes.VALIDATION_FAILED)
     assertThat(read()).isEqualTo(MarketLeverageSetting.Disabled)
     val state = runBlocking { host.getMarketState(host.account, perp) } as MarketState.Derivative
@@ -843,7 +857,7 @@ class ConformanceTest {
 
     assertThat(ran.records).isNotEmpty()
     assertThat(ran.fixtures.filter { it.failed }, name = ran.format()).isEmpty()
-    // The position is the account's own, and is as it was.
+    // The position was there before the run, and has not changed.
     assertThat(allowed.positions()).isEqualTo(mapOf("BTC-USDT-PERP long" to BigDecimal(2)))
     assertThat(allowed.working()).isEmpty()
   }
@@ -886,12 +900,12 @@ class ConformanceTest {
   @Test
   fun `the least size of an order is worked out as a host works out its value`() {
     val price = BigDecimal("48000")
-    // Sized in the base asset, an order is worth its size at its price.
+    // For a contract sized in the base asset, an order's value is its size times its price.
     assertThat(FakeExecutionHost.SPOT_MARKET.smallestLimitSize(BigDecimal("4000")))
         .isEqualTo(BigDecimal("0.0013"))
     assertThat(FakeExecutionHost.PERP_MARKET.smallestLimitSize(BigDecimal("1000")))
         .isEqualTo(BigDecimal(5))
-    // Sized in the quote asset, it is worth its size whatever its price.
+    // For a contract sized in the quote asset, an order's value is its size, whatever its price.
     val inverse = FakeExecutionHost.INVERSE_MARKET
     assertThat(inverse.smallestLimitSize(price)).isEqualTo(BigDecimal(5))
     assertThat(inverse.smallestLimitSize(BigDecimal.ONE)).isEqualTo(BigDecimal(5))
@@ -906,7 +920,8 @@ class ConformanceTest {
                       market.smallestLimitSize(price), price, LimitOrderTif.GTC, postOnly = false))
       assertThat(market.issuesWith(order), name = "${market.instrument}").isEmpty()
     }
-    // Sized in neither, its value cannot be worked out, and no least value is applied.
+    // For a contract sized in neither asset, the value cannot be worked out and no minimum value
+    // applies.
     val quanto =
         inverse.copy(
             contractDetails = ContractDetails(ContractType.QUANTO, "USDT", BigDecimal.ONE, "ETH"))
@@ -923,7 +938,8 @@ class ConformanceTest {
     val accepted = host.place(FakeExecutionHost.SPOT_MARKET, resting)
     assertThat(accepted.state).isEqualTo(OrderState.PENDING)
 
-    // Not found, then pending, then resting: the wait goes through both to the order as it is.
+    // The order is not found at first, then pending, then resting. The wait continues until it
+    // rests.
     assertThat(runBlocking { context.awaitResting(accepted.id) }.state).isEqualTo(OrderState.LIVE)
 
     val never = runCatching { runBlocking { context.awaitSettled("999") } }.exceptionOrNull()

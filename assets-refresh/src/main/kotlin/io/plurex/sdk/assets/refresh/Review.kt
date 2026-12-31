@@ -15,7 +15,7 @@ enum class ReviewCategory(val label: String) {
   PRICE_CHECK_FAILED("price check failed"),
 }
 
-/** What became of a name a provider uses, in one run. Every name has one. */
+/** What a run did with a name that a provider uses. Every name has exactly one outcome. */
 enum class Outcome(val label: String) {
   SETTLED("settled before the run"),
   VERDICT_MAP("verdict: mapped"),
@@ -53,11 +53,11 @@ data class ObservedPrice(
     val price: String,
 )
 
-/** An asset a name might be, with its price on each provider that lists it and has one. */
+/** An asset that a name might be, with its price on each provider that lists it and has a price. */
 @Serializable
 data class Candidate(val asset: String, val category: String, val prices: List<ObservedPrice>)
 
-/** One name that a person or an agent is to decide. */
+/** One name for a person or an agent to decide. */
 @Serializable
 data class ReviewItem(
     val provider: String,
@@ -70,13 +70,13 @@ data class ReviewItem(
     val prices: List<ObservedPrice>,
     val candidates: List<Candidate>,
     /**
-     * The verdict the rules would give, in the form `verdicts.json` takes. Null where no verdict
-     * settles the item. An asset of null is an identifier that is the reviewer's to choose.
+     * The verdict the rules would give, in the format of `verdicts.json`. Null when the rules have
+     * no verdict to suggest. If its asset is null, the reviewer has to choose the identifier.
      */
     val suggested: Verdict?,
 )
 
-/** The count of one provider's names, by what became of each. */
+/** The number of one provider's names, counted by outcome. */
 @Serializable
 data class ProviderSummary(
     val observedAt: String,
@@ -105,7 +105,7 @@ private val REVIEW_JSON = Json {
 
 fun Review.toJson(): String = REVIEW_JSON.encodeToString(this) + "\n"
 
-/** The review as a page a person reads: the counts, and then the items of each category. */
+/** The review as a page for a person to read: first the counts, then the items of each category. */
 fun Review.toMarkdown(): String = buildString {
   val providers = summary.keys.toList()
   fun row(label: String, cell: (ProviderSummary) -> Any) =

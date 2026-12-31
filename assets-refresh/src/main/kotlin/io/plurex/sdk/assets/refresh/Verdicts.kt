@@ -9,9 +9,12 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 /**
- * What a person or an agent decided of one name a provider uses. [verdict] is `map`, to the asset
- * whose identifier is [asset]; `new`, an asset with the identifier [asset], of [category] or else
- * crypto, and stable for [stableFor] where it is a stablecoin; or `leave`, for [reason].
+ * What a person or an agent decided about one name that a provider uses. [verdict] is one of three:
+ *
+ * - `map`: the name is a name for the existing asset with the identifier [asset].
+ * - `new`: the name is a new asset with the identifier [asset]. Its category is [category], or
+ *   crypto if that is null. [stableFor] is given only for a stablecoin.
+ * - `leave`: the name is left as it is, for [reason].
  */
 @Serializable
 data class Verdict(
@@ -30,7 +33,7 @@ data class Verdict(
   }
 }
 
-/** Verdicts that cannot be applied, each with what is wrong with it. */
+/** Thrown when verdicts cannot be applied. [problems] says what is wrong with each. */
 class RefusedVerdicts(val problems: List<String>) :
     IllegalArgumentException(
         "The verdicts are refused, and nothing is written:\n" +
@@ -38,7 +41,7 @@ class RefusedVerdicts(val problems: List<String>) :
 
 private val VERDICTS_JSON = Json { ignoreUnknownKeys = false }
 
-/** The verdicts a verdicts file holds. A file that is not a list of verdicts is refused. */
+/** Reads the verdicts in a verdicts file. A file that is not a list of verdicts is refused. */
 fun verdictsFromJson(json: String): List<Verdict> =
     try {
       if (json.isBlank()) emptyList() else VERDICTS_JSON.decodeFromString<List<Verdict>>(json)
@@ -47,13 +50,16 @@ fun verdictsFromJson(json: String): List<Verdict> =
     }
 
 /**
- * Applies [verdicts] to [draft], the new assets first so that a name can be mapped to an asset the
- * same file makes. A verdict that says what the catalogue already has changes nothing, so a file
- * can be applied twice. Returns the names decided, each with what was decided.
+ * Applies [verdicts] to [draft]. New assets are made first, so that the same file can map another
+ * name to them. A verdict that repeats what the catalogue already has changes nothing, so a file
+ * can be applied twice. Returns the names decided, each with its outcome.
  *
- * A verdict is refused where its provider has no observation or does not use the name, where it
- * lacks a field its kind needs or has one its kind does not take, where it would break a rule of
- * the catalogue, and where it would change a name that is already settled.
+ * A verdict is refused in any of these cases:
+ *
+ * - its provider has no observation, or does not use the name;
+ * - it lacks a field that its kind needs, or has a field that its kind does not take;
+ * - it would break a rule of the catalogue;
+ * - it would change a name that is already settled.
  */
 internal fun applyVerdicts(
     verdicts: List<Verdict>,
@@ -96,7 +102,8 @@ internal fun applyVerdicts(
       }
     }
   }
-  // A stablecoin can be stable for an asset a later verdict makes, so this is held at the end.
+  // A stablecoin can be stable for an asset that a later verdict makes, so this is checked at the
+  // end.
   for (verdict in verdicts.filter { it.verdict == Verdict.NEW && it.stableFor != null }) {
     if (draft.asset(verdict.stableFor!!) == null) {
       problems +=
@@ -108,7 +115,7 @@ internal fun applyVerdicts(
   return decided
 }
 
-/** What is wrong with [verdict] as [draft] now stands, or null. */
+/** What is wrong with [verdict], given the present state of [draft], or null if nothing is. */
 private fun problemOf(
     verdict: Verdict,
     draft: Draft,

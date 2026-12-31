@@ -24,7 +24,7 @@ class ConsolidateTest {
       sightings: List<Sighting> = emptyList(),
   ) = consolidate(observations.toList(), assets, listOf("USDT"), left, verdicts, sightings)
 
-  /** A sighting an earlier refresh made: the observations of these tests are a day later. */
+  /** A sighting from an earlier refresh. The observations in these tests are a day later. */
   private fun before(provider: String, name: String, asset: String) =
       Sighting(provider, name, asset, "2026-12-08T10:00:00Z")
 
@@ -118,7 +118,7 @@ class ConsolidateTest {
                 "binance",
                 market("TSLA/USDT", "350.66", kind = MarketKind.PERPETUAL, underlying = "EQUITY"),
                 "TSLAB/USDT" at "350.70",
-                // The name fits and the price does not: it is something else.
+                // The name fits but the price does not, so it is something else.
                 "TSLAI/USDT" at "0.02",
             ),
             observed("valr", "TSLAX/USDT" at "356.33"),
@@ -140,11 +140,11 @@ class ConsolidateTest {
     assertThat(result.asset("TSLAI")?.names).isEqualTo(mapOf("binance" to listOf("TSLAI")))
   }
 
-  // Like with like.
+  // Prices are compared within the same kind of market.
 
   @Test
   fun `a perpetual's price is held against a perpetual's, where both exchanges have one`() {
-    // The spot price on one exchange is far from the perpetual's, as that of a thin market is.
+    // The spot price on one exchange is far from the perpetual's, as it can be in a thin market.
     val result =
         run(
             observed(
@@ -180,7 +180,7 @@ class ConsolidateTest {
 
   @Test
   fun `a multiple is confirmed by the plain name's price on another provider`() {
-    // Binance's CAT is another asset, and bybit's is the one binance's 1000CAT is a thousand of.
+    // Binance's CAT is a different asset. Binance's 1000CAT is a thousand of bybit's CAT.
     val result =
         run(
             observed("binance", "CAT/USDT" at "574", "1000CAT/USDT" at "0.0012"),
@@ -373,7 +373,7 @@ class ConsolidateTest {
                 ),
         )
 
-    // At the price of the provider's own name of the asset it is a possible other name of it.
+    // Its price is that of the provider's own name for the asset, so it is a possible other name.
     val same = result.item("kraken", "BTC")
     assertThat(same.category).isEqualTo("possible other name")
     assertThat(same.suggested).isEqualTo(Verdict("kraken", "BTC", "map", asset = "BTC"))
@@ -393,7 +393,7 @@ class ConsolidateTest {
     assertThat(result.outcomes("bybit")[Outcome.MAPPED_STABLECOIN.label]).isEqualTo(1)
   }
 
-  // A name nothing is found by.
+  // A name that matches no asset.
 
   @Test
   fun `a name nothing is found by is a new crypto asset under the name`() {
@@ -561,7 +561,8 @@ class ConsolidateTest {
             assets = listOf(usd, usdt, baby),
         )
 
-    // The name on spot is the name of a balance. Binance has one name, so nothing is said of it.
+    // The spot name is also the name of a balance. Binance has only one name, so none is recorded
+    // by kind.
     assertThat(result.asset("BABY")?.byKind)
         .isEqualTo(
             mapOf(
@@ -601,7 +602,7 @@ class ConsolidateTest {
     assertThat(result.asset("FDUSD")).isNull()
   }
 
-  // What is settled.
+  // Names that are already settled.
 
   @Test
   fun `a settled name whose price is far from the asset's is reported, and nothing changes`() {
@@ -666,7 +667,7 @@ class ConsolidateTest {
     assertThat(result.left).isEqualTo(left)
   }
 
-  // The whole.
+  // The whole run.
 
   @Test
   fun `a second run on what the first wrote changes nothing and asks the same`() {

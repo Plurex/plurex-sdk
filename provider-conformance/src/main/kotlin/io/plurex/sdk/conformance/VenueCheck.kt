@@ -28,8 +28,8 @@ enum class VenueCheckScope {
 /** The settings of a run against a venue, apart from the venue and the credential passed to it. */
 data class VenueConformanceConfig(
     /**
-     * The markets to check in, where the venue lists them. For each kind of instrument that none of
-     * them is of, the run picks a market.
+     * The markets to check in, if the venue lists them. For each kind of instrument that is not
+     * among them, the run picks a market.
      */
     val instruments: List<Instrument> = emptyList(),
     /** The kinds of instrument a market is picked for. */
@@ -44,17 +44,17 @@ data class VenueConformanceConfig(
      * was seen.
      */
     val quietPatience: Duration = 30.seconds,
-    /** The clock the venue's times are held against. */
+    /** The clock that the venue's times are compared with. */
     val clock: Clock = Clock.System,
     /**
-     * The most markets a check opens one stream on. Where a stream group's declared maximum is no
-     * more than this, a check opens a stream on that many markets.
+     * The most markets a check opens one stream on. If a stream group declares a lower maximum, the
+     * check uses that instead.
      */
     val streamMarkets: Int = 10,
     /**
-     * How far apart two views of one moving market may be, as a fraction of the price: an order
-     * book kept from a stream and the order book read alongside it, or a streamed price and the
-     * price read.
+     * How far apart two views of a moving market may be, as a fraction of the price. The two views
+     * are an order book kept from a stream and the order book read alongside it, or a streamed
+     * price and the price read alongside it.
      */
     val tolerance: BigDecimal = BigDecimal("0.005"),
     /** How far the venue's clock and the plugin's clock may differ from the clock the run reads. */
@@ -84,13 +84,13 @@ class VenueCheckContext(
 
 /**
  * One requirement a venue must meet. [perform] returns what it saw when the venue meets it, and
- * otherwise reports through [fail] or [skip]. A venue's checks only read, so none has anything to
+ * otherwise reports through [fail] or [skip]. A venue's checks only read, so they have nothing to
  * undo.
  */
 abstract class VenueCheck(val name: String, val scope: VenueCheckScope) {
   /**
-   * What identifies the check in every run, whatever market it is of and however its name is
-   * worded.
+   * The check's ID, which is the same in every run. It does not depend on the market or on the
+   * wording of [name].
    */
   open val id: String = checkId(this::class.simpleName)
 
@@ -114,7 +114,7 @@ abstract class VenueCheck(val name: String, val scope: VenueCheckScope) {
   override fun toString(): String = name
 }
 
-/** One check of a venue as it ran. */
+/** One check of a venue and its result in a run. */
 data class VenueCheckRecord(val check: VenueCheck, val result: CheckResult) {
   val passed: Boolean
     get() = result is CheckResult.Passed

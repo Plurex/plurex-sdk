@@ -27,7 +27,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
-/** The runs the Gradle entry asks for, on the exchanges the kit holds in memory. */
+/** Tests the runs that the Gradle entry can ask for, using the in-memory exchanges. */
 class SliceRunTest {
   @TempDir lateinit var root: Path
 

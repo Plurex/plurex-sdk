@@ -7,7 +7,9 @@ import io.plurex.sdk.execution.venue.Venue
 import io.plurex.sdk.execution.venue.VenueCall
 import io.plurex.sdk.execution.venue.VenueMarket
 
-/** The markets a venue's run checks in, every market the venue lists, and what picking found. */
+/**
+ * The markets a venue's run checks in, every market the venue lists, and notes about the choice.
+ */
 internal data class VenueMarketSelection(
     val markets: List<VenueMarket>,
     val catalogue: List<VenueMarket>,
@@ -15,10 +17,10 @@ internal data class VenueMarketSelection(
 )
 
 /**
- * Picks the markets a venue's run checks in: each market the run was asked for that the venue
- * lists, and one more for each kind of instrument none of those is of. A market that is trading is
- * picked before one that is not, then one of the most traded assets, then one with more to read: a
- * stream is held to sending updates, which a busy market does.
+ * Picks the markets a venue's run checks in. It takes each requested market that the venue lists,
+ * and one more for each kind of instrument that those do not include. It prefers a market that is
+ * trading, then one of the most traded assets, then one that supports more calls. A busy market is
+ * best because the checks wait for streams to send updates.
  */
 internal object VenueMarketSelector {
   private val PREFERRED_BASES = setOf("BTC", "ETH", "SOL", "BNB", "XRP", "DOGE")
@@ -46,7 +48,7 @@ internal object VenueMarketSelector {
     return VenueMarketSelection(selected, catalogue, notes)
   }
 
-  /** [markets], the one a run would sooner check in first. */
+  /** Sorts [markets] so that the ones a run prefers come first. */
   fun best(markets: List<VenueMarket>): List<VenueMarket> = markets.sortedByDescending { score(it) }
 
   private fun score(market: VenueMarket): Int {
@@ -67,8 +69,8 @@ internal object VenueMarketSelector {
 }
 
 /**
- * Markets that can share a stream of [kind] with [market], the best first: of its stream group,
- * with the stream, and not itself.
+ * Other markets that can share a stream of [kind] with [market], the best first. They are in the
+ * same stream group and support that stream.
  */
 internal fun <T> streamMates(
     kind: VenueStreamKind<T>,

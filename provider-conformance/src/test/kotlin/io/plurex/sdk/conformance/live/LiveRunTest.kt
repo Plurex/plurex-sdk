@@ -213,8 +213,9 @@ class LiveRunTest {
   }
 
   /**
-   * The careful run, over a host that does all it declares: every order it places is a limit order
-   * that rests until cancelled or a trigger limit order, none of them trades, and nothing is left.
+   * The careful run, on a host that does everything it declares. Every order it places is a limit
+   * order that rests until cancelled, or a trigger limit order. None of them trades, and nothing is
+   * left.
    */
   @Test
   fun `the careful run places only orders that rest, and none of them trades`() {

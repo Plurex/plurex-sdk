@@ -31,7 +31,7 @@ class FakeExecutionVenueTest {
   private fun level(price: String, size: String) =
       OrderBookLevel(BigDecimal(price), BigDecimal(size))
 
-  /** The first [count] messages of [stream], with [change] made once the stream is open. */
+  /** Returns the first [count] messages of [stream], and makes [change] once the stream is open. */
   private fun <T> FakeExecutionVenue.following(
       stream: Flow<VenueStreamMessage<T>>,
       count: Int,
@@ -69,7 +69,7 @@ class FakeExecutionVenueTest {
     assertThat(book[1].value.asks).containsExactly(level("60000.03", "2"))
     assertThat(book[1].value.bids).isEmpty()
     assertThat(book[2].value.bids).containsExactly(level("59999.99", "0"))
-    // Only the level that is the best ask reaches the stream of the top.
+    // Only the change to the best ask reaches the best bid and ask stream.
     assertThat(top[0].value.bid).isEqualTo(level("59999.98", "0.011"))
     assertThat(top[1]).isInstanceOf(VenueStreamMessage.Update::class)
     assertThat(top[1].value.ask).isEqualTo(level("60000.01", "4"))
@@ -131,7 +131,8 @@ class FakeExecutionVenueTest {
     assertThat(trade.takerSide).isEqualTo(OrderSide.SELL)
     assertThat(trade.id).isNotNull()
     assertThat(prices[1].value.price).isEqualTo(price)
-    // The reset ends with the candle now forming, and the update is that candle with the trade in.
+    // The reset ends with the candle now forming, and the update is that candle including the
+    // trade.
     assertThat(candles[0].value.size).isEqualTo(FakeExecutionVenue.RESET_CANDLES)
     assertThat(candles[1].value.single().startAt).isEqualTo(candles[0].value.last().startAt)
     assertThat(candles[1].value.single().close).isEqualTo(price)
@@ -198,7 +199,8 @@ class FakeExecutionVenueTest {
         .isEqualTo(ErrorCodes.NOT_FOUND)
     assertThat(codeOf { venue.subscribeToTrades(listOf(spot, unlisted), account).take(1).toList() })
         .isEqualTo(ErrorCodes.NOT_FOUND)
-    // With a fault of another kind beside it, it is the request that is wrong.
+    // The request also has another fault, a market named twice, so the request as a whole is
+    // invalid.
     assertThat(
             codeOf {
               venue.subscribeToTrades(listOf(spot, spot, unlisted), account).take(1).toList()

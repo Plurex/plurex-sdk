@@ -7,7 +7,7 @@ dependencies {
   implementation(project(":provider-imp-valr"))
 
   implementation(libs.kotlinx.serialization.json)
-  // The clients' constructors name ktor's client, which each provider keeps to itself.
+  // The constructors of the clients take a ktor client, and the providers do not expose ktor.
   implementation(libs.ktor.client.core)
 
   testImplementation(libs.assertk)
@@ -15,9 +15,9 @@ dependencies {
   testRuntimeOnly(libs.junit.jupiter.engine)
 }
 
-// The observation: every market of the providers named, or of every provider where none is, as
-// `--args="bybit valr"`. It reads the exchanges' public market data, which takes no key, and
-// writes one file for each provider in workspace/observed, which git ignores.
+// Reads every market of the providers named in the arguments, as in `--args="bybit valr"`, or of
+// every provider when none is named. It uses the exchanges' public market data, which needs no key,
+// and writes one file for each provider to workspace/observed, which git ignores.
 tasks.register<JavaExec>("observe") {
   description =
       "Writes every market each exchange lists, under its own names, to workspace/observed."
@@ -27,10 +27,11 @@ tasks.register<JavaExec>("observe") {
   workingDir = projectDir
 }
 
-// The consolidation: every name the observations in workspace/observed hold is settled by the
-// catalogue, mapped, made an asset, left as it is, or put to review. It reads an optional
-// workspace/verdicts.json, writes the catalogue and the names left as they are in the assets
-// module, and writes workspace/review.json and workspace/review.md. It reads no exchange.
+// Goes through every name in the observations in workspace/observed. Each name is already settled
+// by the catalogue, or is mapped to an asset, made a new asset, left as it is, or listed for
+// review. The task reads workspace/verdicts.json if it exists. It writes the catalogue and the list
+// of names left as they are to the assets module, and writes workspace/review.json and
+// workspace/review.md. It does not contact any exchange.
 tasks.register<JavaExec>("consolidate") {
   description = "Consolidates the observed names into the asset catalogue, and writes the review."
   group = "application"

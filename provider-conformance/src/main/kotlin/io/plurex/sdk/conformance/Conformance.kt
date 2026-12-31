@@ -10,7 +10,7 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
-/** One check as it ran. */
+/** One check and its result in a run. */
 data class CheckRecord(val check: Check, val result: CheckResult, val rollbackFailure: Throwable?) {
   val passed: Boolean
     get() = result is CheckResult.Passed && rollbackFailure == null
@@ -74,10 +74,10 @@ object Conformance {
    * to, and reports what each found. The checks place orders on that account, so use an account
    * kept for testing.
    *
-   * The run first makes the account ready with a [CleanAccountFixture] and a
-   * [TradingLeverageFixture]. It follows the streams the host declares for as long as the checks
-   * run, so that the last checks can confirm the streams reported what the other checks did.
-   * [select] leaves a check out of the run.
+   * The run first prepares the account with a [CleanAccountFixture] and a [TradingLeverageFixture].
+   * It follows the streams that the host declares for as long as the checks run. The last checks
+   * can then confirm that the streams reported what the other checks did. A check for which
+   * [select] returns false is left out of the run.
    */
   suspend fun assess(
       host: ExecutionHost,
@@ -86,7 +86,7 @@ object Conformance {
       config: ConformanceConfig = ConformanceConfig(),
       select: (Check) -> Boolean = { true },
   ): ConformanceReport = coroutineScope {
-    // A host that cannot say what it is has a report like any other, and no check is run.
+    // If the host cannot describe itself, still return a report, but run no checks.
     val hostId =
         try {
           host.host.id
@@ -140,8 +140,8 @@ object Conformance {
         }
       }
       if (fixtureRecords.isEmpty()) {
-        // The streams are followed from before the first check: a stream that does not open is
-        // found by the check that reads what it reported.
+        // Follow the streams from before the first check. If a stream does not open, the check that
+        // reads its messages reports it.
         orderStream?.start(this)
         transactionStream?.start(this)
         orderStream?.await(config.streamPatience) { it.isNotEmpty() }
@@ -237,15 +237,15 @@ object Conformance {
     add(BadCredentialStreamCheck())
     add(WrongCredentialCheck())
 
-    // Last, once every order the run places has been placed.
+    // These come last, after the run has placed all its orders.
     add(OrdersReportedByStreamCheck())
     add(TransactionsReportedByStreamCheck())
   }
 
-  /** Says which market a check that is made once for each market is of. */
+  /** Records the market of a check that is made once for each market. */
   private fun Check.of(market: Market): Check = apply { instrument = market.instrument }
 
-  /** A check that throws what it should not is a failed check, not a failed run. */
+  /** Runs a check. If it throws an unexpected exception, the check fails and the run goes on. */
   private suspend fun guarded(run: suspend () -> CheckResult): CheckResult {
     val started = TimeSource.Monotonic.markNow()
     return try {

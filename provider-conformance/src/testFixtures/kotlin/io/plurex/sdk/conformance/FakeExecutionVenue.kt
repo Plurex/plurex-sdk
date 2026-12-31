@@ -14,9 +14,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 /**
- * Something a [FakeExecutionVenue] can be told to get wrong, to show that a check catches it. A
- * fault of one market or one stream shows in its first market, and a fault that could be in any
- * stream shows in the order book stream, so that few checks fail.
+ * Something that a [FakeExecutionVenue] can be told to get wrong, to show that a check catches it.
+ * A fault in one market or one stream appears in the fake's first market. A fault that any stream
+ * could have appears in the order book stream. This keeps the number of failing checks small.
  */
 enum class VenueFault {
   // The description.
@@ -49,23 +49,22 @@ enum class VenueFault {
 }
 
 /**
- * A small exchange's market data, in memory: order books, trades, prices, statistics, funding and
- * open interest for a few markets, read and streamed as the venue contract defines them. It
- * validates each call as a provider plugin does, with the validation `provider` provides, and
- * behaves as it declares, except for the [faults] it is given.
+ * A small exchange's market data, in memory. It has order books, trades, prices, statistics,
+ * funding and open interest for a few markets, read and streamed as the venue contract defines
+ * them. It validates each call as a provider plugin does, with the validation that `provider`
+ * supplies. It behaves as it declares, except for the [faults] it is given.
  *
- * Unless it is given other markets, its markets are in two stream groups. `spot` allows two markets
- * on one stream. It has two markets with everything spot has, with their best bid and ask emulated
- * from the order book and their candles from trades, and two with a best bid and ask but no order
- * book, one of them paused. `linear` allows any number of markets on a stream and has two
- * perpetuals, with funding.
+ * By default its markets are in two stream groups. `spot` allows two markets on one stream and has
+ * four markets. Two of them have everything that spot has, with a best bid and ask emulated from
+ * the order book and candles emulated from trades. The other two have a best bid and ask but no
+ * order book, and one of those is paused. `linear` allows any number of markets on a stream, and
+ * has two perpetuals with funding.
  *
- * Nothing moves by itself. A test changes a market with [setLevel], [setBook], [trade], [setPrice],
- * [setIndicativeFunding] and [setOpenInterest], or everything at once with [tick], and each change
- * goes to the streams open on that market as an update.
+ * Nothing changes by itself. A test changes a market with [setLevel], [setBook], [trade],
+ * [setPrice], [setIndicativeFunding] and [setOpenInterest], or changes everything at once with
+ * [tick]. Each change is sent to the streams that are open on that market.
  *
- * Without a [credential] it is a venue that takes none; with [OPTIONAL] or [REQUIRED] it takes
- * [ACCOUNT].
+ * Without a [credential] the venue takes none. With [OPTIONAL] or [REQUIRED] it takes [ACCOUNT].
  */
 class FakeExecutionVenue(
     private val faults: Set<VenueFault> = emptySet(),
@@ -73,7 +72,7 @@ class FakeExecutionVenue(
     private val markets: List<VenueMarket> = MARKETS,
     streamGroups: List<StreamGroup> = GROUPS,
     id: String = ID,
-    /** How many markets a page of the listing holds. */
+    /** How many markets are on one page of the listing. */
     private val pageSize: Int = 4,
     private val clock: () -> Instant = { Clock.System.now() },
 ) : ExecutionVenue {
@@ -85,7 +84,7 @@ class FakeExecutionVenue(
           credential = credential,
           streamGroups = streamGroups)
 
-  /** One market as the exchange holds it. */
+  /** The present state of one market on the exchange. */
   private class State(val market: VenueMarket, val mid: BigDecimal) {
     val bids = TreeMap<BigDecimal, BigDecimal>(Comparator.reverseOrder())
     val asks = TreeMap<BigDecimal, BigDecimal>()
@@ -97,7 +96,7 @@ class FakeExecutionVenue(
     var ticks = 0
   }
 
-  /** One open stream: what it is of, and where its messages wait to be collected. */
+  /** One open stream: what it was opened for, and the queue of messages for its collector. */
   private class Subscription(
       val call: VenueCall,
       val kind: PriceKind?,
@@ -112,14 +111,14 @@ class FakeExecutionVenue(
   private val subscriptions = mutableListOf<Subscription>()
   private val reachedCalls = mutableListOf<String>()
 
-  /** The market the fake gets wrong, when it is told to get one wrong. */
+  /** The market where the faults of a single market appear. */
   private val faulty = markets.first().instrument
 
   /** Every call that passed validation and reached the exchange, as `CALL instrument`. */
   val reached: List<String>
     get() = synchronized(lock) { reachedCalls.toList() }
 
-  /** How many streams are being followed. */
+  /** How many streams are open now. */
   fun streams(): Int = synchronized(lock) { subscriptions.size }
 
   // The catalogue.
@@ -275,7 +274,7 @@ class FakeExecutionVenue(
         page(periods, FUNDING_CURSORS, cursor, size = 5) { it.fundingTime.toEpochMilliseconds() }
       }
 
-  /** Checks a read as a provider plugin does, and answers it from the market's state. */
+  /** Validates a read as a provider plugin does, and answers it from the market's state. */
   private fun <T> read(
       call: VenueCall,
       instrument: Instrument,
@@ -368,8 +367,8 @@ class FakeExecutionVenue(
       }
 
   /**
-   * One stream: its request checked as a provider plugin checks it, a reset of each market from
-   * [whole], and then whatever the markets' changes send it, until its collector goes.
+   * One stream. It validates the request as a provider plugin does and sends a reset of each market
+   * with the value from [whole]. It then sends the markets' changes until its collector stops.
    */
   private fun <T> stream(
       call: VenueCall,
@@ -421,7 +420,10 @@ class FakeExecutionVenue(
     }
   }
 
-  /** What a stream of books opens with, with the faults the fake was given of it. */
+  /**
+   * The first messages of an order book stream, changed by any faults that the fake was given for
+   * it.
+   */
   private fun wrongly(
       resets: List<VenueStreamMessage<OrderBookL2>>
   ): List<VenueStreamMessage<OrderBookL2>> {
@@ -452,7 +454,7 @@ class FakeExecutionVenue(
     }
   }
 
-  /** Sends an update of [instrument] to each stream of [call] and [kind] that is open on it. */
+  /** Sends an update for [instrument] to each open stream of [call] and [kind] that includes it. */
   private fun publish(
       call: VenueCall,
       instrument: Instrument,
@@ -467,13 +469,13 @@ class FakeExecutionVenue(
     }
   }
 
-  // What a test changes.
+  // Changes that a test can make.
 
   /**
-   * Sets the size resting at [price] on one side of a market's order book, [OrderSide.BUY] for the
-   * bids; a size of zero removes the level. A level pushed beyond the depth the market streams is
-   * dropped. Order book streams get an update with the levels that changed, and best bid and ask
-   * streams get one when the top changed.
+   * Sets the size resting at [price] on one side of a market's order book. [OrderSide.BUY] means
+   * the bids. A size of zero removes the level. A level that ends up beyond the depth the market
+   * streams is dropped. Order book streams get an update with the levels that changed. Best bid and
+   * ask streams get one if the top changed.
    */
   fun setLevel(instrument: Instrument, side: OrderSide, price: BigDecimal, size: BigDecimal) =
       synchronized(lock) {
@@ -528,8 +530,8 @@ class FakeExecutionVenue(
       }
 
   /**
-   * Makes a trade in a market, now. The order book is left as it is. The streams of trades, of the
-   * traded price, of statistics and of candles each get an update.
+   * Makes a trade in a market now. The order book does not change. The streams of trades, traded
+   * prices, statistics and candles each get an update.
    */
   fun trade(
       instrument: Instrument,
@@ -552,7 +554,9 @@ class FakeExecutionVenue(
         trade
       }
 
-  /** Sets a market's mark or index price. The traded price is the last trade's: see [trade]. */
+  /**
+   * Sets a market's mark or index price. The traded price comes from the last trade: see [trade].
+   */
   fun setPrice(instrument: Instrument, kind: PriceKind, price: BigDecimal) =
       synchronized(lock) {
         val state = states.getValue(instrument)
@@ -579,9 +583,9 @@ class FakeExecutionVenue(
       }
 
   /**
-   * Moves every market a little, as a busy exchange does: the sizes at the best and the deepest bid
-   * change, a trade is made at the best bid, and the mark price, the index price, the indicated
-   * funding and the open interest each move. Every open stream gets an update.
+   * Moves every market a little, as on a busy exchange. The sizes at the best and the deepest bid
+   * change, and a trade is made at the best bid. The mark price, the index price, the indicative
+   * funding and the open interest also change. Every open stream gets an update.
    */
   fun tick() =
       synchronized(lock) {
@@ -611,7 +615,7 @@ class FakeExecutionVenue(
         }
       }
 
-  // The state, as the contract has it.
+  // The state, in the form that the contract defines.
 
   private fun seeded(market: VenueMarket): State {
     val state = State(market, MIDS[market.instrument.base] ?: BigDecimal("100"))
@@ -652,7 +656,7 @@ class FakeExecutionVenue(
 
   private fun tick(state: State): BigDecimal = state.market.increments.price
 
-  /** The depth the fake holds a market's book to, where the market declares one. */
+  /** The most levels the fake keeps on each side of a market's book, or null for no limit. */
   private fun depthOf(market: VenueMarket): Int? =
       market.data.orderBookL2.let { if (it == null) 5 else it.subscribeDepth ?: it.getDepth }
 
@@ -723,9 +727,9 @@ class FakeExecutionVenue(
       }
 
   /**
-   * The market's candles of [interval], made from its trades, oldest first and ending with the one
-   * forming at [now], which is flat at the last price while nothing has traded in it. An interval
-   * nothing traded in has no candle.
+   * The market's candles of [interval], made from its trades, oldest first. The last is the one
+   * forming at [now]. If nothing has traded in it yet, all its prices are the last price. Any other
+   * interval without trades has no candle.
    */
   private fun candles(state: State, interval: CandleInterval, now: Instant): List<Candle> {
     val instrument = state.market.instrument
@@ -769,12 +773,12 @@ class FakeExecutionVenue(
     const val LINEAR_GROUP = "linear"
 
     /**
-     * How many trades a read of recent trades returns, and how many a reset of the trade stream
-     * holds.
+     * How many trades a read of recent trades returns, and how many are in a reset of the trade
+     * stream.
      */
     const val RECENT_TRADES = 20
 
-    /** How many candles a reset of the candle stream holds, counting the one still forming. */
+    /** How many candles are in a reset of the candle stream, including the one still forming. */
     const val RESET_CANDLES = 12
 
     val GROUPS = listOf(StreamGroup(SPOT_GROUP, maxMarketsPerStream = 2), StreamGroup(LINEAR_GROUP))
@@ -802,7 +806,7 @@ class FakeExecutionVenue(
             "SOL" to BigDecimal("150.00"),
             "XRP" to BigDecimal("0.50"))
 
-    /** How many price increments off a top that is unlike its book is. */
+    /** How many price increments a wrong best bid is away from the one in the book. */
     private val FAR = BigDecimal("100000")
 
     private val WINDOW = StatisticsWindow.Rolling(24.hours)
@@ -825,7 +829,10 @@ class FakeExecutionVenue(
             subscribeSource = DataSource.NATIVE)
     private val BOTH = PriceSpec(getSource = DataSource.NATIVE, subscribeSource = DataSource.NATIVE)
 
-    /** Candles of the traded price: listed by the exchange, and followed as made from trades. */
+    /**
+     * Candles of the traded price. The exchange lists them, and the candle stream is made from
+     * trades.
+     */
     private val CANDLES =
         CandlesSpec(
             traded =
@@ -841,7 +848,10 @@ class FakeExecutionVenue(
                     supportedSubscribeIntervals =
                         listOf(CandleInterval.MINUTE_1, CandleInterval.MINUTE_5)))
 
-    /** A spot market with everything spot has: a book of five levels, and the top made from it. */
+    /**
+     * A spot market with everything spot has: a book of five levels, and a best bid and ask made
+     * from it.
+     */
     private fun spot(instrument: Instrument) =
         VenueMarket(
             instrument = instrument,
@@ -861,8 +871,9 @@ class FakeExecutionVenue(
                     candles = CANDLES))
 
     /**
-     * A spot market as a consolidated feed has it: a best bid and ask and no book, trades that are
-     * read and not followed and say neither who took nor what their ID is, and a traded price.
+     * A spot market as a consolidated feed provides it. It has a best bid and ask but no order
+     * book, and a traded price. Its trades can be read but not streamed, and have no taker side and
+     * no ID.
      */
     private fun topOnly(instrument: Instrument, status: VenueMarketStatus) =
         spot(instrument)
@@ -874,7 +885,9 @@ class FakeExecutionVenue(
                         trades = TradesSpec(getSource = DataSource.NATIVE),
                         prices = PricesSpec(traded = PriceSpec(getSource = DataSource.NATIVE))))
 
-    /** A linear perpetual, with the whole book, every price, funding and open interest. */
+    /**
+     * A linear perpetual with the whole order book, every kind of price, funding and open interest.
+     */
     private fun perp(instrument: Instrument) =
         VenueMarket(
             instrument = instrument,
@@ -915,11 +928,11 @@ class FakeExecutionVenue(
     private val CANDLE_CURSORS = ListingCursors("fakeVenueCandles", 1)
     private val FUNDING_CURSORS = ListingCursors("fakeVenueFundingPeriods", 1)
 
-    /** The start of the stretch of [seconds], counted from the epoch, that [time] is in. */
+    /** The start of the period of [seconds], counted from the epoch, that contains [time]. */
     private fun startOf(time: Instant, seconds: Long): Instant =
         Instant.fromEpochSeconds(time.epochSeconds - Math.floorMod(time.epochSeconds, seconds))
 
-    /** One page of [items], which are newest first, and a cursor to the items older than it. */
+    /** One page of [items], which are newest first, and a cursor to the next older ones. */
     private fun <T> page(
         items: List<T>,
         cursors: ListingCursors,
@@ -933,7 +946,7 @@ class FakeExecutionVenue(
       return Page(taken, if (rest.size > size) cursors.encode("${at(taken.last())}") else null)
     }
 
-    /** A venue has each call that one of its markets has. */
+    /** The venue supports each call that at least one of its markets supports. */
     private fun capabilitiesOf(markets: List<VenueMarket>): VenueCapabilities {
       val data = markets.map { it.data }
       val prices = data.flatMap { d -> PriceKind.entries.mapNotNull { d.prices.of(it) } }

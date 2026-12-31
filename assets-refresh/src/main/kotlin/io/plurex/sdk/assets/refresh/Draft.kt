@@ -3,24 +3,24 @@ package io.plurex.sdk.assets.refresh
 import io.plurex.sdk.assets.Asset
 import io.plurex.sdk.assets.MarketKind
 
-/** A name as a provider uses it. */
+/** A name that a provider uses. */
 internal data class Named(val provider: String, val name: String) : Comparable<Named> {
   override fun compareTo(other: Named): Int =
       compareValuesBy(this, other, { it.name }, { it.provider })
 
-  /** The name as the names of an asset that has no other. */
+  /** The names of an asset that has only this one. */
   fun alone(): Map<String, List<String>> = mapOf(provider to listOf(name))
 
   override fun toString(): String = "$name on $provider"
 }
 
-/** Every name the catalogue has of the asset, in order of provider. */
+/** Every name the catalogue has for the asset, sorted by provider. */
 internal fun Asset.named(): List<Named> =
     names.toSortedMap().flatMap { (provider, names) -> names.map { Named(provider, it) } }
 
 /**
- * The catalogue and the names left as they are, as a run changes them. It only ever gains: an
- * asset, a provider's name of an asset, or a name left as it is.
+ * The catalogue and the names left as they are, while a run changes them. A run only adds to them:
+ * an asset, a provider's name for an asset, or a name left as it is.
  */
 internal class Draft(assets: Collection<Asset>, left: Collection<LeftAsIs>) {
   private val assets = assets.associateByTo(sortedMapOf()) { it.id }
@@ -42,7 +42,7 @@ internal class Draft(assets: Collection<Asset>, left: Collection<LeftAsIs>) {
   /** The asset the catalogue lists [named] under, or null. */
   fun mapped(named: Named): Asset? = mapped[named]?.let(assets::getValue)
 
-  /** Why [named] is left as it is, or null where it is not. */
+  /** Why [named] is left as it is, or null if it is not. */
   fun reasonLeft(named: Named): String? = left[named]
 
   /** Whether [named] has a verdict: it is mapped, or it is left as it is. */
@@ -52,8 +52,8 @@ internal class Draft(assets: Collection<Asset>, left: Collection<LeftAsIs>) {
   fun isKnown(name: String): Boolean = name in assets || name in byName
 
   /**
-   * The assets [name] could be: the one it is the identifier of, and then every asset some provider
-   * uses it as the name of, in order of identifier.
+   * The assets that [name] could mean. The asset with [name] as its identifier comes first. After
+   * it come the assets that some provider calls [name], sorted by identifier.
    */
   fun found(name: String): List<Asset> =
       (listOfNotNull(assets[name]) + byName[name].orEmpty().sorted().map(assets::getValue))
@@ -66,8 +66,8 @@ internal class Draft(assets: Collection<Asset>, left: Collection<LeftAsIs>) {
   }
 
   /**
-   * Records [named] as a name its provider uses of the asset [id], after any it already has. Saying
-   * it twice changes nothing.
+   * Records [named] as a name its provider uses for the asset [id], after any names the provider
+   * already has for it. Adding the same name again changes nothing.
    */
   fun addName(id: String, named: Named) {
     val asset = assets.getValue(id)
@@ -80,8 +80,9 @@ internal class Draft(assets: Collection<Asset>, left: Collection<LeftAsIs>) {
   }
 
   /**
-   * Says that [provider] uses [name] for the asset [id] in markets of [kind]. A name the kind had
-   * before is replaced: it stays a name of the asset, and is no longer the one of that kind.
+   * Records that [provider] uses [name] for the asset [id] in markets of [kind]. If that kind
+   * already had another name, [name] replaces it there. The other name remains one of the asset's
+   * names.
    */
   fun nameIn(id: String, provider: String, kind: MarketKind, name: String) {
     val asset = assets.getValue(id)
@@ -90,7 +91,7 @@ internal class Draft(assets: Collection<Asset>, left: Collection<LeftAsIs>) {
     assets[id] = asset.copy(byKind = asset.byKind + (provider to byKind))
   }
 
-  /** Leaves [named] as it is for [reason]. A name already left keeps the reason it has. */
+  /** Leaves [named] as it is, for [reason]. A name that was already left keeps its first reason. */
   fun leave(named: Named, reason: String) {
     check(named !in mapped) { "$named is mapped" }
     left.putIfAbsent(named, reason)

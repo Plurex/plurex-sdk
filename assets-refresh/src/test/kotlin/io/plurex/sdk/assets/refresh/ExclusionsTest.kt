@@ -35,7 +35,7 @@ class ExclusionsTest {
 
   @Test
   fun `a name that starts with M is read whole before the M is read as a million`() {
-    // OG is known too: a million MOG, not a million million OG.
+    // OG is a known name too, but this is a million MOG, not a million million OG.
     assertThat(multiple("1000000MOG")).isEqualTo(Multiple(BigDecimal(1_000_000), "MOG"))
   }
 
@@ -72,7 +72,7 @@ class ExclusionsTest {
 
   @Test
   fun `a name that only ends as a leveraged token does is not one`() {
-    // SYR is not a name, and J is a name too short to tell by.
+    // SYR is not a known name, and J is too short to count.
     assertThat(isLeveraged("SYRUP") { it in known }).isFalse()
     assertThat(isLeveraged("JUP") { it in known }).isFalse()
     assertThat(isLeveraged("BEAR") { it in known }).isFalse()

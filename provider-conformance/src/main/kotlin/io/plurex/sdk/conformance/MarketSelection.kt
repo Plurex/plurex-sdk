@@ -6,17 +6,22 @@ import java.math.MathContext
 import java.math.RoundingMode
 import kotlinx.coroutines.delay
 
-/** The markets a run checks in, the leverage it trades them at, and what picking them found. */
+/**
+ * The markets a run checks in, the leverage to trade them at, and notes about how they were picked.
+ */
 internal data class MarketSelection(
     val markets: List<Market>,
-    /** The leverage to trade a market at, where the account's own does not fund the least order. */
+    /**
+     * The leverage to set in each market where the account's present leverage cannot fund the
+     * smallest order.
+     */
     val tradingLeverage: Map<Instrument, BigDecimal>,
     val notes: List<String>,
 )
 
-/** Whether the account can fund the least order in a derivative market, and at what leverage. */
+/** Whether the account can fund the smallest order in a derivative market, and at what leverage. */
 internal sealed interface Funding {
-  /** The account's leverage funds it, or there is nothing to go by. */
+  /** The account's present leverage funds it, or there is not enough information to tell. */
   data object AsItIs : Funding
 
   data class AtLeverage(val leverage: BigDecimal) : Funding
@@ -25,21 +30,26 @@ internal sealed interface Funding {
 }
 
 /**
- * Picks the markets a run checks in: for each kind of instrument, one the host takes orders on now
- * that the account's balances can trade in, preferring the most traded assets, and for a derivative
- * one whose least order the account's collateral funds, at a higher leverage where the market lets
- * it be set.
+ * Picks one market for each kind of instrument in the run. The host must be taking orders in it,
+ * and the account's balances must be able to trade in it. The most traded assets are preferred. For
+ * a derivative, the account's collateral must also fund the smallest order. If that needs a higher
+ * leverage, the market must allow it to be set.
  */
 internal object MarketSelector {
   private val PREFERRED_BASES = setOf("BTC", "ETH", "SOL", "BNB", "XRP", "DOGE")
   private val PREFERRED_QUOTES = setOf("USDT", "USDC", "USD", "ZAR")
 
-  /** Taken for one unit when collateral in one is measured against an order's value in another. */
+  /**
+   * These are treated as equal in value when collateral in one is compared with an order's value in
+   * another.
+   */
   private val USD_ASSETS = setOf("USD", "USDT", "USDC")
   private val LEAST_QUOTE = BigDecimal("5")
   private val LEAST_BASE = BigDecimal("0.001")
 
-  /** How many derivative markets of one kind are tried for one that can be funded. */
+  /**
+   * The most derivative markets of one kind to try when looking for one that the account can fund.
+   */
   private const val MOST_CANDIDATES = 6
 
   suspend fun select(
@@ -74,7 +84,7 @@ internal object MarketSelector {
     for (type in InstrumentType.entries.filter { it in config.instrumentTypes }) {
       val listed = all.filter { it.instrument.type == type }
       if (listed.isEmpty()) continue
-      // Orders are placed only where the host says it takes them.
+      // Orders are placed only in markets where the host says it accepts them.
       var candidates = listed.filter { it.status == MarketStatus.Open }
       if (candidates.isEmpty()) {
         notes += "$type: no market is checked, because the host accepts orders in none of them now"
@@ -114,7 +124,10 @@ internal object MarketSelector {
     return MarketSelection(selected, leverage, notes)
   }
 
-  /** The best of [candidates] the account's [balances] can trade in, or null when there is none. */
+  /**
+   * The best of [candidates] that the account's [balances] can trade in, or null when there is
+   * none.
+   */
   fun pick(
       type: InstrumentType,
       candidates: List<Market>,
@@ -131,8 +144,8 @@ internal object MarketSelector {
         InstrumentType.SPOT ->
             (quote >= LEAST_QUOTE && preferredQuote() && preferredBase()) ||
                 (base >= LEAST_BASE && preferredBase())
-        // Some of the asset is enough: whether the least order is funded is asked of the account's
-        // collateral, which may be in other assets.
+        // Any amount of the asset is enough here. Whether the account can fund the smallest order
+        // is checked later against its collateral, which may be in other assets.
         InstrumentType.PERP -> settlement.signum() > 0 || quote.signum() > 0
         InstrumentType.PERP_INV -> settlement.signum() > 0 || base.signum() > 0
         else -> settlement.signum() > 0 || quote.signum() > 0
@@ -155,8 +168,9 @@ internal object MarketSelector {
   }
 
   /**
-   * Whether the account's collateral funds the least order in [market], a derivative, with a fifth
-   * to spare: at the leverage it has, at a higher one the market accepts, or not at all.
+   * Whether the account's collateral funds the smallest order in [market], a derivative, with a
+   * fifth to spare. The answer is at the present leverage, at another one that the market accepts,
+   * or not at all.
    */
   suspend fun funding(
       host: ExecutionHost,
@@ -167,7 +181,8 @@ internal object MarketSelector {
       try {
         fundingOf(host, credential, topOfBook, market)
       } catch (e: ExecutionHostException) {
-        // A state that cannot be read is for the check of that state to report, not for the run.
+        // Do not fail the run when the state cannot be read. The check of that state reports the
+        // problem.
         Funding.Unfunded("the account's state in it cannot be read: ${e.error.code}")
       }
 
@@ -224,7 +239,8 @@ internal object MarketSelector {
   }
 
   /**
-   * The least leverage [spec] accepts that is at least [required], or null when it accepts none.
+   * The lowest leverage that [spec] accepts and that is at least [required], or null when there is
+   * none.
    */
   fun minimumSupportedLeverage(spec: MarketLeverageSpec?, required: BigDecimal?): BigDecimal? {
     if (spec == null || required == null || required.signum() <= 0) return null

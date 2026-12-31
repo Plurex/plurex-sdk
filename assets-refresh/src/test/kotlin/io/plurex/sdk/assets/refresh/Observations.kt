@@ -1,6 +1,8 @@
 package io.plurex.sdk.assets.refresh
 
-/** A spot market that is trading, as `"PEPE/USDT" at "0.00001"`. A price of null is none. */
+/**
+ * A spot market that is trading, as in `"PEPE/USDT" at "0.00001"`. A null price means it has none.
+ */
 internal infix fun String.at(price: String?): ObservedMarket = market(this, price)
 
 internal fun market(

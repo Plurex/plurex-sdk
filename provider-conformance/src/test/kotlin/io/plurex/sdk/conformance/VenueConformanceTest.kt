@@ -30,8 +30,8 @@ private const val PERP = "BTC-USDT-PERP"
 
 class VenueConformanceTest {
   /**
-   * The time, moved to the middle of an hour: a candle about to end is let off by the suite, which
-   * allows for a clock that is a minute out.
+   * The present time, moved to the middle of an hour. The suite allows for a clock that is a minute
+   * out, so it would not report a wrong candle that is about to end.
    */
   private val clock =
       object : Clock {
@@ -42,8 +42,8 @@ class VenueConformanceTest {
       }
 
   /**
-   * How long is waited for what comes, which is as long as a loaded machine may take. Only
-   * [quietPatience] is waited out in full, by a test of a market in which nothing comes.
+   * Waiting times that are long enough for a loaded machine. Only [quietPatience] is ever waited
+   * out in full, by a test of a market where nothing happens.
    */
   private val config =
       VenueConformanceConfig(
@@ -56,8 +56,8 @@ class VenueConformanceTest {
   private val quietPatience = 300.milliseconds
 
   /**
-   * Runs the suite against [venue], with the key it takes where it takes one. Its markets move as
-   * the suite runs, as a busy exchange's do, unless it is [quiet].
+   * Runs the suite against [venue], with a key if the venue takes one. The markets move during the
+   * run, as on a busy exchange, unless it is [quiet].
    */
   private fun assess(
       venue: FakeExecutionVenue,
@@ -123,10 +123,10 @@ class VenueConformanceTest {
     assertThat(report.fixtures).isEmpty()
     assertThat(report.conforms).isTrue()
     assertThat(report.notes).isEmpty()
-    // One market of each kind, the most traded that is trading.
+    // One market of each kind: the most traded one that is trading.
     assertThat(report.markets.map { it.instrument })
         .containsExactly(FakeExecutionVenue.BTC_SPOT, FakeExecutionVenue.BTC_PERP)
-    // It takes no credential, so there is none to require or to refuse.
+    // The venue takes no credential, so the checks that require or refuse one are skipped.
     assertThat(namesOf(report.skipped))
         .containsExactlyInAnyOrder(*credentialChecks.take(2).toTypedArray())
     val planned =
@@ -358,8 +358,8 @@ class VenueConformanceTest {
 
   @Test
   fun `a listing that contradicts the venue's description fails`() {
-    // The market it lists so is then taken, by what the listing says, to share no stream with the
-    // markets it does share one with.
+    // The listing gives one market the wrong stream group. The suite then expects that market not
+    // to share a stream with markets that it does share one with.
     assertThat(failedWith(VenueFault.LISTS_A_MARKET_OF_NO_STREAM_GROUP))
         .containsExactly(
             "The markets are listed, each well formed",
@@ -384,7 +384,8 @@ class VenueConformanceTest {
   @Test
   fun `every fault a venue can be given is caught`() {
     for (fault in VenueFault.entries) {
-      // What the candles are held against is in the recent trades only while the market is quiet.
+      // The trades that the candles are compared with stay among the recent ones only in a quiet
+      // market.
       val quiet = fault == VenueFault.MAKES_CANDLES_UNLIKE_THEIR_TRADES
       assertThat(failedWith(fault, required = true, quiet = quiet), name = "$fault").isNotEmpty()
     }

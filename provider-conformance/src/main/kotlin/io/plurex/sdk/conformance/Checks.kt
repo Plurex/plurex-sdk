@@ -3,9 +3,9 @@ package io.plurex.sdk.conformance
 import io.plurex.sdk.execution.venue.PriceKind
 
 /**
- * One check of the suite, apart from any run: its ID ([Check.id], [VenueCheck.id]), the name of its
- * scope, whether it is made once for each market of a run, and whether it lets an order trade.
- * [ConformancePlan] counts coverage in these.
+ * One check of the suite, independent of any run. It has the check's ID ([Check.id],
+ * [VenueCheck.id]), the name of its scope, whether it is made once for each market of a run, and
+ * whether it lets an order trade. [ConformancePlan] counts coverage in these.
  */
 data class CheckKind(
     val id: String,
@@ -14,7 +14,7 @@ data class CheckKind(
     val trades: Boolean = false,
 )
 
-/** Every check of a host, in the order they run. An ID here is a promise: it does not change. */
+/** Every check of a host, in the order they run. These IDs must not change. */
 object HostChecks {
   val KINDS: List<CheckKind> = buildList {
     fun add(scope: CheckScope, id: String, perMarket: Boolean = false, trades: Boolean = false) =
@@ -82,9 +82,8 @@ object HostChecks {
 }
 
 /**
- * Every check of a venue. A run makes only the checks of what the venue and its markets declare, so
- * a check missing from a run checks something that was not declared. An ID here is a promise: it
- * does not change.
+ * Every check of a venue. A run makes only the checks for what the venue and its markets declare,
+ * so a check missing from a run tests something that was not declared. These IDs must not change.
  */
 object VenueChecks {
   val KINDS: List<CheckKind> = buildList {

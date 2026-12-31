@@ -7,27 +7,26 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /*
- * The keys of a run against a real exchange. Each environment has a file of its own at the
- * repository's root, `conformance.<env>.env`, which git ignores, so the environment is not in a
- * variable's name: the same names are in each file, with that environment's values. A provider
- * plugin says which keys it has in which environment ([ProviderKeys]), and that one statement is
- * what its part of each file is written from and what a run looks its key up by.
+ * The keys for runs against a real exchange. Each environment has its own file at the repository's
+ * root, `conformance.<env>.env`, which git ignores. The variables have the same names in each file,
+ * with that environment's values. A provider plugin lists the keys it has in each environment
+ * ([ProviderKeys]). Its part of each file is written from that list.
  */
 
 /**
- * What a keys file holds where a key has not been filled in. A variable with this value counts as
- * not set, and no request is ever signed with it.
+ * The value in a keys file for a key that has not been filled in. A variable with this value counts
+ * as not set, and no request is ever signed with it.
  */
 const val PLACEHOLDER = "changeme"
 
-/** The name of the file the keys of [environment] are kept in. */
+/** The name of the file that holds the keys of [environment]. */
 fun keysFileName(environment: ProviderEnvironment): String =
     "conformance.${environment.setting}.env"
 
 /**
- * The prefix of a key's variables: `PLUREX_CONFORMANCE_<PROVIDER>`, or
- * `PLUREX_CONFORMANCE_<PROVIDER>_<COMPONENT>` for a key that is for one component only. `_KEY` and
- * `_SECRET` follow, and `_PASSPHRASE` where the exchange uses one.
+ * The prefix of a key's variables. It is `PLUREX_CONFORMANCE_<PROVIDER>`, or
+ * `PLUREX_CONFORMANCE_<PROVIDER>_<COMPONENT>` for a key that works for only one component. The
+ * variables add `_KEY`, `_SECRET` and, if the exchange uses one, `_PASSPHRASE`.
  */
 fun keyName(providerId: String, component: String? = null): String =
     listOfNotNull("PLUREX_CONFORMANCE", providerId, component).joinToString("_") { words ->
@@ -35,21 +34,24 @@ fun keyName(providerId: String, component: String? = null): String =
     }
 
 /**
- * A key that a provider plugin's runs use in one environment, and how whoever runs them gets it, as
- * steps they can follow without searching: the page to open and the login it asks for ([page]),
- * what to choose when making the key and what never to choose ([choose]), and how to fund the
- * account ([funds]). [component] is the one component the key works for, in an environment whose
- * key is for one component only. Where a detail could not be confirmed on the exchange's own pages,
- * the line says so.
+ * A key that a provider plugin's runs use in one environment, and the steps to get it. The steps
+ * should be clear enough to follow without searching:
  *
- * It is the only place the key is described: the comment above its variables in the environment's
- * keys file, the list in the plugin's `CONFORMANCE.md`, and the names a run looks the key up by are
- * all made from it.
+ * - [page] is the page to open and the login it asks for;
+ * - [choose] is what to choose when creating the key, and what never to choose;
+ * - [funds] is how to fund the account.
+ *
+ * [component] is set when the key works for only one component. If a detail could not be confirmed
+ * on the exchange's own pages, the text says so.
+ *
+ * The key is described only here. The comment above its variables in the keys file, the list in the
+ * plugin's `CONFORMANCE.md` and the names of its variables are all made from this.
  */
 data class ProviderKeys(
     val environment: ProviderEnvironment,
     /**
-     * The exchange and its own name for the environment, such as `Binance, the spot test network`.
+     * The exchange, and the exchange's own name for the environment, such as `Binance, the spot
+     * test network`.
      */
     val title: String,
     val page: String,
@@ -60,7 +62,7 @@ data class ProviderKeys(
     /** Anything else to know about the key, one sentence each. */
     val notes: List<String> = emptyList(),
 ) {
-  /** The variables the key is kept in, in the order they are written. */
+  /** The names of the key's variables, in the order they are written. */
   fun variables(providerId: String): List<String> {
     val name = keyName(providerId, component)
     return listOfNotNull(
@@ -79,7 +81,8 @@ data class ProviderKeys(
               ".")
 
   /**
-   * The key's lines in its environment's keys file: how to get it, and each variable to fill in.
+   * The key's lines in the keys file of its environment: how to get it, and each variable to fill
+   * in.
    */
   fun block(providerId: String): String =
       (listOf("# $title. Get the key:") +
@@ -88,14 +91,16 @@ data class ProviderKeys(
               variables(providerId).map { "$it=$PLACEHOLDER" })
           .joinToString("\n")
 
-  /** The list as a provider plugin's `CONFORMANCE.md` shows it, under the key's environment. */
+  /**
+   * The steps as they appear in a provider plugin's `CONFORMANCE.md`, under the key's environment.
+   */
   fun markdown(providerId: String): String =
       (listOf("Get the key ($title):", "") +
               steps(providerId).mapIndexed { index, step -> "${index + 1}. $step" } +
               (if (notes.isEmpty()) emptyList() else listOf("") + notes.map { "- $it" }))
           .joinToString("\n")
 
-  /** A comment of lines no longer than a file of keys is easy to read at. */
+  /** Wraps [text] as comment lines that are short enough to read easily. */
   private fun wrap(text: String): List<String> {
     val lines = mutableListOf<String>()
     var line = "#"
@@ -110,7 +115,7 @@ data class ProviderKeys(
   }
 }
 
-/** What a new keys file starts with: what the file is, and the run settings it may hold. */
+/** The top of a new keys file: what the file is, and the run settings that it may hold. */
 fun keysFileHeader(environment: ProviderEnvironment): String =
     """
     # The keys for conformance runs on ${environment.name}. Git ignores this file: never commit it.
@@ -127,7 +132,7 @@ fun keysFileHeader(environment: ProviderEnvironment): String =
     """
         .trimIndent()
 
-/** The variable a line of a file of keys sets, or null for a comment or a blank line. */
+/** The variable that a line of a keys file sets, or null for a comment or a blank line. */
 private fun variable(line: String): String? =
     line
         .trim()
@@ -137,10 +142,10 @@ private fun variable(line: String): String? =
         ?.trim()
 
 /**
- * The variables a keys file sets. Each line is `NAME=value`; `export` before it and quotes around
- * the value are allowed, and blank lines and lines starting with `#` are skipped. A name with no
- * value, or with the placeholder as its value, sets nothing. A file that does not exist sets
- * nothing.
+ * Reads the variables that a keys file sets. Each line is `NAME=value`, with an optional `export`
+ * before it and optional quotes around the value. Blank lines and lines that start with `#` are
+ * skipped. A name with no value, or with the placeholder as its value, counts as not set. If the
+ * file does not exist, the result is empty.
  */
 fun readKeysFile(file: Path): Map<String, String> {
   if (!Files.isRegularFile(file)) return emptyMap()
@@ -158,22 +163,22 @@ fun readKeysFile(file: Path): Map<String, String> {
       .filterValues { it.isNotEmpty() && it != PLACEHOLDER }
 }
 
-/** The outcome of making or completing a keys file. */
+/** The result of creating a keys file or adding to one. */
 data class KeysFileMerge(
-    /** The file as it is to be written; null when the file is left exactly as it is. */
+    /** The new content of the file, or null if the file does not need to change. */
     val text: String?,
     val made: Boolean,
-    /** The variables the file lacked, which were added. */
+    /** The variables that were missing from the file and were added. */
     val added: List<String>,
-    /** The variables the file had already, whose values were left alone. */
+    /** The variables that the file already had, whose values were not changed. */
     val kept: List<String>,
 )
 
 /**
- * A keys file with a provider plugin's [blocks] in it. Where there is no file ([existing] is null),
- * it is [header] and then the blocks. A file that exists is never rewritten: every line stays as it
- * is, and each variable of a block that the file lacks is added at the end, with the block's
- * comment above it and the placeholder as its value.
+ * Adds a provider plugin's [blocks] to a keys file. If there is no file yet ([existing] is null),
+ * the result is [header] followed by the blocks. If there is one, all its lines stay as they are.
+ * Each variable that is missing is added at the end, with its block's comment above it and the
+ * placeholder as its value.
  */
 fun mergeKeysFile(header: String, blocks: List<String>, existing: String?): KeysFileMerge {
   val defined = blocks.flatMap { it.lines().mapNotNull(::variable) }
@@ -199,9 +204,9 @@ fun mergeKeysFile(header: String, blocks: List<String>, existing: String?): Keys
 }
 
 /**
- * Makes, in [root], the keys file of each environment that [keys] has a key in, or adds what is
- * missing to a file that exists. An environment the plugin has no key in is not touched. It reports
- * what it did, by file and variable name, and never prints a value.
+ * Creates the keys file in [root] for each environment that has a key in [keys], or adds what is
+ * missing to a file that exists. Other environments are not touched. It reports what it did by file
+ * and variable name, and never prints a value.
  */
 fun bootstrapKeysFiles(
     root: Path,
@@ -226,14 +231,14 @@ fun bootstrapKeysFiles(
 }
 
 /**
- * The key a run on [target] uses: `PLUREX_CONFORMANCE_<PROVIDER>_KEY` and its secret, `_SECRET`,
- * with `_PASSPHRASE` where the exchange uses one. Where the exchange is split into components,
- * `PLUREX_CONFORMANCE_<PROVIDER>_<COMPONENT>_KEY` is looked for first, for a component that has a
- * key of its own.
+ * The key for a run on [target]. It is read from `PLUREX_CONFORMANCE_<PROVIDER>_KEY` and `_SECRET`,
+ * with `_PASSPHRASE` if the exchange uses one. For an exchange that is split into components, the
+ * variables that start with `PLUREX_CONFORMANCE_<PROVIDER>_<COMPONENT>` are tried first, because a
+ * component can have its own key.
  *
- * Fails, naming the variables and the file they belong in ([file], where it is known), when a
- * component has no key, when a key has no secret, or when the components of one run have different
- * keys, since a host is run with one key.
+ * Fails when a component has no key, when a key has no secret, or when the components of one run
+ * have different keys, because a host runs with one key. The error names the file that the
+ * variables belong in ([file], if it is known).
  */
 fun Environment.conformanceCredential(
     target: ProviderTarget,
@@ -260,7 +265,7 @@ fun Environment.conformanceCredential(
   return keys.first().second
 }
 
-/** The first of [names] that has a key, most specific first. */
+/** The key from the first of [names] that has one. The most specific name comes first. */
 private fun Environment.key(
     target: ProviderTarget,
     names: List<String>,

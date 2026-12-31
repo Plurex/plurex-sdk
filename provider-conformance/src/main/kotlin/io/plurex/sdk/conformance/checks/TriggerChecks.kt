@@ -13,7 +13,7 @@ import kotlinx.coroutines.delay
 private fun TriggerOrderSupport.conditions(side: OrderSide): List<TriggerCondition> =
     if (side == OrderSide.BUY) buyConditions else sellConditions
 
-/** A trigger market order's sizing is said as a market order's is. */
+/** The rules for sizing a trigger market order, in the form that a market order has. */
 private fun TriggerMarketOrderSpec.asMarket() =
     MarketOrderSpec(sizingSupport, size, notional, options)
 
@@ -22,8 +22,9 @@ private fun MarketOrderOptionSupport.immediate(): MarketOrderTif =
 
 /**
  * A trigger market order whose trigger price is away from the market is accepted as it was
- * submitted, found working and among the open orders, and cancelled. It would trade if its trigger
- * fired, so the trigger is a tenth away, and no run places one that may not let an order trade.
+ * submitted. It is found live and among the open orders, and is then cancelled. The order would
+ * trade if its trigger fired. The trigger is therefore a tenth away from the market, and the check
+ * is skipped when the run does not allow orders to trade.
  */
 class TriggerMarketOrderCheck(market: Market) :
     TradingCheck("A trigger market order rests and is cancelled in ${market.instrument}", market) {
@@ -35,7 +36,7 @@ class TriggerMarketOrderCheck(market: Market) :
             market.orderTypes.triggerMarket
                 ?: skip(
                     SkipClass.NOT_DECLARED, "$instrument does not declare trigger market orders")
-        // What it may cost is told by its trigger, which can be a tenth above the market.
+        // The cost is worked out at the trigger price, which can be a tenth above the market.
         val side = fundedSide(market, book(market).ask?.multiply(BigDecimal("1.1")))
         val condition =
             spec.trigger.conditions(side).firstOrNull()
@@ -63,8 +64,8 @@ class TriggerMarketOrderCheck(market: Market) :
                             spec.asMarket(),
                             side,
                             price,
-                            // An exchange may hold a market order's value at today's price to its
-                            // minimum, or at the trigger, so it is enough at both.
+                            // An exchange may apply its minimum value at the present price or at
+                            // the trigger price, so make the order large enough for both.
                             market.smallestLimitSize(minOf(price, current)),
                             preferNotional = !instrument.isDerivative(),
                             exactly = false),
@@ -86,15 +87,16 @@ class TriggerMarketOrderCheck(market: Market) :
 }
 
 /**
- * A trigger order fires, and trades under the ID it was placed with: it is reported as it was
- * submitted, closes with what it traded, is among the closed orders, and moves the account's
- * position by what it traded. It is then traded back. The checks of fills and of the order stream
- * hold the host to it as they do to every order that traded.
+ * A trigger order fires, and trades under the ID it was placed with. It is reported as it was
+ * submitted, closes with the size it traded, is among the closed orders, and moves the account's
+ * position by that size. It is then traded back. The checks of fills and of the order stream
+ * include this order, like any other that traded.
  *
  * The trigger is at the touch, so the next trade there fires it. The price can move away first, so
- * an order that has not fired in a while is cancelled and placed at the touch as it is then. A host
- * refuses a trigger that is already reached, which is no fault: the price moved as it was placed.
- * When none fires within the run's patience for it the check is skipped, never passed.
+ * an order that has not fired after a while is cancelled, and a new one is placed at the present
+ * touch. A host refuses a trigger that the price has already reached. That is not a fault, because
+ * the price moved while the order was being placed. If no order fires within the run's patience for
+ * triggers, the check is skipped, never passed.
  */
 abstract class TriggerFiresCheck(name: String, market: Market) : TradingCheck(name, market) {
   protected abstract val kind: String
@@ -158,7 +160,7 @@ abstract class TriggerFiresCheck(name: String, market: Market) : TradingCheck(na
       condition: TriggerCondition,
   ): NewOrder {
     val rising = condition == TriggerCondition.REF_PRICE_GTE
-    // The touch a rising price comes to is the best ask, and a falling one the best bid.
+    // A rising price reaches the best ask first, and a falling price reaches the best bid first.
     val price =
         touch(market, if (rising) OrderSide.BUY else OrderSide.SELL)
             .roundTo(support.price.increment, if (rising) RoundingMode.UP else RoundingMode.DOWN)
@@ -172,8 +174,8 @@ abstract class TriggerFiresCheck(name: String, market: Market) : TradingCheck(na
   }
 
   /**
-   * The order once it has closed, or null when it did not fire [within] this long and was
-   * cancelled. One that fires as it is cancelled has fired.
+   * Waits for the order to close, and returns it. If it does not fire [within] this time, cancels
+   * it and returns null. An order that fires while it is being cancelled counts as fired.
    */
   private suspend fun CheckContext.awaitFired(orderId: String, within: Duration): Order? {
     val started = TimeSource.Monotonic.markNow()
@@ -195,7 +197,7 @@ abstract class TriggerFiresCheck(name: String, market: Market) : TradingCheck(na
       side: OrderSide,
       before: Sides?,
   ): String {
-    // It may find less than its size in the book, as any order that trades may.
+    // Like any order, it may trade less than its size, if the book does not have enough.
     ensure(fired.state != OrderState.REJECTED && fired.sizeTraded.signum() > 0) {
       "Order ${fired.id} closed as ${fired.state} with ${fired.sizeTraded} traded"
     }
@@ -247,7 +249,7 @@ class TriggerMarketOrderFiresCheck(market: Market) :
   }
 }
 
-/** The limit is through the touch, so the order fills once it fires. */
+/** The limit price is past the touch, so the order fills once it fires. */
 class TriggerLimitOrderFiresCheck(market: Market) :
     TriggerFiresCheck("A trigger limit order fires and trades in ${market.instrument}", market) {
   override val kind = "trigger limit orders"
@@ -272,14 +274,17 @@ class TriggerLimitOrderFiresCheck(market: Market) :
 }
 
 /**
- * [least] with a twentieth more on spot, where a fee can be taken from what is bought, so that what
- * is left can be sold back.
+ * Adds a twentieth to [least] on spot, where a fee can be taken from the asset that is bought. What
+ * is left is then still enough to sell back.
  */
 private fun Market.withRoomForAFee(least: BigDecimal, increment: BigDecimal): BigDecimal =
     if (instrument.isDerivative()) least
     else least.multiply(BigDecimal("1.05")).roundTo(increment, RoundingMode.UP)
 
-/** The price a trigger watches: the last trade where the market offers it. */
+/**
+ * The price that a trigger watches. It is the last trade if the market offers a choice that
+ * includes it.
+ */
 private fun TriggerOrderSupport.reference(): TriggerReferencePrice? =
     when (val policy = referencePrice) {
       is TriggerReferencePricePolicy.UserSelectable ->

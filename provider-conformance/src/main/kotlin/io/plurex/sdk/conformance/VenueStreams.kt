@@ -29,8 +29,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 
 /**
- * What one market's messages on one stream come to, held to the rules of its kind as each message
- * is applied. [reset] and [update] return what is wrong with the message, or null.
+ * Keeps the state that one market's messages on a stream build up, and checks each message against
+ * the rules of its kind. [reset] and [update] return what is wrong with the message, or null.
  */
 internal abstract class StreamFollower<T> {
   abstract fun reset(value: T, now: Instant): String?
@@ -38,7 +38,9 @@ internal abstract class StreamFollower<T> {
   abstract fun update(value: T, now: Instant): String?
 }
 
-/** What a follower is made with: the market it follows and what its values are held to. */
+/**
+ * What a follower needs: the market it follows, the run's settings, and when the stream was opened.
+ */
 internal class Following(
     val market: VenueMarket,
     val config: VenueConformanceConfig,
@@ -49,9 +51,9 @@ internal class Following(
 }
 
 /**
- * A book kept from a stream as a program keeps it: a reset replaces it, an update sets each level
- * it names, and a size of zero removes the level. After each message it is held to being a book
- * within the depth the market declares.
+ * Keeps a book from a stream as a program would. A reset replaces the book, an update sets each
+ * level it names, and a size of zero removes a level. After each message, the book must be valid
+ * and no deeper than the market declares.
  */
 internal class BookFollower(private val of: Following) : StreamFollower<OrderBookL2>() {
   val bids = TreeMap<BigDecimal, BigDecimal>(Comparator.reverseOrder())
@@ -98,7 +100,9 @@ internal class BookFollower(private val of: Following) : StreamFollower<OrderBoo
   }
 }
 
-/** Trades as a stream gives them: the recent ones, then each new one, oldest first. */
+/**
+ * Follows a stream of trades. It sends the recent trades first and then each new one, oldest first.
+ */
 internal class TradesFollower(private val of: Following) : StreamFollower<List<Trade>>() {
   private var newest: Instant? = null
 
@@ -121,8 +125,9 @@ internal class TradesFollower(private val of: Following) : StreamFollower<List<T
 }
 
 /**
- * Candles as a stream gives them: the recent ones, ending with the one now forming, then that
- * candle again as it changes, or the next one, which completes it.
+ * Follows a stream of candles. It sends the recent candles first, ending with the one now forming.
+ * Each update then sends that candle again with its changes, or the next candle, which completes
+ * it.
  */
 internal class CandlesFollower(
     private val of: Following,
@@ -172,7 +177,9 @@ internal class CandlesFollower(
   }
 }
 
-/** A value that is whole in every message, so that the last one is all a program holds. */
+/**
+ * Follows a stream where every message has the whole value, so only the last one needs to be kept.
+ */
 internal class WholeFollower<T>(private val fault: (T, Instant) -> String?) : StreamFollower<T>() {
   var last: T? = null
     private set
@@ -235,21 +242,23 @@ internal fun openInterestFault(of: Following, interest: OpenInterest, now: Insta
 }
 
 /**
- * One kind of stream a venue has: how it is opened, what its messages are held to, and what it is
- * held against when it is read beside. A price's kind and a candle's interval are part of it.
+ * One kind of stream that a venue can have: how to open it, how to check its messages, and how to
+ * compare it with what the venue's reads return. A different price kind or candle interval is a
+ * different kind of stream.
  */
 internal class VenueStreamKind<T>(
     val name: String,
     val call: VenueCall,
     val kind: PriceKind? = null,
     val interval: CandleInterval? = null,
-    /** What the kind is known by in a check's ID: its name, without a candle's interval. */
+    /** The part of a check's ID that names this kind: its name, without a candle's interval. */
     val id: String = name.replace(' ', '-'),
     val open: ExecutionVenue.(List<Instrument>, Credential?) -> Flow<VenueStreamMessage<T>>,
     val follower: (Following) -> StreamFollower<T>,
     /**
-     * Holds what the stream has come to for one market against what the venue answers beside it,
-     * and returns what was compared; null where the market has nothing to compare it with.
+     * Compares the present state of the stream for one market with what the venue returns when
+     * read, and returns a description of what was compared. Null when the market has nothing to
+     * compare it with.
      */
     val beside:
         suspend (VenueCheckContext, VenueMarket, suspend () -> StreamFollower<T>) -> String? =
@@ -410,7 +419,7 @@ private fun candleStream(kind: PriceKind, interval: CandleInterval) =
           }
         })
 
-/** The ID of every kind of stream there is, in the order a venue's are checked. */
+/** The ID of every kind of stream, in the order they are checked. */
 internal val STREAM_KIND_IDS: List<String> =
     (listOf(L2_STREAM, L1_STREAM, TRADES_STREAM) +
             PriceKind.entries.map { priceStream(it) } +
@@ -418,7 +427,10 @@ internal val STREAM_KIND_IDS: List<String> =
             PriceKind.entries.map { candleStream(it, CandleInterval.MINUTE_1) })
         .map { it.id }
 
-/** The kinds of stream the venue and [market] both have. Candles are followed at one interval. */
+/**
+ * The kinds of stream that both the venue and [market] support. Each kind of candle uses one
+ * interval.
+ */
 internal fun streamKindsOf(venue: Venue, market: VenueMarket): List<VenueStreamKind<*>> =
     (listOf(L2_STREAM, L1_STREAM, TRADES_STREAM) +
             PriceKind.entries.map { priceStream(it) } +
@@ -434,8 +446,9 @@ internal fun streamKindsOf(venue: Venue, market: VenueMarket): List<VenueStreamK
         .filter { it.offeredBy(venue, market) }
 
 /**
- * The kinds of stream [market] does not have, or the venue has not at all: each data type it lacks,
- * each kind of price, and for candles a kind it has none of or an interval it does not take.
+ * The kinds of stream that [market] or the venue does not support. For candles, the stream uses an
+ * interval that the market does not accept, or any interval if it has no candle stream of that
+ * price kind.
  */
 internal fun streamKindsLackedBy(venue: Venue, market: VenueMarket): List<VenueStreamKind<*>> =
     (listOf(L2_STREAM, L1_STREAM, TRADES_STREAM) +
@@ -453,10 +466,12 @@ internal fun streamKindsLackedBy(venue: Venue, market: VenueMarket): List<VenueS
         .filter { !it.offeredBy(venue, market) }
 
 /**
- * One stream as a check follows it: opened on [markets], with every message applied in the order it
- * came and held to the rules every stream keeps. A message names a market the stream was opened on;
- * a market's first message is a reset; an update follows a reset; and each message is one its kind
- * allows.
+ * One stream that a check follows. It is opened on [markets], and every message is applied in the
+ * order it arrived. Every stream must keep these rules:
+ *
+ * - a message names a market the stream was opened on;
+ * - a market's first message is a reset;
+ * - each message is valid for its kind of stream.
  */
 internal class StreamRun<T>(
     private val kind: VenueStreamKind<T>,
@@ -487,7 +502,7 @@ internal class StreamRun<T>(
 
   fun held(instrument: Instrument): StreamFollower<T> = followers.getValue(instrument)
 
-  /** Applies what has come since it was last asked, and fails on a message that breaks a rule. */
+  /** Applies the messages that arrived since the last call, and fails on one that breaks a rule. */
   fun advance() {
     val messages = observer.messages
     val now = context.config.clock.now()
@@ -535,8 +550,8 @@ internal class StreamRun<T>(
   }
 
   /**
-   * Waits for a reset of every market the stream was opened on. A stream that has not reset them
-   * all in the time the run allows fails: a quiet market still has a state to send.
+   * Waits for a reset of every market the stream was opened on, and fails if any is missing when
+   * the run's patience runs out. Even a quiet market has a state to send.
    */
   suspend fun awaitResets() {
     val within = context.config.streamPatience
@@ -555,7 +570,8 @@ internal class StreamRun<T>(
   }
 
   /**
-   * Waits for an update, and says whether one came: a quiet market sends none, and that is kept.
+   * Waits for an update, and returns whether one came. It does not fail without one, because a
+   * quiet market sends none.
    */
   suspend fun awaitUpdate(): Boolean {
     observer.await(context.config.quietPatience) { sent ->

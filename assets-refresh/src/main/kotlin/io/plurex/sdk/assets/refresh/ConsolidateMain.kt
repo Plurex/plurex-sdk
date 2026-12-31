@@ -13,15 +13,16 @@ import kotlin.io.path.writeText
 import kotlin.system.exitProcess
 import kotlinx.serialization.json.Json
 
-// Every path is from this module's directory, which the task runs in.
+// Every path is relative to this module's directory, where the task runs.
 private val WORKSPACE: Path = Path.of("workspace")
 private val ASSETS_MODULE: Path = Path.of("..", "assets")
 private val RESOURCES: Path = ASSETS_MODULE.resolve("src/main/resources/io/plurex/sdk/assets")
 
 /**
  * Consolidates the observations in `workspace/observed` into the catalogue of the `assets` module.
- * It writes the catalogue and the names left as they are in place, and the review to the workspace.
- * Verdicts that are refused are said, nothing is written, and the exit is 1.
+ * It updates the catalogue and the list of names left as they are, and writes the review to the
+ * workspace. If any verdict is refused, it prints the problems, writes nothing and exits with code
+ * 1.
  */
 fun main() {
   val catalogueFile = RESOURCES.resolve("catalogue.json")
