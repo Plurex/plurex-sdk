@@ -86,7 +86,7 @@ its market data.
 
 | Provider | Orders on | Environments | Recorded conformance |
 |---|---|---|---|
-| `binance` | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` (spot only) | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-binance/CONFORMANCE.md) |
+| `binance` | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-binance/CONFORMANCE.md) |
 | `bybit` | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-bybit/CONFORMANCE.md) |
 | `valr` | spot and perpetuals | `prod` | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-valr/CONFORMANCE.md) |
 
@@ -94,6 +94,8 @@ its market data.
   books and rules of `prod`. `test` has pretend funds, on a separate exchange with its own order books.
 - A plugin uses `prod` unless you set `PLUREX_PROVIDER_<PROVIDER>_ENV`, such as `PLUREX_PROVIDER_BYBIT_ENV=demo`. Use
   an API key that you made in that environment.
+- Binance's `prod` and `demo` have spot and the perpetuals. Its `test` has spot alone, because Binance's test network has
+  no futures.
 - Bybit's `demo` has no public streams, so its venue cannot open a stream there.
 - Bybit lists an order that closed with nothing traded for 24 hours, and only when it was placed in the last 7 days. After
   that, read the order by its ID. Each market says whether its closed orders list such an order never or
