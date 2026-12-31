@@ -83,22 +83,22 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
-/** A call on a venue that has been admitted: the venue, and the credential it is called with. */
+/** A call on a venue that has been admitted: the venue, and the credential to call it with. */
 internal class Asked(val venue: ExecutionVenue, val credential: Credential?)
 
 /**
- * `VenueService`: the venues a gateway has so far, the markets each lists, and what each reads and
- * follows. Each call goes to the venue its request names. Nothing is kept between calls, and a
- * stream's buffer is its own and ends with it.
+ * Serves `VenueService`: the venues that a gateway has so far, the markets that each lists, and the
+ * reads and streams of each. Each call goes to the venue that its request names. Nothing is kept
+ * between calls. Each stream has a separate buffer, which is dropped when the stream ends.
  *
- * A credential is taken from the call's metadata where one was sent, and is not asked for: the
- * venue's description says whether it takes one and whether it requires one, and a call that breaks
- * that is refused before the venue is called. A venue that takes none is given none, whatever was
- * sent. The credential is held for the length of the call and kept nowhere.
+ * A call can carry a credential in its metadata. The venue's description says whether it takes one
+ * and whether it requires one, and a call that breaks this is refused before the venue is called. A
+ * venue that takes no credential is given none, even if one was sent. The credential is held for
+ * the length of the call and is not stored anywhere.
  *
- * [streamBuffer] is how many messages of one stream are held for a follower that is not keeping up.
- * One that falls further behind has its stream ended with `SLOW_CONSUMER`: no message is left out
- * of a stream that goes on.
+ * [streamBuffer] is how many messages of one stream are held for a client that is not keeping up.
+ * If the client falls further behind, its stream ends with `SLOW_CONSUMER`. No message is ever left
+ * out in the middle of a stream.
  */
 internal class VenueServer(
     private val venues: GatewayVenues,
@@ -109,19 +109,20 @@ internal class VenueServer(
     context: CoroutineContext,
 ) : VenueServiceCoroutineImplBase(context) {
   /**
-   * A cursor is the ID of the last venue of the page before. The venues are in the order they were
-   * added, and one that is added while a listing is read comes after them all, so the listing
-   * reaches it and gives none twice.
+   * A cursor holds the ID of the last venue on the page before. Venues are in the order they were
+   * added. A venue that is added while a client is paging comes after all the others, so the client
+   * still gets it, and gets no venue twice.
    */
   private val cursors = ListingCursors("ListVenues", 1)
 
   private fun venue(id: String): OfferedVenue = venues.required(id)
 
   /**
-   * Admits a call on the venue [venueId] with the credential it sent, or with none. A venue this
-   * gateway does not offer is `NOT_FOUND`, or `UNAVAILABLE` while a plugin has yet to list its
-   * venues. A credential that cannot be read, one the venue does not take, and none where the venue
-   * requires one are `INVALID_CREDENTIAL`: the venue is not called.
+   * Admits a call on the venue [venueId], with the credential it sent, if any. When this gateway
+   * does not offer the venue, it throws with `NOT_FOUND`, or with `UNAVAILABLE` while a plugin has
+   * yet to list its venues. It throws with `INVALID_CREDENTIAL` when the credential cannot be read,
+   * when the venue does not take it, or when the venue requires one and none was sent. In all these
+   * cases the venue is not called.
    */
   private fun admit(venueId: String): Asked {
     val venue = venue(venueId)
@@ -136,13 +137,13 @@ internal class VenueServer(
     return Asked(venue.execution, venue.described.requireCredential(sent))
   }
 
-  /** The refusal with nothing of the call's credential in it, where the call had one. */
+  /** This error with the call's credential removed from its text, if the call had one. */
   private fun ExecutionHostException.withoutAny(credential: Credential?): ExecutionHostException =
       if (credential == null) this else without(credential)
 
   /**
-   * One read of a venue: the request's rules, the venue, the credential. The venue's answer is
-   * passed on as the venue gave it.
+   * Serves one read of a venue. It checks the request's rules, finds the venue and reads the
+   * credential. The venue's answer is passed on unchanged.
    */
   private inline fun <R : Message> onVenue(
       call: String,
@@ -161,13 +162,13 @@ internal class VenueServer(
       }
 
   /**
-   * One stream of a venue, which relays the venue's until whoever follows it stops, and then stops
-   * following the venue's. A stream that stops ends with an error: the venue's, or `UNAVAILABLE`
-   * where the venue's stream ended with none.
+   * Serves one stream of a venue. It passes on the venue's stream until the client stops following
+   * it, and then stops following the venue's. If the venue's stream fails, the client gets that
+   * error. If the venue's stream ends without an error, the client gets `UNAVAILABLE`.
    *
-   * Between the venue's stream and the follower are [streamBuffer] messages. The venue's stream is
-   * never held back: a message that finds the buffer full ends it, and the follower is sent what
-   * the buffer holds and then `SLOW_CONSUMER`.
+   * Up to [streamBuffer] messages are held between the venue's stream and the client. The venue's
+   * stream is never made to wait. If a message arrives when the buffer is full, the stream ends.
+   * The client is sent the messages in the buffer, and then `SLOW_CONSUMER`.
    */
   private fun <M, R : Message> following(
       call: String,
@@ -194,7 +195,8 @@ internal class VenueServer(
                   }
                   refusal(ErrorCodes.UNAVAILABLE, "The venue's stream ended")
                 } catch (e: CancellationException) {
-                  // The follower stopping cancels this; anything else is the stream's own end.
+                  // When the client stops, this coroutine is cancelled. Any other cancellation
+                  // means that the venue's stream ended.
                   currentCoroutineContext().ensureActive()
                   refusal(ErrorCodes.UNAVAILABLE, "The venue's stream ended")
                 } catch (e: Throwable) {
@@ -227,7 +229,8 @@ internal class VenueServer(
             if (!request.hasCursor()) 0
             else {
               val after = cursors.decode(request.cursor).single()
-              // A venue that is listed stays, in its place, so a cursor that was issued names one.
+              // A listed venue is never removed or moved, so a cursor that was issued always names
+              // one.
               val last = all.indexOfFirst { it.described.id == after }
               if (last < 0) throw refusal(ErrorCodes.INVALID_REQUEST, "The cursor was not issued")
               last + 1
@@ -239,7 +242,7 @@ internal class VenueServer(
         }
       }
 
-  /** The catalogue is read with no credential, so one that was sent is not looked at. */
+  /** Listing markets needs no credential, so one that was sent is ignored. */
   override suspend fun listMarkets(request: ListMarketsRequest): ListMarketsResponse =
       serving("ListMarkets", log) {
         rules.request(request)

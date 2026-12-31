@@ -13,24 +13,26 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * The longest that a stream of a host or a venue stays open while its exchange says nothing at all.
- * An exchange that is there answers pings, however quiet its markets are, so a stream that has
- * heard nothing for this long has lost its connection, and ends with [ErrorCodes.UNAVAILABLE].
- * While a stream is open, then, what it last said of a market was still true at most this long ago.
+ * The longest that a host's or a venue's stream stays open while its exchange sends nothing at all.
+ * A working connection answers pings even when the markets are quiet. A stream that has received
+ * nothing for this long has therefore lost its connection, and ends with [ErrorCodes.UNAVAILABLE].
+ * So while a stream is open, the last thing it said about a market was still true at most this long
+ * ago.
  */
 val STREAM_SILENCE_LIMIT: Duration = 30.seconds
 
 /*
- * What a host that follows an exchange's own feed builds its two streams with: the order stream,
- * which is a reset with the open orders and then an update for each change, and the transaction
- * stream, which is opened and then each posting.
+ * Functions that build a host's two streams from its exchange's own feed. The order stream sends a
+ * reset with the open orders, and then an update for each change. The transaction stream sends an
+ * opened message, and then each posting.
  */
 
 /**
- * What a host's own feed from its exchange delivers to [orderStream] and to [transactionStream].
+ * What the feed that a host reads from its exchange passes to [orderStream] and to
+ * [transactionStream].
  */
 sealed interface NativeFeedSignal<out NATIVE> {
-  /** The feed is live: anything the account does from now on is pushed. */
+  /** The feed is live: everything that happens on the account from now on is pushed. */
   data object Live : NativeFeedSignal<Nothing>
 
   data class Message<NATIVE>(val native: NATIVE) : NativeFeedSignal<NATIVE>
@@ -38,8 +40,8 @@ sealed interface NativeFeedSignal<out NATIVE> {
 
 /**
  * One order as the host has merged it after a native message. [order] is the whole order after the
- * message. [rejection] and [nativeType] hold what [order] cannot: why the host rejected the order,
- * and the host's own status for a change that nothing else describes.
+ * message. The other two fields hold what [order] cannot. [rejection] says why the host rejected
+ * the order. [nativeType] is the host's own status, for a change that nothing else describes.
  */
 data class MergedOrder(
     val order: Order,
@@ -135,9 +137,10 @@ fun <NATIVE> transactionStream(
 }
 
 /**
- * Hands each item of this flow to [handle] in turn, and reads the flow on beside it, so that a feed
- * goes on being read while the open orders are, and what it pushes meanwhile is kept. What was read
- * before the flow failed is handled before the failure is thrown.
+ * Passes each item of this flow to [handle], one at a time, and keeps reading the flow while
+ * [handle] works. The feed is therefore still read, and its messages are kept, while the open
+ * orders are being read. If the flow fails, the items read before the failure are handled first,
+ * and then the failure is thrown.
  */
 private suspend fun <T> Flow<T>.readAhead(handle: suspend (T) -> Unit) = coroutineScope {
   val read = Channel<T>(NATIVE_BUFFER)
@@ -146,8 +149,8 @@ private suspend fun <T> Flow<T>.readAhead(handle: suspend (T) -> Unit) = corouti
       collect { read.send(it) }
       read.close()
     } catch (e: CancellationException) {
-      // A feed that was cancelled from within, while whoever reads this stream is still there, has
-      // stopped; one that was cancelled with this stream is not a failure of the feed.
+      // If the feed was cancelled but this stream was not, the feed has stopped, and that is an
+      // error. If the feed was cancelled because this stream was, it is not.
       read.close(if (isActive) feedEnded(e) else e)
       throw e
     } catch (e: Throwable) {
@@ -162,8 +165,7 @@ private suspend fun <T> Flow<T>.readAhead(handle: suspend (T) -> Unit) = corouti
 }
 
 /**
- * Every item of a paged listing, following its cursor to the end, such as the open orders for a
- * reset.
+ * Reads a paged listing to the end and returns every item, for example the open orders for a reset.
  */
 suspend fun <T> everyPage(page: suspend (cursor: String?) -> Page<T>): List<T> = buildList {
   var cursor: String? = null
@@ -175,14 +177,17 @@ suspend fun <T> everyPage(page: suspend (cursor: String?) -> Page<T>): List<T> =
 }
 
 /**
- * The changes between the stream's copy of an order, [previous], and the order after a native
- * message, in the order they are sent. An order opens at most once, when it is first seen past
- * [OrderState.PENDING]. An order first seen rejected is only rejected; one first seen already
- * traded is opened and then filled; and one first seen cancelled is cancelled last. A push that
- * both fills and cancels an order gives a fill and then a cancel. A closed order has no further
- * changes, and a difference that no other change describes is [OrderChange.Other]. When only the
- * time of the last change differs, there is no change to send: the stream keeps the new time, and
- * the order's next update carries it.
+ * The changes from [previous], the stream's copy of an order, to the order after a native message,
+ * in the order they are sent.
+ *
+ * An order opens at most once, when it is first seen in a state other than [OrderState.PENDING]. An
+ * order that is first seen rejected is only rejected. One that is first seen already traded is
+ * opened and then filled. One that is first seen cancelled is opened, then filled if it traded, and
+ * then cancelled. A push that both fills and cancels an order gives a fill and then a cancel.
+ *
+ * A closed order has no further changes. A difference that no other change describes is
+ * [OrderChange.Other]. When only the time of the last change differs, no change is sent. The stream
+ * keeps the new time, and the order's next update carries it.
  */
 fun orderChanges(previous: Order?, merged: MergedOrder): List<OrderChange> {
   val next = merged.order
@@ -220,8 +225,9 @@ fun orderChanges(previous: Order?, merged: MergedOrder): List<OrderChange> {
 }
 
 /**
- * The stream's own copy of the account's orders: the open ones by ID, and the IDs of those that
- * closed while it followed them, so that a late push for a closed order changes nothing.
+ * The stream's own copy of the account's orders. It holds the open orders by ID, and the IDs of the
+ * orders that closed while the stream was open, so that a late push for a closed order changes
+ * nothing.
  */
 private class OrderSnapshots(seed: List<Order>) {
   private val open = LinkedHashMap<String, Order>()
@@ -253,7 +259,8 @@ private class OrderSnapshots(seed: List<Order>) {
 private const val MAX_REMEMBERED_CLOSED = 10_000
 
 /**
- * The native messages read ahead while the stream is busy with one, before the feed is held back.
+ * How many native messages are read ahead while the stream is busy with one. After that, reading
+ * the feed waits.
  */
 private const val NATIVE_BUFFER = 128
 
@@ -261,8 +268,7 @@ private fun feedEnded(cause: Throwable? = null) =
     ExecutionHostException(ExecutionError(ErrorCodes.UNAVAILABLE, "The host's stream ended"), cause)
 
 /**
- * Equal orders are equal whatever the scale of their decimals, and whenever the host says it last
- * changed them.
+ * A copy for comparing orders. It ignores the scale of decimals and the time of the last change.
  */
 private fun Order.canonical(): Order =
     copy(

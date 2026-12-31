@@ -41,16 +41,16 @@ val CREDENTIAL_METADATA: Metadata.Key<ByteArray> =
     Metadata.Key.of("plurex-credential-bin", Metadata.BINARY_BYTE_MARSHALLER)
 
 /**
- * A host that is served somewhere else, reached over the contract: each of its functions makes the
- * contract's call of the same name on [channel], which you own and close. [host] is the host this
- * stands in for, as its server describes it.
+ * A host that another server provides, reached over the contract. Each function makes the
+ * contract's call of the same name on [channel]. The caller creates the channel and closes it.
+ * [host] is the host's description, as its server gives it.
  *
  * A call's credential is sent in the call's metadata, never in a message. A credential for a
- * provider other than [host]'s, or of a kind [host] does not accept, is refused here with
+ * provider other than [host]'s, or of a kind that [host] does not accept, is refused here with
  * [ErrorCodes.INVALID_CREDENTIAL] and is not sent. A call that fails throws
- * [ExecutionHostException] with the error its status carried. A market sent without something every
- * market must have, such as the venue it trades on or its status, is an
- * [ErrorCodes.UPSTREAM_FAILURE] error that says what is missing.
+ * [ExecutionHostException] with the error that its status carried. If the server sends a market
+ * without something that every market must have, such as its venue or its status, the call fails
+ * with [ErrorCodes.UPSTREAM_FAILURE] and says what is missing.
  */
 class RemoteExecutionHost(channel: Channel, override val host: Host) : ExecutionHost {
   private val hosts = HostServiceCoroutineStub(channel)
@@ -59,7 +59,7 @@ class RemoteExecutionHost(channel: Channel, override val host: Host) : Execution
   private fun account(credential: Credential): AccountServiceCoroutineStub =
       accounts.withInterceptors(host.carrying(credential))
 
-  /** The server holds the markets, and is asked for them each time. */
+  /** Does nothing, because the server holds the markets and every call asks it for them. */
   override suspend fun refreshMarkets(maxAge: Duration) {}
 
   override suspend fun listMarkets(query: MarketsQuery, cursor: String?): Page<Market> = call {
@@ -260,9 +260,9 @@ class RemoteExecutionHost(channel: Channel, override val host: Host) : Execution
 }
 
 /**
- * What puts [credential] in the metadata of each call on a stub. One of another provider than this
- * host's, or of a kind this does not take, throws with [ErrorCodes.INVALID_CREDENTIAL] here, and is
- * sent nowhere.
+ * An interceptor that puts [credential] in the metadata of each call on a stub. Throws with
+ * [ErrorCodes.INVALID_CREDENTIAL] when the credential belongs to another provider than this host's,
+ * or is of a kind the host does not take. It is then never sent.
  */
 internal fun Host.carrying(credential: Credential): ClientInterceptor {
   if (credential.providerId != providerId || credential.type !in supportedCredentialTypes)
@@ -277,9 +277,9 @@ internal fun Host.carrying(credential: Credential): ClientInterceptor {
 }
 
 /**
- * A paper host that is served somewhere else: a [RemoteExecutionHost], plus the calls that only a
- * paper account has, reached over the contract `plurex.paper.v1` on the same channel and with the
- * same credential.
+ * A paper host that another server provides. It is a [RemoteExecutionHost] with the calls that only
+ * a paper account has. Those are made over the contract `plurex.paper.v1`, on the same channel and
+ * with the same credential.
  */
 class RemotePaperExecutionHost
 private constructor(private val remote: RemoteExecutionHost, channel: Channel) :
@@ -329,7 +329,10 @@ private constructor(private val remote: RemoteExecutionHost, channel: Channel) :
   }
 }
 
-/** A failed call's status as what a host throws. A cancelled call stays cancelled. */
+/**
+ * Runs a call, and turns a failed call's status into the exception that a host throws. A cancelled
+ * call stays cancelled.
+ */
 internal inline fun <T> call(make: () -> T): T =
     try {
       make()
@@ -338,8 +341,9 @@ internal inline fun <T> call(make: () -> T): T =
     }
 
 /**
- * What a server sent, read into the model. [what] that cannot be read, as it lacks what the
- * contract requires of it, is [ErrorCodes.UPSTREAM_FAILURE], and says what is wrong with it.
+ * Reads what a server sent into the model. If it cannot be read because it lacks something the
+ * contract requires, this throws with [ErrorCodes.UPSTREAM_FAILURE] and says what is wrong with
+ * [what].
  */
 internal inline fun <T> answered(what: String, read: () -> T): T =
     try {

@@ -40,45 +40,45 @@ fun interface TextSender {
  */
 interface StreamProtocol<T> {
   /**
-   * Called once the socket is connected, before any frame is read. Sends what opens the
-   * conversation: the authentication, if the exchange takes it as a frame, and the subscription, if
-   * the exchange takes one straight away.
+   * Called once the socket is connected, before any frame is read. Sends the first messages: the
+   * authentication, if the exchange takes it as a frame, and the subscription, if the exchange
+   * accepts one straight away.
    */
   suspend fun opened(sender: TextSender) {}
 
   /**
-   * Called with each text frame the exchange sends. Returns what the stream delivers for that
-   * frame, or none for a frame that is only the exchange's side of the conversation. Also sends any
-   * answer the frame needs, as a subscription answers an accepted authentication. Throws
-   * [ExecutionHostException] to end the stream, as when the exchange refuses the credential or a
-   * subscription.
+   * Called with each text frame the exchange sends. Returns the items that the stream delivers for
+   * that frame. Returns none for a frame that carries no data, such as the answer to a
+   * subscription. Also sends any reply the frame needs, such as the subscription once the exchange
+   * has accepted the authentication. Throws [ExecutionHostException] to end the stream, for example
+   * when the exchange refuses the credential or a subscription.
    */
   suspend fun received(text: String, sender: TextSender): List<T>
 
-  /** The text to send as a ping. The exchange answers it with a frame of its own. */
+  /** The text to send as a ping. The exchange must answer it with a frame. */
   fun ping(): String
 
   /**
-   * Called when the socket could not be opened, with the reason in [cause]. If the exchange refused
-   * the connection request itself, as an exchange that authenticates the handshake refuses a
-   * credential, returns what the stream ends with. Returning null, the default, ends the stream
-   * with [ErrorCodes.UNAVAILABLE].
+   * Called when the socket could not be opened, with the reason in [cause]. Some exchanges
+   * authenticate the connection request itself, and refuse it when they do not accept the
+   * credential. If the exchange refused the connection in this way, return the error that the
+   * stream ends with. Return null, the default, to end the stream with [ErrorCodes.UNAVAILABLE].
    */
   fun refused(cause: Exception): ExecutionHostException? = null
 
   /**
-   * Called when the exchange closed the socket and the connection did not fail. If the close itself
-   * means something, as when an exchange closes the socket on a credential it does not accept,
-   * returns what the stream ends with. Returning null, the default, ends the stream with
+   * Called when the exchange closed the socket and the connection did not fail. Some exchanges
+   * close the socket when they do not accept a credential. If the close has such a meaning, return
+   * the error that the stream ends with. Return null, the default, to end the stream with
    * [ErrorCodes.UNAVAILABLE].
    */
   fun closed(): ExecutionHostException? = null
 }
 
 /**
- * One stream of an exchange, over one socket, [called] what it is where it says how it ended:
- * connected when it is collected, and closed when the collector goes. It is what [privateStream]
- * and [publicStream] are.
+ * One stream of an exchange, over one socket. It connects when the flow is collected, and closes
+ * when the collector stops. [privateStream] and [publicStream] are both built on it. [called] is
+ * the name used for the stream in error messages.
  */
 internal fun <T> HttpClient.exchangeStream(
     called: String,
@@ -100,13 +100,13 @@ internal fun <T> HttpClient.exchangeStream(
         timeSource = TimeSource.Monotonic,
     )
   } finally {
-    // A socket that is dead takes no close frame, so it is asked for briefly and then dropped.
+    // A dead socket cannot send a close frame, so wait only briefly for the close and then drop it.
     withContext(NonCancellable) {
       withTimeoutOrNull(CLOSE_WAIT) {
         try {
           session.close()
         } catch (e: Exception) {
-          // It was closing already.
+          // The socket was already closing.
         }
       }
     }
@@ -132,9 +132,10 @@ private suspend fun HttpClient.connect(
     }
 
 /**
- * The conversation on one connected socket, until it fails: [protocol] opens it, each text frame of
- * [incoming] is read by it and what it reads is emitted, and a ping is sent on the interval. It
- * never returns. [called] is what the stream is, as "private stream", for saying how it ended.
+ * Runs the exchange of messages on one connected socket until it fails. [protocol] sends the
+ * opening messages, then reads each text frame of [incoming], and the items it returns are emitted.
+ * A ping is sent every [pingInterval]. This never returns normally. [called] is the name used for
+ * the stream in error messages, such as "private stream".
  */
 internal suspend fun <T> FlowCollector<T>.converse(
     called: String,
@@ -149,7 +150,8 @@ internal suspend fun <T> FlowCollector<T>.converse(
     try {
       send(text)
     } catch (e: CancellationException) {
-      // A socket that died cancels its writers; a collector that went cancels this coroutine.
+      // A dead socket cancels its writers, and a collector that stops cancels this coroutine. Only
+      // the first is an error of the stream.
       currentCoroutineContext().ensureActive()
       throw unwritable(called, incoming, protocol, e)
     } catch (e: Exception) {
@@ -165,8 +167,8 @@ internal suspend fun <T> FlowCollector<T>.converse(
         sender.send(protocol.ping())
       }
     }
-    // Apart from the pings, so that a socket that went quiet between two of them is not left open
-    // until the next.
+    // This check runs separately from the pings. A socket that goes quiet between two pings is then
+    // closed on time, and not only at the next ping.
     val watch = launch {
       while (true) {
         val quiet = lastFrame.get().elapsedNow()
@@ -196,9 +198,9 @@ internal suspend fun <T> FlowCollector<T>.converse(
 }
 
 /**
- * What a stream that could not be written to ends with. An exchange that closes the socket on a
- * credential it does not take can do so before the first frame is written, so a write that fails on
- * a socket the exchange closed cleanly is that close, and [protocol] is asked what it says.
+ * The error that a stream ends with when it could not be written to. An exchange that does not
+ * accept a credential can close the socket before the first frame is written. So if a write fails
+ * and the exchange closed the socket cleanly, [protocol] is asked what the close means.
  */
 private suspend fun unwritable(
     called: String,
@@ -219,7 +221,7 @@ private suspend fun unwritable(
       ?: unavailable("The exchange's $called could not be written to", cause)
 }
 
-/** Often enough that the answer to a ping can be 20 seconds late before a stream is given up. */
+/** With this interval, the answer to a ping can be 20 seconds late before the stream is ended. */
 internal val PING_INTERVAL = 10.seconds
 private val CLOSE_WAIT = 1.seconds
 

@@ -23,7 +23,7 @@ class VenueMarketCatalogueTest {
   private val btcPerp = market(Instrument.Perp("BTC", "USDT"))
   private val btcPerpInv = market(Instrument.PerpInv("BTC", "USD"))
 
-  /** In the order they are listed in: by type, then base, then quote. */
+  /** The markets in the order they are listed: by type, then base, then quote. */
   private val all = listOf(btcSpot, ethBtcSpot, ethSpot, btcPerp, btcPerpInv)
 
   private fun market(instrument: Instrument, symbol: String = instrument.base + instrument.quote) =

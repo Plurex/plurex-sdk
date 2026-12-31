@@ -82,11 +82,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 /**
- * Takes what a call sent as its credential out of the call's metadata, for the call to be admitted
- * with. It reads nothing and refuses nothing: a request is held to its rules first.
+ * Takes the credential that a call sent out of the call's metadata, so that the call can be
+ * admitted with it later. It does not read the credential or refuse a call, because the request
+ * must be checked against its rules first.
  */
 internal object SentCredential : ServerInterceptor {
-  /** Every value sent under `plurex-credential-bin`; unset when the call carries none. */
+  /** Every value sent under `plurex-credential-bin`. Not set when the call carries none. */
   val KEY: Context.Key<List<ByteArray>> = Context.key("plurex-credential")
 
   override fun <Q, R> interceptCall(
@@ -99,13 +100,13 @@ internal object SentCredential : ServerInterceptor {
   }
 }
 
-/** A call that has been admitted: the host of its credential's provider, and the credential. */
+/** A call that has been admitted: the credential, and the host of the credential's provider. */
 internal class Account(val host: ExecutionHost, val credential: Credential)
 
 /**
- * The one credential a call sent, as the contract carries it. More than one, one that cannot be
- * parsed and one that breaks the contract's rules are refused with `INVALID_CREDENTIAL`. Nothing of
- * the credential is in what a refusal says.
+ * The one credential that a call sent, in the contract's form. Throws with `INVALID_CREDENTIAL`
+ * when there is more than one, or when it cannot be parsed or breaks the contract's rules. The
+ * error never contains any part of the credential.
  */
 internal fun sentCredential(sent: List<ByteArray>, rules: ContractRules): CredentialP {
   if (sent.size != 1)
@@ -129,11 +130,11 @@ internal fun unreadableCredential() =
     refusal(ErrorCodes.INVALID_CREDENTIAL, "The credential cannot be read")
 
 /**
- * Admits the call by the credential it sent. A call with none, with one that cannot be read, or
- * with one of a kind its host does not take is refused with `INVALID_CREDENTIAL`, and one of a
- * provider that has no host on this gateway with `NOT_FOUND`, or with `UNAVAILABLE` while a plugin
- * has yet to list its hosts: no host is called. Nothing of the credential is in what a refusal
- * says.
+ * Admits the call by the credential it sent. A call is refused with `INVALID_CREDENTIAL` when it
+ * has no credential, when the credential cannot be read, or when its host does not take that kind.
+ * When no host on this gateway takes the credentials of that provider, the call is refused with
+ * `NOT_FOUND`, or with `UNAVAILABLE` while a plugin has yet to list its hosts. A refused call never
+ * reaches a host, and the error never contains any part of the credential.
  */
 internal fun admit(hosts: GatewayHosts, rules: ContractRules): Account {
   val sent = SentCredential.KEY.get()
@@ -159,9 +160,9 @@ internal fun admit(hosts: GatewayHosts, rules: ContractRules): Account {
 }
 
 /**
- * `AccountService`: each call goes to the host that takes the credentials of the provider its
- * credential names, with that credential, and to no other. The credential is held for the length of
- * the call and kept nowhere.
+ * Serves `AccountService`. A credential names its provider, and each call goes only to the host
+ * that takes that provider's credentials. The credential is held for the length of the call and is
+ * not stored anywhere.
  */
 internal class AccountServer(
     private val hosts: GatewayHosts,
@@ -171,8 +172,8 @@ internal class AccountServer(
 ) : AccountServiceCoroutineImplBase(context) {
 
   /**
-   * One call on an account: the request's rules, the credential, the host. The host's answer is
-   * passed on as the host gave it.
+   * Serves one call on an account. It checks the request's rules, reads the credential and finds
+   * the host. The host's answer is passed on unchanged.
    */
   private inline fun <R : Message> onAccount(
       call: String,
@@ -190,9 +191,9 @@ internal class AccountServer(
       }
 
   /**
-   * One stream of an account, which relays the host's until whoever follows it stops, and then
-   * stops following the host's. A stream that stops ends with an error: the host's, or
-   * `UNAVAILABLE` where the host's stream ended with none.
+   * Serves one stream of an account. It passes on the host's stream until the client stops
+   * following it, and then stops following the host's. If the host's stream fails, the client gets
+   * that error. If the host's stream ends without an error, the client gets `UNAVAILABLE`.
    */
   private fun <M, R : Message> following(
       call: String,
@@ -392,8 +393,8 @@ internal class AccountServer(
 }
 
 /**
- * The refusal with the credential's secret and passphrase struck from what it says. A host is not
- * to put either in an error; if one does, neither leaves the gateway.
+ * This error with the credential's secret and passphrase removed from its text. A host must not put
+ * either in an error. If one does, this stops them from leaving the gateway.
  */
 internal fun ExecutionHostException.without(credential: Credential): ExecutionHostException {
   val secrets = listOfNotNull(credential.secret, (credential as? Credential.ApiKey)?.passphrase)

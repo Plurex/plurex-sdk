@@ -39,7 +39,7 @@ class MarketCatalogueTest {
   private val btcFutureInv =
       market(Instrument.FutureInv("BTC", "USD", LocalDate.parse("2026-12-25")))
 
-  /** In the order they are listed in: by type, then base, then quote. */
+  /** The markets in the order they are listed: by type, then base, then quote. */
   private val all = listOf(btcSpot, ethBtcSpot, ethSpot, btcPerp, btcPerpInv, btcFutureInv)
 
   private fun market(instrument: Instrument) =
@@ -69,7 +69,7 @@ class MarketCatalogueTest {
           status = MarketStatus.Open,
       )
 
-  /** A catalogue of [all], warmed up. */
+  /** A catalogue of [all], with its markets already loaded. */
   private fun catalogue(pageSize: Int = 100) =
       MarketCatalogue(pageSize = pageSize) { all.reversed() }
           .also { runBlocking { it.refresh(Duration.INFINITE) } }
@@ -125,7 +125,7 @@ class MarketCatalogueTest {
         .containsExactly(btcSpot, ethBtcSpot)
     assertThat(catalogue().listed(MarketsQuery(search = "btc\u3000spot")))
         .containsExactly(btcSpot, ethBtcSpot)
-    // The name is BASE-QUOTE-TYPE, so a word can span the dash, and PERP is in PERPINV too.
+    // The name is BASE-QUOTE-TYPE, so a word can include a dash, and PERP also matches PERPINV.
     assertThat(catalogue().listed(MarketsQuery(search = "BTC-USDT")))
         .containsExactly(btcSpot, btcPerp)
     assertThat(catalogue().listed(MarketsQuery(search = "perp")))
@@ -192,7 +192,7 @@ class MarketCatalogueTest {
         .isEqualTo(ErrorCodes.NOT_FOUND)
   }
 
-  /** An exchange whose list of markets a test sets, and that counts how often it was asked. */
+  /** An exchange whose list of markets a test sets, and which counts how often it was asked. */
   private class Exchange(vararg markets: Market) {
     var markets = markets.toList()
     var away = false
@@ -205,7 +205,7 @@ class MarketCatalogueTest {
     }
   }
 
-  /** A catalogue of [exchange]'s that is refreshed in the test's own time. */
+  /** A catalogue of the markets of [exchange], refreshed in the test's virtual time. */
   private fun TestScope.catalogueOf(
       exchange: Exchange,
       refreshInterval: Duration = 1.hours,
@@ -220,7 +220,7 @@ class MarketCatalogueTest {
           context = backgroundScope.coroutineContext,
           load = exchange::load)
 
-  /** Lets [time] pass, and what falls due at its end run. */
+  /** Moves the time on by [time], and runs everything that is due by then. */
   private fun TestScope.pass(time: Duration) {
     advanceTimeBy(time)
     runCurrent()
@@ -267,7 +267,8 @@ class MarketCatalogueTest {
         catalogue.refresh(29.minutes)
         assertThat(exchange.asked).isEqualTo(2)
 
-        // An hour after the first load, and half an hour after the one that was asked for.
+        // This is an hour after the first load, but only half an hour after the load that the test
+        // asked for.
         pass(59.minutes)
         assertThat(exchange.asked).isEqualTo(2)
         pass(1.minutes)
@@ -339,7 +340,7 @@ class MarketCatalogueTest {
 
         pass(1.hours)
         assertThat(asked).isEqualTo(2)
-        // Neither suspends, so there is nothing either could be waiting for.
+        // Neither call suspends, so neither can be waiting for the load.
         assertThat(catalogue.list().items).containsExactly(btcSpot)
         assertThat(catalogue.get(btcSpot.instrument)).isEqualTo(btcSpot)
 
@@ -358,7 +359,7 @@ class MarketCatalogueTest {
         exchange.away = true
         pass(1.hours)
         assertThat(exchange.asked).isEqualTo(2)
-        // Calls ask the exchange nothing, however many there are.
+        // However many calls there are, none of them asks the exchange.
         repeat(100) { assertThat(catalogue.list().items).containsExactly(btcSpot) }
         for ((tries, wait) in listOf(1, 2, 4, 8, 16, 32, 60, 60).withIndex()) {
           pass(wait.seconds - 1.milliseconds)
@@ -367,7 +368,8 @@ class MarketCatalogueTest {
           assertThat(exchange.asked).isEqualTo(3 + tries)
         }
 
-        // It heals with the next try, and goes back to the interval, and to a second after that.
+        // The next attempt succeeds, and loads go back to the normal interval. After the next
+        // failure, the first wait is one second again.
         exchange.away = false
         exchange.markets = listOf(btcPerp)
         pass(1.minutes)
@@ -388,8 +390,8 @@ class MarketCatalogueTest {
           when (++asked) {
             1 -> listOf(btcSpot)
             2 -> awaitCancellation()
-            // A time limit of the loader's own ends in a cancellation, which is not the
-            // catalogue's.
+            // A time limit inside the loader ends in a cancellation. It must not be taken for a
+            // cancellation of the catalogue.
             3 -> withTimeout(1.seconds) { awaitCancellation() }
             else -> listOf(btcPerp)
           }
@@ -444,7 +446,8 @@ class MarketCatalogueTest {
         assertThat(catalogue.list().items).containsExactly(btcSpot)
         assertThat(catalogue.get(btcSpot.instrument)).isEqualTo(btcSpot)
 
-        // Older than two intervals: neither listed nor found, and not said to be missing.
+        // The markets are older than two intervals. They are not listed or found, and the error
+        // does not say that a market is missing.
         pass(1.milliseconds)
         val refused = runCatching { catalogue.list() }.exceptionOrNull() as ExecutionHostException
         assertThat(refused.error)
@@ -456,7 +459,8 @@ class MarketCatalogueTest {
         assertThat(codeOf { catalogue.get(btcSpot.instrument) }).isEqualTo(ErrorCodes.UNAVAILABLE)
         assertThat(codeOf { catalogue.get(btcPerp.instrument) }).isEqualTo(ErrorCodes.UNAVAILABLE)
 
-        // It heals with the first refresh that succeeds, within a minute of the exchange's return.
+        // The first refresh that succeeds makes the markets available again, within a minute of the
+        // exchange's return.
         exchange.away = false
         exchange.markets = listOf(btcPerp)
         pass(1.minutes)
@@ -490,7 +494,7 @@ class MarketCatalogueTest {
         assertThat(codeOf { catalogue.refresh(Duration.INFINITE) })
             .isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
         assertThat(codeOf { catalogue.list() }).isEqualTo(ErrorCodes.UNAVAILABLE)
-        // Whoever asked for them decides when to try again: nothing is loaded meanwhile.
+        // The caller decides when to try again, so nothing is loaded in the meantime.
         pass(3.hours)
         assertThat(asked).isEqualTo(1)
 
@@ -505,7 +509,8 @@ class MarketCatalogueTest {
         val catalogue = catalogueOf(exchange, startWith = listOf(btcPerp, btcSpot))
         assertThat(catalogue.list().items).containsExactly(btcSpot, btcPerp)
 
-        // It says that it could not load, and the host can be offered with them all the same.
+        // The refresh fails because it could not load, but the host can still be offered with these
+        // markets.
         assertThat(codeOf { catalogue.refresh(Duration.INFINITE) }).isNull()
         assertThat(exchange.asked).isEqualTo(1)
         assertThat(catalogue.list().items).containsExactly(btcSpot, btcPerp)

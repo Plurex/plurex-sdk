@@ -4,9 +4,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * An asset as the catalogue's file holds it. [on] is every provider the asset is confirmed on, in
- * order, [names] is the names of each of them that does not use the identifier alone, and [byKind]
- * is the name in each kind of market of each of them that has more than one name.
+ * An asset as the catalogue's file holds it. [on] lists every provider the asset is confirmed on,
+ * in order. [names] has the names used by each provider, except a provider that uses only the
+ * identifier. [byKind] has the name in each kind of market, for each provider that has more than
+ * one name.
  */
 @Serializable
 private data class AssetRecord(
@@ -34,22 +35,22 @@ private data class AssetRecord(
   }
 }
 
-/** A field with no value is left out, and a list with nothing in it is written. */
+/** A field with no value is left out, but an empty list is written. */
 private val FILE_JSON = Json {
   explicitNulls = false
   encodeDefaults = true
 }
 
-/** The assets a catalogue file holds. A file with nothing in it holds none. */
+/** The assets in a catalogue file. An empty file holds none. */
 fun assetsFromJson(json: String): List<Asset> =
     if (json.isBlank()) emptyList()
     else FILE_JSON.decodeFromString<List<AssetRecord>>(json).map { it.toAsset() }
 
 /**
- * The catalogue file of [assets]: one asset a line, in order of identifier, with the providers it
- * is on in order, a provider's names only where they are not the identifier alone, and its names by
- * kind of market in the order of the kinds. The same assets always give the same file, so a change
- * to the catalogue is a change to the lines of the assets it touched.
+ * Writes [assets] as a catalogue file, one asset on each line, in order of identifier. Each asset's
+ * providers are in order. A provider's names are written only when they are not just the
+ * identifier. Names by kind of market are in the order of the kinds. The same assets always give
+ * the same file, so a change to the catalogue changes only the lines of the assets it affects.
  */
 fun assetsToJson(assets: Collection<Asset>): String =
     lines(
@@ -75,14 +76,14 @@ fun assetsToJson(assets: Collection<Asset>): String =
                   ))
             })
 
-/** The identifiers a ranking file holds, in its order. A file with nothing in it holds none. */
+/** The identifiers in a ranking file, in the file's order. An empty file holds none. */
 fun rankingFromJson(json: String): List<String> =
     if (json.isBlank()) emptyList() else FILE_JSON.decodeFromString<List<String>>(json)
 
-/** The ranking file of [ranking]: one identifier a line, in the order given. */
+/** Writes [ranking] as a ranking file, one identifier on each line, in the order given. */
 fun rankingToJson(ranking: List<String>): String =
     lines(ranking.map { FILE_JSON.encodeToString(it) })
 
-/** A JSON list with one entry a line. */
+/** A JSON list with one entry on each line. */
 private fun lines(entries: List<String>): String =
     if (entries.isEmpty()) "[]\n" else entries.joinToString(",\n", "[\n", "\n]\n") { "  $it" }

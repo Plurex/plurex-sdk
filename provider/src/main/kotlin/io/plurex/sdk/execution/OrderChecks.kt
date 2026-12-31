@@ -4,16 +4,16 @@ import java.math.BigDecimal
 import kotlin.coroutines.cancellation.CancellationException
 
 /*
- * What a host that calls an exchange itself checks before it calls: that the call, or the variant
- * of it, is one the host declares, and that an order to submit keeps the rules of its market. A
- * call that fails here has sent nothing to the exchange.
+ * Checks for a host that calls an exchange itself. The host makes them before it calls the
+ * exchange. They check that the host declares the call, or the variant of it, and that an order to
+ * submit keeps the rules of its market. When a check fails, nothing has been sent to the exchange.
  */
 
 /**
- * Checks [order] against the rules of this market, which is the order's own market. Throws with
- * [ErrorCodes.NOT_SUPPORTED] when the market does not accept the order's type, and with
- * [ErrorCodes.VALIDATION_FAILED] when the order breaks a rule, with one [ExecutionError.Issue] for
- * each fault, whose path names the field in the contract.
+ * Checks [order] against the rules of this market, which must be the market the order is for.
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the market does not accept the order's type. Throws
+ * with [ErrorCodes.VALIDATION_FAILED] when the order breaks a rule. The error has one
+ * [ExecutionError.Issue] for each fault, whose path names the field in the contract.
  */
 fun Market.requireAccepts(order: NewOrder) {
   val issues = issuesWith(order)
@@ -28,8 +28,9 @@ fun Market.requireAccepts(order: NewOrder) {
 }
 
 /**
- * Every rule of this market that [order] breaks, or none when it keeps them all. Throws with
- * [ErrorCodes.NOT_SUPPORTED] when the market does not accept the order's type.
+ * Returns every rule of this market that [order] breaks. The list is empty when the order keeps
+ * them all. Throws with [ErrorCodes.NOT_SUPPORTED] when the market does not accept the order's
+ * type.
  */
 fun Market.issuesWith(order: NewOrder): List<ExecutionError.Issue> {
   val faults = Faults()
@@ -193,7 +194,7 @@ private class Faults {
   }
 
   private fun increment(path: String, what: String, value: BigDecimal, increment: BigDecimal) {
-    // An increment that is not above zero is no rule, and nothing can be a multiple of it.
+    // An increment of zero or less sets no rule, because nothing can be a multiple of it.
     if (increment.signum() > 0 && value.remainder(increment).signum() != 0)
         add(path, "$what must be a multiple of ${increment.toPlainString()}")
   }
@@ -204,10 +205,10 @@ private class Faults {
 }
 
 /**
- * The value in the quote asset of [size] contracts at [price]. A contract sized in the base asset
- * is worth its [contractSize] times the price, and one sized in the quote asset is worth its
- * [contractSize]. Null when the contract is sized in neither, because then the value cannot be
- * worked out.
+ * The value of [size] contracts at [price], in the quote asset. A contract sized in the base asset
+ * is worth its [contractSize] times the price. A contract sized in the quote asset is worth its
+ * [contractSize]. Null when the contract is sized in any other asset, because the value cannot then
+ * be worked out.
  */
 fun ContractDetails.quoteValue(
     instrument: Instrument,
@@ -229,14 +230,18 @@ fun HostCapabilities.requireSubmitOrder(order: NewOrder) {
       notSupported("a client order ID on an order")
 }
 
-/** Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not read an order in this way. */
+/**
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the host cannot read an order by this kind of
+ * identifier.
+ */
 fun HostCapabilities.requireGetOrder(order: OrderIdentifier) =
     require("reading an order", order, getOrder.supportsByClientOrderId) {
       getOrder.supportsByClientOrderIdForInstrument
     }
 
 /**
- * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not read several orders in this way.
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the host cannot read several orders by this kind of
+ * identifier.
  */
 fun HostCapabilities.requireGetOrders(orders: OrderIdentifiers) =
     require(
@@ -294,14 +299,18 @@ fun HostCapabilities.requireListFills(query: FillsQuery) {
   if (!capability.supported) notSupported("listing the fills $words")
 }
 
-/** Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not cancel an order in this way. */
+/**
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the host cannot cancel an order by this kind of
+ * identifier.
+ */
 fun HostCapabilities.requireCancelOrder(order: OrderIdentifier) =
     require("cancelling an order", order, cancelOrder.supportsByClientOrderId) {
       cancelOrder.supportsByClientOrderIdForInstrument
     }
 
 /**
- * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not cancel several orders in this way.
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the host cannot cancel several orders by this kind of
+ * identifier.
  */
 fun HostCapabilities.requireCancelOrders(orders: OrderIdentifiers) =
     require(
@@ -322,10 +331,10 @@ fun HostCapabilities.requireCancelAllOrders(scope: OrdersScope) {
 }
 
 /**
- * Calls each of [cancels], which together cancel every order in a scope, and goes on to the next
- * when one fails. A cancel whose order is missing or already closed has nothing to cancel, so it is
- * not a failure. Throws with [ErrorCodes.CANCEL_ALL_FAILED] when any other cancel failed, with an
- * [ExecutionError.Issue] for each.
+ * Runs each of [cancels], which together cancel every order in a scope. When one fails, it goes on
+ * to the next. If an order is missing or already closed, there is nothing to cancel, so that does
+ * not count as a failure. Throws with [ErrorCodes.CANCEL_ALL_FAILED] when any other cancel failed,
+ * with an [ExecutionError.Issue] for each.
  */
 suspend fun cancelEach(cancels: List<suspend () -> Unit>) {
   val failures = mutableListOf<Exception>()
@@ -350,7 +359,10 @@ suspend fun cancelEach(cancels: List<suspend () -> Unit>) {
           failures.first())
 }
 
-/** By its ID is always supported; the other two ways are as the host declares. */
+/**
+ * An order can always be identified by its ID. The host declares whether it supports the other two
+ * ways.
+ */
 private inline fun require(
     what: String,
     order: OrderIdentifier,

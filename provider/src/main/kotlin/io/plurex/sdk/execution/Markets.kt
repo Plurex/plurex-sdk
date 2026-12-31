@@ -81,7 +81,10 @@ data class LimitOrderSpec(
     val options: LimitOrderOptionSupport,
 )
 
-/** [size] and [notional] are each set when, and only when, a side can be sized that way. */
+/**
+ * [size] is set only when at least one side can be sized by size, and [notional] only when at least
+ * one side can be sized by notional.
+ */
 data class MarketOrderSpec(
     val sizingSupport: MarketOrderSizingSupport,
     val size: SizeConstraints?,
@@ -113,7 +116,10 @@ data class OrderTypes(
     val triggerMarket: TriggerMarketOrderSpec? = null,
 )
 
-/** How an account's positions in a market are kept: both sides at once, or one net side. */
+/**
+ * How an account's positions in a market are kept: a long and a short at the same time, or one net
+ * position.
+ */
 enum class PositionMode {
   HEDGING,
   NETTING,
@@ -130,9 +136,10 @@ enum class MarketSettingEffectScope {
  * The leverage a market accepts. [setEffectScope] is null when leverage cannot be set in this
  * market.
  *
- * No leverage above [max] is accepted. A host that is told a market's own maximum only by an
- * account's call declares the highest of all its markets until such a call: one that reads the
- * market's leverage or its state, or sets its leverage. From then on it declares the market's own.
+ * No leverage above [max] is accepted. Some hosts learn a market's own maximum only from a call on
+ * an account: one that reads the market's leverage or its state, or sets its leverage. Until such a
+ * call, the host declares the highest maximum of all its markets. After it, the host declares the
+ * market's own.
  */
 data class MarketLeverageSpec(
     val min: BigDecimal,
@@ -152,7 +159,7 @@ data class MarketPositionModeSpec(
     val setEffectScope: MarketSettingEffectScope?,
 )
 
-/** What a market accepts for each setting. A null setting is one the market does not have. */
+/** What a market accepts for each setting. A setting is null when the market does not have it. */
 data class MarketSettingSpecs(
     val leverage: MarketLeverageSpec? = null,
     val positionMode: MarketPositionModeSpec? = null,
@@ -161,7 +168,8 @@ data class MarketSettingSpecs(
 /** An account's leverage in a market. */
 sealed interface MarketLeverageSetting {
   /**
-   * Can be above the market's maximum, where the host lowered it and left the setting as it was.
+   * [leverage] can be above the market's maximum, if the host lowered the maximum and did not
+   * change the setting.
    */
   data class Enabled(val leverage: BigDecimal) : MarketLeverageSetting
 
@@ -197,30 +205,31 @@ sealed interface MarketStatus {
 }
 
 /**
- * Whether the closed orders of a market list an order that closed with nothing traded: one that was
- * cancelled, that expired, or that the venue rejected. Either way, an order missing from the closed
- * orders may still have been placed. A host can stop finding it by its ID as well.
+ * Whether a market's closed orders include an order that closed without trading: one that was
+ * cancelled, that expired, or that the venue rejected. In either case, an order that is missing
+ * from the closed orders may still have been placed. The host can also stop finding such an order
+ * by its ID.
  */
 sealed interface UntradedClosedOrdersListed {
-  /** Such an order is gone from the listings as soon as it closes. */
+  /** Such an order is not listed at all once it closes. */
   data object Never : UntradedClosedOrdersListed
 
   /**
-   * Such an order is listed when it closes, and may drop off when the exchange chooses. Declare
-   * this whether or not the exchange says how long it lists them.
+   * Such an order is listed when it closes, and the exchange can remove it at any time after that.
+   * Declare this whether or not the exchange says how long it lists them.
    */
   data object Temporarily : UntradedClosedOrdersListed
 }
 
 /**
- * A market a host lists, with its contract details, order rules and setting specs. It is listed
- * whether or not the host takes orders on it now; [status] says which.
+ * A market that a host lists, with its contract details, order rules and setting specs. It is
+ * listed whether or not the host takes orders on it now. [status] says whether it does.
  *
- * [venueId] is the venue the market trades on, one of its host's [Host.venueIds]. This market's
- * data is read from that venue's market for the same instrument, and an order placed here joins
- * that market's book. It is set explicitly, never inferred from a host and a venue sharing a name.
- * It says nothing about the price an account is marked at or the funding it pays; those come from
- * the host.
+ * [venueId] is the venue the market trades on, and is one of its host's [Host.venueIds]. Read this
+ * market's data from that venue's market for the same instrument. An order placed here joins that
+ * market's book. The ID is always set explicitly, and is never inferred from a host and a venue
+ * having the same name. It does not say which price an account is marked at or what funding it
+ * pays. Those come from the host.
  */
 data class Market(
     val instrument: Instrument,

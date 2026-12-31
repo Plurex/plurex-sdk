@@ -8,8 +8,8 @@ const val HMAC_SHA256 = "HmacSHA256"
 const val HMAC_SHA512 = "HmacSHA512"
 
 /**
- * A request signature for an exchange: the HMAC of [message] with the key [secret], using
- * [algorithm], as lower case hex.
+ * A request signature for an exchange. It is the HMAC of [message] with the key [secret], using
+ * [algorithm], in lower case hex.
  */
 fun hmacHex(algorithm: String, secret: String, message: String): String {
   val mac = Mac.getInstance(algorithm)

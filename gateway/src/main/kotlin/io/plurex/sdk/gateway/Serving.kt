@@ -11,10 +11,10 @@ internal fun refusal(code: String, message: String) =
     ExecutionHostException(ExecutionError(code, message))
 
 /**
- * Serves one call: what [serve] throws leaves as the contract says an error does, a gRPC status
- * with an `ErrorDetail`. A host's refusal is that refusal. Anything else is `UNEXPECTED_ERROR`, and
- * says nothing of what was thrown: that goes to [log], without its message, which could hold
- * anything.
+ * Serves one call. An exception that [serve] throws becomes an error in the contract's form, a gRPC
+ * status with an `ErrorDetail`. A host's refusal is passed on as it is. Any other exception becomes
+ * `UNEXPECTED_ERROR`, with none of its details. Its details go to [log], but without its message,
+ * which could contain anything, even a secret.
  */
 internal inline fun <T> serving(call: String, log: (String) -> Unit, serve: () -> T): T =
     try {
@@ -29,7 +29,10 @@ internal inline fun <T> serving(call: String, log: (String) -> Unit, serve: () -
       throw ExecutionError(ErrorCodes.UNEXPECTED_ERROR, "Unexpected failure").toStatusException()
     }
 
-/** What is logged of an unexpected failure: where it was thrown and what kind it is, no message. */
+/**
+ * The text logged for an unexpected failure: the types of the exceptions and where they were
+ * thrown, without their messages.
+ */
 private fun unexpected(call: String, thrown: Throwable): String = buildString {
   append("Unexpected failure in $call")
   var cause: Throwable? = thrown
@@ -44,8 +47,8 @@ private fun unexpected(call: String, thrown: Throwable): String = buildString {
 private const val STACK_FRAMES = 12
 
 /**
- * Reads a request that has passed the contract's rules into the model. What still cannot be read,
- * such as a date that is no day of the calendar, is `INVALID_REQUEST`.
+ * Converts a request that has passed the contract's rules into the model. If it still cannot be
+ * read, for example because a date is not in the calendar, this throws with `INVALID_REQUEST`.
  */
 internal inline fun <T> read(convert: () -> T): T =
     try {

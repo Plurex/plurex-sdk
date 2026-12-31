@@ -19,11 +19,11 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
 /**
- * What a remote venue does itself: what it refuses of a credential before anything is sent. Its
- * calls are made through a gateway in `gateway`'s tests.
+ * Tests what a remote venue does itself: which credentials it refuses before anything is sent. The
+ * tests of `gateway` make its calls through a gateway.
  */
 class RemoteExecutionVenueTest {
-  /** A channel to nobody: a call that is sent fails with UNAVAILABLE. */
+  /** A channel with no server, so a call that is sent fails with UNAVAILABLE. */
   private val nobody: ManagedChannel = InProcessChannelBuilder.forName("nobody-serves-this").build()
 
   private val market = Instrument.Spot("BTC", "USDT")

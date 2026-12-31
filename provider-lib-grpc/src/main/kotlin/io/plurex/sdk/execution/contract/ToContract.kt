@@ -90,14 +90,18 @@ import io.plurex.sdk.execution.hosts.v1.Wallet as WalletP
 import java.math.BigDecimal
 import kotlin.time.Instant
 
-// From the model to the contract. Nothing here checks a value: the contract's rules do that.
+// Converts the model to the contract. Nothing here checks a value, because the contract's rules do
+// that.
 
 internal fun BigDecimal.text(): String = toPlainString()
 
 fun Instant.toContract(): Timestamp =
     Timestamp.newBuilder().setSeconds(epochSeconds).setNanos(nanosecondsOfSecond).build()
 
-/** A model enum as the contract's, whose constants carry [prefix]. */
+/**
+ * Converts a model enum to the contract's. The names of the contract's constants start with
+ * [prefix].
+ */
 internal inline fun <reified P : Enum<P>> Enum<*>.enumToContract(prefix: String): P =
     enumValueOf(prefix + name)
 

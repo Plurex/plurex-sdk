@@ -66,7 +66,7 @@ class CandlesFromTradesTest {
           receivedAt = at(minute, second),
       )
 
-  /** The one-minute candle that starts at [minute]. Volume is in [volumeIn] where it has any. */
+  /** The one-minute candle that starts at [minute]. If it has a volume, [volumeIn] is the unit. */
   private fun candle(
       minute: Int,
       open: String,
@@ -105,7 +105,7 @@ class CandlesFromTradesTest {
   private fun candlesUpdate(vararg candles: Candle, instrument: Instrument = btc) =
       VenueStreamMessage.Update(instrument, candles.toList())
 
-  /** The candles of [messages] with nothing sent for a quiet interval. */
+  /** The candles made from [messages], with nothing sent for an interval that has no trades. */
   private fun candles(
       vararg messages: VenueStreamMessage<List<Trade>>,
       markets: List<VenueMarket> = listOf(market()),
@@ -210,7 +210,7 @@ class CandlesFromTradesTest {
           listOf(seed)
         }
 
-    // The turnover would be a size divided by a price, which is not exact, so it is absent.
+    // The turnover would be a size divided by a price, which is not exact, so it is left out.
     assertThat(messages.last().value)
         .containsExactly(seed.copy(volume = AssetValue("USD", BigDecimal("60")), turnover = null))
   }
@@ -412,7 +412,7 @@ class CandlesFromTradesTest {
     advanceTimeBy(at(5, 1) - at(0))
     collecting.cancel()
 
-    // The minute that began a second ago is not old enough yet.
+    // The minute that began a second ago is not old enough for a flat candle yet.
     assertThat(received)
         .containsExactly(candlesReset(flat(1, "11"), flat(2, "11"), flat(3, "11"), flat(4, "11")))
   }

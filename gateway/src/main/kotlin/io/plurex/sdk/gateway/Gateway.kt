@@ -14,17 +14,17 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
 /**
- * A gateway: the contract `plurex.execution.hosts.v1`, served over [hosts], with `plurex.paper.v1`
- * for those of them that are paper hosts; the contract `plurex.execution.venues.v1`, served over
- * [venues]; and the standard gRPC health and reflection services beside them. It keeps nothing
- * between calls. [added] are the services its plugins' extensions add, which it serves as they are
- * given.
+ * A gateway. It serves the contract `plurex.execution.hosts.v1` over [hosts], with
+ * `plurex.paper.v1` for those that are paper hosts, and the contract `plurex.execution.venues.v1`
+ * over [venues]. It also serves the standard gRPC health and reflection services. It keeps nothing
+ * between calls. [added] are the services that its plugins' extensions add, which it serves
+ * unchanged.
  *
- * [context] is what each call runs in. [log] is given what is known of a failure nobody expected,
- * which a client is told nothing of. [hostsPageSize] is how many hosts a page of `ListHosts` has,
- * and [venuesPageSize] how many venues a page of `ListVenues`. [venueStreamBuffer] is how many
- * messages of one venue stream are held for a follower that is not keeping up, before the stream is
- * ended with `SLOW_CONSUMER`.
+ * [context] is the coroutine context that each call runs in. [log] receives the details of an
+ * unexpected failure, which the client is not told. [hostsPageSize] is the number of hosts on a
+ * page of `ListHosts`, and [venuesPageSize] the number of venues on a page of `ListVenues`.
+ * [venueStreamBuffer] is how many messages of one venue stream are held for a client that is not
+ * keeping up. If the client falls further behind, the stream ends with `SLOW_CONSUMER`.
  */
 class Gateway(
     val hosts: GatewayHosts,
@@ -61,20 +61,22 @@ class Gateway(
           .addService(ProtoReflectionServiceV1.newInstance())
           .also { added.forEach(it::addService) }
 
-  /** Reports the gateway and each of its services as serving, to whoever checks its health. */
+  /**
+   * Reports the gateway and each of its services as serving to the clients of the health service.
+   */
   fun serving() =
       (SERVICES + added.map { it.serviceDescriptor.name }).forEach {
         health.setStatus(it, ServingStatus.SERVING)
       }
 
-  /** Reports the gateway as not serving, for good: it is shutting down. */
+  /** Reports the gateway as not serving because it is shutting down. This cannot be undone. */
   fun stopping() = health.enterTerminalState()
 
   companion object {
     /**
-     * What the health service answers for whatever a gateway's plugins add: the server as a whole,
-     * and each of the gateway's own services by name. A service an extension adds is answered for
-     * by its own name too.
+     * The names that the health service always answers for: the server as a whole, and each of the
+     * gateway's own services. It also answers for each service that an extension adds, by that
+     * service's name.
      */
     val SERVICES: List<String> =
         listOf(
@@ -86,8 +88,8 @@ class Gateway(
         )
 
     /**
-     * How many messages of one venue stream a gateway holds for its follower unless told otherwise:
-     * some seconds of a busy book, and little memory for a stream that is kept up with.
+     * The default number of messages that a gateway holds for one venue stream. It covers some
+     * seconds of a busy book, and takes little memory for a client that keeps up.
      */
     const val VENUE_STREAM_BUFFER = 1024
   }

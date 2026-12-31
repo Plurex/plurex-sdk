@@ -14,20 +14,20 @@ import java.net.ProxySelector
 import kotlin.concurrent.fixedRateTimer
 
 /**
- * A provider plugin of an exchange that is not there: everything it offers is in memory, and it
- * calls nobody. The examples of the Kotlin and the Python client are run against a gateway that has
- * it, so that each one runs as it is written, with no key and no network. It is published nowhere
- * and is in no image.
+ * A provider plugin for an exchange that does not exist. Everything it offers is in memory, and it
+ * makes no calls. The examples of the Kotlin and the Python client run against a gateway that has
+ * this plugin, so that each one runs as it is written, with no key and no network. The plugin is
+ * not published and is not in any image.
  *
- * It stands in for what the examples name:
+ * It provides the hosts and the venue that the examples name:
  * - the host `bybit`, with one account, whose API key is [KEY] and [SECRET];
  * - the paper host `bybit-paper`, which says it simulates `bybit`, with one account, whose paper
  *   API key is [PAPER_KEY] and [SECRET];
- * - the venue `bybit`, which both hosts name for their markets, and which takes no credential.
+ * - the venue `bybit`, which takes no credential, and which the markets of both hosts trade on.
  *
- * Each account starts with funds enough for the examples' orders. The top of each host's order book
- * never moves, so a limit order below it rests and a market order fills at it. The venue's markets
- * move a little every second, so a stream that is open keeps getting updates.
+ * Each account starts with enough funds for the examples' orders. The top of each host's order book
+ * never moves, so a buy limit order below it rests and a market order fills at it. The venue's
+ * markets move a little every second, so an open stream keeps getting updates.
  */
 class FakeProvider : Provider {
   private val venue = FakeExecutionVenue(id = VENUE)
@@ -67,7 +67,7 @@ class FakeProvider : Provider {
   }
 }
 
-/** What a gateway finds the plugin by. It has no setting, and calls nobody. */
+/** The factory by which a gateway finds the plugin. It has no settings and makes no calls. */
 class FakeProviderFactory : ProviderFactory {
   override val providerId = "fake"
 

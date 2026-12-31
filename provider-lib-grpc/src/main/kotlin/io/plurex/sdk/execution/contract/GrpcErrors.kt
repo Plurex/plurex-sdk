@@ -10,8 +10,8 @@ import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.ExecutionError
 import io.plurex.sdk.execution.ExecutionHostException
 
-// An error as the contract carries it: a gRPC status with an ErrorDetail in its details, and the
-// gRPC status each code comes with as `errors.proto` lists it.
+// Converts errors to and from the contract's form: a gRPC status with an ErrorDetail in its
+// details. The gRPC status for each code is the one that `errors.proto` lists.
 
 private val GRPC_STATUS_OF: Map<String, Status.Code> =
     mapOf(
@@ -45,14 +45,14 @@ private val GRPC_STATUS_OF: Map<String, Status.Code> =
 fun grpcStatusOf(code: String): Status.Code = GRPC_STATUS_OF[code] ?: Status.Code.UNKNOWN
 
 /**
- * The exception a call fails with for this error: its gRPC status, with the error itself in the
- * status details.
+ * The exception that a call fails with for this error. It has the error's gRPC status, with the
+ * error itself in the status details.
  */
 fun ExecutionError.toStatusException(): StatusException = toContract().toStatusException()
 
 /**
- * The exception a call fails with for this error: its gRPC status, with the error itself in the
- * status details.
+ * The exception that a call fails with for this error. It has the error's gRPC status, with the
+ * error itself in the status details.
  */
 fun ErrorDetailP.toStatusException(): StatusException =
     StatusProto.toStatusException(
@@ -65,8 +65,9 @@ fun ErrorDetailP.toStatusException(): StatusException =
 fun ExecutionHostException.toStatusException(): StatusException = error.toStatusException()
 
 /**
- * The error that a failed call carries, with its code as it was sent, whether or not this build
- * knows that code. Null when the status carries no error, as when the network raised it.
+ * The error that a failed call carries. Its code is kept as it was sent, even if this build does
+ * not know that code. Null when the status carries no error, for example when the network caused
+ * the failure.
  */
 fun Throwable.errorDetail(): ExecutionError? =
     StatusProto.fromThrowable(this)
@@ -76,14 +77,16 @@ fun Throwable.errorDetail(): ExecutionError? =
         ?.toModel()
 
 /**
- * The exception a host throws for this failed call. If the status carries an error, the exception
- * has that error. If it carries no error, the status was raised somewhere between this client and
- * the other side, and its gRPC status says what happened: the other side could not be reached, did
- * not answer in time, or failed.
+ * The exception that a host throws for this failed call. If the status carries an error, the
+ * exception has that error. If it does not, something between this client and the server caused the
+ * failure. The gRPC status then says what happened: the server could not be reached, did not answer
+ * in time, or failed.
  */
 fun StatusException.toExecutionHostException(): ExecutionHostException = failedCall(this, status)
 
-/** As [StatusException.toExecutionHostException], for a call made without coroutines. */
+/**
+ * Does the same as [StatusException.toExecutionHostException], for a call made without coroutines.
+ */
 fun StatusRuntimeException.toExecutionHostException(): ExecutionHostException =
     failedCall(this, status)
 

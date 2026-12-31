@@ -12,33 +12,40 @@ import kotlin.time.Duration.Companion.seconds
 import okhttp3.Interceptor
 import okhttp3.Response
 
-/** The longest wait for one way out to connect, when there may be another to try. */
+/**
+ * The longest time to wait for a connection through one route when there may be another route to
+ * try.
+ */
 private val CONNECT_LIMIT = 10.seconds
 
 /**
- * The client a provider plugin calls its exchange with, for its requests and for its streams. A
- * request that is not over within [timeout] fails. A status that is an error is answered as it is,
- * and thrown by nothing here.
+ * The HTTP client that a provider plugin calls its exchange with, for its requests and for its
+ * streams. A request that does not finish within [timeout] fails. An error status is returned as a
+ * normal response, and this client never throws for it.
  *
- * Connections leave by [proxies], as [io.plurex.sdk.execution.ProviderFactory.create] is given it,
- * or as the JVM is set up to when it is null. When several ways are listed for an address, they are
- * tried in their order, each only once the one before could not be connected through. A way whose
- * connection was made and then lost before it answered is tried after the others from then on,
- * until it is connected through again. A request is written only to a connection that was made, and
- * is never written a second time: not by another way out, not after its connection is lost, and not
- * because the answer says to try again at once.
+ * [proxies] chooses the routes that connections take, as in
+ * [io.plurex.sdk.execution.ProviderFactory.create]. When it is null, connections are made as the
+ * JVM is set up to. When several routes are listed for an address, they are tried in order. Each is
+ * tried only when no connection could be made through the one before. If a connection is made and
+ * then lost before it answers, its route is tried after the others from then on, until a connection
+ * is made through it again.
+ *
+ * A request is written only to a connection that was made, and is never written a second time. It
+ * is not sent again by another route, or after its connection is lost, or because the response says
+ * to try again at once.
  */
 fun exchangeHttpClient(proxies: ProxySelector? = null, timeout: Duration = 30.seconds): HttpClient =
     HttpClient(OkHttp) {
       expectSuccess = false
       engine {
         config {
-          // A request that may have been sent is never sent again by the engine.
+          // OkHttp must never resend a request that may already have been sent.
           retryOnConnectionFailure(false)
           addNetworkInterceptor(::withoutRetryAtOnce)
           if (proxies != null) {
             proxySelector(proxies)
-            // Otherwise the next way is tried beside the first when that is slow to connect.
+            // Without this, the next route is tried at the same time when the first is slow to
+            // connect.
             fastFallback(false)
           }
         }
@@ -53,9 +60,9 @@ fun exchangeHttpClient(proxies: ProxySelector? = null, timeout: Duration = 30.se
     }
 
 /**
- * An answer of 503 that says to try again after no time at all, without saying so. OkHttp sends the
- * request again when it reads that, whatever it is told about retries, and an order may have been
- * taken all the same.
+ * Removes the `Retry-After` header from a 503 response when its value is 0. OkHttp resends the
+ * request when it sees that header, even when its retries are turned off. The exchange may have
+ * accepted an order all the same, so it must not be sent twice.
  */
 private fun withoutRetryAtOnce(chain: Interceptor.Chain): Response {
   val answer = chain.proceed(chain.request())

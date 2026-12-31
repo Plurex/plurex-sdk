@@ -8,16 +8,17 @@ import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.name
 
 /*
- * What a venue that calls an exchange itself checks before it reads or opens a stream: that the
- * credential is one it takes, that the venue and the market have the call, and that a stream's
- * markets are a set one stream can carry. A call that fails here has sent nothing to the exchange.
+ * Checks for a venue that calls an exchange itself. The venue makes them before it reads anything
+ * or opens a stream. They check that the venue takes the credential, that the venue and the market
+ * support the call, and that one stream can carry the markets named. When a check fails, nothing
+ * has been sent to the exchange.
  */
 
 /**
- * [credential] as this venue takes it: null when the venue takes none, whatever was sent, or when
- * one is optional and none was sent. Throws with [ErrorCodes.INVALID_CREDENTIAL] when one is
- * required and none was sent, or when the one sent belongs to another provider or is of a kind the
- * venue does not take.
+ * Returns the credential to call this venue with. It is null when the venue takes none, even if one
+ * was sent, or when a credential is optional and none was sent. Throws with
+ * [ErrorCodes.INVALID_CREDENTIAL] when one is required and none was sent, or when [credential]
+ * belongs to another provider or is of a kind the venue does not take.
  */
 fun Venue.requireCredential(credential: Credential?): Credential? {
   val takes = this.credential ?: return null
@@ -34,7 +35,7 @@ fun Venue.requireCredential(credential: Credential?): Credential? {
   return credential
 }
 
-/** One read or one stream of a market, used to say which one a market does not have. */
+/** The reads and streams a market can have. An error uses it to say which one is not supported. */
 enum class VenueCall(val described: String, internal val onVenue: (VenueCapabilities) -> Boolean) {
   GET_ORDER_BOOK_L2("reading an order book", { it.supportsGetOrderBookL2 }),
   SUBSCRIBE_TO_ORDER_BOOK_L2S("following an order book", { it.supportsSubscribeToOrderBookL2s }),
@@ -59,10 +60,10 @@ enum class VenueCall(val described: String, internal val onVenue: (VenueCapabili
 }
 
 /**
- * Whether [market] supports [call], according to the market's own data. For a call for prices or
- * candles, [kind] is the price kind. For a call for candles, [interval] is the interval. For a call
- * that lists candles, [before] chooses the form asked about: true for the candles before a given
- * time, false for the latest candles.
+ * Whether [market] supports [call], according to the market's own data. [kind] is the price kind,
+ * for a call for prices or candles. [interval] is the interval, for a call for candles. [before] is
+ * for a call that lists candles: true for the candles before a given time, and false for the latest
+ * candles.
  */
 fun VenueMarket.supports(
     call: VenueCall,
@@ -100,8 +101,8 @@ fun VenueMarket.supports(
 }
 
 /**
- * Throws with [ErrorCodes.NOT_SUPPORTED] when the venue does not have [call], or [market] does not
- * have it on the terms asked.
+ * Throws with [ErrorCodes.NOT_SUPPORTED] when the venue does not have [call], or when [market] does
+ * not have it for the given [kind], [interval] and [before].
  */
 fun Venue.requireRead(
     call: VenueCall,
@@ -121,17 +122,22 @@ fun Venue.requireRead(
 }
 
 /**
- * The markets of a stream of [call], checked: at least one, each only once, each listed by the
- * venue, all from one stream group, no more than that group's limit if it has one, and each with
- * the stream on the terms asked. [marketOf] is the venue's catalogue, and returns null for an
- * instrument the venue has no market for.
+ * Checks the markets named for a stream of [call], and returns them. There must be at least one,
+ * each named only once and listed by the venue. All must be from one stream group, and no more than
+ * that group's limit, if it has one. Each must have the stream for the given [kind] and [interval].
+ * [marketOf] looks up a market in the venue's catalogue, and returns null for an instrument the
+ * venue has no market for.
  *
- * Throws with [ErrorCodes.NOT_SUPPORTED] when the venue does not have the stream, or when every
- * fault is a market that does not have it; with [ErrorCodes.NOT_FOUND] when every fault is a market
- * the venue does not list, as a read of one is; otherwise with [ErrorCodes.VALIDATION_FAILED]. Each
- * error names each fault by the path of its instrument in the request, and has the instruments that
- * are at fault themselves in [ExecutionError.instruments]: all of them when they cannot be on one
- * stream together.
+ * Throws with one of these codes:
+ * - [ErrorCodes.NOT_SUPPORTED] when the venue does not have the stream, or when the only faults are
+ *   markets that do not have it;
+ * - [ErrorCodes.NOT_FOUND] when the only faults are markets that the venue does not list, as for a
+ *   read of one market;
+ * - [ErrorCodes.VALIDATION_FAILED] in every other case.
+ *
+ * When markets are at fault, the error lists each fault with the path of its instrument in the
+ * request. [ExecutionError.instruments] holds the instruments at fault, or all of them when they
+ * cannot share one stream.
  */
 suspend fun Venue.requireStream(
     call: VenueCall,

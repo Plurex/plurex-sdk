@@ -46,12 +46,13 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 /**
- * The venue that holds another's answers to the contract's rules: an answer that breaks one is
- * caught, on a call and on a stream, named by its call, its path and the rule; one that keeps them
- * all is passed on as it was given, and so is what the venue throws.
+ * Tests the venue that checks another venue's answers against the contract's rules. An answer that
+ * breaks a rule is caught, on a call and on a stream, and the error names the call, the path and
+ * the rule. An answer that keeps every rule is passed on unchanged, and so is anything the venue
+ * throws.
  */
 class ContractCheckingExecutionVenueTest {
-  /** A venue that answers what a test tells it to, and has no other call. */
+  /** A venue that gives the answers a test sets, and supports no other call. */
   private class Scripted : ExecutionVenue {
     override var venue: Venue =
         Venue(
@@ -153,7 +154,10 @@ class ContractCheckingExecutionVenueTest {
   private fun thrownBy(call: suspend () -> Any?): Throwable? =
       runCatching { runBlocking { call() } }.exceptionOrNull()
 
-  /** What the call was caught breaking: the call, and each rule as its path and its ID. */
+  /**
+   * The rules that the call's answer broke: the name of the call, and each rule as its path and its
+   * ID.
+   */
   private fun caught(call: suspend () -> Any?): Pair<String, List<String>>? =
       (thrownBy(call) as? AnswerBreaksContract)?.let { breach ->
         breach.call to breach.broken.map { "${it.path}: ${it.ruleId}" }

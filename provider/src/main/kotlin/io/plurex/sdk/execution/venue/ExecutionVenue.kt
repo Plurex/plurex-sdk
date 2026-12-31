@@ -13,28 +13,29 @@ import kotlinx.coroutines.flow.Flow
  * One execution venue: a place where markets trade and prices form. It has the calls of the
  * contract `plurex.execution.venues.v1`, with the same meaning.
  *
- * Nothing is kept but the market catalogue. A read makes one request to the venue and converts the
- * answer. A stream is one connection to the venue, its messages converted, opened when the flow is
- * collected and closed when collection stops.
+ * A venue keeps nothing except its market catalogue. A read makes one request to the venue and
+ * converts the answer. A stream is one connection to the venue, whose messages are converted. It is
+ * opened when the flow is collected and closed when collection stops.
  *
- * Every call except the catalogue's takes the caller's [Credential], or null when the caller sent
- * none. [venue] says whether a credential is taken and whether one is required. A call that is
- * refused or fails throws [ExecutionHostException]. A call the venue or the market does not support
- * throws it with [ErrorCodes.NOT_SUPPORTED] before anything is sent.
+ * Every call except those that list or load markets takes the caller's [Credential], or null when
+ * the caller sent none. [venue] says whether a credential is taken and whether one is required. A
+ * call that is refused or fails throws [ExecutionHostException]. A call that the venue or the
+ * market does not support throws it with [ErrorCodes.NOT_SUPPORTED] before anything is sent.
  *
- * A stream names its markets when it is opened: at least one, each only once, all from one stream
- * group (markets that can share a stream), and no more than the group's limit, if any. It first
- * delivers a [VenueStreamMessage.Reset] for each market, then an [VenueStreamMessage.Update] for
- * each change, in the same form on every venue. It never ends except with an error, and it does not
- * reconnect: whoever collects it opens a new one.
+ * A stream names its markets when it is opened. There must be at least one, each named only once.
+ * All must be from one stream group, which is a set of markets that can share a stream, and there
+ * must be no more than the group's limit, if it has one. The stream first delivers a
+ * [VenueStreamMessage.Reset] for each market, and then a [VenueStreamMessage.Update] for each
+ * change, in the same form on every venue. It never ends without an error, and it does not
+ * reconnect. To go on, the collector opens a new one.
  */
 interface ExecutionVenue {
   /** The venue as it describes itself: its ID, what it supports, and the credential it takes. */
   val venue: Venue
 
   /**
-   * Loads the venue's markets, unless the ones it holds were loaded no longer ago than [maxAge], as
-   * [io.plurex.sdk.execution.ExecutionHost.refreshMarkets] does a host's.
+   * Loads the venue's markets, unless the markets it holds were loaded within the last [maxAge]. It
+   * works as [io.plurex.sdk.execution.ExecutionHost.refreshMarkets] does for a host.
    */
   suspend fun refreshMarkets(maxAge: Duration)
 
@@ -70,7 +71,7 @@ interface ExecutionVenue {
 
   suspend fun getOpenInterest(instrument: Instrument, credential: Credential? = null): OpenInterest
 
-  /** Candles of one price kind and one interval. The candle now forming is not listed. */
+  /** Candles of one price kind and one interval. The candle that is still forming is not listed. */
   suspend fun listCandles(
       query: CandlesQuery,
       kind: PriceKind,
@@ -96,8 +97,8 @@ interface ExecutionVenue {
   ): Flow<VenueStreamMessage<OrderBookL1>>
 
   /**
-   * Nothing is promised about where a reset's recent trades meet the first update: a trade can be
-   * in both, or in neither. Where trades have IDs, a collector can tell.
+   * A trade that happens around the time of the reset can be in both the reset and the first
+   * update, or in neither. If trades have IDs, use them to find duplicates.
    */
   fun subscribeToTrades(
       instruments: List<Instrument>,

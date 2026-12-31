@@ -22,10 +22,10 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 class ExchangeHttpClientTest {
-  /** A port of this machine that nothing listens on. */
+  /** A port of this machine on which nothing is listening. */
   private val closed = ServerSocket(0).use { it.localPort }
 
-  /** A way out that lists proxies on [ports] of this machine, in that order. */
+  /** A proxy selector that lists the proxies on [ports] of this machine, in that order. */
   private fun by(vararg ports: Int): ProxySelector =
       object : ProxySelector() {
         override fun select(uri: URI): List<Proxy> =
@@ -35,8 +35,8 @@ class ExchangeHttpClientTest {
       }
 
   /**
-   * A proxy that keeps the first line of each request it is sent, and answers with [answer], or
-   * hangs up when that is null.
+   * A proxy that records the first line of each request it receives. It answers with [answer], or
+   * closes the connection when that is null.
    */
   private class StandInProxy(private val answer: String?) : AutoCloseable {
     private val server = ServerSocket(0)

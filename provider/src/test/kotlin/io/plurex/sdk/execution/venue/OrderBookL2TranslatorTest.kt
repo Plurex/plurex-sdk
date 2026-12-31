@@ -93,7 +93,7 @@ class OrderBookL2TranslatorTest {
     val after = translator.absoluteDeltas(book(bids = listOf(level("100", "0"))))
 
     assertThat(again).isEqualTo(reset(listOf(level("90", "2")), listOf(level("95", "2"))))
-    // The level of the first book is gone, so removing it changes nothing.
+    // The level from the first book is already gone, so removing it changes nothing.
     assertThat(after).isNull()
   }
 
@@ -169,7 +169,7 @@ class OrderBookL2TranslatorTest {
         .isEqualTo(update(bids = listOf(level("101.5", "1")), asks = listOf(level("101", "0"))))
   }
 
-  // A change with no book to change.
+  // A change that arrives before there is a book.
 
   @Test
   fun `a delta before any book loses the stream its place`() {
@@ -181,7 +181,7 @@ class OrderBookL2TranslatorTest {
     assertThat(absolute?.error?.message.orEmpty()).contains("BTC-USDT-PERP")
   }
 
-  // A crossed book is healed: the level a change gives is newer than the levels it meets.
+  // A crossed book is repaired. The level in a change is newer than the levels it meets.
 
   @Test
   fun `a bid at or above asks that were not removed removes them, and says so`() {
@@ -224,8 +224,8 @@ class OrderBookL2TranslatorTest {
             book(bids = listOf(level("103", "1")), asks = listOf(level("102", "1"))))
     val after = translator.absoluteDeltas(book(bids = listOf(level("100", "2"))))
 
-    // The old bid at 100 is at or below the new ask at 102 only in price order: it does not meet
-    // it, and stays, as the old ask at 105 does.
+    // The old bid at 100 is below the new ask at 102, so they do not cross and the bid stays. The
+    // old ask at 105 stays for the same reason.
     assertThat(crossed).isNull()
     assertThat(after).isEqualTo(update(bids = listOf(level("100", "2"))))
   }
@@ -435,7 +435,7 @@ class OrderBookL2TranslatorTest {
   fun `when a level within the depth goes, the one that takes the last place is told`() {
     val translator = translator(depth = 2)
     translator.snapshot(threeEachSide)
-    // Beyond the depth when it changed, so not told then.
+    // This level was beyond the depth when it changed, so the change was not sent at the time.
     translator.absoluteDeltas(book(bids = listOf(level("98", "5"))))
 
     val message = translator.absoluteDeltas(book(bids = listOf(level("100", "0"))))

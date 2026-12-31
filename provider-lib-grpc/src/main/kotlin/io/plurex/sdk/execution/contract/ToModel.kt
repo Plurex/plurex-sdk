@@ -81,8 +81,8 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import kotlin.time.Instant
 
-// From the contract to the model. A message is taken to have passed the contract's rules: a union
-// with no case set, or an enum left at zero, is refused here.
+// Converts the contract to the model. A message should already have passed the contract's rules. A
+// union with no case set, or an enum left at zero, is refused here.
 
 internal fun String.decimal(): BigDecimal = BigDecimal(this)
 
@@ -90,7 +90,9 @@ internal fun Timestamp.toModel(): Instant = Instant.fromEpochSeconds(seconds, na
 
 private fun unset(what: String): Nothing = throw IllegalArgumentException("$what is not set")
 
-/** The contract's enum as the model's, without the [prefix] its constants carry. */
+/**
+ * Converts the contract's enum to the model's, by removing the [prefix] from the constant's name.
+ */
 internal inline fun <reified M : Enum<M>> ProtocolMessageEnum.enumToModel(prefix: String): M {
   val name = (this as Enum<*>).name
   require(name.startsWith(prefix) && !name.endsWith("_UNSPECIFIED")) { "$name is not a value" }

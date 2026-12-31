@@ -14,12 +14,13 @@ import io.plurex.sdk.execution.venues.v1.ListVenuesRequest
 import io.plurex.sdk.execution.venues.v1.VenueServiceGrpcKt.VenueServiceCoroutineStub
 
 /**
- * The hosts and the venues that a server of the contract offers, each reached over [channel], which
- * you own and close: closing this closes nothing. A provider plugin whose hosts are served
- * somewhere else is built from this. A paper host is offered as a [RemotePaperExecutionHost], with
- * the calls that only a paper account has. If a host is listed without something every host must
- * have, such as the venues its markets trade on, that is an [ErrorCodes.UPSTREAM_FAILURE] error and
- * no host at all is offered.
+ * The hosts and the venues that a server of the contract offers, each reached over [channel]. The
+ * caller creates the channel and closes it. Closing this provider does not close the channel. Use
+ * it to build a provider plugin whose hosts are on another server.
+ *
+ * A paper host is offered as a [RemotePaperExecutionHost], with the calls that only a paper account
+ * has. If the server lists a host without something that every host must have, such as the venues
+ * its markets trade on, [hosts] fails with [ErrorCodes.UPSTREAM_FAILURE] and offers no host at all.
  */
 class RemoteProvider(private val channel: Channel) : Provider {
   override suspend fun hosts(): List<ExecutionHost> {

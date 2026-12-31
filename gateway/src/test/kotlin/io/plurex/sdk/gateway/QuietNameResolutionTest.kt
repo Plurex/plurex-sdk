@@ -8,8 +8,8 @@ import java.util.logging.LogRecord
 import org.junit.jupiter.api.Test
 
 /**
- * What a gateway keeps gRPC's library from printing: a channel's warning that a name was not
- * resolved, and nothing else that channel logs.
+ * Tests that the gateway hides gRPC's warning that a name was not resolved, and hides nothing else
+ * that a channel logs.
  */
 class QuietNameResolutionTest {
   @Test
@@ -32,7 +32,8 @@ class QuietNameResolutionTest {
       QuietNameResolution.set()
       QuietNameResolution.set()
 
-      // As gRPC's channel logs them, each with the channel and a status as its parameters.
+      // These have the same form as the messages that a gRPC channel logs, with the channel and a
+      // status as parameters.
       logger.log(Level.WARNING, "[{0}] Failed to resolve name. status={1}", arrayOf("a", "b"))
       logger.log(Level.WARNING, "[{0}] Something else went wrong", "a")
       logger.log(Level.SEVERE, "[{0}] Uncaught exception in the SynchronizationContext. Panic!")

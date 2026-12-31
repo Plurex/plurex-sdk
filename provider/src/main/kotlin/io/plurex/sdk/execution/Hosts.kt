@@ -84,12 +84,12 @@ sealed interface HostKind {
 
 /**
  * An execution host as it describes itself. [providerId] is the provider whose credentials are used
- * for calls on an account on this host: a credential names it, and so does a venue that takes the
- * same keys. A provider has at most one host.
+ * for calls on an account at this host. A credential names its provider by the same ID, and so does
+ * a venue that takes the same keys. A provider has at most one host.
  *
- * [venueIds] are the venues the host's markets trade on; each [Market.venueId] is one of them. An
- * exchange has its own venue, a paper host the venue of the exchange it models, and a broker
- * several. A host has at least one, each listed once.
+ * [venueIds] are the venues the host's markets trade on. Each [Market.venueId] is one of them. An
+ * exchange has its own venue, a paper host has the venue of the exchange it models, and a broker
+ * has several. A host has at least one, and each is listed once.
  */
 data class Host(
     val id: String,
@@ -109,8 +109,8 @@ data class Host(
 
 /**
  * Returns [credential] as the exchange API key this host is called with. Throws with
- * [ErrorCodes.INVALID_CREDENTIAL] when it is of another kind or for another provider. A host checks
- * this first, so that nothing is sent anywhere with a credential it cannot take.
+ * [ErrorCodes.INVALID_CREDENTIAL] when it is of another kind or belongs to another provider. A host
+ * checks this first, so that a credential it cannot take is never sent anywhere.
  */
 fun Host.requireApiKey(credential: Credential): Credential.ApiKey =
     (credential as? Credential.ApiKey)?.takeIf { it.providerId == providerId }

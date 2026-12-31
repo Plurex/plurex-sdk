@@ -40,22 +40,22 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
-/** A source of the hosts it is given. */
+/** A source that lists the hosts it is given. */
 class FixedSource(private val hosts: List<ExecutionHost>) : Provider {
   override suspend fun hosts(): List<ExecutionHost> = hosts
 }
 
-/** A source of the venues it is given. */
+/** A source that lists the venues it is given. */
 class FixedVenueSource(private val venues: List<ExecutionVenue>) : Provider {
   override suspend fun venues(): List<ExecutionVenue> = venues
 }
 
 /**
- * A source that answers as a test tells it, and counts how often it is asked. Until it is told
- * otherwise it is not ready, and throws [away].
+ * A source whose answer a test sets, and which counts how often it is asked. Until the test sets an
+ * answer, it is not ready and throws [away].
  */
 class ScriptedSource(@Volatile var away: String = "Nobody answered") : Provider {
-  /** What it answers; null while it is not ready. */
+  /** Its answer, or null while it is not ready. */
   @Volatile var answer: List<ExecutionHost>? = null
   val asked = AtomicInteger()
 
@@ -65,7 +65,7 @@ class ScriptedSource(@Volatile var away: String = "Nobody answered") : Provider 
   }
 }
 
-/** The same, of venues. */
+/** The same as [ScriptedSource], for venues. */
 class ScriptedVenueSource(@Volatile var away: String = "Nobody answered") : Provider {
   @Volatile var answer: List<ExecutionVenue>? = null
   val asked = AtomicInteger()
@@ -77,17 +77,18 @@ class ScriptedVenueSource(@Volatile var away: String = "Nobody answered") : Prov
 }
 
 /**
- * The waits between a gateway's tries, each held until a test lets it go, so that no test sleeps.
- * Asked in [context], a source is asked again on the thread that lets its wait go, and has answered
- * or failed, and is waiting again, by the time [letGo] returns.
+ * The waits between a gateway's attempts. Each is held until a test releases it, so that no test
+ * sleeps. When sources are asked in [context], a source is asked again on the thread that releases
+ * its wait. By the time [letGo] returns, the source has answered, or has failed and is waiting
+ * again.
  */
 class HeldWaits {
   val context = Dispatchers.Unconfined
 
-  /** How long each wait was to be, in the order they began. */
+  /** The length each wait was meant to have, in the order they began. */
   val waits = CopyOnWriteArrayList<Duration>()
 
-  /** How many waits were ended by the asking being ended. */
+  /** How many waits ended because the gateway stopped asking. */
   val cancelled = AtomicInteger()
   private val gate = Channel<Unit>()
 
@@ -101,19 +102,22 @@ class HeldWaits {
     }
   }
 
-  /** Ends the wait that began first, and answers whether there was one. */
+  /** Ends the wait that began first. Returns whether there was one. */
   fun letGo(): Boolean = gate.trySend(Unit).isSuccess
 
-  /** Ends the next wait once it has begun, for a wait that begins when a try runs out of time. */
+  /**
+   * Ends the next wait once it has begun. Use it for a wait that begins when an attempt runs out of
+   * time.
+   */
   fun letGoWhenWaiting() = runBlocking { withTimeout(10_000) { gate.send(Unit) } }
 }
 
 /**
- * A gateway over [hosts] and [venues], served in this process. Every call runs on one thread, so
- * that a host made for one thread, as the fake is, is called from one. [others] are plugins beside
- * the one that offers [hosts] and [venues]; a source of theirs that is not ready is asked again
- * after [waits], and one try of it has [tryLimit]. The first answers are waited for up to
- * [startLimit].
+ * A gateway with [hosts] and [venues], served in this process. Every call runs on one thread,
+ * because some hosts, such as the fake, can be called from only one thread. [others] are plugins
+ * beside the one that offers [hosts] and [venues]. If a source of theirs is not ready, it is asked
+ * again after [waits], and each attempt has [tryLimit]. The gateway waits up to [startLimit] for
+ * the first answers.
  */
 class InProcessGateway(
     vararg hosts: ExecutionHost,
@@ -126,11 +130,14 @@ class InProcessGateway(
     tryLimit: Duration = GatewaySources.TRY_LIMIT,
     startLimit: Duration = GatewaySources.START_LIMIT,
 ) : AutoCloseable {
-  /** What the gateway logged of failures nobody expected. */
+  /** What the gateway logged about unexpected failures. */
   val logged = CopyOnWriteArrayList<String>()
   private val thread = Executors.newSingleThreadExecutor()
   val dispatcher = thread.asCoroutineDispatcher()
-  /** What the gateway said of a source that answered late, and of one that was not ready. */
+  /**
+   * What the gateway reported about sources: in [said] when one answered late, and in [warned] when
+   * one was not ready.
+   */
   val said = CopyOnWriteArrayList<String>()
   val warned = CopyOnWriteArrayList<String>()
   private val plugins =
@@ -158,7 +165,7 @@ class InProcessGateway(
     sources.keepAsking()
   }
 
-  /** The stubs as protoc generates them, with nothing of the Kotlin client between. */
+  /** The stubs as protoc generates them, without the Kotlin client. */
   val hosts = HostServiceCoroutineStub(channel)
 
   /** The account stub with no credential on its calls. */
@@ -167,7 +174,7 @@ class InProcessGateway(
   fun account(credential: Credential): AccountServiceCoroutineStub =
       sending(credential.toContract().toByteArray())
 
-  /** The account stub sending each of [credentials] as it is, whatever it is. */
+  /** The account stub, sending each of [credentials] unchanged, even if it is not valid. */
   fun sending(vararg credentials: ByteArray): AccountServiceCoroutineStub {
     val headers = Metadata()
     credentials.forEach { headers.put(CREDENTIAL_METADATA, it) }
@@ -180,14 +187,14 @@ class InProcessGateway(
   fun venues(credential: Credential): VenueServiceCoroutineStub =
       venuesSending(credential.toContract().toByteArray())
 
-  /** The venue stub sending each of [credentials] as it is, whatever it is. */
+  /** The venue stub, sending each of [credentials] unchanged, even if it is not valid. */
   fun venuesSending(vararg credentials: ByteArray): VenueServiceCoroutineStub {
     val headers = Metadata()
     credentials.forEach { headers.put(CREDENTIAL_METADATA, it) }
     return venues.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
   }
 
-  /** Runs [read] where the hosts are called from. */
+  /** Runs [read] on the thread that the hosts are called from. */
   fun <T> onHostThread(read: () -> T): T = runBlocking(dispatcher) { read() }
 
   override fun close() {
@@ -199,7 +206,7 @@ class InProcessGateway(
   }
 }
 
-/** What a call failed with: its gRPC status, and the code of the error in it. */
+/** How a call failed: its gRPC status, and the code of the error in it. */
 data class Refusal(val grpc: io.grpc.Status.Code, val code: String?)
 
 fun refusalOf(call: suspend () -> Any?): Refusal? =
@@ -209,8 +216,8 @@ fun failureOf(call: suspend () -> Any?): StatusException? =
     runCatching { runBlocking { call() } }.exceptionOrNull() as StatusException?
 
 /**
- * A host that does as a test tells it, and counts what reaches it. It answers the three calls a
- * test makes, a read, a command and a stream; the rest are the fake's.
+ * A host whose behaviour a test sets, and which records the calls that reach it. It answers the
+ * three calls that a test makes: a read, a command and a stream. The fake answers the rest.
  */
 class ScriptedHost(
     id: String = "scripted",
@@ -225,7 +232,7 @@ class ScriptedHost(
   /** The credential of every call that reached the host. */
   val reached = CopyOnWriteArrayList<Credential>()
 
-  /** What a read and a command do before they answer. */
+  /** Runs before a read or a command answers. */
   @Volatile var onCall: suspend (Credential) -> Unit = {}
   @Volatile var wallets: List<Wallet> = emptyList()
   @Volatile var orders: (Credential) -> Flow<OrderStreamMessage> = { emptyFlow() }

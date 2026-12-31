@@ -12,10 +12,10 @@ plugins {
 
 val jvmVersion = libs.versions.jvm.get().toInt()
 
-// The version is the release tag: `<major>.<minor>.<patch>`, or `<major>.<minor>.<patch>-rc.<n>` for a
-// pre-release. The Release workflow says it, as PLUREX_SDK_VERSION, because a commit can carry more
-// than one tag. Any other build reads it from git, and a commit without a tag builds a
-// version no release can have.
+// The version is the release tag: `<major>.<minor>.<patch>`, or `<major>.<minor>.<patch>-rc.<n>`
+// for a pre-release. The Release workflow passes it in PLUREX_SDK_VERSION, because a commit can
+// carry more than one tag. Any other build reads it from git. If the commit has no tag, the build
+// gets a version that no release can have.
 val sdkVersion =
     providers.environmentVariable("PLUREX_SDK_VERSION").orNull?.takeIf { it.isNotBlank() }
         ?: providers
@@ -31,19 +31,19 @@ val sdkVersion =
 // published into this directory first, and `centralBundle` makes the archive from it.
 val centralStaging = layout.buildDirectory.dir("central/staging")
 
-// The key the jars for Maven Central are signed with, and its passphrase. Only the Release workflow
-// has them, and only when it publishes there: a build without the key signs nothing.
+// The key that signs the jars for Maven Central, and its passphrase. Only the Release workflow has
+// them, and only when it publishes there. A build without the key signs nothing.
 val signingKey =
     providers.environmentVariable("PLUREX_SDK_SIGNING_KEY").orNull?.takeIf { it.isNotBlank() }
 val signingPassword = providers.environmentVariable("PLUREX_SDK_SIGNING_PASSWORD").orNull
 
-// The providers that have an exchange their conformance is run against.
+// The providers whose conformance suite runs against a real exchange.
 val liveProviders =
     setOf("provider-imp-binance", "provider-imp-bybit", "provider-imp-valr")
 
-// The modules that are not published as jars: the gateway, which is published as an image, the
-// fake provider, which only the examples' run uses, and the refresh of the asset catalogue, which
-// is run from this repository.
+// The modules that are not published as jars. The gateway is published as an image. The fake
+// provider is used only to run the examples. The refresh of the asset catalogue is run from this
+// repository.
 val unpublished = setOf("gateway", "provider-fake", "assets-refresh")
 
 subprojects {
@@ -66,7 +66,8 @@ subprojects {
   tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     systemProperty("junit.jupiter.execution.timeout.default", "60")
-    // A failure's message and cause in the build log, so CI says what failed, not only where.
+    // Show a failure's message and cause in the build log, so that CI says what failed, not only
+    // where.
     testLogging {
       events("failed")
       exceptionFormat = TestExceptionFormat.FULL
@@ -76,17 +77,16 @@ subprojects {
     finalizedBy(tasks.named("jacocoTestReport"))
   }
 
-  // Every module is published as a jar but the gateway, which is published as an image, and the
-  // fake provider, which only the examples' run uses. A module's test fixtures go with it, and a
-  // provider's plugin jar with the provider.
+  // Every module is published as a jar, except those in `unpublished`. A module's test fixtures are
+  // published with it, and so is a provider's plugin jar.
   if (name !in unpublished) {
     apply(plugin = "maven-publish")
 
     extensions.configure<JavaPluginExtension> { withSourcesJar() }
 
-    // Maven Central takes no jar without a javadoc jar beside it. The API's documentation is the
-    // comments in the sources jar and the pages at docs.plurex.io, so this one holds a note that
-    // says so, which Central allows.
+    // Maven Central does not accept a jar without a javadoc jar beside it. The API is documented by
+    // the comments in the sources jar and by the pages at docs.plurex.io. So the javadoc jar holds
+    // only a note that says this, which Central allows.
     val javadocJar =
         tasks.register<Jar>("javadocJar") {
           archiveClassifier = "javadoc"
@@ -133,8 +133,8 @@ subprojects {
           url = uri(centralStaging)
         }
       }
-      // Where a release goes is the Release workflow's to say, with the token it signed in for. A
-      // build without it has nowhere to publish to but the local Maven repository and the directory
+      // The Release workflow sets where a release is published, with the token it signed in for. A
+      // build without these can publish only to the local Maven repository and to the directory
       // above.
       providers.environmentVariable("PLUREX_SDK_MAVEN_URL").orNull?.let { releaseUrl ->
         repositories {
@@ -152,7 +152,8 @@ subprojects {
       }
     }
 
-    // The directory holds one release and nothing from a build before it.
+    // Empty the directory first, so that it holds only this release and nothing from an earlier
+    // build.
     tasks
         .withType<PublishToMavenRepository>()
         .matching { it.name.endsWith("ToCentralStagingRepository") }
@@ -167,11 +168,10 @@ subprojects {
     }
   }
 
-  // A provider that has an exchange to be run against has two entries of its own, the same in
-  // every one: `conformance`, which runs its slices against the exchange, and
-  // `bootstrapConformance`, which makes the files their keys are kept in. Both are the provider's
-  // live conformance test, which is told what to do by the environment and does nothing in an
-  // ordinary build.
+  // Each provider with a real exchange has two extra tasks, the same for every provider.
+  // `conformance` runs the provider's slices against the exchange. `bootstrapConformance` makes the
+  // files that the keys are kept in. Both run the provider's live conformance test, which reads
+  // from the environment what to do, and does nothing in an ordinary build.
   if (name in liveProviders) {
     val liveRun = "PLUREX_CONFORMANCE_RUN"
     fun live(name: String, what: String, configure: Test.() -> Unit) =
@@ -182,8 +182,8 @@ subprojects {
           testClassesDirs = tests.output.classesDirs
           classpath = tests.runtimeClasspath
           filter { includeTestsMatching("*LiveConformanceTest") }
-          // What it finds is on the exchange, which Gradle does not watch: it is never up to date
-          // and never from the cache, and what it prints is shown.
+          // The result depends on the exchange, which Gradle cannot watch. So the task always runs,
+          // never uses the cache, and shows what it prints.
           outputs.upToDateWhen { false }
           outputs.cacheIf { false }
           testLogging { showStandardStreams = true }
@@ -198,7 +198,8 @@ subprojects {
     live("bootstrapConformance", "Makes the files the provider plugin's conformance keys are kept in.") {
       environment(liveRun, "bootstrap")
     }
-    // An ordinary build runs nothing against an exchange, whatever the shell it is run from has.
+    // An ordinary build never runs anything against an exchange, whatever the shell's environment
+    // has set.
     tasks.named<Test>("test") { environment(liveRun, "") }
   }
 
@@ -207,7 +208,7 @@ subprojects {
       xml.required = true
       html.required = true
     }
-    // Coverage is of the code written here, not of what protoc generates.
+    // Measure the coverage of the code written here, not of the code that protoc generates.
     classDirectories.setFrom(
         files(
             classDirectories.files.map {
@@ -226,9 +227,9 @@ subprojects {
 
 tasks.register<Delete>("cleanCentralStaging") { delete(centralStaging) }
 
-// What is uploaded to Maven Central: every published module at this version, with the signatures
-// if the build has the key. Central keeps the index of versions itself, so the ones Gradle writes
-// are left out.
+// Makes the archive that is uploaded to Maven Central. It holds every published module at this
+// version, with the signatures if the build has the key. Central keeps its own index of versions,
+// so the index files that Gradle writes are left out.
 tasks.register<Zip>("centralBundle") {
   description = "Makes the archive of every published module that Maven Central takes."
   group = "publishing"
@@ -243,8 +244,9 @@ tasks.register<Zip>("centralBundle") {
   archiveFileName = "central-bundle.zip"
 }
 
-// The providers' conformance statuses as the table the root CONFORMANCE.md shows: each provider's
-// plan is printed, which runs nothing against an exchange, and its first line is its status.
+// Prints the providers' conformance statuses as the table that the root CONFORMANCE.md shows. It
+// makes each provider's plan, which runs nothing against an exchange, and reads the status from the
+// plan's first line.
 tasks.register("conformanceStatus") {
   description = "Prints each provider plugin's overall conformance status, from its plan."
   group = "verification"

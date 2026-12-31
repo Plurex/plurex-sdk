@@ -92,8 +92,8 @@ import io.plurex.sdk.execution.venues.v1.VenueCapabilities as VenueCapabilitiesP
 import io.plurex.sdk.execution.venues.v1.VenueCredential as VenueCredentialP
 import kotlin.time.Duration
 
-// The venue contract, `plurex.execution.venues.v1`, from the model. Nothing here checks a value:
-// the contract's rules do that.
+// Converts the model to the venue contract, `plurex.execution.venues.v1`. Nothing here checks a
+// value, because the contract's rules do that.
 
 internal fun Duration.toContract(): DurationP = toComponents { seconds, nanoseconds ->
   DurationP.newBuilder().setSeconds(seconds).setNanos(nanoseconds).build()
@@ -341,7 +341,7 @@ fun Trade.toContract(): TradeP =
         .setReceivedAt(receivedAt.toContract())
         .build()
 
-/** Trades of one market, oldest first, as the contract carries them. */
+/** Trades of one market, oldest first, in the contract's form. */
 fun List<Trade>.toTrades(): TradesP =
     TradesP.newBuilder().addAllTrades(map { it.toContract() }).build()
 
@@ -404,7 +404,7 @@ fun Candle.toContract(): CandleP =
         }
         .build()
 
-/** Candles of one market, oldest first, as the contract carries them. */
+/** Candles of one market, oldest first, in the contract's form. */
 fun List<Candle>.toCandles(): CandlesP =
     CandlesP.newBuilder().addAllCandles(map { it.toContract() }).build()
 
@@ -471,7 +471,7 @@ fun Instrument.toListFundingPeriodsRequest(
         .also { b -> cursor?.let { b.setCursor(it) } }
         .build()
 
-// A stream's message is the market it is of, and a reset or an update of that stream's value.
+// A stream's message names its market, and carries a reset or an update of that stream's value.
 
 fun VenueStreamMessage<OrderBookL2>.toOrderBookL2sResponse(): SubscribeToOrderBookL2sResponseP {
   val b = SubscribeToOrderBookL2sResponseP.newBuilder().setInstrument(instrument.toContract())

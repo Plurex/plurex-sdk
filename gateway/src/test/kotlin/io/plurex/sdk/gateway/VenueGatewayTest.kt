@@ -60,19 +60,19 @@ import org.junit.jupiter.api.Test
 private const val SECRET = "s3cr3t-of-the-key"
 
 /**
- * `VenueService` as a gateway serves it: each call to the venue its request names, with the
- * credential the venue takes or with none, and each stream relayed until its follower stops or
- * falls behind.
+ * Tests how a gateway serves `VenueService`. Each call goes to the venue that its request names,
+ * with a credential only if the venue takes one. Each stream is passed on until the client stops
+ * following it or falls behind.
  */
 class VenueGatewayTest {
-  /** Takes no credential. */
+  /** A venue that takes no credential. */
   private val open = StubVenue("open")
 
-  /** Takes its provider's key, and is read without one too. */
+  /** A venue that takes its provider's key, but can also be read without one. */
   private val either =
       StubVenue("either", VenueCredential("keyed", listOf(CredentialType.API_KEY), false))
 
-  /** Is not read without its provider's key. */
+  /** A venue that cannot be read without its provider's key. */
   private val keyed =
       StubVenue("keyed", VenueCredential("keyed", listOf(CredentialType.API_KEY), true))
 
@@ -91,7 +91,7 @@ class VenueGatewayTest {
     instruments += perp
   }
 
-  /** A book's message that says which it is, by the size of its one bid. */
+  /** A book message that can be recognised by the size of its one bid. */
   private fun numbered(index: Int): VenueStreamMessage<OrderBookL2> {
     val book =
         StubVenue.BOOK.copy(bids = listOf(OrderBookLevel(BigDecimal.ONE, BigDecimal(index + 1))))
@@ -174,7 +174,7 @@ class VenueGatewayTest {
         .isEqualTo(Refusal(Status.Code.NOT_FOUND, ErrorCodes.NOT_FOUND))
   }
 
-  // Each call, to the venue its request names.
+  // Each call goes to the venue that its request names.
 
   @Test
   fun `a read answers what the venue answered, and the gateway says when it had the trades`() {
@@ -565,24 +565,25 @@ class VenueGatewayTest {
                 }
               },
               gateway) {
-                // The follower takes nothing more until the venue's stream has been stopped.
+                // The client takes no more messages until the venue's stream has been stopped.
                 withTimeout(10_000) { stopped.await() }
               }
 
       assertThat(Refusal(failure!!.status.code, failure.errorDetail()?.code))
           .isEqualTo(Refusal(Status.Code.RESOURCE_EXHAUSTED, ErrorCodes.SLOW_CONSUMER))
-      // Every message the venue's stream got out before it was stopped arrived, in order, and
-      // then the error: the one that found the buffer full is the first that is missing.
+      // Every message that the venue's stream sent before it was stopped arrives, in order, and
+      // then the error. The first missing message is the one that found the buffer full.
       val got = runBlocking { stopped.await() }
       assertThat(got).isLessThan(SENT)
       assertThat(received.map(::numberOf)).isEqualTo((0 until got).toList())
-      // What was held is the buffer, and at most one message each on its way in and out of it.
+      // The number of messages held is the size of the buffer, plus at most one on its way in and
+      // one on its way out.
       assertThat(got in buffer..buffer + 2).isTrue()
     }
   }
 
   private companion object {
-    /** More messages than any buffer here holds. */
+    /** More messages than any buffer in this test can hold. */
     const val SENT = 200
   }
 }

@@ -82,7 +82,8 @@ class StreamsTest {
 
     assertThat(changes(live, partial)).containsExactly(OrderChange.Filled)
     assertThat(changes(partial, full)).containsExactly(OrderChange.Filled)
-    // Filled with no more traded than was known is still the fill that finished it.
+    // The order became filled, but its traded size did not grow. This still counts as the fill that
+    // finished it.
     assertThat(changes(full.copy(state = OrderState.LIVE), full))
         .containsExactly(OrderChange.Filled)
   }
@@ -148,7 +149,7 @@ class StreamsTest {
 
     assertThat(changes(live, at)).isEmpty()
     assertThat(changes(at, later)).isEmpty()
-    // With a change, the order sent is the one with the later time.
+    // When something else changed too, the order that is sent has the later time.
     assertThat(changes(at, later.copy(state = OrderState.CANCELLED)))
         .containsExactly(OrderChange.Cancelled)
   }
@@ -167,7 +168,7 @@ class StreamsTest {
   private fun push(vararg orders: Order): NativeFeedSignal<List<Order>> =
       NativeFeedSignal.Message(orders.toList())
 
-  /** A merger of a feed that pushes whole orders. */
+  /** A merger for a feed that pushes whole orders. */
   private val whole = OrderMerger<List<Order>> { message, _ -> message.map { MergedOrder(it) } }
 
   /** What a stream sent before it ended, and the code it ended with. */

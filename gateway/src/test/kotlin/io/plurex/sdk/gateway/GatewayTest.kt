@@ -68,7 +68,7 @@ import org.junit.jupiter.api.Test
 private const val SECRET = "s3cr3t-of-the-account"
 private const val PASSPHRASE = "passphrase-of-the-account"
 
-/** The gateway as a program meets it, called with the stubs protoc generates and nothing over. */
+/** Tests the gateway as a program uses it, with only the stubs that protoc generates. */
 class GatewayTest {
   private val exchange = ScriptedHost("exchange", listOf(CredentialType.API_KEY))
   private val paper =
@@ -98,7 +98,7 @@ class GatewayTest {
     }
   }
 
-  /** The three kinds of call, a read, a command and a stream, each made on [account]. */
+  /** One call of each kind, a read, a command and a stream, made on [account]. */
   private fun calls(account: AccountServiceCoroutineStub): Map<String, suspend () -> Any?> =
       mapOf(
           "a read" to { account.listWallets(listWalletsRequest {}) },
@@ -106,7 +106,7 @@ class GatewayTest {
           "a stream" to { account.subscribeToOrders(subscribeToOrdersRequest {}).toList() },
       )
 
-  /** Everything a failed call says, wherever it says it. */
+  /** All the text in a failed call, from every place that can hold some. */
   private fun said(failure: StatusException): String =
       "$failure ${failure.status.description} ${failure.errorDetail()} ${failure.trailers}"
 
@@ -286,7 +286,7 @@ class GatewayTest {
     assertThat(leverage.errorDetail()!!.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
     assertThat(leverage.errorDetail()!!.issues.map { it.path }.toSet())
         .isEqualTo(setOf("instrument", "leverage"))
-    // No set turns leverage off: a leverage of zero never reaches a host.
+    // Leverage cannot be turned off by setting it, so a leverage of zero never reaches a host.
     val off =
         failureOf { account.setMarketLeverage(setMarketLeverageRequest { this.leverage = "0" }) }!!
     assertThat(off.errorDetail()!!.code).isEqualTo(ErrorCodes.VALIDATION_FAILED)
@@ -305,8 +305,9 @@ class GatewayTest {
   @Test
   fun `a provider's check of an asset's name is the contract's rule`() {
     val rules = ContractRules()
-    // Every character of the scripts a coin is likely to be named in. Over all of Unicode the two
-    // differ in letters added since the tables of the library the contract's rules run on.
+    // Checks every character of the scripts that a coin is likely to be named in. It does not check
+    // all of Unicode, because the contract's rules run on a library with older Unicode tables, so
+    // the two differ on letters added since.
     val apart =
         listOf(1..0xA9, 0x391..0x3C9, 0x400..0x4FF, 0x1100..0x11FF, 0x2000..0x206F)
             .plus(listOf(0x3000..0x30FF, 0x3131..0x318E, 0x4E00..0x9FCB, 0xAC00..0xD7A3))
@@ -404,7 +405,8 @@ class GatewayTest {
           listOf(
               "nonsense",
               "3",
-              // A cursor of the right shape for a host there is not, and one of another listing.
+              // One cursor of the right form names a host that does not exist, and the other is
+              // from another listing.
               ListingCursors("ListHosts", 1).encode("z"),
               ListingCursors("ListMarkets", 1).encode("a"),
           )
@@ -445,7 +447,7 @@ class GatewayTest {
                   })
             })
         .isEqualTo(Refusal(Status.Code.NOT_FOUND, ErrorCodes.NOT_FOUND))
-    // And a market the host does not have is the host's to refuse.
+    // The host itself refuses a market that it does not have.
     assertThat(
             refusalOf {
               gateway.hosts.getMarket(
@@ -515,7 +517,7 @@ class GatewayTest {
       }
       assertThat(failure.errorDetail()!!.issues).isEmpty()
     }
-    // What is logged says where and what kind, and nothing a message held.
+    // The log says where the failure happened and its type, but nothing from its message.
     assertThat(gateway.logged.size).isEqualTo(3)
     for (line in gateway.logged) {
       assertThat(line).contains("IllegalStateException")
@@ -557,7 +559,7 @@ class GatewayTest {
 
   @Test
   fun `an answer that breaks the contract's rules is passed on as the host gave it`() {
-    // A host's answers are held to the rules by its tests and its conformance run, not here.
+    // A host's answers are checked by its tests and its conformance run, not by the gateway.
     exchange.wallets =
         listOf(Wallet(asset = "", total = BigDecimal.ONE, available = BigDecimal.ONE))
     val unnamed =
@@ -649,7 +651,7 @@ class GatewayTest {
     }
 
     runBlocking {
-      // Taking the first message and no more cancels the call.
+      // Taking only the first message cancels the call.
       gateway.account(live).subscribeToOrders(subscribeToOrdersRequest {}).first()
 
       withTimeout(5_000) {

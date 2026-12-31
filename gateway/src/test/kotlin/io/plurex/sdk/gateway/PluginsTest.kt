@@ -75,8 +75,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
 /**
- * A gateway started as a user starts it, over the plugin jars the providers' builds make: the files
- * a user mounts. No test here calls an exchange: what a plugin asks of its own goes to
+ * Tests a gateway started as a user starts it, with the plugin jars that the providers' builds
+ * make. No test here calls an exchange. The requests that a plugin sends to its exchange go to
  * [StandInExchanges].
  */
 class PluginsTest {
@@ -100,7 +100,7 @@ class PluginsTest {
 
   @TempDir lateinit var directory: Path
 
-  /** The plugin jars the build made, by the provider each is of. */
+  /** The plugin jars that the build made, by provider. */
   private val built: Map<String, Path> =
       System.getProperty("plurex.test.plugins")
           .split(File.pathSeparator)
@@ -136,8 +136,9 @@ class PluginsTest {
     assertThat(classes.all { it.startsWith("io/plurex/sdk/provider/paper/") }, name = "$classes")
         .isEqualTo(true)
 
-    // Everything else it is made of is the gateway's: it is loaded here under the gateway's own
-    // classes, as a gateway loads it, and made. Its hosts are not asked for, which would call out.
+    // The plugin takes all its other classes from the gateway. Here it is loaded with the gateway's
+    // own classes, as a gateway loads it, and its provider is made. The test does not ask for its
+    // hosts, because that would call Plurex Cloud.
     val plugins = Plugin.find(directory)
     try {
       val paper = plugins.single { it.name == "paper.jar" }
@@ -176,7 +177,8 @@ class PluginsTest {
       assertThat(bybit.supportsSetMarketPositionMode).isTrue()
       assertThat(valr.supportsSetMarketPositionMode).isFalse()
       assertThat(hosts["bybit-paper"]).isNull()
-      // Binance finds an order by a client's ID only within a market, and says so.
+      // Binance finds an order by its client order ID only within a market, and its capabilities
+      // say so.
       val binance = hosts["binance"]!!.described.capabilities
       assertThat(binance.supportsSubscribeToOrders).isTrue()
       assertThat(binance.supportsSubscribeToTransactions).isFalse()
@@ -198,12 +200,13 @@ class PluginsTest {
       val bybit = hosts["bybit"]!!.execution
       val valr = hosts["valr"]!!.execution
       val loaders = listOf(bybit, valr).map { it.javaClass.classLoader }
-      // Each plugin is loaded apart, from the gateway and from the other.
+      // Each plugin is loaded separately from the gateway and from the other plugin.
       assertThat(loaders[0]).isNotSameAs(own)
       assertThat(loaders[1]).isNotSameAs(own)
       assertThat(loaders[0]).isNotSameAs(loaders[1])
       for ((host, loader) in listOf(bybit, valr).zip(loaders)) {
-        // What a plugin is written against is the gateway's own class, though the jar is there.
+        // A plugin uses the gateway's own classes for these, even though they could also be in its
+        // jar.
         assertThat(host).isInstanceOf(ExecutionHost::class)
         for (shared in
             listOf(
@@ -213,14 +216,14 @@ class PluginsTest {
                 "kotlinx.coroutines.flow.Flow")) {
           assertThat(loader.loadClass(shared), name = shared).isSameAs(own.loadClass(shared))
         }
-        // What a plugin brings, the gateway does not have.
+        // The gateway does not have the classes that only a plugin brings.
         val brought = "io.ktor.client.HttpClient"
         assertThat(loader.loadClass(brought).classLoader).isSameAs(loader)
         assertThat(runCatching { own.loadClass(brought) }.exceptionOrNull())
             .isNotNull()
             .isInstanceOf(ClassNotFoundException::class)
       }
-      // And one plugin's is not the other's.
+      // One plugin does not share its classes with the other.
       assertThat(loaders[0].loadClass("okhttp3.OkHttpClient"))
           .isNotSameAs(loaders[1].loadClass("okhttp3.OkHttpClient"))
       assertThat(runCatching { own.loadClass(bybit.javaClass.name) }.exceptionOrNull()).isNotNull()
@@ -231,7 +234,7 @@ class PluginsTest {
 
   @Test
   fun `a plugin jar does not hold what the gateway provides`() {
-    // The paper plugin brings no library of its own: the next test holds it to that.
+    // The paper plugin has no libraries in its jar. An earlier test checks that.
     for (jar in (built - "paper").values) {
       java.util.jar.JarFile(jar.toFile()).use { file ->
         val entries = file.entries().toList().map { it.name }
@@ -242,7 +245,8 @@ class PluginsTest {
             .isEmpty()
         assertThat(entries, name = jar.name)
             .contains("META-INF/services/io.plurex.sdk.execution.ProviderFactory")
-        // ktor finds its engine through a service file, which is merged in from the engine's jar.
+        // ktor finds its engine through a service file. The build merges that file in from the
+        // engine's jar.
         assertThat(entries, name = jar.name)
             .contains("META-INF/services/io.ktor.client.HttpClientEngineContainer")
       }
@@ -271,7 +275,7 @@ class PluginsTest {
     try {
       val provider = plugins.single { it.name == "binance.jar" }.providers.single()
       assertThat(provider.target.toString()).contains("spot")
-      // It describes its host before it has called anybody.
+      // The plugin describes its host before it has made any call.
       val host = runBlocking { provider.hosts().single() }
       assertThat(host.host.id).isEqualTo("binance")
       assertThat(asked).isEmpty()
@@ -360,7 +364,7 @@ class PluginsTest {
 
   // A plugin's venues.
 
-  /** The jar of a plugin that names a source of venues and none of hosts. */
+  /** The jar of a plugin that offers a venue and no host. */
   private val venuePlugin: Path = Path.of(System.getProperty("plurex.test.venuePlugin"))
 
   @Test
@@ -398,10 +402,13 @@ class PluginsTest {
 
   // A plugin that extends the API.
 
-  /** The jar of a plugin that names an extension, and no source of hosts or of venues. */
+  /** The jar of a plugin that names an extension, and offers no host and no venue. */
   private val extensionPlugin: Path = Path.of(System.getProperty("plurex.test.extensionPlugin"))
 
-  /** The extension plugin's service and its one call, as a client that has no code of it calls. */
+  /**
+   * The extension plugin's service and its one call, as defined by a client that does not have the
+   * plugin's code.
+   */
   private object PluggedExtension {
     const val SERVICE = "plugged.extension.v1.PluggedService"
 
@@ -418,7 +425,7 @@ class PluginsTest {
             .build()
   }
 
-  /** What the extension's one call answers, asked as a client asks it. */
+  /** Makes the extension's one call as a client does, and returns the answer. */
   private fun offered(port: Int): String {
     val channel = NettyChannelBuilder.forAddress("127.0.0.1", port).usePlaintext().build()
     return try {
@@ -470,7 +477,7 @@ class PluginsTest {
     assertThat(failure.message!!).contains("second.jar")
   }
 
-  /** What the gateway's reflection service answers to one question. */
+  /** The gateway's reflection service's answer to one request. */
   private fun reflected(
       channel: ManagedChannel,
       ask: ServerReflectionRequest.Builder.() -> Unit,
@@ -507,7 +514,8 @@ class PluginsTest {
       assertThat(entries).contains("io/plurex/sdk/assets/catalogue.json")
       assertThat(entries)
           .contains("META-INF/services/io.plurex.sdk.gateway.extension.GatewayExtension")
-      // The contract's own classes of the service are the gateway's, as a client's are.
+      // The gateway provides the classes generated from the service's contract, so the plugin's jar
+      // must not have them.
       assertThat(entries.filter { it.startsWith("io/plurex/sdk/assets/v1/") }).isEmpty()
       assertThat(entries.filter { it.startsWith("io/plurex/sdk/execution/") }).isEmpty()
       assertThat(entries.filter { it.startsWith("io/grpc/") }).isEmpty()
@@ -530,7 +538,8 @@ class PluginsTest {
     try {
       assertThat(said).contains("Services from assets.jar: plurex.assets.v1.AssetService")
       assertThat(isServing(settings, running.port)).isTrue()
-      // A tool that has none of the contract's files is given them, a plugin's own among them.
+      // A tool that has none of the contract's files can get them from the gateway, including those
+      // of a plugin.
       val described = reflected(channel) { fileContainingSymbol = "plurex.assets.v1.AssetService" }
       assertThat(described.fileDescriptorResponse.fileDescriptorProtoCount > 0).isTrue()
       assertThat(
@@ -541,7 +550,7 @@ class PluginsTest {
           .contains("plurex.execution.hosts.v1.AccountService")
       val assets = GatewayClient(channel).assets
       runBlocking {
-        // One asset under two hosts' names, and under two names on one host.
+        // One asset has different names on two hosts, and two names on one host.
         val onBybit =
             assets.findAsset(
                 findAssetRequest {
@@ -565,7 +574,8 @@ class PluginsTest {
                 })
         assertThat(perpetual.name).isEqualTo("RAYSOL")
 
-        // The catalogue is in the plugin, so it answers for an exchange with no plugin here.
+        // The catalogue is in the plugin, so it also answers for an exchange that has no plugin
+        // here.
         val onValr =
             assets.findAsset(
                 findAssetRequest {
@@ -650,7 +660,7 @@ class PluginsTest {
     assertThat(failure.message!!).contains(missing.toString())
   }
 
-  // The gateway as it is run.
+  // The gateway as a user runs it.
 
   private fun hostsOf(channel: ManagedChannel): List<String> =
       try {
@@ -703,7 +713,7 @@ class PluginsTest {
     val running = startGateway(GatewaySettings(port = 0, plugins = directory), {}, {})
     val channel = NettyChannelBuilder.forAddress("127.0.0.1", running.port).usePlaintext().build()
     try {
-      // The exchanges go away with the gateway's first call still to come.
+      // The exchanges become unreachable before the first call to the gateway.
       exchanges.away = true
       exchanges.asked.clear()
       val gateway = GatewayClient(channel)
@@ -758,7 +768,7 @@ class PluginsTest {
     startGateway(GatewaySettings(port = 0, plugins = directory), said::add) {}
         .close(1, TimeUnit.SECONDS)
 
-    // Said once, though the provider is a source of hosts and a source of venues.
+    // This is printed once, though the provider is both a source of hosts and a source of venues.
     assertThat(said.take(3))
         .containsExactly(
             "Provider binance from binance.jar: environment prod, components spot, usdm, coinm",
@@ -805,7 +815,8 @@ class PluginsTest {
       val plaintext =
           NettyChannelBuilder.forAddress("127.0.0.1", running.port).usePlaintext().build()
       assertThat(runCatching { hostsOf(plaintext) }.exceptionOrNull()).isNotNull()
-      // The health check is made from the machine itself, whatever name the certificate is for.
+      // The health check runs on the same machine, so it does not matter which name the certificate
+      // is for.
       assertThat(isServing(settings, running.port)).isTrue()
       assertThat(warned).isEmpty()
     } finally {
@@ -839,7 +850,7 @@ class PluginsTest {
     assertThat(isServing(lost)).isFalse()
   }
 
-  /** A certificate for [name] and its key, as PEM files, made with the JDK's keytool. */
+  /** Makes a certificate for [name] and its key, as PEM files, with the JDK's keytool. */
   private fun selfSigned(name: String): Pair<Path, Path> {
     val store = directory.resolve("../store-${System.nanoTime()}.p12").normalize()
     val password = "changeit"

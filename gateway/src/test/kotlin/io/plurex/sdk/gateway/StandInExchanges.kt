@@ -25,19 +25,18 @@ private const val TRUST_STORE = "javax.net.ssl.trustStore"
 private const val TRUST_STORE_PASSWORD = "javax.net.ssl.trustStorePassword"
 
 /**
- * Binance, Bybit and VALR as a provider plugin reaches them, on this machine: each answers the
- * public requests its list of markets is made of, with a market or two, and nothing else.
+ * Stands in for Binance, Bybit and VALR on this machine. For each, it answers only the public
+ * requests that a provider plugin builds its list of markets from, with a few markets or none.
  *
- * A plugin's jar is made by the gateway with no argument, and calls its exchange by its real name
- * over TLS. So while this is open, every connection this process makes to another machine goes
- * through a proxy that leads here, and what this shows as its certificate is trusted. No test that
- * runs meanwhile can reach an exchange.
+ * A plugin calls its exchange by its real name over TLS. So while this is open, every connection
+ * that this process makes to another machine goes through a proxy that leads here, and this
+ * stand-in's certificate is trusted. No test that runs in that time can reach an exchange.
  */
 class StandInExchanges : AutoCloseable {
-  /** While true, a connection to an exchange is dropped as it is made. */
+  /** While true, a connection to an exchange is dropped as soon as it is made. */
   @Volatile var away = false
 
-  /** The path of every request made of an exchange. */
+  /** The path of every request sent to an exchange. */
   val asked = CopyOnWriteArrayList<String>()
 
   private val store = Files.createTempFile("exchanges", ".p12")
@@ -98,7 +97,7 @@ class StandInExchanges : AutoCloseable {
     }
   }
 
-  /** Answers a CONNECT, wherever it is to, with a tunnel to the stand-in. */
+  /** Answers a CONNECT request, whatever its destination, with a tunnel to the stand-in. */
   private fun tunnel(client: Socket) {
     if (away) return
     try {
@@ -121,7 +120,7 @@ class StandInExchanges : AutoCloseable {
         back.get()
       }
     } catch (_: IOException) {
-      // Whichever side went first, the tunnel is over.
+      // The tunnel ends when either side closes it.
     }
   }
 
@@ -139,7 +138,7 @@ class StandInExchanges : AutoCloseable {
   private companion object {
     val LOOPBACK: InetAddress = InetAddress.getLoopbackAddress()
 
-    /** The names the plugins call their exchanges by, in production. */
+    /** The host names at which the plugins call their exchanges in production. */
     val HOSTS =
         listOf(
             "api.binance.com",
@@ -148,7 +147,7 @@ class StandInExchanges : AutoCloseable {
             "api.bybit.com",
             "api.valr.com")
 
-    /** What each request is answered with, by what its path begins with. */
+    /** The answer to each request, by the start of its path. */
     val ANSWERS =
         mapOf(
             "/api/v3/exchangeInfo" to """{"symbols":[]}""",
@@ -184,7 +183,7 @@ class StandInExchanges : AutoCloseable {
 }
 
 /**
- * Makes [store], a PKCS#12 store with a key and its certificate for [names], with the JDK's
+ * Makes [store], a PKCS#12 store that holds a key and its certificate for [names], with the JDK's
  * keytool.
  */
 internal fun makeKeyStore(store: Path, names: List<String>, password: String) {

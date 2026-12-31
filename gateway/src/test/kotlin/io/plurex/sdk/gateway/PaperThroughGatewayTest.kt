@@ -38,10 +38,10 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 /**
- * Paper through a gateway, as a program has it: the program calls a gateway, whose paper hosts are
- * the cloud's, each call passed on to it, as the paper provider has them. The cloud here is another
- * gateway, over a paper host in memory. So the contract is crossed twice each way, with the
- * credential the program sent.
+ * Tests paper hosts through a gateway, as a program uses them. The program calls a gateway, and the
+ * paper provider plugin passes each call on to a paper host on Plurex Cloud. Here, a second gateway
+ * with a paper host in memory stands in for Plurex Cloud. So each call and each answer crosses the
+ * contract twice, with the credential that the program sent.
  */
 class PaperThroughGatewayTest {
   private val book = TopOfBookSource { TopOfBook(BigDecimal("60000"), BigDecimal("60001")) }
@@ -59,15 +59,16 @@ class PaperThroughGatewayTest {
   }
 
   /**
-   * A gateway with the paper provider, over a cloud that serves [paper], and what a program has.
+   * Runs [use] with a program's view of a gateway that has the paper provider plugin. A second
+   * gateway, which serves [paper], stands in for Plurex Cloud.
    */
   private fun <T> throughGateway(
       paper: ExecutionHost,
       use: suspend (RemotePaperExecutionHost, InProcessGateway) -> T
   ): T =
       InProcessGateway(paper).use { cloud ->
-        // What the paper provider offers a gateway: the cloud's hosts, each reached over the
-        // contract.
+        // What the paper provider plugin offers a gateway: the hosts of Plurex Cloud, each reached
+        // over the contract.
         val offered = runBlocking { RemoteProvider(cloud.channel).hosts() }
         InProcessGateway(*offered.toTypedArray()).use { gateway ->
           val remote = runBlocking { RemoteProvider(gateway.channel).hosts() }.single()
@@ -164,7 +165,7 @@ class PaperThroughGatewayTest {
           .isEqualTo(ErrorCodes.NOT_FOUND)
     }
 
-    // An exchange's host has nothing of a paper account, whatever key is sent for it.
+    // An exchange's host has no paper account, whichever key is sent for it.
     val exchange = FakeExecutionHost()
     InProcessGateway(exchange).use { gateway ->
       runBlocking {
@@ -175,7 +176,7 @@ class PaperThroughGatewayTest {
             .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
       }
     }
-    // And a host that takes a paper key, and is not a paper host as the kit has one, likewise.
+    // The same is true of a host that takes a paper key but does not implement [PaperAccountHost].
     val bare = FakeExecutionHost(account = Credential.PaperApiKey("bare", "plxp_key", "secret"))
     InProcessGateway(bare).use { gateway ->
       runBlocking {

@@ -32,12 +32,12 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
 /**
- * What a remote host does itself: the credentials it refuses, and what it makes of a host or a
- * market sent without what the contract requires of it. Its calls are held to the whole conformance
- * suite, through a gateway, in `gateway`.
+ * Tests what a remote host does itself: which credentials it refuses, and what it does when a host
+ * or a market is sent without something the contract requires. The tests of `gateway` run the whole
+ * conformance suite over its calls, through a gateway.
  */
 class RemoteExecutionHostTest {
-  /** A channel to nobody: a call that is sent fails with UNAVAILABLE. */
+  /** A channel with no server, so a call that is sent fails with UNAVAILABLE. */
   private val nobody: ManagedChannel = InProcessChannelBuilder.forName("nobody-serves-this").build()
 
   private fun hostTaking(vararg types: CredentialType): Host =
@@ -59,7 +59,7 @@ class RemoteExecutionHostTest {
   private var server: Server? = null
   private var channel: ManagedChannel? = null
 
-  /** A server of the contract that lists [hosts], and [markets] for any host. */
+  /** A server of the contract that lists [hosts], and lists [markets] for any host. */
   private fun serving(
       hosts: List<HostP> = emptyList(),
       markets: List<MarketP> = emptyList(),

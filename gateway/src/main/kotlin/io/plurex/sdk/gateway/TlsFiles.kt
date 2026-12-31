@@ -9,14 +9,15 @@ import java.security.cert.CertificateFactory
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
 
-/** The signature that each kind of key can make. */
+/** The signature algorithm to use with each kind of key. */
 private val SIGNATURES =
     mapOf("RSA" to "SHA256withRSA", "EC" to "SHA256withECDSA", "EdDSA" to "EdDSA")
 
 /**
- * Whether the private key in the PEM file [privateKey] is that of the first certificate in the PEM
- * file [certChain]. A TLS server takes a pair that is not, starts, and then fails every connection.
- * Both files are ones the server could read. A kind of key this cannot check is taken as it is.
+ * Whether the private key in the PEM file [privateKey] belongs to the first certificate in the PEM
+ * file [certChain]. A TLS server starts even when they do not match, and then every connection
+ * fails. The server must already have been able to read both files. For a kind of key that this
+ * cannot check, it returns true.
  */
 internal fun keyBelongsTo(certChain: File, privateKey: File): Boolean {
   val certificate =
@@ -41,12 +42,12 @@ internal fun keyBelongsTo(certChain: File, privateKey: File): Boolean {
       verify(signed)
     }
   } catch (e: GeneralSecurityException) {
-    // A key of another kind than the certificate's, or of another size.
+    // The key's type or size is not the same as the certificate's.
     false
   }
 }
 
-/** The bytes of the first block of the PEM file [file] whose label ends with [label]. */
+/** The bytes of the first block in the PEM file [file] whose label ends with [label]. */
 private fun pemBlock(file: File, label: String): ByteArray {
   val block =
       Regex("-+BEGIN [^-]*$label-+([^-]+)-+END").find(file.readText())

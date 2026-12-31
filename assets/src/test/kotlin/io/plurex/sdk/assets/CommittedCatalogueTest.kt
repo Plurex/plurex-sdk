@@ -6,7 +6,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isNotEmpty
 import org.junit.jupiter.api.Test
 
-/** The catalogue's rules, held on the catalogue and the ranking this module has. */
+/** Checks the catalogue and the ranking in this module against the catalogue's rules. */
 class CommittedCatalogueTest {
   private fun resource(name: String): String =
       checkNotNull(javaClass.getResourceAsStream("/io/plurex/sdk/assets/$name")).use {

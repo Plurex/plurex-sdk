@@ -65,11 +65,11 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 
 /**
- * A venue with one market, a perpetual, that answers every call with one fixed value and says what
- * reached it. It has every call but the open interest's, read and followed, which it refuses as a
- * venue does. A stream sends a reset and an update of its value, and ends.
+ * A venue with one market, a perpetual. It answers every call with a fixed value and records the
+ * calls that reach it. It supports every call except reading and following open interest, which it
+ * refuses as a real venue would. A stream sends a reset and an update of its value, and then ends.
  *
- * A test puts its own stream in [books], and makes a read fail with [onCall].
+ * A test can replace the stream of books with [books], and can make a read fail with [onCall].
  */
 class StubVenue(id: String = "stub", takes: VenueCredential? = null) : ExecutionVenue {
   override val venue: Venue =
@@ -98,13 +98,13 @@ class StubVenue(id: String = "stub", takes: VenueCredential? = null) : Execution
           streamGroups = listOf(StreamGroup("linear", maxMarketsPerStream = 2)),
       )
 
-  /** Each call that reached the venue: its name, and the credential it was made with. */
+  /** Each call that reached the venue: its name, and its credential. */
   val reached = CopyOnWriteArrayList<Pair<String, Credential?>>()
 
-  /** What a read does before it answers. */
+  /** Runs before a read answers. */
   @Volatile var onCall: suspend () -> Unit = {}
 
-  /** What following the books is answered with. */
+  /** The stream that a subscription to the books returns. */
   @Volatile
   var books: Flow<VenueStreamMessage<OrderBookL2>> =
       flowOf(VenueStreamMessage.Reset(PERP, BOOK), VenueStreamMessage.Update(PERP, CHANGE))
@@ -283,7 +283,7 @@ class StubVenue(id: String = "stub", takes: VenueCredential? = null) : Execution
             receivedAt = AT,
         )
 
-    /** The best bid gone, as a book's update says it. */
+    /** An update of the book that removes the best bid. */
     val CHANGE =
         OrderBookL2(
             bids = listOf(OrderBookLevel(BigDecimal("49999.9"), BigDecimal.ZERO)),

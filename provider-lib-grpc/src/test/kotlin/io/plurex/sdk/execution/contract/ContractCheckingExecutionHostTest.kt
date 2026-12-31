@@ -48,12 +48,13 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 /**
- * The host that holds another's answers to the contract's rules: an answer that breaks one is
- * caught, on a call and on a stream, named by its call, its path and the rule; one that keeps them
- * all is passed on as it was given, and so is what the host throws.
+ * Tests the host that checks another host's answers against the contract's rules. An answer that
+ * breaks a rule is caught, on a call and on a stream, and the error names the call, the path and
+ * the rule. An answer that keeps every rule is passed on unchanged, and so is anything the host
+ * throws.
  */
 class ContractCheckingExecutionHostTest {
-  /** The exchange in memory, answering what a test tells it to in place of its own answer. */
+  /** The exchange in memory. When a test sets an answer, it gives that one instead of its own. */
   private class Scripted(val fake: FakeExecutionHost = FakeExecutionHost()) :
       ExecutionHost by fake {
     var described: Host = fake.host
@@ -113,7 +114,10 @@ class ContractCheckingExecutionHostTest {
   private fun thrownBy(call: suspend () -> Any?): Throwable? =
       runCatching { runBlocking { call() } }.exceptionOrNull()
 
-  /** What the call was caught breaking: the call, and each rule as its path and its ID. */
+  /**
+   * The rules that the call's answer broke: the name of the call, and each rule as its path and its
+   * ID.
+   */
   private fun caught(call: suspend () -> Any?): Pair<String, List<String>>? =
       (thrownBy(call) as? AnswerBreaksContract)?.let { breach ->
         breach.call to breach.broken.map { "${it.path}: ${it.ruleId}" }
@@ -171,7 +175,7 @@ class ContractCheckingExecutionHostTest {
         .isSameAs(refusal)
     assertThat(received).containsExactly(OrderStreamMessage.Reset(emptyList()))
     assertThat(thrownBy { testObj.subscribeToTransactions(account).toList() }).isSameAs(bug)
-    // The fake's own refusal, of an order it does not hold.
+    // The fake host's own refusal of an order that it does not have.
     scripted.order = null
     val notFound = thrownBy { testObj.getOrder(account, OrderIdentifier.ById("999")) }
     assertThat((notFound as ExecutionHostException).error.code)
@@ -180,22 +184,22 @@ class ContractCheckingExecutionHostTest {
 
   @Test
   fun `an answer to a call that breaks a rule is caught, with its call, its path and the rule`() {
-    // A field that must be set, left blank.
+    // A required field that is blank.
     scripted.order = { order(id = "") }
     assertThat(caught { testObj.getOrder(account, byAnyId) })
         .isEqualTo("GetOrder" to listOf("order.id: required"))
 
-    // A field that may be absent, and may not be empty; in a list, the item is named.
+    // A field that can be absent but must not be empty. In a list, the path names the item.
     scripted.orders = listOf(order(), order(clientOrderId = ""))
     assertThat(caught { testObj.getOrders(account, OrderIdentifiers.ByIds(listOf("7"))) })
         .isEqualTo("GetOrders" to listOf("orders[1].client_order_id: string.min_len"))
 
-    // A string that is not written as the contract says.
+    // A string that is not in the form the contract requires.
     scripted.order = { order().copy(instrument = Instrument.Spot("btc", "USDT")) }
     assertThat(caught { testObj.getOrder(account, byAnyId) })
         .isEqualTo("GetOrder" to listOf("order.instrument.base: string.asset_name"))
 
-    // Two faults in one answer are both named: an asset left blank, and a cursor that is none.
+    // When one answer has two faults, both are named: here, a blank asset and an empty cursor.
     scripted.wallets =
         Page(
             listOf(Wallet(asset = "", total = BigDecimal.ONE, available = BigDecimal.ONE)),
@@ -204,7 +208,8 @@ class ContractCheckingExecutionHostTest {
         .isEqualTo(
             "ListWallets" to listOf("items[0].asset: required", "next_cursor: string.min_len"))
 
-    // A rule of a whole message: a market order sized by size has its size constraints.
+    // A rule about a whole message: when market orders can be sized by size, the size constraints
+    // must be given.
     val spotMarket = FakeExecutionHost.SPOT_MARKET
     scripted.market =
         spotMarket.copy(
@@ -215,7 +220,7 @@ class ContractCheckingExecutionHostTest {
         .isEqualTo(
             "GetMarket" to listOf("market.order_types.market: market_order.size_constraints"))
 
-    // A status that is none of the set, with no word of the host's for it.
+    // A status that is none of the known ones, without the host's own name for it.
     scripted.market = spotMarket.copy(status = MarketStatus.Other(""))
     assertThat(caught { testObj.getMarket(spot) })
         .isEqualTo("GetMarket" to listOf("market.status.other.native_description: required"))
@@ -228,7 +233,7 @@ class ContractCheckingExecutionHostTest {
     val breach = thrownBy { testObj.host } as AnswerBreaksContract
     assertThat(breach.call).isEqualTo("host")
     assertThat(breach.broken.map { "${it.path}: ${it.ruleId}" }).containsExactly("id: required")
-    // It is caught each time it is read, not only the first.
+    // The fault is caught each time the description is read, not only the first time.
     assertThat(thrownBy { testObj.host }).isNotNull()
 
     scripted.described = scripted.fake.host
@@ -270,7 +275,7 @@ class ContractCheckingExecutionHostTest {
 
   @Test
   fun `in a conformance run a broken answer is a failed check that says what broke, not a failed run`() {
-    // Every order read several at once comes back with a client order ID that is empty.
+    // When several orders are read at once, each comes back with an empty client order ID.
     val host =
         object : ExecutionHost by scripted.fake {
           override suspend fun getOrders(
@@ -297,7 +302,7 @@ class ContractCheckingExecutionHostTest {
     for (record in report.failed) {
       val breach = (record.result as CheckResult.Failed).cause as AnswerBreaksContract
       assertThat(breach.call).isEqualTo("GetOrders")
-      // Whichever of the orders it read: each has the one fault.
+      // It does not matter which orders were read, because each has the same fault.
       assertThat(
               breach.broken.map { it.path.replace(Regex("\\[\\d+]"), "[n]") to it.ruleId }.toSet())
           .isEqualTo(setOf("orders[n].client_order_id" to "string.min_len"))

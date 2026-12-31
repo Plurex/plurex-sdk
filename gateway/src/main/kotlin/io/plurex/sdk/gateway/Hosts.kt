@@ -17,14 +17,17 @@ import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.name
 
-/** Why a gateway did not start. [message] names the plugin at fault. */
+/**
+ * Thrown when a gateway cannot start. [message] says what is wrong, and names the plugin or the
+ * setting at fault.
+ */
 class GatewayStartException(message: String, cause: Throwable? = null) :
     RuntimeException(message, cause)
 
 /**
- * What adds to a gateway: a plugin as it was found, with what it names in `META-INF/services`. A
- * provider plugin names its factory under `io.plurex.sdk.execution.ProviderFactory`, and
- * [providers] are what the factories made. A plugin that extends the API names [extensions] under
+ * A plugin that the gateway found, with what it names in `META-INF/services`. A provider plugin
+ * names its factory under `io.plurex.sdk.execution.ProviderFactory`, and [providers] are the
+ * providers that the factories made. A plugin that extends the API names its [extensions] under
  * `io.plurex.sdk.gateway.extension.GatewayExtension`. A plugin names at least one of the two.
  * Closing it closes each provider, each extension that is [AutoCloseable], and the plugin's class
  * loader.
@@ -43,26 +46,26 @@ class Plugin(
   }
 
   companion object {
-    /** What the gateway's own class path is called where a plugin is named. */
+    /** The name used in messages for the gateway's own class path, which is treated as a plugin. */
     const val OWN = "the gateway's own class path"
 
     /**
-     * The plugins of a gateway: its own class path, and each entry of [directory], in the order of
-     * their names. A jar is a plugin. So is a directory of jars, for a provider plugin that is not
-     * built as one file. Anything else there, and a name that starts with a dot, is not looked at.
+     * Finds the plugins of a gateway: its own class path, and each entry of [directory], in order
+     * of name. A jar is a plugin. A directory of jars is also a plugin, for one that is not built
+     * as a single file. Any other entry is ignored, and so is a name that starts with a dot.
      *
-     * Each plugin has a class loader of its own whose parent is [own]. So `ExecutionHost`,
-     * `ExecutionVenue`, `GatewayExtension` and the model are the gateway's classes, as is whatever
-     * else the gateway has, and what only the plugin brings is the plugin's and no other plugin
-     * sees it.
+     * Each plugin has a separate class loader whose parent is [own]. It uses the gateway's classes
+     * for `ExecutionHost`, `ExecutionVenue`, `GatewayExtension`, the model and everything else the
+     * gateway has. Classes that only the plugin has are not visible to other plugins.
      *
-     * To mount a provider's plugin is to configure it: each factory found is asked once for its
-     * provider, which is given its settings from [variables], the gateway's environment, and
-     * [proxies] as its way out. With none given a plugin connects as the JVM is set up to.
+     * Each factory found is called once to make its provider. It receives the provider's settings,
+     * read from [variables], which is the gateway's environment by default, and [proxies], which
+     * chooses the routes of its connections. When [proxies] is null, a plugin connects as the JVM
+     * is set up to.
      *
-     * A directory that does not exist holds no plugin. A plugin that cannot be loaded, or that
-     * names no factory and no extension, stops the gateway: whoever mounted it expects what it
-     * offers.
+     * A directory that does not exist holds no plugins. If a plugin cannot be loaded, or names no
+     * factory and no extension, the gateway does not start, because the user expects what that
+     * plugin offers.
      */
     fun find(
         directory: Path?,
@@ -117,7 +120,7 @@ class Plugin(
 
     private fun Path.isJar() = isRegularFile() && name.endsWith(".jar")
 
-    /** The provider of each of [factories], all of them or none. */
+    /** Makes the provider of each of [factories]. If one fails, those already made are closed. */
     private fun made(
         factories: List<ProviderFactory>,
         variables: (String) -> String?,
@@ -141,7 +144,8 @@ class Plugin(
     ): List<SERVICE> =
         ServiceLoader.load(SERVICE::class.java, loader)
             .stream()
-            // A plugin's loader also finds what its parent, the gateway, names.
+            // A plugin's class loader also finds the services that its parent, the gateway, names.
+            // Leave those out.
             .filter { !ownOnly || it.type().classLoader === loader }
             .map { it.get() }
             .toList()
@@ -151,7 +155,8 @@ class Plugin(
           load()
         } catch (e: Throwable) {
           if (e is VirtualMachineError) throw e
-          // A provider that refuses its settings says why in its message, which is what is told.
+          // A provider plugin that refuses its settings says why in the exception's message, so
+          // show that message.
           val why =
               when (e) {
                 is IllegalArgumentException -> e.message
@@ -163,7 +168,10 @@ class Plugin(
   }
 }
 
-/** One host a gateway offers: the host, as it described itself when asked, and where it is from. */
+/**
+ * One host that a gateway offers: the host, its description from when it was asked, and the plugin
+ * it came from.
+ */
 class OfferedHost(
     val execution: ExecutionHost,
     val described: Host,
@@ -172,9 +180,9 @@ class OfferedHost(
 )
 
 /**
- * The hosts a gateway offers, by ID and by the provider whose credentials each takes. They only
- * grow: the hosts of a provider are added when it answers, which [GatewaySources] sees to, and a
- * host that is listed does not change and does not leave.
+ * The hosts that a gateway offers, by ID and by the provider whose credentials each takes. Hosts
+ * are only ever added: [GatewaySources] adds a provider's hosts when the provider answers, and a
+ * listed host does not change and is never removed.
  */
 class GatewayHosts
 internal constructor(@PublishedApi internal val waiting: () -> List<Waiting> = { emptyList() }) {
@@ -188,39 +196,43 @@ internal constructor(@PublishedApi internal val waiting: () -> List<Waiting> = {
   @Volatile private var listed = Listed(emptyList(), emptyMap(), emptyMap())
 
   /**
-   * Every host, in the order they were added: the hosts of one addition are in the order of their
-   * IDs, and come after every host that was there before. A host keeps its place, which is what a
-   * cursor of `ListHosts` counts on.
+   * Every host, in the order they were added. Hosts that are added together are in order of ID, and
+   * come after every host that was there before. A host never changes its place, and the cursors of
+   * `ListHosts` depend on that.
    */
   val all: List<OfferedHost>
     get() = listed.all
 
   operator fun get(hostId: String): OfferedHost? = listed.byId[hostId]
 
-  /** The one host that takes the credentials of [providerId], which an account call goes to. */
+  /**
+   * The one host that takes the credentials of [providerId]. Calls on an account of that provider
+   * go to it.
+   */
   fun ofProvider(providerId: String): OfferedHost? = listed.byProvider[providerId]
 
   /**
-   * The host a call asks for, which [find] looks up. One that is not listed is refused, and
-   * [nothing] says what is not there: with `NOT_FOUND`, or with `UNAVAILABLE` while a plugin has
-   * yet to list its hosts, as [notListed] says.
+   * The host that a call asks for, found with [find]. When it is not listed, this throws with
+   * `NOT_FOUND`, or with `UNAVAILABLE` while a plugin has yet to list its hosts. [nothing] and
+   * [notYet] are the messages for the two cases, as [notListed] describes.
    */
   internal inline fun required(
       nothing: String,
       notYet: String,
       find: GatewayHosts.() -> OfferedHost?
   ): OfferedHost {
-    // Who is waiting is read first: a host is listed before its plugin stops waiting, so a host
-    // that is not found once nobody was waiting is not coming.
+    // Read the waiting plugins before looking for the host. A plugin's hosts are listed before it
+    // stops waiting. So if no plugin was waiting and the host is still not found, it will not be
+    // added later.
     val waiting = waiting()
     return find() ?: throw notListed(nothing, notYet, "hosts", waiting)
   }
 
   /**
-   * Adds [offered], all of them or none, and answers null; or adds nothing and answers why. A host
-   * whose description the contract cannot carry, a host with the ID of another, and a host that
-   * takes the credentials of the provider of another are each refused, named: a call on an account
-   * is routed by its credential's provider alone.
+   * Adds all of [offered] and returns null, or adds none and returns the reason. A host is refused
+   * when the contract cannot carry its description, when another host has its ID, or when another
+   * host takes the credentials of the same provider. The last is refused because a call on an
+   * account is routed only by its credential's provider. The reason names the host.
    */
   @Synchronized
   internal fun add(offered: List<OfferedHost>): String? {

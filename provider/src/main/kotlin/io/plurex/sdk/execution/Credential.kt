@@ -6,9 +6,9 @@ enum class CredentialType {
 }
 
 /**
- * A key and its secret, and the provider they belong to: an exchange, or a paper host. Each call on
- * an account carries it, to the host that takes that provider's credentials, and so does each call
- * to a venue that takes them. The caller keeps it. It never prints its secret.
+ * A key and its secret, with the provider they belong to: an exchange, or a paper host. Every call
+ * on an account carries one, and so does every call to a venue that takes credentials. The caller
+ * keeps the credential. Its secret is never printed.
  *
  * An exchange's key and a paper account's key are separate types, so that one is never mistaken for
  * the other.
@@ -22,7 +22,9 @@ sealed class Credential(val providerId: String, val key: String, val secret: Str
     require(secret.isNotBlank()) { "An API key must have a secret" }
   }
 
-  /** Everything that makes two credentials the same one, secret included. */
+  /**
+   * Everything that is compared to decide whether two credentials are equal, including the secret.
+   */
   protected open fun parts(): List<Any?> = listOf(this::class, providerId, key, secret)
 
   override fun toString(): String = "${this::class.simpleName}($providerId, $key, ***)"
@@ -33,7 +35,7 @@ sealed class Credential(val providerId: String, val key: String, val secret: Str
 
   /**
    * An exchange's API key, as created at the exchange, for a host that trades real money.
-   * [passphrase] is for exchanges that issue a passphrase with a key, as well as its secret.
+   * [passphrase] is for exchanges that issue a passphrase as well as a secret with each key.
    */
   class ApiKey(providerId: String, key: String, secret: String, val passphrase: String? = null) :
       Credential(providerId, key, secret) {
