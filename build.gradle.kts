@@ -14,7 +14,7 @@ val jvmVersion = libs.versions.jvm.get().toInt()
 
 // The version is the release tag: `<major>.<minor>.<patch>`, or `<major>.<minor>.<patch>-rc.<n>` for a
 // pre-release. The Release workflow says it, as PLUREX_SDK_VERSION, because a commit can carry more
-// than one tag. Any other build reads it from git, and a commit that is not a release builds a
+// than one tag. Any other build reads it from git, and a commit without a tag builds a
 // version no release can have.
 val sdkVersion =
     providers.environmentVariable("PLUREX_SDK_VERSION").orNull?.takeIf { it.isNotBlank() }

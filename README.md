@@ -86,48 +86,24 @@ its market data.
 
 | Provider | Orders on | Environments | Recorded conformance |
 |---|---|---|---|
-| `binance` | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` (spot only) | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-binance/CONFORMANCE.md) |
-| `bybit` | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-bybit/CONFORMANCE.md) |
-| `valr` | spot and perpetuals | `prod` | Fully covered. The venue and the host have passed every check that applies. [Record](provider-imp-valr/CONFORMANCE.md) |
+| [`binance`](provider-imp-binance/README.md) | spot, and the perpetuals of USDⓈ-M and COIN-M | `prod`, `demo`, `test` | [Fully covered](provider-imp-binance/CONFORMANCE.md) |
+| [`bybit`](provider-imp-bybit/README.md) | spot, and the linear and inverse perpetuals | `prod`, `demo`, `test` | [Fully covered](provider-imp-bybit/CONFORMANCE.md) |
+| [`valr`](provider-imp-valr/README.md) | spot and perpetuals | `prod` | [Fully covered](provider-imp-valr/CONFORMANCE.md) |
 
+- Each provider's page says how to set it up, and what to know before you trade there.
 - **Environments.** `prod` is the exchange itself, with real funds. `demo` has pretend funds, with the prices, order
   books and rules of `prod`. `test` has pretend funds, on a separate exchange with its own order books.
 - A plugin uses `prod` unless you set `PLUREX_PROVIDER_<PROVIDER>_ENV`, such as `PLUREX_PROVIDER_BYBIT_ENV=demo`. Use
   an API key that you made in that environment.
-- Bybit's `demo` has no public streams, so its venue cannot open a stream there.
-- Bybit lists an order that closed with nothing traded for 24 hours, and only when it was placed in the last 7 days. After
-  that, read the order by its ID. Each market says whether its closed orders list such an order never or
-  temporarily, in `untraded_closed_orders_listed`.
-- VALR does not say which order a fee or a profit in a perpetual belongs to. Such a transaction has no `order_id` and no
-  `instrument`.
-- The venues of Binance and Bybit also give market data for the dated futures.
-- The provider plugin for Binance does not show everything in your account. It leaves out orders and positions in dated
-  futures. You can see these on Binance's own site.
-- When you cancel every open order of a Binance account, the orders in dated futures are cancelled too.
-- A trigger order in a Binance futures market keeps its order ID when it triggers. Use that ID to read the order, to
-  cancel it and to list its fills. Binance gives the triggered order a second ID, which you can also use. You see the
-  second ID in these cases:
-  - **The fills of a market:** always.
-  - **The closed orders of a market:** when the order was placed before the time the listing starts from, or when it was
-    placed and triggered in different seven-day periods. The periods are counted back from the end of the listing.
-  - **The open orders:** when the order waited for more than seven days and the gateway was not told what it became. The
-    gateway is told when an order stream is open as the order triggers, or when you read the order by its first ID. It
-    also happens when Binance does not yet say what the order became. An order stream that starts with the second ID
-    goes on using it.
-- Each listing gives an order once. An order stream reports the fills of an order under one ID only. If the stream has
-  already used the second ID, it reports the first ID as cancelled with nothing traded.
-- **Recorded conformance** says which checks of the conformance suite a plugin has passed against its exchange, in any
-  environment, in runs that are on record. "Gaps" means that at least one check that applies has no recorded pass. Each
-  record lists every gap and what would close it.
-  [CONFORMANCE.md](CONFORMANCE.md) says what the suite checks and why.
+- **Recorded conformance.** "Fully covered" means that the host and the venue have passed every check of the
+  conformance suite that applies to them, in runs that are on record. [CONFORMANCE.md](CONFORMANCE.md) says what the
+  suite checks and why.
 - What a host, a venue or a market supports can change. Read it from the gateway, not from this page.
   [Capabilities](https://docs.plurex.io/concepts/capabilities) says how.
 
-**Paper trading.** The provider plugin for paper trading adds the paper hosts of Plurex Cloud to a gateway. A paper
-host behaves as a real exchange does: `bybit-paper` is modelled on `bybit`. Its markets trade on the venue of that
-exchange, so their market data is the exchange's own. A paper account needs a paper API key, which you make at
-[app.plurex.io](https://app.plurex.io). A paper API key starts with `plxp_`. A program can also call Plurex Cloud
-directly, at `app.plurex.io:443`, with no gateway.
+**Paper trading.** [The provider plugin for paper trading](provider-imp-paper/README.md) adds the paper hosts of Plurex
+Cloud to a gateway. A paper host behaves as a real exchange does: `bybit-paper` is modelled on `bybit`. A program can
+also call Plurex Cloud directly, at `app.plurex.io:443`, with no gateway.
 
 ## The clients
 
@@ -265,9 +241,6 @@ Provider plugins:
   directory.
 - The gateway gives each plugin its settings, from the gateway's environment variables named
   `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`.
-- Binance is split into the components `spot`, `usdm` and `coinm`, each with its own account.
-  `PLUREX_PROVIDER_BINANCE_COMPONENTS` names the ones the plugin uses, separated by commas. If it is not set, the
-  plugin uses every component the environment has.
 
 The asset catalogue:
 
@@ -452,7 +425,13 @@ checks that the clients have the same examples and mark the same parts.
 ## Releasing
 
 To make a release, run the Release workflow by hand on `main`, and choose patch, minor or major. The workflow builds
-everything at the next version and publishes it. It then pushes the tag and creates the GitHub release.
+everything at the next version, pushes the tag, publishes to each place and creates the GitHub release. PyPI, NuGet, npm
+and crates.io come after that.
+
+- If a run fails after the tag and before the GitHub release, its version is used up. Run the workflow again and it makes
+  the version after it. Choose `patch` then, unless you want to skip a minor or a major version.
+- If a run fails after the GitHub release, the version is released, and the places that come later lack it. Publish it
+  there by hand, from the packages kept with the run, or make the next release.
 
 Every release publishes these:
 
