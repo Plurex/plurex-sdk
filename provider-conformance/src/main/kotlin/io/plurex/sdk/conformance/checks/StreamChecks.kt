@@ -42,7 +42,8 @@ private fun termsOf(order: Order): List<Any?> =
  * average of several trades can have more decimals than a price of the market has: one of the two
  * can be cut off at the last where the other is rounded. And in a contract sized in the quote asset
  * an exchange can work the average out from the amount of the base asset, which it rounds: there,
- * the amounts the two give for [size] are within one unit of the eighth decimal.
+ * the amounts the two give for [size] are within one unit of the eighth decimal, and what one unit
+ * in the last decimal of an average, which is rounded in its turn, adds to that.
  */
 internal fun sameAverage(
     one: BigDecimal,
@@ -60,7 +61,8 @@ internal fun sameAverage(
   if (one.signum() <= 0 || other.signum() <= 0) return false
   val value = size.multiply(contract.contractSize)
   val apart = value.divide(one, MathContext.DECIMAL64) - value.divide(other, MathContext.DECIMAL64)
-  return apart.abs() <= ROUNDED_AMOUNT
+  val rounded = value.divide(minOf(one, other).pow(2), MathContext.DECIMAL64)
+  return apart.abs() <= ROUNDED_AMOUNT + rounded.movePointLeft(decimals.coerceAtLeast(0))
 }
 
 private val ROUNDED_AMOUNT = BigDecimal("0.00000001")

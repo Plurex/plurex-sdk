@@ -726,9 +726,15 @@ class ConformanceTest {
 
   @Test
   fun `an average from a rounded amount is the same average in an inverse contract alone`() {
-    fun same(market: Market, contractSize: String, asset: String, other: String) =
+    fun same(
+        market: Market,
+        contractSize: String,
+        asset: String,
+        other: String,
+        one: String = "48364.4",
+    ) =
         sameAverage(
-            BigDecimal("48364.4"),
+            BigDecimal(one),
             BigDecimal(other),
             BigDecimal.ONE,
             market.copy(
@@ -739,6 +745,9 @@ class ConformanceTest {
     val linear = FakeExecutionHost.PERP_MARKET
     assertThat(same(inverse, "100", inverse.instrument.quote, "48364.55")).isTrue()
     assertThat(same(inverse, "100", inverse.instrument.quote, "48365")).isFalse()
+    // As Demo Trading gave them: the amount is cut off, and the average it gives is rounded.
+    assertThat(same(inverse, "100", inverse.instrument.quote, "49929.85", "49929.6")).isTrue()
+    assertThat(same(inverse, "100", inverse.instrument.quote, "49929.95", "49929.6")).isFalse()
     assertThat(same(linear, "1", linear.instrument.base, "48364.55")).isFalse()
     assertThat(same(linear, "1", linear.instrument.base, "48364.40")).isTrue()
   }
