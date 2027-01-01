@@ -61,6 +61,10 @@ private fun host(
             "the market's minimum order size is its size increment: no smaller size exists",
             skipClass = SkipClass.NOTHING_TO_CHECK)
         .accepting(
+            "unoffered-order-option",
+            "the market declares every option of a limit order, so there is none to refuse",
+            skipClass = SkipClass.NOTHING_TO_CHECK)
+        .accepting(
             "unoffered-position-mode",
             "the market offers every position mode, so there is none to refuse",
             skipClass = SkipClass.NOTHING_TO_CHECK)

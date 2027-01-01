@@ -20,8 +20,9 @@ data class CheckRecord(val check: Check, val result: CheckResult, val rollbackFa
 }
 
 /**
- * What a run found. A host conforms when no check [failed] and every fixture was prepared and
- * restored.
+ * What a run found. [nothingFailed] says that the host did nothing wrong in what was checked. A
+ * host [conforms] only when every check that applies to it was also made: none is [notCovered] or
+ * [leftOut]. For a run that is not meant to cover everything, a [Slice] says what it covers.
  */
 data class ConformanceReport(
     val hostId: String,
@@ -31,6 +32,8 @@ data class ConformanceReport(
     val markets: List<Market> = emptyList(),
     /** Findings of the run that belong to no check, such as a market it could not pick. */
     val notes: List<String> = emptyList(),
+    /** The names of the checks that the run was told to leave out. */
+    val leftOut: List<String> = emptyList(),
 ) {
   val failed: List<CheckRecord>
     get() = records.filter { it.failed }
@@ -38,12 +41,34 @@ data class ConformanceReport(
   val skipped: List<CheckRecord>
     get() = records.filter { it.result is CheckResult.Skipped && !it.failed }
 
-  val conforms: Boolean
+  /**
+   * The checks that were skipped although they may apply, such as one that lets an order trade in a
+   * run where no order may.
+   */
+  val notCovered: List<CheckRecord>
+    get() = skipped.filter { (it.result as CheckResult.Skipped).why !in DOES_NOT_APPLY }
+
+  /** Whether no check failed, and every fixture was prepared and restored. */
+  val nothingFailed: Boolean
     get() = failed.isEmpty() && fixtures.none { it.failed }
+
+  val conforms: Boolean
+    get() = nothingFailed && markets.isNotEmpty() && notCovered.isEmpty() && leftOut.isEmpty()
+
+  /**
+   * What the run did not cover, in words, when nothing failed and the host still does not conform.
+   */
+  val notFull: String?
+    get() =
+        if (!nothingFailed || conforms) null
+        else
+            "not a full run: ${markets.size} markets checked, ${notCovered.size} checks skipped " +
+                "that may apply, ${leftOut.size} left out"
 
   fun format(): String = buildString {
     val passed = records.count { it.passed }
     appendLine("$hostId: $passed passed, ${failed.size} failed, ${skipped.size} skipped")
+    notFull?.let { appendLine(it) }
     appendLine("markets: ${markets.joinToString { it.instrument.toString() }.ifEmpty { "none" }}")
     notes.forEach { appendLine("note: $it") }
     for (fixture in fixtures) {
@@ -124,6 +149,7 @@ object Conformance {
             orderStream = orderStream,
             transactionStream = transactionStream)
 
+    val (selected, leftOut) = checks(markets).partition(select)
     val fixtures = listOf(CleanAccountFixture(), TradingLeverageFixture(selection.tradingLeverage))
     val prepared = mutableListOf<Pair<Fixture, String>>()
     val fixtureRecords = mutableListOf<FixtureRecord>()
@@ -146,7 +172,7 @@ object Conformance {
         transactionStream?.start(this)
         orderStream?.await(config.streamPatience) { it.isNotEmpty() }
         transactionStream?.await(config.streamPatience) { it.isNotEmpty() }
-        for (check in checks(markets).filter(select)) {
+        for (check in selected) {
           if (records.isNotEmpty()) delay(config.pause)
           val result = guarded { check.run(context) }
           val rollbackFailure = runCatching { check.rollback(context) }.exceptionOrNull()
@@ -170,7 +196,7 @@ object Conformance {
     }
     val inOrder =
         fixtureRecords.sortedBy { record -> fixtures.indexOfFirst { it.name == record.name } }
-    ConformanceReport(hostId, records, inOrder, markets, selection.notes)
+    ConformanceReport(hostId, records, inOrder, markets, selection.notes, leftOut.map { it.name })
   }
 
   /** The checks, in the order they run. */
@@ -208,8 +234,14 @@ object Conformance {
       add(InsufficientFundsCheck(market).of(market))
       add(DuplicateClientOrderIdCheck(market).of(market))
       add(CancelByClientOrderIdCheck(market).of(market))
+      add(UnofferedOrderOptionCheck(market).of(market))
+      add(PostOnlyOrderCheck(market).of(market))
+      add(UnfilledLimitOrderCheck(market).of(market))
       add(MarketOrderTradesCheck(market).of(market))
       add(LimitOrderFillsCheck(market).of(market))
+      add(FillOrKillOrderCheck(market).of(market))
+      add(UnofferedMarketOrderCheck(market).of(market))
+      add(PostOnlyOrderAtTheTouchCheck(market).of(market))
       add(HedgeModePositionCheck(market).of(market))
       add(TriggerMarketOrderCheck(market).of(market))
       add(TriggerMarketOrderFiresCheck(market).of(market))
@@ -223,6 +255,7 @@ object Conformance {
     }
     markets.forEach { add(CancelAllOrdersInMarketCheck(it).of(it)) }
     add(CancelAllOrdersCheck())
+    add(UnsupportedCommandsCheck())
     add(UnknownMarketOrderCheck())
     add(MissingOrderCheck())
 

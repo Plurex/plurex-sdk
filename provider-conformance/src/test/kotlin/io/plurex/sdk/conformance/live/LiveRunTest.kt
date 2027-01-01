@@ -24,6 +24,7 @@ import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.LimitOrderTif
 import io.plurex.sdk.execution.Market
 import io.plurex.sdk.execution.NewOrder
+import io.plurex.sdk.execution.OrderSide
 import io.plurex.sdk.execution.OrderState
 import java.math.BigDecimal
 import java.nio.file.Files
@@ -214,7 +215,7 @@ class LiveRunTest {
 
   /**
    * The careful run, on a host that does everything it declares. Every order it places is a limit
-   * order that rests until cancelled, or a trigger limit order. None of them trades, and nothing is
+   * order priced where nobody trades, or a trigger limit order. None of them trades, and nothing is
    * left.
    */
   @Test
@@ -232,12 +233,14 @@ class LiveRunTest {
           run::select)
     }
 
-    assertThat(report.conforms, name = report.format()).isTrue()
+    assertThat(report.nothingFailed, name = report.format()).isTrue()
     assertThat(host.submitted.isNotEmpty()).isTrue()
     val others =
         host.submitted.filterNot { order ->
           when (val type = order.type) {
-            is NewOrder.Limit -> type.timeInForce == LimitOrderTif.GTC
+            is NewOrder.Limit ->
+                if (order.side == OrderSide.BUY) type.price < BigDecimal("60000")
+                else type.price > BigDecimal("60001")
             is NewOrder.TriggerLimit -> type.timeInForce == LimitOrderTif.GTC
             else -> false
           }
@@ -320,8 +323,17 @@ class LiveRunTest {
 
   @Test
   fun `a report that conforms does not fail`() {
-    val conforming = failing.copy(records = failing.records.drop(1), fixtures = emptyList())
+    val conforming =
+        failing.copy(
+            records = failing.records.drop(1),
+            fixtures = emptyList(),
+            markets = listOf(FakeExecutionHost.SPOT_MARKET))
 
     conforming.requireConforms()
+    val message = messageOf { conforming.copy(leftOut = listOf("a check")).requireConforms() }
+    assertThat(message)
+        .isEqualTo(
+            "fake does not conform. It was not a full run: 1 markets checked, 0 checks skipped " +
+                "that may apply, 1 left out.")
   }
 }
