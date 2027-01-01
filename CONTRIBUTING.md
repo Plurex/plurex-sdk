@@ -49,7 +49,7 @@ Provider plugins:
 | [`provider-imp-bybit`](provider-imp-bybit) | the plugin for Bybit |
 | [`provider-imp-valr`](provider-imp-valr) | the plugin for VALR |
 | [`provider-imp-paper`](provider-imp-paper) | the plugin for paper trading: gives the gateway the paper hosts of Plurex Cloud |
-| [`provider-fake`](provider-fake) | a plugin for an exchange that is not there, held in memory. The clients' examples are run against it. It is not released |
+| [`provider-fake`](provider-fake) | a plugin for a pretend exchange that exists only in memory. The clients' examples are run against it. It is not released |
 
 - Each provider plugin is built as a jar whose name ends `-plugin.jar`, which the gateway loads from its plugins
   directory.
@@ -97,8 +97,9 @@ dotnet pack src/Plurex -o dist              # the package, in dist/
 dotnet run examples/FirstCalls.cs           # one example, with the client in this directory
 ```
 
-Nor is the TypeScript client. Build it in [`gateway-client-typescript`](gateway-client-typescript), with the version of
-Node.js that its `.nvmrc` names, which `nvm use` selects:
+The TypeScript client is not part of the Gradle build either. Build it in
+[`gateway-client-typescript`](gateway-client-typescript), with the version of Node.js that its `.nvmrc` names, which
+`nvm use` selects:
 
 ```
 npm ci                         # the dependencies, and the build, test and lint tools
@@ -109,8 +110,8 @@ npm pack                       # the package, as a .tgz file
 node examples/first-calls.ts   # one example, with the client in this directory
 ```
 
-Nor is the Rust client. Build it in [`gateway-client-rust`](gateway-client-rust), with Rust 1.88 or later and
-[buf](https://buf.build):
+The Rust client is not part of the Gradle build either. Build it in [`gateway-client-rust`](gateway-client-rust), with
+Rust 1.88 or later and [buf](https://buf.build):
 
 ```
 cargo run --manifest-path generate/Cargo.toml   # generate from the API
@@ -130,16 +131,16 @@ go vet ./... && go test ./...      # lint and test
 go -C examples run ./first_calls   # one example, with the client in this directory
 ```
 
-To run every example of every client, with the Python client installed and the TypeScript client built as
-above, the Rust client's code generated, the .NET 10 SDK and Go:
+To run every example of every client, first install the Python client, build the TypeScript client and generate the
+Rust client's code, as above, and install the .NET 10 SDK and Go. Then run:
 
 ```
 .github/scripts/run-examples.sh
 ```
 
 It starts a gateway whose only provider plugin is [`provider-fake`](provider-fake), so the examples need no API key
-and no network. The gateway also has the asset catalogue's plugin. It gives each example a new gateway, and it fails
-if any example fails. The check on every pull request runs it.
+and no network. The gateway also has the asset catalogue's plugin. The script gives each example a new gateway, and
+fails if any example fails. The check on every pull request runs it.
 
 The documentation shows parts of these examples, each part in every language. `.github/scripts/check-example-parts.py`
 checks that the clients have the same examples and mark the same parts.

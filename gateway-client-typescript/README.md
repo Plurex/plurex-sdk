@@ -29,8 +29,8 @@ file a name that ends in `.mts`.
 Start a gateway first. The [Plurex SDK](https://github.com/Plurex/plurex-sdk#starting-a-gateway) explains how. Your
 program connects to the gateway at `localhost:7070`.
 
-A host is an exchange or a broker. It holds accounts and executes their orders. A venue is where a market trades, and
-you read market data from it. You do not need an API key to list the hosts of a gateway:
+A host is an exchange or a broker. It holds accounts and executes their orders. A venue is where a market trades. You
+read market data from it. You do not need an API key to list the hosts of a gateway:
 
 ```typescript
 import { createGrpcTransport, GatewayClient } from "@plurex/sdk";
@@ -94,8 +94,8 @@ for (const wallet of (await account.listWallets({})).items) {
 
 - The provider of the credential chooses the host. The key chooses the account. Each host says in `providerId` which
   provider's keys it takes.
-- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which starts
-  with `plxp_`.
+- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which
+  starts with `plxp_`.
 - You cannot make a credential when its key or secret is missing. The constructor throws an error that names the missing
   part.
 - When you print a credential, the secret is left out.
@@ -125,8 +125,7 @@ try {
 - `ErrorCodes` lists the codes. A later version of the API can add a code. When your program meets a code that it does
   not know, it should act on the gRPC status of the failure, `ConnectError.from(failed).code`.
 - The gateway refuses a request that breaks a rule of the API. It uses the gRPC status `Code.InvalidArgument` and the
-  code `VALIDATION_FAILED`. The error's `issues` list each field that is wrong, and what is
-  wrong with it.
+  code `VALIDATION_FAILED`. The error's `issues` list each field that is wrong, and what is wrong with it.
 - When the code is `RATE_LIMITED`, `retryAfter` says how long the host asks you to wait before you call it again. It is
   `undefined` when the host does not say.
 - When a venue refuses a stream, `instruments` lists the instruments it was refused for.

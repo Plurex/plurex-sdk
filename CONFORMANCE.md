@@ -4,7 +4,7 @@ What a provider plugin (the plugin for one exchange or broker) must do, why the 
 
 ## The problem
 
-Every exchange and broker has its own API, and none of them agreed with any other when they wrote it. They differ in the
+Every exchange and broker has its own API, designed without reference to any other. They differ in the
 orders they accept, how you look an order up again, what their streams report and how they handle edge cases. A program
 that trades on more than one of them needs a single interface, and something has to stand between that interface and the
 differences.
@@ -30,21 +30,21 @@ is one authority with an executable definition of "correct".
 | Who maintains an adapter? | Mostly the core team, in one repository | The venue | The plugin's author, in a jar of their own |
 | What is the contract? | A base class, as it is today | A message standard, plus each venue's rules of engagement | A versioned provider plugin interface and the conformance suite |
 | What does "conformant" mean? | Results have the unified shape | Messages are well-formed for that venue | The host behaves as the API says and as it declares |
-| How is a difference expressed? | `has` flags, `params`, `info` | Custom tags and per-venue documents | Capability descriptors, and nothing else |
+| How is a difference expressed? | `has` flags, `params`, `info` | Custom tags and per-venue documents | Capabilities, and nothing else |
 | Who checks, and against what? | The project's tests, per exchange | Each venue, checking clients against its dialect | One suite, checking every plugin against one behaviour |
 | What does the caller write? | Per-exchange handling | Per-venue handling | One integration that branches on capabilities |
 
 ## What Plurex does
 
 Plurex is in CCXT's position: the venues do not take part, so we and plugin authors maintain the adapters. It adds the
-discipline FIX never had: one definition of correct behaviour, written as a suite that runs.
+discipline FIX never had: one definition of correct behaviour, written as a suite that can be run.
 
 - **The unified API defines behaviour, not only shape.** When an order rests, is refused or trades, it does so as the
-  API says, on every execution host.
-- **Differences are declared, not hidden.** An execution host says what it supports through capability descriptors. A
+  API says, on every host.
+- **Differences are declared, not hidden.** A host says what it supports through capabilities. A
   program reads these and branches on them, never on which host it is talking to.
-- **The descriptors are a closed vocabulary.** One host may differ from another only in ways a descriptor can express.
-  Behaviour that no descriptor fits is not supported, however close it comes.
+- **The capabilities are a closed vocabulary.** One host may differ from another only in ways a capability can express.
+  Behaviour that no capability fits is not supported, however close it comes.
 - **A declaration is a promise the suite checks.** A host must show the full behaviour of each capability it declares,
   and must refuse whatever it does not declare.
 - **There is no escape hatch.** There are no pass-through parameters and no raw payloads for a program to rely on.
@@ -54,11 +54,11 @@ discipline FIX never had: one definition of correct behaviour, written as a suit
 
 - **The suite is the specification.** What it does not check is undefined, and plugins will diverge there. A
   gap in the suite is a gap in the API.
-- **Adding a descriptor is expensive on purpose.** Every descriptor adds a branch to every program. A new one must meet
+- **Adding a capability is expensive on purpose.** Every capability adds a branch to every program. A new one must meet
   three conditions: a program can act on it without knowing the host, the suite can check each of its values, and it is
   worth the branching.
 - **Near-misses stay unsupported.** A venue may have a valuable feature that almost fits. Marking it supported anyway
-  would make "supported" mean nothing. It waits until the descriptors can express it honestly.
+  would make "supported" mean nothing. It waits until the capabilities can express it honestly.
 - **The suite is versioned like the interface.** Tightening a check breaks every plugin that passed the looser
   one, so it is a breaking change and is released as one.
 - **Venues change without telling anyone.** Passing once does not mean passing for good. A plugin is only as conformant
@@ -66,8 +66,8 @@ discipline FIX never had: one definition of correct behaviour, written as a suit
 
 ## What it buys
 
-You write a program once, against the API and the descriptors, and it works on an execution host you have never seen.
-Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
+You write a program once, against the API and the capabilities, and it works on a host you have never seen.
+Neither CCXT nor FIX can promise that, and that promise is the reason the suite is strict.
 
 ## The framework
 
@@ -75,7 +75,7 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 
 - **PROD:** real funds.
 - **DEMO:** pretend funds, with production's prices, books and rules.
-- **TEST:** pretend funds, on a separate exchange with its own books, and maybe its own rules.
+- **TEST:** pretend funds, on a separate exchange with its own books, and possibly its own rules.
 - What an exchange calls an environment does not decide its kind. What decides it is whether the funds are real and
   where the prices come from.
 - A provider plugin reads its environment from `PLUREX_PROVIDER_<PROVIDER>_ENV`: `prod` (the default), `test` or `demo`.
@@ -142,14 +142,13 @@ Neither CCXT nor FIX can promise that, and it is the reason the suite is strict.
 - Keys are kept in three files at the root of the repository, one for each environment: `conformance.test.env`,
   `conformance.demo.env`, `conformance.prod.env`.
 - Git ignores them. Nothing reads `local.properties`.
-- The file a key is in sets its environment; the name does not. A key is `PLUREX_CONFORMANCE_<PROVIDER>_KEY` and
-  `_SECRET`.
-- A key for one component is `PLUREX_CONFORMANCE_<PROVIDER>_<COMPONENT>_KEY` and `_SECRET`. It is used in preference to
-  the provider's plain key.
-- `./gradlew :provider-imp-<provider>:bootstrapConformance` creates the files, or adds to them:
-  - only that plugin's variables, for each environment it has, each set to `changeme`;
-  - above them, as a comment, the list of how to get the key;
-  - it never changes a value that is already there, and never prints a value.
+- The file a key is in decides its environment, not the name of the variable. A key is
+  `PLUREX_CONFORMANCE_<PROVIDER>_KEY` and `_SECRET`.
+- A key for one component is `PLUREX_CONFORMANCE_<PROVIDER>_<COMPONENT>_KEY` and `_SECRET`. It is used instead of the
+  provider's plain key.
+- `./gradlew :provider-imp-<provider>:bootstrapConformance` creates the files, or adds to them. It writes only that
+  plugin's variables, for each environment it has, each set to `changeme`, and above them, as a comment, the steps to
+  get the key. It never changes a value that is already there, and it never prints a value.
 - `./gradlew bootstrapConformance` does it for every plugin. The order makes no difference to the result.
 - A variable that is absent, empty or `changeme` counts as not set.
 - A variable set in the process's environment is used in place of the file's. This is how a build server supplies one.
@@ -214,7 +213,7 @@ of mind.
   expects `NOT_SUPPORTED`. It tries no undeclared command (a cancel variant, a setting change, a client order ID, an
   order type, a time in force or post only), because a host that wrongly accepted one would change the account. Position
   effect and reduce only are the exceptions. The plugins here refuse these through the shared helpers in
-  `provider`, but nothing makes a plugin use them, and the gateway itself refuses nothing.
+  `provider`, but nothing makes a plugin use them, and the gateway itself does not refuse them.
 - **Some declarations are never exercised.** No check submits a post only order. Limit orders that are fill or kill or
   immediate or cancel are used only to make an order trade.
 - **The suite's own report says "conforms" whatever was skipped.** `Conformance.assess` says "conforms" when nothing
@@ -224,8 +223,8 @@ of mind.
   plan reads it, so there is a record of what passed where and when. Nothing checks that a kept result came from the
   code as it now stands, and the status and the tables in the `CONFORMANCE.md` files are pasted by hand.
 - **Runs against a real exchange are manual.** Nothing schedules a slice, and CI runs none.
-- **There is a small escape hatch outward.** Errors, rejections and the `Other` cases carry the host's own error code
-  and text. They are meant for a person, but nothing stops a program from basing decisions on them.
+- **There is still a small escape hatch.** Errors, rejections and the `Other` cases carry the host's own error code and
+  text. They are meant for a person, but nothing stops a program from basing decisions on them.
 - **The suite is not versioned as a contract.** Each pull request is checked for breaking the gRPC API, but nothing
   checks it for breaking the provider plugin interface. A tightened check is released like any other change.
 
@@ -238,8 +237,8 @@ of mind.
 3. Declare the plan in the module's test code, in `<Provider>Conformance.kt`:
    - its slices, in run order, non-production first;
    - its `ProviderKeys`, one for each environment it has a key in;
-   - the code that turns a slice into a run of the suite on its host and its venue, which it takes from the plugin's
-     factory. The suite loads their markets itself.
+   - the code that turns a slice into a run of the suite on the plugin's host and venue, which the code gets from the
+     plugin's factory. The suite loads their markets itself.
 4. Add a short `<Provider>LiveConformanceTest` that only calls `SliceRuns.run` with the plan.
 5. Add the module's name to `liveProviders` in the root `build.gradle.kts`. That gives it the two Gradle tasks,
    `conformance` and `bootstrapConformance`.

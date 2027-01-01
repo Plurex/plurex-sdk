@@ -6,7 +6,7 @@ The provider plugin for VALR. Its provider, host and venue all have the ID `valr
 
 **Fully covered**
 
-- The line above is the plan's own output: every check that applies has passed.
+- The line above is printed by the plan. It means that every check that applies has passed.
 - Each slice's last result, with its date and every check's outcome, is in [conformance/](conformance/).
 - The venue and the host passed on PROD, on a real account. The host was run in `BTC-USDT-SPOT` and
   `BTC-USDT-PERP` with trading off, and then in `USDT-ZAR-SPOT` and `BTC-USDT-PERP` with orders that traded at the
@@ -26,8 +26,8 @@ The provider plugin for VALR. Its provider, host and venue all have the ID `valr
 
 Components: **UNIFORM**. Spot and the perpetuals share one API, one key and one account.
 
-- The host trades the spot pairs and perpetuals that take orders.
-- The venue reads every spot pair and perpetual VALR lists.
+- The host trades the spot markets and perpetuals that take orders.
+- The venue reads every spot market and perpetual that VALR lists.
 - `PLUREX_PROVIDER_VALR_ENV` must be `prod` or unset. `test` and `demo` are refused when the plugin is created.
 
 ## PROD: VALR
@@ -55,7 +55,8 @@ resort or as an optional confirmation.
 
 - This section is the plugin's plan. With no slice named, `./gradlew :provider-imp-valr:conformance` prints the
   status above, the two tables below and the lists of how to get each key, and runs nothing.
-- A slice passes when no check failed and every skipped check is one the slice accepts, with its reason.
+- A slice passes when no check failed and every skipped check is one that the slice accepts, with a reason given for
+  each.
 - The plan is declared in [`ValrConformance.kt`](src/test/kotlin/io/plurex/sdk/provider/valr/live/ValrConformance.kt).
 
 Coverage, with a check on a market counted once for each kind of instrument:
@@ -91,8 +92,8 @@ The slices, in the order to run them:
    - Command: `./gradlew :provider-imp-valr:conformance -Pslice=prod-host`
 
 3. **`prod-host-trade`**: the host, with trading on, in `USDT-ZAR-SPOT` and `BTC-USDT-PERP`. A trigger fires when
-   somebody trades at it, and USDT/ZAR is the spot market that trades the most often. A trigger is given ten minutes to
-   fire.
+   a trade happens at its price, and USDT/ZAR is the spot market that trades most often. The run waits ten minutes for
+   a trigger to fire.
    - Environment: PROD.
    - Needs `PLUREX_CONFORMANCE_VALR_KEY` and `_SECRET` in `conformance.prod.env`. [Get the PROD key](#get-the-prod-key)
      View access and Trade.
@@ -109,11 +110,12 @@ The slices, in the order to run them:
 
 ### What the runs showed
 
-- VALR lists an order that was cancelled with nothing traded among the closed orders. How long it goes on listing one
+- VALR lists an order that was cancelled with nothing traded among the closed orders. How long it keeps listing one
   is not known.
-- A posting for a fee or a profit in a perpetual names no market, order or position. One for a spot trade names its
+- A transaction for a fee or a profit in a perpetual names no market, order or position. One for a spot trade names its
   market and its order. Both kinds are on the account stream.
-- VALR gives the leverage of a perpetual only while it is active, so the plugin declares none for the others.
+- VALR gives the leverage of a perpetual only while that perpetual is active, so the plugin declares no leverage for
+  perpetuals that are not active.
 
 ## Every host run
 
@@ -150,8 +152,8 @@ Each is optional. Set it in the shell, or in the environment's `conformance.<env
 - Results are written to `conformance/<slice>.tsv` in this module, and are committed: the plan reads each slice's last
   result from its file.
 
-- A run gives the suite an order ID the host has never held, and a key that no account holds.
-  `PLUREX_VALR_MISSING_ORDER_ID`, `PLUREX_VALR_BAD_KEY` and `PLUREX_VALR_BAD_SECRET` replace these. Each has a default.
+- A run gives the suite an order ID that the host has never held, and a key that no account holds. To use others, set
+  `PLUREX_VALR_MISSING_ORDER_ID`, `PLUREX_VALR_BAD_KEY` and `PLUREX_VALR_BAD_SECRET`. Each has a default.
 
 ## Keys
 

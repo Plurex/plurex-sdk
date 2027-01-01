@@ -24,7 +24,7 @@ uses the `Wallet` of `plurex.execution.hosts.v1`.
 
 Trading on execution hosts. A host is the exchange or broker that holds an account, or a paper host that simulates
 one. The gateway serves it to your programs. It mirrors the public REST API of Plurex Cloud, operation for
-operation and model for model, so what you learn on one holds on the other.
+operation and model for model, so what you learn about one applies to the other.
 
 | Service | Is | Credential |
 |---|---|---|
@@ -41,18 +41,18 @@ Where it differs from the REST API, and why:
   API knows it only by its ID. `Host.provider_id` names the provider whose credentials work on that host, and a provider
   has at most one host. So no request carries a host ID or an account ID: the credential's provider picks the host, and
   its key picks the account.
-- **A paper account is called like any other.** A paper host has its own ID (`bybit-paper` beside `bybit`) and is its own
-  provider, and a paper account's API key starts with `plxp_`. Your program moves from paper to live by changing its
-  credential. The gateway's plugin for paper trading refuses any other key for a paper host, so an exchange's key given by
-  mistake is never sent to Plurex Cloud.
+- **A paper account is called like any other.** A paper host has its own ID (`bybit-paper` beside `bybit`) and is its
+  own provider, and a paper account's API key starts with `plxp_`. Your program moves from paper to live by changing its
+  credential. The gateway's plugin for paper trading refuses any other key for a paper host, so an exchange's key is
+  never sent to Plurex Cloud by mistake.
 - **No account administration.** You cannot connect, create, rename or delete accounts here. Funding a paper account is
   in a separate contract, below. `Host.supported_credential_types` says which kinds of credential a host accepts.
-- **A stream is a gRPC server stream.** It has no `Ended` message: when a stream stops, it ends with a gRPC status. It
+- **A stream is a gRPC server stream.** It has no `Ended` message. When a stream stops, it ends with a gRPC status. It
   needs no keepalive message either.
 - **An error is a gRPC status** with an `ErrorDetail` in its details. That holds a `code`, a `message` for people to
   read, the host's own error code and text where the host gave them, and a list of `issues` when the error can name each
   fault. A code is a string, one of those listed in `errors.proto` with the gRPC status that comes with each.
-- **No envelopes.** Every call has its own request and response message, which can gain fields.
+- **No wrapper messages.** Every call has its own request and response message, so each can gain fields.
 
 Where a host's market trades, and whether it is open:
 
@@ -63,7 +63,7 @@ Where a host's market trades, and whether it is open:
 - **The venue is always stated, never inferred** from a host and a venue sharing a name. The gateway lists a venue only
   if that venue's plugin is loaded, but the ID says where the market trades either way.
 - **A market's venue does not tell you your account's mark price or funding.** The venue reports a mark price and a
-  funding rate, but only the host can say what it applies to your account.
+  funding rate, but only the host knows the ones that apply to your account.
 - **A host's market has a status**: whether the host takes orders on the market. It is open, closing only, closed, or
   the host's own description of some other state, which is never treated as open. A market is listed whatever its
   status. Whether the market is trading on its venue is a different status, on the venue's market, with its own set of
@@ -93,8 +93,8 @@ exchange's venue.
   value is sent whole in every message. There is no other message, and no keepalive.
 - **A stream that ends does not reconnect.** It ends with a gRPC status, as an account stream does. To continue, open
   another; it starts with a reset.
-- **There is no ticker.** Each kind of price, the best bid and ask, the statistics, the indicative funding and the open
-  interest is a separate value, read and streamed on its own, with its own time.
+- **There is no ticker.** Each of these is a separate value: the best bid and ask, the statistics, the indicative
+  funding and the open interest. Each is read and streamed on its own, with its own time.
 - **A value the venue does not report is absent**, never zero and never estimated.
 - **A venue and each of its markets say what they offer**: which reads and which streams, whether each comes from the
   venue directly or is built by the gateway from something the venue has, and on what terms. A call that a market does
@@ -102,8 +102,8 @@ exchange's venue.
 - **A venue's market has a status**: whether the venue says it is trading. A perpetual also has its funding terms, so
   that you can compare its rate with another venue's. Whether a host takes orders on the market is the status of that
   host's market.
-- **A venue says whether it takes a credential**, from which provider, and whether one is required. It is the
-  `Credential` naming that provider, sent the same way as on an account call: a venue and a host that name the same
+- **A venue says whether it takes a credential**, from which provider, and whether one is required. The credential is a
+  `Credential` naming that provider, sent the same way as on an account call. A venue and a host that name the same
   provider take the same key.
 
 ## `plurex.paper.v1`
@@ -118,8 +118,8 @@ What a paper account has that an exchange's account does not. It is a separate c
 - **You call it the same way as `AccountService`**: with the account's credential in the call's metadata, and no host ID
   or account ID in any request. It uses the `Instrument`, `AssetValue` and error codes of `plurex.common.v1`, and the
   `Wallet` of `plurex.execution.hosts.v1`.
-- **It is served where paper hosts are**: by Plurex Cloud, and by a gateway for the paper hosts it offers.
-  A call with an exchange's `ApiKey` is refused with `INVALID_CREDENTIAL`.
+- **It is served where paper hosts are**: by Plurex Cloud, and by a gateway for the paper hosts it offers. A call
+  with an exchange's `ApiKey` is refused with `INVALID_CREDENTIAL`.
 - **A deposit or a withdrawal returns the wallet as it is afterwards**, and appears in the account's transactions as
   `DEPOSIT` or `WITHDRAWAL`.
 - **Fees come in tiers**: a host offers a list of tiers, each with default rates and with rates for the markets a
@@ -154,8 +154,8 @@ catalogue gives each asset one identifier and keeps the names each exchange uses
 - **An enum's zero value is never sent.** A client treats it as a value it does not know, as it does any value added
   after the client was built.
 - **A type with variants is one message with a `oneof`.** Each variant is a nested message, empty if it carries nothing,
-  so that it can gain fields. Fields that every variant shares sit beside the `oneof`. If a `oneof` is not set, it holds
-  a variant the client does not know, and the client skips it.
+  so that it can gain fields. Fields that every variant shares sit beside the `oneof`. If a `oneof` is not set, the
+  variant is one the client does not know, and the client skips it.
 - **A request with variants** holds them in a `oneof` named `query`, or named `command` if the call may change state.
 - **A decimal is an exact string**, so that no precision is lost to a float. It is a plain `string` field with the
   contract's own `decimal` rule. A time is a `google.protobuf.Timestamp`.
@@ -193,8 +193,8 @@ What the rules do not say, and why:
 - **A trigger's `condition` is `optional`, but an order you submit must state it.** `Trigger` is one message, used both
   for an order you submit and for an order you read back. On an order read back, the condition is absent when the host
   does not report it; on an order you submit, a rule on the order's type refuses a trigger without one.
-- **Nothing about a number's value**: if a size is not positive, or a price is not on its market's tick, it is the host
-  that refuses it, with an error code. The one exception is the leverage you set, which must be above zero:
+- **Nothing about a number's value.** If a size is not positive, or a price is not on its market's tick, the host
+  refuses it, with an error code. The one exception is the leverage you set, which must be above zero:
   `SetMarketLeverage` has no value that turns leverage off, so a zero is refused before it reaches a host.
 
 The rules bind whoever sends a message. The gateway checks each request it receives. It does not check the answers a

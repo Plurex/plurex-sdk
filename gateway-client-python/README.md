@@ -23,11 +23,11 @@ pip install plurex
 
 ## A first call
 
-Start a gateway first. The [Plurex SDK](https://github.com/Plurex/plurex-sdk#starting-a-gateway) says how. Your
-program connects to it at `localhost:7070`.
+Start a gateway first. The [Plurex SDK](https://github.com/Plurex/plurex-sdk#starting-a-gateway) explains how. Your
+program connects to the gateway at `localhost:7070`.
 
-A host is an exchange or a broker that holds accounts and executes their orders. Listing the hosts of a gateway needs
-no API key:
+A host is an exchange or a broker that holds accounts and executes their orders. You do not need an API key to list the
+hosts of a gateway:
 
 ```python
 import grpc
@@ -83,8 +83,8 @@ for wallet in account.ListWallets(ListWalletsRequest()).items:
 
 - The provider of the credential chooses the host, and the key chooses the account. Each host says which provider's
   keys it takes, in `provider_id`.
-- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which starts
-  with `plxp_`.
+- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which
+  starts with `plxp_`.
 - Printing a `Credential` shows its secret. Do not log a credential.
 
 ## Reading an error
@@ -115,12 +115,12 @@ except grpc.RpcError as failed:
 ```
 
 - `error_detail` returns `None` when the failure carries no error, for example when the gateway cannot be reached.
-- `ErrorCodes` lists the codes. A later version of the API can add a code. When your program meets a code it does not
+- `ErrorCodes` lists the codes. A later version of the API can add a code. If your program gets a code it does not
   know, act on the gRPC status of the failure, `failed.code()`.
 - The gateway refuses a request that breaks a rule of the API, with the gRPC status `INVALID_ARGUMENT` and the code
-  `VALIDATION_FAILED`. `error.issues` lists each field at fault and what is wrong with it.
+  `VALIDATION_FAILED`. `error.issues` lists each field that is wrong, and why.
 - When the code is `RATE_LIMITED`, `error.retry_after` says how long the host asks you to wait before you call it again.
-  It is there only when the host says so: check `error.HasField("retry_after")`.
+  It is set only when the host says so, which you can check with `error.HasField("retry_after")`.
 - When a venue refuses a stream, `error.instruments` lists the instruments it was refused for.
 
 ## Licence

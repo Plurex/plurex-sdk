@@ -6,7 +6,8 @@ The provider plugin for Bybit. Its provider, host and venue all have the ID `byb
 
 **Fully covered**
 
-- The line above is the plan's own output: every check that applies has passed, and no slice's last run failed.
+- The line above is printed by the plan. It means that every check that applies has passed, and no slice's last run
+  failed.
 - Each slice's last result, with its date and every check's outcome, is in [conformance/](conformance/).
 - The host passed on PROD, on a real account, in `ETH-USDT-SPOT`, `BTC-USDT-PERP` and `BTC-USD-PERPINV`:
   first with trading off, and then with orders that traded at the smallest sizes.
@@ -37,10 +38,10 @@ Components: **UNIFORM**. Spot and the perpetuals share one API (V5), one key and
 
 - **What it is:** pretend funds beside a real account, with production's rules and prices.
 - **REST:** `api-demo.bybit.com`
-- **Streams:** private ones alone, on `stream-demo.bybit.com`. Public data is production's, on `stream.bybit.com`.
-- **The venue cannot be run here.** Demo has no public streams, and when the plugin is pointed at demo, it does not
-  use production's either.
-- **What the host calls that demo supports, according to
+- **Streams:** private streams only, on `stream-demo.bybit.com`. Public data is production's, on `stream.bybit.com`.
+- **The venue cannot be run here.** Demo has no public streams, and the plugin does not use production's public
+  streams when it is set to demo.
+- **The calls the host makes that demo supports, according to
   [Bybit's list](https://bybit-exchange.github.io/docs/v5/demo):**
   - every read of market data;
   - order create, cancel, cancel all, open orders, order history and executions;
@@ -91,10 +92,10 @@ Components: **UNIFORM**. Spot and the perpetuals share one API (V5), one key and
   where neither opens, only production covers the host.
 - **REST:** `api.bybit.com`
 - **Streams:** `stream.bybit.com`
-- **Closed orders:** Bybit's order history leaves out an order that closed with nothing traded, unless it is asked for
-  by its status. It then lists it for 24 hours, and refuses a start time more than 7 days ago
-  ([Get Order History](https://bybit-exchange.github.io/docs/v5/order/order-list)). The plugin asks for both and merges
-  them. An order is found by its ID or its client order ID as before.
+- **Closed orders:** Bybit's order history leaves out an order that closed with nothing traded, unless the request
+  asks for it by its status. Bybit then lists it for 24 hours, and refuses a start time more than 7 days ago
+  ([Get Order History](https://bybit-exchange.github.io/docs/v5/order/order-list)). The plugin makes both requests and
+  merges the results. Looking an order up by its ID or its client order ID works as usual.
 
 ### Get the PROD key
 
@@ -115,7 +116,8 @@ resort.
 
 - This section is the plugin's plan. With no slice named, `./gradlew :provider-imp-bybit:conformance` prints
   the status above, the two tables below and the lists of how to get each key, and runs nothing.
-- A slice passes when no check failed and every skipped check is one the slice accepts, with its reason.
+- A slice passes when no check failed and every skipped check is one that the slice accepts, with a reason given for
+  each.
 - The plan is declared in
   [`BybitConformance.kt`](src/test/kotlin/io/plurex/sdk/provider/bybit/live/BybitConformance.kt).
 
@@ -196,12 +198,12 @@ The slices, in the order to run them:
 
 ### Where each part can be covered
 
-- **The host:** DEMO, which has production's rules, TEST, or PROD. Any of them covers it; DEMO is preferred.
+- **The host:** DEMO (which has production's rules), TEST or PROD. Any of them covers it; DEMO is preferred.
 - **The venue:** PROD, or TEST with its own books. Not DEMO, which has no public streams.
 
 ### What is open
 
-- A trade whose price did not fit the market's price increment, seen once by `prod-venue`:
+- `prod-venue` once saw a trade whose price did not fit the market's price increment:
   [issue 26](https://github.com/Plurex/plurex-sdk/issues/26).
 - Not running the venue on TEST is not a gap: the venue is covered on PROD. See step 5.
 - Not running the host on DEMO or TEST is not a gap: the host is covered on PROD, in steps 7 and 8.
@@ -241,8 +243,8 @@ Each is optional. Set it in the shell, or in the environment's `conformance.<env
 - Results are written to `conformance/<slice>.tsv` in this module, and are committed: the plan reads each slice's last
   result from its file.
 
-- A run gives the suite an order ID the host has never held, and a key that no account holds.
-  `PLUREX_BYBIT_MISSING_ORDER_ID`, `PLUREX_BYBIT_BAD_KEY` and `PLUREX_BYBIT_BAD_SECRET` replace these. Each has a
+- A run gives the suite an order ID that the host has never held, and a key that no account holds. To use others, set
+  `PLUREX_BYBIT_MISSING_ORDER_ID`, `PLUREX_BYBIT_BAD_KEY` and `PLUREX_BYBIT_BAD_SECRET`. Each has a
   default.
 
 ## Keys

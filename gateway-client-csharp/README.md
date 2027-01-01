@@ -29,11 +29,11 @@ In a program that is a single file, run with `dotnet run`, put this line at its 
 
 ## A first call
 
-Start a gateway first. The [Plurex SDK](https://github.com/Plurex/plurex-sdk#starting-a-gateway) says how. Your
-program connects to it at `localhost:7070`.
+Start a gateway first. The [Plurex SDK](https://github.com/Plurex/plurex-sdk#starting-a-gateway) explains how. Your
+program connects to the gateway at `localhost:7070`.
 
-A host is an exchange or a broker that holds accounts and executes their orders. Listing the hosts of a gateway needs
-no API key:
+A host is an exchange or a broker that holds accounts and executes their orders. You do not need an API key to list the
+hosts of a gateway:
 
 ```csharp
 using Grpc.Net.Client;
@@ -46,7 +46,7 @@ foreach (var host in (await gateway.Hosts.ListHostsAsync(new ListHostsRequest())
     Console.WriteLine(host.Id);
 ```
 
-You make the channel and you dispose of it. Make one channel and keep it: each client you make over it shares its
+You make the channel and you dispose of it. Make one channel and keep it. Each client that you make over it shares its
 connection.
 
 `GatewayClient` gives you the services of the API:
@@ -88,9 +88,9 @@ foreach (var wallet in (await account.ListWalletsAsync(new ListWalletsRequest())
 
 - The provider of the credential chooses the host, and the key chooses the account. Each host says which provider's
   keys it takes, in `ProviderId`.
-- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which starts
-  with `plxp_`.
-- Printing a credential leaves out its secret.
+- For a paper account, use the paper host's provider, such as `bybit-paper`, and the paper account's API key, which
+  starts with `plxp_`.
+- When you print a credential, the secret is left out.
 
 ## Reading an error
 
@@ -123,10 +123,10 @@ catch (RpcException failed) when (failed.GetErrorDetail()?.Code == ErrorCodes.No
 ```
 
 - `GetErrorDetail` returns `null` when the failure carries no error, for example when the gateway cannot be reached.
-- `ErrorCodes` lists the codes. A later version of the API can add a code. When your program meets a code it does not
+- `ErrorCodes` lists the codes. A later version of the API can add a code. If your program gets a code it does not
   know, act on the gRPC status of the failure, `failed.StatusCode`.
 - The gateway refuses a request that breaks a rule of the API, with the gRPC status `InvalidArgument` and the code
-  `VALIDATION_FAILED`. `Issues` lists each field at fault and what is wrong with it.
+  `VALIDATION_FAILED`. `Issues` lists each field that is wrong, and why.
 - When the code is `RATE_LIMITED`, `RetryAfter` says how long the host asks you to wait before you call it again. It is
   `null` when the host does not say.
 - When a venue refuses a stream, `Instruments` lists the instruments it was refused for.

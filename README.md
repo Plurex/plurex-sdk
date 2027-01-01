@@ -21,9 +21,9 @@ checked against. It is for people who write their own trading programs.
   that the key is for, such as `bybit`. The gateway keeps none, and your exchange keys are never sent to Plurex Cloud.
 - **Each exchange says how it differs.** Exchanges differ in the orders they accept, how you look up an order later,
   what their streams report and which settings you can change. Each exchange, and each of its markets, says what it
-  supports. What it says is called its capabilities. Your program reads the capabilities and branches on them.
-- **You call a paper account in the same way as a real one.** The difference is the credential: its provider chooses
-  the exchange or the paper model of one, and its key chooses the account.
+  supports. We call what it says its capabilities. Your program reads the capabilities and branches on them.
+- **You call a paper account in the same way as a real one.** Only the credential differs. Its provider ID names either
+  the exchange or the paper model of it, and its key names the account.
 
 ## Contents
 
@@ -131,8 +131,8 @@ also call Plurex Cloud directly, at `app.plurex.io:443`, with no gateway.
 ## The clients
 
 Your program is written against the API and nothing else. Each client here is a thin layer over the code generated
-from the contract. It sends your credential with each call on an account. When a call fails, it reads the
-error that the call carries. The gateway checks each request.
+from the contract. It sends your credential with each call on an account. When a call fails, it reads the error that
+the call carries. The gateway checks each request.
 
 | Language | Package | Where |
 |---|---|---|
@@ -167,8 +167,8 @@ have to trust us that it is safe. You can check it yourself:
   commit and the workflow that built the file. Each image has an attestation too.
 - **Build it.** Two builds of a release make the same files. One script builds a release from source and compares it
   with what we published.
-- **Keep it.** A release on GitHub cannot be changed once it is out. Run the gateway's image by its digest, which is
-  its checksum, and you always run the version you reviewed.
+- **Keep it.** A release on GitHub cannot be changed once it is out. If you run the gateway's image by its digest, which
+  is its checksum, you always run the version you reviewed.
 - **Have it audited.** There is [a prompt](VERIFYING.md#ask-an-agent-for-a-security-audit) you can give to a coding
   agent to audit the source and what we published.
 
@@ -232,7 +232,7 @@ file in `/plugins`.
 ## Lists of markets
 
 The gateway reads each exchange's list of markets when it starts. It adds the exchange's host and venue only once it
-has the list, so your first call does not wait for it. This usually takes a few seconds. The gateway waits up to 15
+has the list, so a call never has to wait for the list. This usually takes a few seconds. The gateway waits up to 15
 seconds for the lists before it takes calls.
 
 After that, the gateway reads each list again every hour, in the background. Your calls do not wait for this.
@@ -270,14 +270,14 @@ A gateway does not need every provider to be reachable, either when it starts or
 ## The asset catalogue
 
 Each exchange names assets its own way. Binance calls the Beam token `BEAMX` and Bybit calls it `BEAM`. `CAT` is a
-coin on Bybit and a contract on the shares of Caterpillar on Binance.
+coin on Bybit and a contract for shares of Caterpillar on Binance.
 
-A gateway does not change these names. Each host gives its markets, balances, orders and fills under its own names
-for assets, and takes them the same way. A program that works across hosts asks the asset catalogue which of those
-names are one asset. The catalogue gives each crypto asset and fiat currency one identifier that means the same on
-every exchange, and records the names each exchange uses for it.
+A gateway does not change these names. Each host gives its markets, balances, orders and fills under its own names for
+assets, and takes the same names in the calls you make to it. A program that works across hosts asks the asset catalogue
+which of those names are one asset. The catalogue gives each crypto asset and fiat currency one identifier that means
+the same on every exchange, and records the names each exchange uses for it.
 
-- We maintain it, from the market lists of every exchange that has a provider plugin here.
+- We maintain it from the market lists of every exchange that has a provider plugin here.
 - A gateway serves it as `AssetService` when it has the asset catalogue's plugin, which the `-all` image holds. The
   service has four calls: find the asset a host's name stands for, find the name a host uses for an asset in markets
   of one instrument type, read one asset, and list every asset.
@@ -295,7 +295,7 @@ Anyone can add an exchange or a broker to a gateway by writing a provider plugin
 1. **Implement the interfaces** in [`provider`](provider): `ExecutionHost` for accounts and orders, `ExecutionVenue`
    for market data, or both. A host and a venue describe themselves without calling the exchange. Each loads its
    markets when the gateway calls its `refreshMarkets`.
-2. **Offer them through a `Provider`, and make it in a `ProviderFactory`.** The factory is given the plugin's settings,
+2. **Offer them through a `Provider`, which a `ProviderFactory` makes.** The factory is given the plugin's settings,
    and the proxies its connections must use, if there are any. The plugin reads no environment variable of its own.
    Name the factory in the file `META-INF/services/io.plurex.sdk.execution.ProviderFactory`.
 3. **Use the shared libraries** you need: [`provider-lib-json`](provider-lib-json),
@@ -303,10 +303,10 @@ Anyone can add an exchange or a broker to a gateway by writing a provider plugin
    [`provider-lib-grpc`](provider-lib-grpc). `exchangeHttpClient`, in `provider-lib-http`, makes a client that uses the
    proxies you are given and never sends a request twice.
 4. **Pass the conformance suite**, in [`provider-conformance`](provider-conformance). It runs your host and your venue
-   against the exchange itself. It checks that they do what the API says, and what their own capabilities declare.
+   against the exchange itself. It checks that they do what the API says, and what their own capabilities say they do.
 5. **Build the plugin jar**, whose name ends `-plugin.jar`, and put it in the gateway's plugins directory.
 
-The whole of a plugin around its host and its venue is this:
+Around its host and its venue, a whole plugin is this:
 
 ```kotlin
 class MyProviderFactory : ProviderFactory {
@@ -328,7 +328,7 @@ class MyProvider(private val client: MyClient) : Provider {
 }
 ```
 
-A user of the gateway sets the setting `rest url` as `PLUREX_PROVIDER_MY_EXCHANGE_REST_URL`.
+A user of the gateway sets the setting `rest url` with the environment variable `PLUREX_PROVIDER_MY_EXCHANGE_REST_URL`.
 
 For more detail:
 

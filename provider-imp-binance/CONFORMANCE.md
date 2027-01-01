@@ -6,10 +6,11 @@ The provider plugin for Binance. Its provider, host and venue all have the ID `b
 
 **Fully covered**
 
-- The line above is the plan's own output: every check that applies has passed, and no slice's last run failed.
+- The line above is printed by the plan. It means that every check that applies has passed, and no slice's last run
+  failed.
 - Each slice's last result, with its date and every check's outcome, is in [conformance/](conformance/).
-- The host passed on spot on TEST and DEMO, and on usdm and coinm on DEMO. Each was run with trading off,
-  and on TEST and on the futures of DEMO with orders that traded as well.
+- The host passed on spot on TEST and DEMO, and on usdm and coinm on DEMO. Each was run with trading off.
+  On TEST and on the futures of DEMO it was also run with orders that traded.
 - The venue passed on DEMO for the futures, and on PROD for all three components.
 - The host on PROD is not a gap. It is an optional confirmation, so nothing has to run on real funds.
 - No key is kept in this repository: to run the host's slices, use a key of your own.
@@ -35,8 +36,8 @@ Components: **split**. Each has its own API surface, and a key may work on one c
 | coinm | COIN-M futures: its own hostnames (`dapi`), account and wallet | `coinm` |
 
 - The host trades spot and the perpetuals of usdm and coinm.
-- usdm and coinm each have an algo order service, with its own endpoints, order IDs and events, which holds the orders
-  that wait for a trigger. It is on the same hostnames, account and key, so it is not a component.
+- usdm and coinm each have an algo order service, which holds the orders that wait for a trigger. It has its own
+  endpoints, order IDs and events, but it uses the same hostnames, account and key, so it is not a component.
 - The venue reads those and the dated futures.
 - `PLUREX_PROVIDER_BINANCE_ENV` picks the environment: `prod` (the default), `test` or `demo`.
 - `PLUREX_PROVIDER_BINANCE_COMPONENTS` names the components, separated by commas. If it is not set, every component the
@@ -44,9 +45,9 @@ Components: **split**. Each has its own API surface, and a key may work on one c
 - A component the environment does not have is refused when the plugin is created, and the refusal names the
   components the environment has.
 - A slice sets both, so you do not set either when you run a slice.
-- Each endpoint below can be set separately, for when Binance moves an environment: `PLUREX_PROVIDER_BINANCE_` followed
-  by `SPOT_REST_URL`, `SPOT_STREAM_URL`, `SPOT_WS_API_URL`, `USDM_REST_URL`, `USDM_STREAM_URL`, `COINM_REST_URL` or
-  `COINM_STREAM_URL`.
+- Each endpoint below can be set separately, in case Binance moves an environment. The variable is
+  `PLUREX_PROVIDER_BINANCE_` followed by `SPOT_REST_URL`, `SPOT_STREAM_URL`, `SPOT_WS_API_URL`, `USDM_REST_URL`,
+  `USDM_STREAM_URL`, `COINM_REST_URL` or `COINM_STREAM_URL`.
 
 ## TEST: the Spot Test Network
 
@@ -75,8 +76,8 @@ Components: **split**. Each has its own API surface, and a key may work on one c
 
 - **What it is:** pretend funds on production's features, limits and filters.
 - **Components:** spot, usdm, coinm.
-- `testnet.binancefuture.com`, Binance's older futures test network, redirects here.
-- Binance's futures pages call these endpoints its testnet. Judged by its funds and its prices, it is DEMO.
+- `testnet.binancefuture.com`, Binance's older futures test network, redirects to Demo Trading.
+- Binance's futures pages call these endpoints its testnet, but by its funds and its prices it is DEMO.
 
 | Component | REST | Streams |
 |---|---|---|
@@ -132,7 +133,8 @@ resort or as an optional confirmation.
 
 - This section is the plugin's plan. With no slice named, `./gradlew :provider-imp-binance:conformance` prints
   the status above, the two tables below and the lists of how to get each key, and runs nothing.
-- A slice passes when no check failed and every skipped check is one the slice accepts, with its reason.
+- A slice passes when no check failed and every skipped check is one that the slice accepts, with a reason given for
+  each.
 - The plan is declared in
   [`BinanceConformance.kt`](src/test/kotlin/io/plurex/sdk/provider/binance/live/BinanceConformance.kt).
 
@@ -203,7 +205,7 @@ The slices, in the order to run them:
    - Needs `PLUREX_CONFORMANCE_BINANCE_KEY` and `_SECRET` in `conformance.demo.env`.
      [Get the DEMO key](#get-the-demo-key)
    - Command: `./gradlew :provider-imp-binance:conformance -Pslice=demo-spot-host`
-   - It repeats step 1 on DEMO, which is preferred to TEST where both can cover. Spot is covered either way.
+   - It repeats step 1 on DEMO. Where both can cover a part, DEMO is preferred to TEST. Spot is covered either way.
 
 7. **`prod-venue`**: the venue on all three components together. It runs on PROD because public market data needs no
    key, so running there costs nothing.
@@ -232,24 +234,25 @@ The slices, in the order to run them:
 
 ### What the runs showed
 
-Binance's documents do not say these things of the futures. Demo Trading showed them on usdm and coinm.
+Binance's documents do not say the following about the futures. Runs on Demo Trading showed it, on usdm and coinm.
 
 - When the trigger of an algo order is reached, the matching engine often reports the order it became, and its fills,
   before the algo service reports the trigger. The engine's report names the algo order, in its field `si`.
 - The order it became has the client order ID of the algo order.
 - An algo order whose trigger is reached leaves the open algo orders.
-- An algo order that Binance has just taken can be answered as one that does not exist (-2013). It is read again.
+- Binance can answer a read of an algo order it has only just accepted with -2013, as if the order did not exist. The
+  plugin reads it again.
 - A read of an unknown algo order is refused with -2013, and a cancel of an unknown or a closed one with -2011.
 - A second open algo order with the same client order ID is refused with -4116.
 - Margin is not checked when an algo order is placed. An order beyond the margin is accepted.
-- A market's own maximum leverage can be lowered under the leverage an account already has in it.
-- A long and a short in one hedged market can have one liquidation price between them.
+- Binance can lower a market's maximum leverage below the leverage an account already has in it.
+- In a hedged market, a long and a short position can share one liquidation price.
 
 ### What is open
 
-- The maximum leverage of a futures market is known only once a call with a credential has read a futures market's
-  leverage or its state, or has set its leverage. Until then the host declares 150, the highest of any market, because
-  Binance tells each market's own maximum to a signed request only.
+- The plugin learns the maximum leverage of a futures market only after a call with a credential reads that market's
+  leverage or state, or sets its leverage. Until then the host declares 150, the highest of any market, because Binance
+  gives each market's own maximum only to a signed request.
 - The host on PROD is not open: it is an optional confirmation, in step 8.
 
 ## Every host run
@@ -287,8 +290,8 @@ Each is optional. Set it in the shell, or in the environment's `conformance.<env
 - Results are written to `conformance/<slice>.tsv` in this module, and are committed: the plan reads each slice's last
   result from its file.
 
-- A run gives the suite an order ID the host has never held, and a key that no account holds.
-  `PLUREX_BINANCE_MISSING_ORDER_ID`, `PLUREX_BINANCE_BAD_KEY` and `PLUREX_BINANCE_BAD_SECRET` replace these. Each has a
+- A run gives the suite an order ID that the host has never held, and a key that no account holds. To use others, set
+  `PLUREX_BINANCE_MISSING_ORDER_ID`, `PLUREX_BINANCE_BAD_KEY` and `PLUREX_BINANCE_BAD_SECRET`. Each has a
   default.
 
 ## Keys

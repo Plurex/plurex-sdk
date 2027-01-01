@@ -28,9 +28,9 @@ The address of each component can be set too. [CONFORMANCE.md](CONFORMANCE.md#en
 
 ## Closed orders with nothing traded
 
-Binance stops listing an order that closed with nothing traded. In spot markets this is 90 days after the order closed,
-and in futures markets 3 days after it was placed. Each market says that its closed orders list such an order
-`temporarily`, in `untraded_closed_orders_listed`.
+Binance lists an order that closed with nothing traded for a limited time. In spot markets that is 90 days after the
+order closed, and in futures markets 3 days after it was placed. Each market reports this as `temporarily` in
+`untraded_closed_orders_listed`.
 
 ## Dated futures
 
@@ -40,16 +40,16 @@ and in futures markets 3 days after it was placed. Each market says that its clo
 ## Trigger orders in futures markets
 
 A trigger order in a futures market keeps its order ID when it triggers. Use that ID to read the order, to cancel it
-and to list its fills. Binance gives the triggered order a second ID, which you can also use. You see the second ID in
-these cases:
+and to list its fills. Binance also gives the triggered order a second ID, which you can use too. You see the second ID
+in these cases:
 
 - **The fills of a market:** always.
 - **The closed orders of a market:** when the order was placed before the time the listing starts from, or when it was
   placed and triggered in different seven-day periods. The periods are counted back from the end of the listing.
-- **The open orders:** when the order waited for more than seven days and the gateway was not told what it became. The
-  gateway is told when an order stream is open as the order triggers, or when you read the order by its first ID. It
-  also happens when Binance does not yet say what the order became. An order stream that starts with the second ID
-  goes on using it.
+- **The open orders:** when the order waited for more than seven days and the gateway does not know what it became. The
+  gateway learns this if an order stream is open when the order triggers, or if you read the order by its first ID. You
+  also see the second ID while Binance does not yet say what the order became. An order stream that starts with the
+  second ID keeps using it.
 
 Each listing gives an order once. An order stream reports the fills of an order under one ID only. If the stream has
 already used the second ID, it reports the first ID as cancelled with nothing traded.

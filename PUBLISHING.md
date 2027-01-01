@@ -1,6 +1,6 @@
 # Publishing
 
-How a release of the SDK is made, and what keeps it checkable. [VERIFYING.md](VERIFYING.md) is the same subject for
+How a release of the SDK is made, and what keeps it checkable. [VERIFYING.md](VERIFYING.md) covers the same subject for
 the people who use a release.
 
 - [Make a release](#make-a-release)
@@ -11,7 +11,7 @@ the people who use a release.
 
 ## Make a release
 
-1. Move the gateway's base image on. In [`gateway/Dockerfile`](gateway/Dockerfile), put the digest that
+1. Update the gateway's base image. In [`gateway/Dockerfile`](gateway/Dockerfile), put the digest that
    `docker buildx imagetools inspect eclipse-temurin:17-jre-alpine` shows, so that the release has the latest fixes of
    Java and Alpine.
 2. Put the new version in [`README.md`](README.md) and [`compose.yaml`](compose.yaml), which name the release a reader
@@ -23,16 +23,16 @@ the people who use a release.
    [Verify a release](.github/workflows/verify-release.yml) by hand, so that its copy is compared too.
 
 The workflow Release is run by hand on `main`, with a choice of patch, minor or major. It builds everything at the next
-version and attests it. Then it pushes the tag, pushes the images and creates the GitHub release. PyPI, NuGet, npm and
-crates.io come after that.
+version and makes an attestation for each file. Then it pushes the tag, pushes the images and creates the GitHub
+release. After that, it publishes to PyPI, NuGet, npm and crates.io.
 
 - If a run fails after the tag and before the GitHub release, its version is used up. Run the workflow again and it
-  makes the version after it. Choose `patch` then, unless you want to skip a minor or a major version.
-- If a run fails after the GitHub release, the version is released, and the places that come later lack it. Publish it
-  there by hand, from the packages kept with the run, or make the next release.
+  makes the version after it. Choose `patch` in that case, unless you want to skip a minor or a major version.
+- If a run fails after the GitHub release, the version is released, but the places that come after it do not have it.
+  Publish it there by hand, from the packages kept with the run, or make the next release.
 
 Choose `minor` for a change that can break a program, a provider plugin or a setting, and `patch` for any other.
-[Versions](README.md#versions) is what we tell users.
+[Versions](README.md#versions) says what we tell users.
 
 ## What is published
 
@@ -91,18 +91,19 @@ Users are told that they can check each of these, so a change must keep them tru
 - **Every file and image has an attestation**, made in the run that built it. Nothing is published that was built
   anywhere else.
 - **A GitHub release is immutable**: a setting of the repository. Its files cannot be changed or added to, so a release
-  that lacks one is replaced by the next version.
+  that is missing a file stays as it is, and the next version replaces it.
 - **A tag cannot be moved or deleted**: the ruleset "tags are permanent", which nobody can bypass.
-- **No stored key can publish.** Each registry accepts the workflow itself, in the environment `release`, which runs
-  only from `main` and waits for an approval. Each action the workflows use is named by its commit.
+- **No stored key can publish.** Each registry accepts the workflow itself, and only when it runs in the environment
+  `release`. That environment runs only from `main` and waits for an approval. Each action that the workflows use is
+  pinned to a commit.
 
 ## Try a release
 
 To try a release without using up its version, tick `prerelease` when you start the workflow. The version is then the
-next version followed by `-rc.` and a number that counts up from 1, such as `0.6.0-rc.1`. The Python package writes the
-same version as `0.6.0rc1`. A pre-release is published to the same places as a release, by the same switches. Its GitHub
-release is marked as a pre-release and is not shown as the latest. On npm it has the tag `next`, so
-`npm install @plurex/sdk` does not install it.
+next version followed by `-rc.` and a number that counts up from 1, such as `0.12.0-rc.1`. The Python package writes the
+same version as `0.12.0rc1`. A pre-release is published to the same places as a release, by the same switches. Its
+GitHub release is marked as a pre-release and is not shown as the latest. On npm it has the tag `next`, so `npm install
+@plurex/sdk` does not install it.
 
 ## A version is published once
 
