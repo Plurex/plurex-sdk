@@ -6,9 +6,9 @@
 # `gateway-client-go/v<version>`, is the Go module's release: Go reads a module from the repository, at a tag that
 # names its directory.
 #
-# Every release goes to Artifact Registry, the images and the jars, and to the GitHub release. Each public
-# place has a switch, a variable of the environment `release`, and a release goes there only when the
-# variable is `true`:
+# Every release goes to the GitHub release, which holds every file but the images. Each other place has a switch, a
+# variable of the environment `release`, and a release goes there only when the variable is `true`. The images are kept
+# only at ghcr.io, so a release made with PUBLISH_GHCR off has none:
 #
 #   PUBLISH_GHCR            the two images, to ghcr.io/plurex/gateway
 #   PUBLISH_MAVEN_SITE      the jars, to our own Maven repository at maven.plurex.io (maven-site.yml)
@@ -23,21 +23,21 @@
 # `0.6.0rc1`. Its GitHub release is marked a pre-release and is never the latest.
 #
 # The order depends on what can be undone. Everything is built first, and Maven Central checks the jars before anything
-# is pushed. The tag is next, then Artifact Registry, ghcr.io and the GitHub release. PyPI, NuGet, npm, crates.io and
-# Maven Central keep a version for good, so they are last: the first four, which check nothing beforehand, and then
-# Maven Central, whose upload is dropped if anything before it fails. A run that fails between the tag and the GitHub
+# is pushed. The tag is next, then ghcr.io and the GitHub release. PyPI, NuGet, npm, crates.io and Maven Central keep a
+# version for good, so they are last: the first four, which check nothing beforehand, and then Maven Central, whose
+# upload is dropped if anything before it fails. A run that fails between the tag and the GitHub
 # release has spent its version: the tag stays, and the next run makes the version after it. A run that fails after the
 # GitHub release is a release that some of the last places lack. They get it by hand, from the packages kept with the
 # run, or get the next release. maven.plurex.io is made from the GitHub releases, so it is a job of its own after them,
 # and can be run again by itself.
 #
-# The job signs in to Google, to PyPI, to NuGet, to npm and to crates.io with GitHub's OIDC token, and to ghcr.io with the
+# The job signs in to PyPI, to NuGet, to npm and to crates.io with GitHub's OIDC token, and to ghcr.io with the
 # token GitHub gives the run, so the only stored credentials are Maven Central's: its user token and the signing
-# key, secrets of the environment `release`. All five accept the OIDC token only from that environment, and GitHub lets
-# that environment run only from main, so a run from any other branch stops at the sign-in.
+# key, secrets of the environment `release`. All four accept the OIDC token only from that environment, and GitHub lets
+# that environment run only from main, so a run from any other branch stops before its first step.
 #
-# Every registry holds a version once: an image's tag, a jar's version and a package's version cannot be
-# written again.
+# A package's version and a file of a GitHub release cannot be written again. An image's tag at ghcr.io can be moved, so
+# the GitHub release names each image by its digest.
 name: Release
 
 on:
@@ -76,7 +76,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     permissions:
       contents: write # push the version tag and create the GitHub release
-      id-token: write # sign in to Google, to PyPI, to NuGet, to npm and to crates.io, and sign the attestations
+      id-token: write # sign in to PyPI, to NuGet, to npm and to crates.io, and sign the attestations
       attestations: write # keep the attestations with this repository
       actions: read # read the Check run of the commit's pull request
       pull-requests: read # find that pull request
@@ -98,14 +98,6 @@ jobs:
         with:
           fetch-depth: 0 # the next version is computed from the existing tags
           persist-credentials: false
-
-      # First, so that a run Google does not accept stops here before building anything.
-      - id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
-        with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_PUBLISHER }}
-          token_format: access_token
 
       # Check ran on the commit's pull request, so a release reads its result instead of running it again.
       - name: The commit passed Check
@@ -194,7 +186,6 @@ jobs:
             echo
             echo "| Place | This run |"
             echo "|---|---|"
-            echo "| Artifact Registry, the jars and the images | always |"
             echo "| GitHub release, the jars, the plugin jars, the C# package and the TypeScript package | always |"
             switch PUBLISH_GHCR "$PUBLISH_GHCR" "ghcr.io, the images"
             switch PUBLISH_MAVEN_SITE "${{ steps.switches.outputs.publish_maven_site }}" "maven.plurex.io, the jars, in the job after this one"
@@ -241,17 +232,15 @@ jobs:
       # the version are named, the Python package's as Python writes it, so that a build that read the version
       # differently stops the release here.
       - name: Build the jars, the gateway's images and the clients' packages
-        env:
-          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
         run: |
           ./gradlew assemble shadowJar :gateway:installDist :gateway:installPlugins
           ls provider-imp-*/build/libs/*-"$VERSION"-plugin.jar \
             gateway-extension-assets/build/libs/*-"$VERSION"-plugin.jar
-          docker build -t "$IMAGE_REGISTRY/gateway:$VERSION" \
+          docker build -t "$GHCR_IMAGE:$VERSION" \
             --label "org.opencontainers.image.version=$VERSION" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" gateway
-          docker build -t "$IMAGE_REGISTRY/gateway:$VERSION-all" -f gateway/Dockerfile.all \
-            --build-arg "GATEWAY_IMAGE=$IMAGE_REGISTRY/gateway:$VERSION" gateway
+          docker build -t "$GHCR_IMAGE:$VERSION-all" -f gateway/Dockerfile.all \
+            --build-arg "GATEWAY_IMAGE=$GHCR_IMAGE:$VERSION" gateway
           python -m pip install build twine
           python -m build gateway-client-python
           ls "gateway-client-python/dist/plurex-$PYTHON_VERSION.tar.gz" \
@@ -351,37 +340,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" --silent
 
-      # The jars first: an image is what a user runs, and it is not offered before what it loads is there.
-      - name: Publish the jars to Artifact Registry
-        env:
-          PLUREX_SDK_MAVEN_URL: ${{ vars.MAVEN_REGISTRY }}
-          PLUREX_SDK_MAVEN_TOKEN: ${{ steps.auth.outputs.access_token }}
-        run: |
-          ./gradlew publishAllPublicationsToReleaseRepository
-          echo "- jars of group \`io.plurex.sdk\` at \`$VERSION\` in \`$PLUREX_SDK_MAVEN_URL\`" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Push the gateway's images to Artifact Registry
-        env:
-          TOKEN: ${{ steps.auth.outputs.access_token }}
-          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
-        run: |
-          echo "$TOKEN" | docker login "${IMAGE_REGISTRY%%/*}" --username oauth2accesstoken --password-stdin
-          docker push "$IMAGE_REGISTRY/gateway:$VERSION"
-          docker push "$IMAGE_REGISTRY/gateway:$VERSION-all"
-          echo "- \`$IMAGE_REGISTRY/gateway:$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- \`$IMAGE_REGISTRY/gateway:$VERSION-all\`" >> "$GITHUB_STEP_SUMMARY"
-
-      # The same two images, under their public name.
       - name: Push the gateway's images to ghcr.io
         id: ghcr
         if: env.PUBLISH_GHCR == 'true'
         env:
           TOKEN: ${{ github.token }}
-          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
         run: |
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           for tag in "$VERSION" "$VERSION-all"; do
-            docker tag "$IMAGE_REGISTRY/gateway:$tag" "$GHCR_IMAGE:$tag"
             docker push "$GHCR_IMAGE:$tag"
             digest=$(docker buildx imagetools inspect "$GHCR_IMAGE:$tag" --format '{{json .Manifest.Digest}}' | tr -d '"')
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]

@@ -149,23 +149,6 @@ subprojects {
           url = uri(centralStaging)
         }
       }
-      // The Release workflow sets where a release is published, with the token it signed in for. A
-      // build without these can publish only to the local Maven repository and to the directory
-      // above.
-      providers.environmentVariable("PLUREX_SDK_MAVEN_URL").orNull?.let { releaseUrl ->
-        repositories {
-          maven {
-            name = "release"
-            url = uri(releaseUrl)
-            providers.environmentVariable("PLUREX_SDK_MAVEN_TOKEN").orNull?.let { token ->
-              credentials {
-                username = "oauth2accesstoken"
-                password = token
-              }
-            }
-          }
-        }
-      }
     }
 
     // Empty the directory first, so that it holds only this release and nothing from an earlier

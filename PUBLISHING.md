@@ -29,8 +29,8 @@ A version can be published only once.
 
 ## Where it is published
 
-The GitHub release holds every file. Each other place has a switch, which is a variable of the GitHub environment
-`release`:
+The GitHub release holds every file but the gateway's images, which are only at `ghcr.io`. Each other place has a
+switch, which is a variable of the GitHub environment `release`:
 
 | Variable | Where |
 |---|---|
