@@ -1,4 +1,4 @@
-demo-futures-host	2026-12-30	true	Passed: 54 passed, 0 failed, 23 skipped as accepted, 0 skipped unexpectedly
+demo-futures-host	2027-01-01	true	Passed: 59 passed, 0 failed, 31 skipped as accepted, 0 skipped unexpectedly
 host-description	-	PASSED	-
 markets-listing	-	PASSED	-
 unsupported-reads	-	PASSED	-
@@ -31,8 +31,14 @@ order-position-effect	PERP	PASSED	-
 insufficient-funds	PERP	PASSED	-
 duplicate-client-order-id	PERP	PASSED	-
 cancel-by-client-order-id	PERP	PASSED	-
+unoffered-order-option	PERP	SKIPPED	NOTHING_TO_CHECK
+post-only-order	PERP	PASSED	-
+unfilled-limit-order	PERP	PASSED	-
 market-order-trades	PERP	SKIPPED	TRADING_OFF
 limit-order-fills	PERP	SKIPPED	TRADING_OFF
+fill-or-kill-order	PERP	SKIPPED	TRADING_OFF
+unoffered-market-order	PERP	SKIPPED	TRADING_OFF
+post-only-order-at-the-touch	PERP	SKIPPED	TRADING_OFF
 hedge-mode-position	PERP	SKIPPED	TRADING_OFF
 trigger-market-order	PERP	SKIPPED	TRADING_OFF
 trigger-market-order-fires	PERP	SKIPPED	TRADING_OFF
@@ -51,8 +57,14 @@ order-position-effect	PERP_INV	PASSED	-
 insufficient-funds	PERP_INV	PASSED	-
 duplicate-client-order-id	PERP_INV	PASSED	-
 cancel-by-client-order-id	PERP_INV	PASSED	-
+unoffered-order-option	PERP_INV	SKIPPED	NOTHING_TO_CHECK
+post-only-order	PERP_INV	PASSED	-
+unfilled-limit-order	PERP_INV	PASSED	-
 market-order-trades	PERP_INV	SKIPPED	TRADING_OFF
 limit-order-fills	PERP_INV	SKIPPED	TRADING_OFF
+fill-or-kill-order	PERP_INV	SKIPPED	TRADING_OFF
+unoffered-market-order	PERP_INV	SKIPPED	TRADING_OFF
+post-only-order-at-the-touch	PERP_INV	SKIPPED	TRADING_OFF
 hedge-mode-position	PERP_INV	SKIPPED	TRADING_OFF
 trigger-market-order	PERP_INV	SKIPPED	TRADING_OFF
 trigger-market-order-fires	PERP_INV	SKIPPED	TRADING_OFF
@@ -64,6 +76,7 @@ cancel-orders-by-client-order-ids-for-instrument	-	PASSED	-
 cancel-all-orders-in-market	PERP	PASSED	-
 cancel-all-orders-in-market	PERP_INV	PASSED	-
 cancel-all-orders	-	PASSED	-
+unsupported-commands	-	PASSED	-
 unknown-market-order	-	PASSED	-
 missing-order	-	PASSED	-
 order-stream	-	PASSED	-
