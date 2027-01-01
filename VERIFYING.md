@@ -1,7 +1,7 @@
 # Trust and verify
 
-A gateway signs orders with your exchange keys, so you should not have to take our word for what is in it. This page
-shows how to check what we publish, how to build it yourself and compare it, and how to keep a version you have
+A gateway is given your exchange API keys and trades with them. You should not have to take our word for what is in it.
+This page shows how to check what we publish, how to build it yourself and compare it, and how to keep a version you have
 reviewed.
 
 - [What to check, in short](#what-to-check-in-short)

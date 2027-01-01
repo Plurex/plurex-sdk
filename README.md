@@ -158,7 +158,8 @@ your gateway runs. [Clients](https://docs.plurex.io/gateway/clients) has the `bu
 
 ## Trust and verify
 
-The gateway signs orders with your exchange keys, so you can check what you run instead of trusting us:
+Your program gives the gateway your exchange API keys, and the gateway uses them to trade on your account. You do not
+have to trust us that it is safe. You can check it yourself:
 
 - **Read it.** All of the source is here. [VERIFYING.md](VERIFYING.md#review-the-source) says where the parts that
   handle keys and orders are, and lists every address the gateway connects to.
