@@ -5,7 +5,7 @@ import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNotNull
-import assertk.assertions.isNull
+import assertk.assertions.isTrue
 import io.plurex.sdk.conformance.FakeExecutionVenue
 import io.plurex.sdk.conformance.VenueCheckScope
 import io.plurex.sdk.conformance.VenueConformance
@@ -98,7 +98,9 @@ class VenueLiveRunTest {
     assertThat(report.records.map { it.check.scope }.toSet()).isEqualTo(run.scopes)
     assertThat(file.fileName.toString()).isEqualTo("venue-fake-venue.txt")
     assertThat(Files.readString(file)).isEqualTo(report.format())
-    assertThat(messageOf { report.requireConforms(file) }).isNull()
+    assertThat(report.nothingFailed).isTrue()
+    // A run of some scopes leaves the other checks out, so it does not say that the venue conforms.
+    assertThat(messageOf { report.requireConforms(file) }).isNotNull().contains("not a full run")
   }
 
   @Test

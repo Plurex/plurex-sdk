@@ -1,137 +1,41 @@
 # Trust and verify
 
-A gateway signs orders with your exchange keys, so you should not have to take our word for what is in it. This page
-shows how to check what we publish, how to build it yourself and compare it, and how to keep a version you have
-reviewed.
+A gateway is given your exchange API keys and trades with them. You should not have to take our word for what is in it.
+This page has the main checks. The [full guide](https://docs.plurex.io/gateway/verify) is in the documentation.
 
-- [What to check, in short](#what-to-check-in-short)
-- [What cannot change after a release](#what-cannot-change-after-a-release)
-- [Check a file you downloaded](#check-a-file-you-downloaded)
-- [Check the gateway's image](#check-the-gateways-image)
-- [Check a client's package](#check-a-clients-package)
+- [Check what you downloaded](#check-what-you-downloaded)
 - [Build it yourself and compare](#build-it-yourself-and-compare)
-- [Review the source](#review-the-source)
 - [Ask an agent for a security audit](#ask-an-agent-for-a-security-audit)
-- [Keep the version you reviewed](#keep-the-version-you-reviewed)
-- [Limit what a gateway can do](#limit-what-a-gateway-can-do)
+- [Keep the version you checked](#keep-the-version-you-checked)
 - [What these checks do not prove](#what-these-checks-do-not-prove)
 
-The commands below use the release 0.11.1. Put the version you use in its place. The checks apply in full from 0.11.1.
-Releases before it have no attestations and no list of images, and we can change their files. An attestation is explained
-in the next section.
+The commands use the release 0.11.1, the first that has all of these checks. Put your version in its place.
 
-## What to check, in short
+## Check what you downloaded
 
-Each of these proves more than the one before it. Three terms come up:
+Every package, plugin and image of a release has an attestation: a signed statement of the commit and the workflow that
+built it. Check it with the [GitHub CLI](https://cli.github.com), after `gh auth login`.
 
-- A **checksum** is a short code worked out from the contents of a file. If the file changes, so does the code.
-- A **signature** is a code that only the holder of a secret key can make. Anyone can check it with the public key.
-- An **attestation** is a signed statement about a file. Ours says which workflow built the file, and from which commit.
-
-| Check | What it proves | What you still trust |
-|---|---|---|
-| **The checksum** | The file arrived whole. | Us, and GitHub: whoever can replace a file can replace its checksum too. |
-| **The attestation** | Our Release workflow built the file at GitHub, from a commit you can read. | GitHub, and that what you read in that commit is safe. |
-| **Your own build** | The file is what the source makes. | The tools you build with, the libraries the source names, and your review of the source. |
-
-To trust as little as possible, read the source of one release, build it and compare, and then run that release by its
-digest. A digest is the checksum of an image, which is how the gateway is packaged to run in Docker. If one byte of the
-image changes, so does its digest.
-
-## What cannot change after a release
-
-| What | Can we change a version after it is released? |
-|---|---|
-| The files and the tag of a GitHub release | No. GitHub holds the release as immutable, which means that its files and its tag cannot be changed. We can delete a whole release, and then its tag cannot be used again. |
-| The packages on npm and crates.io | No. Neither lets a version be replaced. |
-| The package on NuGet | No. We can hide a version from search, and not replace it. |
-| The package on PyPI | We cannot replace a file. A file with another name can be added to a version, so keep the hash of each file you use. A hash is another word for a checksum. |
-| The Go module | Go's public checksum database holds the hash of each version, and `go` refuses a module that does not match it. |
-| A tag of the gateway's image | **Yes.** A tag such as `0.11.1` is a name that can be moved to another image. A digest cannot be moved: pull by digest. |
-| The jars at `maven.plurex.io` | **Yes.** We serve that site. Check a jar's attestation, and let Gradle record its checksum. |
-
-## Check a file you downloaded
-
-Each [GitHub release](https://github.com/Plurex/plurex-sdk/releases) holds every file we publish for that version. For
-each file there is one named `.sha256` with its checksum. `plurex-sdk-<version>.sigstore.json` holds the attestations.
-
-**The checksum.** This checks that the file arrived whole:
+The gateway's image:
 
 ```
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.11.1/plurex-provider-imp-bybit-0.11.1-plugin.jar
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.11.1/plurex-provider-imp-bybit-0.11.1-plugin.jar.sha256
-sha256sum -c plurex-provider-imp-bybit-0.11.1-plugin.jar.sha256
+gh attestation verify oci://ghcr.io/plurex/gateway:0.11.1-all \
+  --repo Plurex/plurex-sdk \
+  --signer-workflow Plurex/plurex-sdk/.github/workflows/release.yml
 ```
 
-**The attestation.** This is a signed statement that names the file's checksum, the workflow that built it and the
-commit it was built from. No person holds the key that signs it: [Sigstore](https://www.sigstore.dev) gives each run of
-the workflow a key that lasts minutes, and records its use in a public log. Check it with the [GitHub
-CLI](https://cli.github.com), which is the command `gh`:
+A file from the [release on GitHub](https://github.com/Plurex/plurex-sdk/releases), such as a plugin:
 
 ```
-curl -LO https://github.com/Plurex/plurex-sdk/releases/download/0.11.1/plurex-sdk-0.11.1.sigstore.json
 gh attestation verify plurex-provider-imp-bybit-0.11.1-plugin.jar \
-  --bundle plurex-sdk-0.11.1.sigstore.json \
   --repo Plurex/plurex-sdk \
   --signer-workflow Plurex/plurex-sdk/.github/workflows/release.yml
 ```
-
-With `--bundle`, this needs no account at GitHub. Without it, `gh` asks GitHub for the attestation, and you must be
-signed in with `gh auth login`. Add `--source-digest <commit>` to also check that the file was built from the commit you
-reviewed.
-
-**The release.** This checks that the file is the one that the immutable release holds. You must be signed in with
-`gh auth login`:
-
-```
-gh release verify-asset 0.11.1 plurex-provider-imp-bybit-0.11.1-plugin.jar --repo Plurex/plurex-sdk
-```
-
-**A jar from `maven.plurex.io`** has an attestation too, in the `.sigstore.json` file of the GitHub release with the
-same version. Use the command above, with the jar in place of the plugin jar. The jars that Gradle downloaded are under
-`~/.gradle/caches/modules-2/files-2.1/io.plurex.sdk`.
-
-## Check the gateway's image
-
-A release has two images: `<version>` holds no plugin, and `<version>-all` holds every plugin. The notes of each release
-name both by digest. So does the file `gateway-images-<version>.txt`, which cannot
-change after the release:
-
-```
-curl -L https://github.com/Plurex/plurex-sdk/releases/download/0.11.1/gateway-images-0.11.1.txt
-```
-
-Each line is a name you can pull. An image pulled by digest is always the same image:
-
-```
-docker pull ghcr.io/plurex/gateway:0.11.1-all@sha256:<digest>
-```
-
-To check that our Release workflow built that image, sign in with `gh auth login` and run:
-
-```
-gh attestation verify oci://ghcr.io/plurex/gateway@sha256:<digest> \
-  --repo Plurex/plurex-sdk \
-  --signer-workflow Plurex/plurex-sdk/.github/workflows/release.yml
-```
-
-## Check a client's package
-
-Every package is also a file of the GitHub release, with an attestation: see
-[Check a file you downloaded](#check-a-file-you-downloaded). The registries have checks of their own:
-
-| Package | Check |
-|---|---|
-| Python | `pip install pypi-attestations`, then `pypi-attestations verify pypi --repository https://github.com/Plurex/plurex-sdk pypi:plurex-0.11.1-py3-none-any.whl` |
-| TypeScript | `npm audit signatures`, in a project that has the package installed |
-| C# | `dotnet nuget verify --all <file>.nupkg`, which checks NuGet's own signature. NuGet adds it, so this file's checksum is not that of the file on GitHub |
-| Go | `go mod verify`, which checks that the modules you hold are those in `go.sum` |
-| Rust | Cargo checks each download against the checksum in `Cargo.lock` |
 
 ## Build it yourself and compare
 
-Two builds of one release make the same files, on any machine with the same versions of the tools. So you can build a
-release from the source you have read, and compare the result with what we published. One script does both:
+You need Python 3.11 or later, JDK 17 and Docker. This builds the release from source, downloads what we published, and
+compares the two:
 
 ```
 git clone --branch 0.11.1 https://github.com/Plurex/plurex-sdk.git
@@ -139,77 +43,13 @@ cd plurex-sdk
 python3 scripts/verify_release.py
 ```
 
-You need Python 3.11 or later, JDK 17 and Docker. The script does not sign in to anything. It builds the plugin jars,
-the library jars and both images of the gateway. Then it downloads the published ones, from the GitHub release,
-`maven.plurex.io` and `ghcr.io`, and compares them. For an image, it
-compares every file inside, with its owner and its permissions, and the settings the image starts with.
-
-| It says | Which means |
-|---|---|
-| `identical` | Every byte is the same. |
-| `same contents` | Every file inside is the same. Only the packing differs, such as the compression. |
-| `DIFFERENT` | Something inside is not what the source makes. The script lists it, and exits with an error. |
-| `not there` | A registry does not have that version, or not yet. The file on the GitHub release was compared all the same. |
-
-With `--clients` it also builds the Python, TypeScript, C# and Rust packages, and compares them with the copies in their
-registries. For that you also need Node.js, the .NET SDK, Rust and [buf](https://buf.build), at the versions that
-[`release.yml`](.github/workflows/release.yml) names. The Go module has no build: Go downloads the source itself.
-
-We run the same script after each release, on another machine than the one that built it. Its results are public: open a
-run of the workflow [Release](https://github.com/Plurex/plurex-sdk/actions/workflows/release.yml), and then its job
-`verify`.
-
-You can also run what you built, and use nothing that we published:
-
-```
-./gradlew :gateway:installDist :gateway:installPlugins
-docker build -t my-gateway gateway
-docker build -t my-gateway:all -f gateway/Dockerfile.all --build-arg GATEWAY_IMAGE=my-gateway gateway
-PLUREX_GATEWAY_IMAGE=my-gateway:all docker compose up
-```
-
-Or without Docker, with JDK 17 alone:
-
-```
-./gradlew :gateway:installDist :gateway:installPlugins
-PLUREX_GATEWAY_PLUGINS=gateway/build/install/plugins gateway/build/install/plurex-gateway/bin/plurex-gateway
-```
-
-## Review the source
-
-These are the parts that decide what happens to a key and to an order:
-
-| To see | Read |
-|---|---|
-| how a call arrives, and how its credential is read | [`gateway/src/main`](gateway/src/main) |
-| what a credential is, and what is printed of it | [`Credential.kt`](provider/src/main/kotlin/io/plurex/sdk/execution/Credential.kt) |
-| how requests are signed and where they are sent | `src/main` of [`provider-imp-binance`](provider-imp-binance), [`provider-imp-bybit`](provider-imp-bybit) and [`provider-imp-valr`](provider-imp-valr) |
-| what is sent to Plurex Cloud | [`provider-imp-paper`](provider-imp-paper) |
-| the connections themselves | `provider-lib-http`, `provider-lib-ws` and `provider-lib-grpc` |
-| which libraries are used, at which versions | [`libs.versions.toml`](gradle/libs.versions.toml) |
-| how a release is built and published | [`release.yml`](.github/workflows/release.yml) |
-
-The gateway stores nothing and sends no telemetry. With its default settings, each plugin connects only to these
-addresses, on port 443 unless the table says otherwise:
-
-| Plugin | Connects to |
-|---|---|
-| Binance | `api.binance.com`, `fapi.binance.com`, `dapi.binance.com`, `ws-api.binance.com`, `stream.binance.com` on port 9443, `fstream.binance.com`, `dstream.binance.com` |
-| Bybit | `api.bybit.com`, `stream.bybit.com` |
-| VALR | `api.valr.com` |
-| Paper trading | `app.plurex.io` |
-| Asset catalogue | nothing |
-
-For a new version, review only what changed since the one you know:
-
-```
-git diff 0.11.1 <new version>
-```
+Each part should be `identical` or have the `same contents`. If one is `DIFFERENT`, the script lists what differs and
+exits with an error. Add `--clients` to compare the client packages too.
 
 ## Ask an agent for a security audit
 
-Open a coding agent in a fresh clone of the release, with no exchange key and no other secret on the machine or in the
-sandbox it works in. Then paste this:
+Open a coding agent in a fresh clone of the release, with no exchange key or other secret on the machine. Then paste
+this:
 
 ```
 Do a security audit of this repository, the Plurex SDK. It holds a gateway that I would run on my own machine. The
@@ -253,60 +93,18 @@ with which permissions.
 
 An agent can miss things and can be wrong. Read its evidence, and not only its conclusion.
 
-If you find a problem, [SECURITY.md](SECURITY.md) says how to tell us in private.
+## Keep the version you checked
 
-## Keep the version you reviewed
+A tag such as `0.11.1-all` can be moved to another image. A digest cannot: it is the checksum of one image. Each
+[release](https://github.com/Plurex/plurex-sdk/releases) lists the digests of its images. Run the one you checked:
 
-Once you are content with a version, record its digest or checksum, so that nothing else can take its place.
+```
+docker run --rm -p 127.0.0.1:7070:7070 ghcr.io/plurex/gateway:0.11.1-all@sha256:<digest>
+```
 
-- **The gateway's image.** Name it by digest. With [`compose.yaml`](compose.yaml):
-
-  ```
-  PLUREX_GATEWAY_IMAGE=ghcr.io/plurex/gateway:0.11.1-all@sha256:<digest> docker compose up
-  ```
-
-- **A plugin jar.** Keep the jar and its checksum, and check the jar against the checksum before you start the gateway.
-- **Python.** List the hashes in `requirements.txt`, and install with `pip install --require-hashes -r
-  requirements.txt`. The tool `pip-compile --generate-hashes`, from pip-tools, writes the list.
-- **TypeScript.** Commit `package-lock.json`, and install with `npm ci`.
-- **C#.** Set `RestorePackagesWithLockFile` in the project, commit `packages.lock.json`, and restore with
-  `dotnet restore --locked-mode`.
-- **Go.** Commit `go.sum`.
-- **Rust.** Commit `Cargo.lock`, and build with `cargo build --locked`.
-- **Kotlin.** Run `./gradlew --write-verification-metadata sha256 build` once, and commit
-  `gradle/verification-metadata.xml`. Gradle then refuses a jar that differs.
-
-Neither the gateway nor a client updates itself.
-
-## Limit what a gateway can do
-
-These limit the harm if something is wrong despite your checks:
-
-- **Make a key that can do only what you need.** Do not give it permission to withdraw. If the exchange allows it, limit
-  the key to your own IP address. Try a version with a key for the exchange's demo environment first.
-- **Load only the plugins you use.** The image without `-all` holds none. Without the plugin for paper trading, the
-  gateway never contacts Plurex Cloud.
-- **Run the container with no rights it does not need:**
-
-  ```
-  docker run --rm -p 127.0.0.1:7070:7070 --read-only --tmpfs /tmp:exec --cap-drop ALL \
-    --security-opt no-new-privileges ghcr.io/plurex/gateway:0.11.1-all@sha256:<digest>
-  ```
-
-- **Allow it to reach only your exchanges.** Block every other address in your firewall, or send its connections through
-  a proxy that does. The addresses are [above](#review-the-source).
-- **Keep its port to your own machine.** Each call carries the account's secret. Publish the port on `127.0.0.1`, or
-  give the gateway a TLS certificate.
+The gateway never updates itself. For the clients, commit your package manager's lock file.
 
 ## What these checks do not prove
 
-- **That the source is safe.** An attestation and a build of your own show that a file comes from this source. Only a
-  review shows whether the source does what you want.
-- **That the libraries are safe.** The source names each library at a fixed version, from Maven Central and the
-  registries of the other languages. They are part of what you run.
-- **That the base image is safe.** The gateway's image is built on `eclipse-temurin`, which supplies Java. The
-  [`Dockerfile`](gateway/Dockerfile) names it by digest.
-- **Anything about a plugin from somebody else.** The gateway runs a plugin's code with the same rights as its own code.
-  Check the plugin as you would check the gateway.
-- **Anything about Plurex Cloud.** It is a service we run, for paper trading. It never needs an exchange key, and the
-  gateway refuses to send it one: the third check of the [audit](#ask-an-agent-for-a-security-audit) is about that.
+They show that what you run was built from this source. They do not show that the source is safe, or the libraries and
+the base image it uses. Only a review can do that. Whatever you run, give it an API key that cannot withdraw.

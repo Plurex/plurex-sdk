@@ -199,7 +199,10 @@ fun ConformanceReport.publish(directory: Path = REPORTS): Path {
   return file
 }
 
-/** Fails unless the host conforms. The error names each check and each fixture that failed. */
+/**
+ * Fails unless the host conforms. The error names each check and each fixture that failed, and says
+ * when the run was not a full one.
+ */
 fun ConformanceReport.requireConforms(reportAt: Path? = null) {
   if (conforms) return
   val checks = failed.map { it.check.name }
@@ -211,6 +214,7 @@ fun ConformanceReport.requireConforms(reportAt: Path? = null) {
             append(" Failed checks (${checks.size}): ${checks.joinToString("; ")}.")
         if (fixtures.isNotEmpty())
             append(" Failed fixtures (${fixtures.size}): ${fixtures.joinToString("; ")}.")
+        notFull?.let { append(" It was $it.") }
         reportAt?.let { append(" The report is at ${it.toAbsolutePath()}") }
       })
 }

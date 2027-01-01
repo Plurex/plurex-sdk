@@ -14,9 +14,10 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 
 /**
- * What a run against a venue found. A venue conforms when no check [failed] and the run had what it
- * needed to start: the venue's description, a credential if the venue requires one, and markets to
- * check in.
+ * What a run against a venue found. [nothingFailed] says that no check failed and that the run had
+ * what it needed to start: the venue's description, a credential if the venue requires one, and the
+ * list of its markets. A venue [conforms] only when every check that applies to it was also made:
+ * none is [notCovered] or [leftOut], and there was a market to check in.
  */
 data class VenueConformanceReport(
     val venueId: String,
@@ -30,6 +31,8 @@ data class VenueConformanceReport(
      * the venue does not list.
      */
     val notes: List<String> = emptyList(),
+    /** The names of the checks that the run was told to leave out. */
+    val leftOut: List<String> = emptyList(),
 ) {
   val failed: List<VenueCheckRecord>
     get() = records.filter { it.failed }
@@ -37,12 +40,31 @@ data class VenueConformanceReport(
   val skipped: List<VenueCheckRecord>
     get() = records.filter { it.result is CheckResult.Skipped }
 
-  val conforms: Boolean
+  /** The checks that were skipped although they may apply. */
+  val notCovered: List<VenueCheckRecord>
+    get() = skipped.filter { (it.result as CheckResult.Skipped).why !in DOES_NOT_APPLY }
+
+  /** Whether no check failed, and the run had what it needed to start. */
+  val nothingFailed: Boolean
     get() = failed.isEmpty() && fixtures.none { it.failed }
+
+  val conforms: Boolean
+    get() = nothingFailed && markets.isNotEmpty() && notCovered.isEmpty() && leftOut.isEmpty()
+
+  /**
+   * What the run did not cover, in words, when nothing failed and the venue still does not conform.
+   */
+  val notFull: String?
+    get() =
+        if (!nothingFailed || conforms) null
+        else
+            "not a full run: ${markets.size} markets checked, ${notCovered.size} checks skipped " +
+                "that may apply, ${leftOut.size} left out"
 
   fun format(): String = buildString {
     val passed = records.count { it.passed }
     appendLine("$venueId: $passed passed, ${failed.size} failed, ${skipped.size} skipped")
+    notFull?.let { appendLine(it) }
     appendLine("markets: ${markets.joinToString { it.instrument.name() }.ifEmpty { "none" }}")
     notes.forEach { appendLine("note: $it") }
     for (fixture in fixtures) {
@@ -114,13 +136,18 @@ object VenueConformance {
     val context =
         VenueCheckContext(venue, credential, config, selection.markets, selection.catalogue)
     val records = mutableListOf<VenueCheckRecord>()
-    for (check in
-        checks(described, selection.markets, selection.catalogue, config).filter(select)) {
+    val (selected, leftOut) =
+        checks(described, selection.markets, selection.catalogue, config).partition(select)
+    for (check in selected) {
       if (records.isNotEmpty()) delay(config.pause)
       records += VenueCheckRecord(check, guarded { check.run(context) })
     }
     return VenueConformanceReport(
-        described.id, records, markets = selection.markets, notes = selection.notes)
+        described.id,
+        records,
+        markets = selection.markets,
+        notes = selection.notes,
+        leftOut = leftOut.map { it.name })
   }
 
   /**

@@ -74,7 +74,7 @@ class BinanceHostConformanceTest {
 
       assertThat(report.failed.map { it.check.name }, report.format()).isEmpty()
       assertThat(report.fixtures.filter { it.failed }, report.format()).isEmpty()
-      assertThat(report.conforms, report.format()).isTrue()
+      assertThat(report.conforms, report.format()).isEqualTo(allowOrdersToTrade)
       assertThat(report.records.map { it.check.scope }.toSet())
           .isEqualTo(CheckScope.entries.toSet())
       assertThat(
@@ -145,7 +145,9 @@ class BinanceHostConformanceTest {
           listOf(perp, inverse).flatMap {
             listOf(
                 "A position mode $it does not offer is refused" to
-                    "$it offers every position mode, so there is none to refuse")
+                    "$it offers every position mode, so there is none to refuse",
+                "An order option $it does not declare is refused" to
+                    "$it declares every option of a limit order, so there is none to refuse")
           } +
           listOf(spot, perp, inverse).map {
             "A size below the minimum size is refused in $it" to
@@ -156,7 +158,7 @@ class BinanceHostConformanceTest {
   fun `the host passes the conformance suite with every order resting, and leaves the account as it was`() {
     val report = assess(allowOrdersToTrade = false)
 
-    // Apart from the checks that are always skipped, each market skips the seven that let an order
+    // Apart from the checks that are always skipped, each market skips the ten that let an order
     // trade.
     assertThat(report.skips(), name = report.format())
         .isEqualTo(
@@ -165,13 +167,16 @@ class BinanceHostConformanceTest {
                   listOf(
                       "A market order trades and is traded back in $it" to TRADING_OFF,
                       "A limit order priced to trade fills in $it" to TRADING_OFF,
+                      "A fill or kill order trades its whole size in $it" to TRADING_OFF,
+                      "A market order $it does not declare is refused" to TRADING_OFF,
+                      "A post only order that would trade is refused in $it" to TRADING_OFF,
                       "A hedged $it holds a long and a short at once" to TRADING_OFF,
                       "A trigger market order rests and is cancelled in $it" to TRADING_OFF,
                       "A trigger market order fires and trades in $it" to TRADING_OFF,
                       "A trigger limit order fires and trades in $it" to TRADING_OFF,
                       "The fills of the orders that traded in $it are listed" to TRADING_OFF)
                 })
-    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(36 to 67)
+    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(47 to 75)
     assertThat(held()).isEqualTo(heldBefore)
   }
 
@@ -183,7 +188,7 @@ class BinanceHostConformanceTest {
         .isEqualTo(
             alwaysSkipped +
                 ("A hedged $spot holds a long and a short at once" to "$spot has no positions"))
-    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(16 to 87)
+    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(18 to 104)
     // Orders traded on each API and were traded back. The account therefore holds what it held
     // before, less the fees and the spread, and never more of any asset.
     for ((before, after) in heldBefore.zip(held())) {

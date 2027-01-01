@@ -503,7 +503,7 @@ class BybitExecutionHostTest {
 
       assertThat(report.failed.map { it.check.name }, name = report.format()).isEmpty()
       assertThat(report.fixtures.filter { it.failed }, name = report.format()).isEmpty()
-      assertThat(report.conforms).isEqualTo(true)
+      assertThat(report.conforms, name = report.format()).isEqualTo(allowOrdersToTrade)
       assertThat(report.records.map { it.check.scope }.toSet())
           .isEqualTo(CheckScope.entries.toSet())
       // Every check of the suite ran, and none was left out.
@@ -535,6 +535,7 @@ class BybitExecutionHostTest {
    * - Spot has no leverage and no position mode.
    * - Only the USDT perpetual can hold both sides of a position, and it offers both modes.
    * - The minimum size of each contract is its size increment.
+   * - Every market takes every option of a limit order, so there is none to refuse.
    * - The inverse contract has no minimum value.
    * - Bybit has no feed of an account's transactions.
    */
@@ -560,6 +561,10 @@ class BybitExecutionHostTest {
                 "A limit order to open a long and one to open a short both rest in a hedged $it" to
                     "$it does not declare a position effect on limit orders")
           } +
+          (contracts + spot).map {
+            "An order option $it does not declare is refused" to
+                "$it declares every option of a limit order, so there is none to refuse"
+          } +
           contracts.map {
             "A size below the minimum size is refused in $it" to
                 "The minimum size of $it is its size increment, so no size is below it"
@@ -570,7 +575,7 @@ class BybitExecutionHostTest {
     val assessed = assess(allowOrdersToTrade = false)
     val report = assessed.report
 
-    // On top of the checks that are always skipped, the seven checks of each market that let an
+    // On top of the checks that are always skipped, the ten checks of each market that let an
     // order trade.
     assertThat(report.skips(), name = report.format())
         .isEqualTo(
@@ -579,13 +584,16 @@ class BybitExecutionHostTest {
                   listOf(
                       "A market order trades and is traded back in $it" to TRADING_OFF,
                       "A limit order priced to trade fills in $it" to TRADING_OFF,
+                      "A fill or kill order trades its whole size in $it" to TRADING_OFF,
+                      "A market order $it does not declare is refused" to TRADING_OFF,
+                      "A post only order that would trade is refused in $it" to TRADING_OFF,
                       "A hedged $it holds a long and a short at once" to TRADING_OFF,
                       "A trigger market order rests and is cancelled in $it" to TRADING_OFF,
                       "A trigger market order fires and trades in $it" to TRADING_OFF,
                       "A trigger limit order fires and trades in $it" to TRADING_OFF,
                       "The fills of the orders that traded in $it are listed" to TRADING_OFF)
                 })
-    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(44 to 85)
+    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(60 to 94)
     // No order of the run traded. Each was cancelled, and the account holds what it held before.
     val placed = client.orders.drop(1)
     assertThat(placed.filter { it.orderStatus != BybitV5OrderStatus.Cancelled }).isEmpty()
@@ -609,7 +617,7 @@ class BybitExecutionHostTest {
                         "$usdcPerp does not declare a position effect on an order that trades",
                     "A hedged $inverse holds a long and a short at once" to
                         "$inverse does not declare a position effect on an order that trades"))
-    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(19 to 110)
+    assertThat(report.skipped.size to report.records.count { it.passed }).isEqualTo(23 to 131)
     // Orders traded in every market, and each was traded back. The account holds what it held
     // before, less the fees and the spread. No coin balance is higher, and the total value is less
     // than a dollar lower.

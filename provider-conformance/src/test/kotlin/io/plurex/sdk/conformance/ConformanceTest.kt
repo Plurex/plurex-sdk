@@ -85,6 +85,10 @@ class ConformanceTest {
           "A position mode $PERP does not offer is refused",
           "A trigger limit order rests and is cancelled in $SPOT",
           "A limit order to open a long and one to open a short both rest in a hedged $SPOT",
+          "A post only order rests and is cancelled in $SPOT",
+          "A post only order that would trade is refused in $SPOT",
+          "A fill or kill order trades its whole size in $SPOT",
+          "An order option $PERP does not declare is refused",
           "A hedged $SPOT holds a long and a short at once",
           "A trigger market order rests and is cancelled in $SPOT",
           "A trigger market order fires and trades in $SPOT",
@@ -117,7 +121,7 @@ class ConformanceTest {
     assertThat(report.records.map { it.check.scope }.toSet()).isEqualTo(CheckScope.entries.toSet())
     assertNothingLeft(host)
     // Orders traded and were traded back, so the account lost only the fees.
-    assertThat(host.accepted().count { it.sizeTraded.signum() > 0 }).isEqualTo(18)
+    assertThat(host.accepted().count { it.sizeTraded.signum() > 0 }).isEqualTo(22)
     assertThat(host.balanceOf("BTC").setScale(4, java.math.RoundingMode.HALF_UP))
         .isEqualTo(BigDecimal("0.0100"))
   }
@@ -155,8 +159,8 @@ class ConformanceTest {
         else -> null
       }
     }
-    assertThat(host.submitted.mapNotNull { triggers(it.type) }.map { it.condition != null })
-        .containsExactly(true, true, true, true)
+    assertThat(host.submitted.mapNotNull { triggers(it.type) }.filter { it.condition == null })
+        .isEmpty()
     assertThat(host.accepted().mapNotNull { triggers(it.type) }.map { it.condition })
         .containsExactly(null, null, null, null)
     assertNothingLeft(host)
@@ -204,7 +208,13 @@ class ConformanceTest {
     val report = assess(host)
 
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
-    assertThat(report.conforms).isTrue()
+    assertThat(report.nothingFailed).isTrue()
+    assertThat(report.conforms).isFalse()
+    assertThat(report.notChecked).isEqualTo(setOf(InstrumentType.PERP_INV))
+    assertThat(report.notFull)
+        .isEqualTo(
+            "not a full run: 2 markets checked, 0 checks skipped that may apply, 0 left out, " +
+                "no PERP_INV market checked")
     assertThat(report.markets.map { "${it.instrument}" }).containsExactly(SPOT, PERP)
     assertThat(report.notes)
         .containsExactly(
@@ -312,6 +322,22 @@ class ConformanceTest {
               "A client order ID already on an open order is refused in $SPOT",
           Fault.REJECTS_AN_ORDER_IN_AN_UNKNOWN_MARKET to
               "An order in a market that does not exist is refused",
+          Fault.TAKES_A_COMMAND_IT_DOES_NOT_DECLARE to
+              "A command that is not supported is refused with NOT_SUPPORTED",
+          Fault.TAKES_A_TIME_IN_FORCE_IT_DOES_NOT_DECLARE to
+              "An order option $SPOT does not declare is refused",
+          Fault.TAKES_A_MARKET_ORDER_IT_DOES_NOT_DECLARE to
+              "A market order $INVERSE does not declare is refused",
+          Fault.FORGETS_AN_ORDER_IS_POST_ONLY to
+              "A post only order rests and is cancelled in $PERP",
+          Fault.LETS_A_POST_ONLY_ORDER_TRADE to
+              "A post only order that would trade is refused in $PERP",
+          Fault.LETS_AN_ORDER_REST_THAT_MUST_NOT to
+              "A limit order that cannot trade at once does not rest in $SPOT",
+          Fault.TRADES_A_LIMIT_ORDER_AT_ANY_PRICE to
+              "A limit order that cannot trade at once does not rest in $PERP",
+          Fault.REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_FILL_OR_KILL_ORDER to
+              "A fill or kill order trades its whole size in $PERP",
           Fault.REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_MARKET_ORDER to
               "A market order trades and is traded back in $SPOT",
           Fault.FILLS_A_LIMIT_ORDER_BEYOND_ITS_PRICE to
@@ -486,7 +512,11 @@ class ConformanceTest {
             "A position effect or reduce only setting that the market does not declare is " +
                 "refused in $SPOT",
             "An order the account cannot fund is refused in $SPOT",
+            "An order option $SPOT does not declare is refused",
+            "A limit order that cannot trade at once does not rest in $SPOT",
             "A limit order priced to trade fills in $SPOT",
+            "A market order $SPOT does not declare is refused",
+            "A command that is not supported is refused with NOT_SUPPORTED",
             "An order in a market that does not exist is refused",
             "An order that does not exist is not found",
             "A credential that belongs to no account is rejected",
@@ -520,7 +550,8 @@ class ConformanceTest {
     val report = assess(host, config = config.copy(allowOrdersToTrade = false))
 
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
-    assertThat(report.conforms).isTrue()
+    assertThat(report.nothingFailed).isTrue()
+    assertThat(report.conforms).isFalse()
     assertThat(host.accepted().filter { it.sizeTraded.signum() != 0 }).isEmpty()
     assertThat(host.submitted).isNotEmpty()
     // No market order was sent, and every limit price is on the side of the book that rests.
@@ -546,6 +577,9 @@ class ConformanceTest {
                   listOf(
                       "A market order trades and is traded back in $it",
                       "A limit order priced to trade fills in $it",
+                      "A fill or kill order trades its whole size in $it",
+                      "A market order $it does not declare is refused",
+                      "A post only order that would trade is refused in $it",
                       "A hedged $it holds a long and a short at once",
                       "A trigger market order rests and is cancelled in $it",
                       "A trigger market order fires and trades in $it",
@@ -592,7 +626,8 @@ class ConformanceTest {
     val report = assess(host, topOfBook = { TopOfBook(bid = null, ask = null) })
 
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
-    assertThat(report.conforms).isTrue()
+    assertThat(report.nothingFailed).isTrue()
+    assertThat(report.conforms).isFalse()
     assertThat(host.accepted()).isEmpty()
     assertThat(reasons(report).getValue("A limit order rests and is cancelled in $SPOT"))
         .isEqualTo("The top of the order book for $SPOT has no price")
@@ -605,6 +640,7 @@ class ConformanceTest {
     val report = assess(host)
 
     assertThat(report.markets).isEmpty()
+    assertThat(report.conforms).isFalse()
     assertThat(report.notes)
         .containsExactly(
             "SPOT: no market is checked, because the account has no balance available",
@@ -640,7 +676,10 @@ class ConformanceTest {
     assertThat(report.records.size).isEqualTo(12)
     assertThat(report.fixtures.map { it.name })
         .containsExactly("A clean account", "Leverage that funds the minimum order")
-    assertThat(report.conforms).isTrue()
+    assertThat(report.nothingFailed).isTrue()
+    assertThat(report.conforms).isFalse()
+    assertThat(report.leftOut.size)
+        .isEqualTo(Conformance.checks(report.markets).size - report.records.size)
     assertNothingLeft(host)
   }
 
@@ -886,7 +925,8 @@ class ConformanceTest {
     val left = assess(shared, config = config.copy(exclusiveAccount = false))
 
     assertThat(namesOf(left.failed), name = left.format()).isEmpty()
-    assertThat(left.conforms).isTrue()
+    assertThat(left.nothingFailed).isTrue()
+    assertThat(left.conforms).isFalse()
     assertThat(shared.working().map { it.id }).containsExactly(anothers.id)
     val notAlone = "The run does not have the account to itself (config.exclusiveAccount is off)"
     assertThat(reasons(left).filterValues { it == notAlone }.keys)
@@ -895,6 +935,21 @@ class ConformanceTest {
             "Every open order in $PERP is cancelled at once",
             "Every open order in $INVERSE is cancelled at once",
             "Every open order is cancelled at once")
+  }
+
+  @Test
+  fun `a cancel of every order that was not tried on a shared account is not covered`() {
+    val host =
+        FakeExecutionHost(
+            capabilities = FakeExecutionHost.MINIMAL,
+            markets = listOf(FakeExecutionHost.PLAIN_SPOT_MARKET))
+
+    val report = assess(host, config = config.copy(exclusiveAccount = false))
+
+    assertThat(report.nothingFailed, name = report.format()).isTrue()
+    assertThat(report.conforms).isFalse()
+    assertThat(namesOf(report.notCovered))
+        .contains("A command that is not supported is refused with NOT_SUPPORTED")
   }
 
   @Test
@@ -953,7 +1008,10 @@ class ConformanceTest {
   fun `the report says each outcome, of the fixtures and of the checks`() {
     val conforming = assess(FakeExecutionHost(), config = ConformanceConfig()).format()
 
-    assertThat(conforming).contains("fake: 68 passed, 0 failed, 35 skipped\n")
+    assertThat(conforming).contains("fake: 76 passed, 0 failed, 46 skipped\n")
+    assertThat(conforming)
+        .contains(
+            "not a full run: 3 markets checked, 34 checks skipped that may apply, 0 left out\n")
     assertThat(conforming).contains("markets: $SPOT, $PERP, $INVERSE\n")
     assertThat(conforming)
         .contains(

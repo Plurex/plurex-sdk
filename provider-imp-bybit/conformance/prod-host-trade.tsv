@@ -1,4 +1,4 @@
-prod-host-trade	2026-12-31	true	Passed: 88 passed, 0 failed, 15 skipped as accepted, 0 skipped unexpectedly
+prod-host-trade	2027-01-01	true	Passed: 104 passed, 0 failed, 18 skipped as accepted, 0 skipped unexpectedly
 host-description	-	PASSED	-
 markets-listing	-	PASSED	-
 unsupported-reads	-	PASSED	-
@@ -36,8 +36,14 @@ order-position-effect	SPOT	PASSED	-
 insufficient-funds	SPOT	PASSED	-
 duplicate-client-order-id	SPOT	PASSED	-
 cancel-by-client-order-id	SPOT	PASSED	-
+unoffered-order-option	SPOT	SKIPPED	NOTHING_TO_CHECK
+post-only-order	SPOT	PASSED	-
+unfilled-limit-order	SPOT	PASSED	-
 market-order-trades	SPOT	PASSED	-
 limit-order-fills	SPOT	PASSED	-
+fill-or-kill-order	SPOT	PASSED	-
+unoffered-market-order	SPOT	PASSED	-
+post-only-order-at-the-touch	SPOT	PASSED	-
 hedge-mode-position	SPOT	SKIPPED	NOT_DECLARED
 trigger-market-order	SPOT	PASSED	-
 trigger-market-order-fires	SPOT	PASSED	-
@@ -56,8 +62,14 @@ order-position-effect	PERP	PASSED	-
 insufficient-funds	PERP	PASSED	-
 duplicate-client-order-id	PERP	PASSED	-
 cancel-by-client-order-id	PERP	PASSED	-
+unoffered-order-option	PERP	SKIPPED	NOTHING_TO_CHECK
+post-only-order	PERP	PASSED	-
+unfilled-limit-order	PERP	PASSED	-
 market-order-trades	PERP	PASSED	-
 limit-order-fills	PERP	PASSED	-
+fill-or-kill-order	PERP	PASSED	-
+unoffered-market-order	PERP	PASSED	-
+post-only-order-at-the-touch	PERP	PASSED	-
 hedge-mode-position	PERP	PASSED	-
 trigger-market-order	PERP	PASSED	-
 trigger-market-order-fires	PERP	PASSED	-
@@ -76,8 +88,14 @@ order-position-effect	PERP_INV	PASSED	-
 insufficient-funds	PERP_INV	PASSED	-
 duplicate-client-order-id	PERP_INV	PASSED	-
 cancel-by-client-order-id	PERP_INV	PASSED	-
+unoffered-order-option	PERP_INV	SKIPPED	NOTHING_TO_CHECK
+post-only-order	PERP_INV	PASSED	-
+unfilled-limit-order	PERP_INV	PASSED	-
 market-order-trades	PERP_INV	PASSED	-
 limit-order-fills	PERP_INV	PASSED	-
+fill-or-kill-order	PERP_INV	PASSED	-
+unoffered-market-order	PERP_INV	PASSED	-
+post-only-order-at-the-touch	PERP_INV	PASSED	-
 hedge-mode-position	PERP_INV	SKIPPED	NOT_DECLARED
 trigger-market-order	PERP_INV	PASSED	-
 trigger-market-order-fires	PERP_INV	PASSED	-
@@ -90,6 +108,7 @@ cancel-all-orders-in-market	SPOT	PASSED	-
 cancel-all-orders-in-market	PERP	PASSED	-
 cancel-all-orders-in-market	PERP_INV	PASSED	-
 cancel-all-orders	-	PASSED	-
+unsupported-commands	-	PASSED	-
 unknown-market-order	-	PASSED	-
 missing-order	-	PASSED	-
 order-stream	-	PASSED	-

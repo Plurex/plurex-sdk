@@ -1,4 +1,4 @@
-test-spot-host	2026-12-30	true	Passed: 32 passed, 0 failed, 19 skipped as accepted, 0 skipped unexpectedly
+test-spot-host	2027-01-01	true	Passed: 36 passed, 0 failed, 22 skipped as accepted, 0 skipped unexpectedly
 host-description	-	PASSED	-
 markets-listing	-	PASSED	-
 unsupported-reads	-	PASSED	-
@@ -26,8 +26,14 @@ order-position-effect	SPOT	PASSED	-
 insufficient-funds	SPOT	PASSED	-
 duplicate-client-order-id	SPOT	PASSED	-
 cancel-by-client-order-id	SPOT	PASSED	-
+unoffered-order-option	SPOT	PASSED	-
+post-only-order	SPOT	PASSED	-
+unfilled-limit-order	SPOT	PASSED	-
 market-order-trades	SPOT	SKIPPED	TRADING_OFF
 limit-order-fills	SPOT	SKIPPED	TRADING_OFF
+fill-or-kill-order	SPOT	SKIPPED	TRADING_OFF
+unoffered-market-order	SPOT	SKIPPED	TRADING_OFF
+post-only-order-at-the-touch	SPOT	SKIPPED	TRADING_OFF
 hedge-mode-position	SPOT	SKIPPED	TRADING_OFF
 trigger-market-order	SPOT	SKIPPED	TRADING_OFF
 trigger-market-order-fires	SPOT	SKIPPED	TRADING_OFF
@@ -38,6 +44,7 @@ cancel-orders-by-client-order-ids	-	SKIPPED	NOT_DECLARED
 cancel-orders-by-client-order-ids-for-instrument	-	PASSED	-
 cancel-all-orders-in-market	SPOT	PASSED	-
 cancel-all-orders	-	PASSED	-
+unsupported-commands	-	PASSED	-
 unknown-market-order	-	PASSED	-
 missing-order	-	PASSED	-
 order-stream	-	PASSED	-

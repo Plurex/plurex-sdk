@@ -70,6 +70,16 @@ enum class Fault {
   FUNDS_ANY_ORDER,
   TAKES_A_CLIENT_ORDER_ID_TWICE,
   REJECTS_AN_ORDER_IN_AN_UNKNOWN_MARKET,
+  TAKES_A_COMMAND_IT_DOES_NOT_DECLARE,
+  TAKES_A_TIME_IN_FORCE_IT_DOES_NOT_DECLARE,
+  TAKES_A_MARKET_ORDER_IT_DOES_NOT_DECLARE,
+
+  // Post only, and orders that trade at once or not at all.
+  FORGETS_AN_ORDER_IS_POST_ONLY,
+  LETS_A_POST_ONLY_ORDER_TRADE,
+  LETS_AN_ORDER_REST_THAT_MUST_NOT,
+  TRADES_A_LIMIT_ORDER_AT_ANY_PRICE,
+  REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_FILL_OR_KILL_ORDER,
 
   // Orders that trade.
   REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_MARKET_ORDER,
@@ -439,6 +449,7 @@ class FakeExecutionHost(
     known(credential)
     positionModeSets += instrument to mode
     val market = the(instrument)
+    if (has(Fault.TAKES_A_COMMAND_IT_DOES_NOT_DECLARE, instrument)) return mode
     if (has(Fault.TAKES_ANY_POSITION_MODE, instrument, INVERSE))
         capabilities.requireSetMarketPositionMode(market, PositionMode.NETTING)
     else capabilities.requireSetMarketPositionMode(market, mode)
@@ -641,10 +652,16 @@ class FakeExecutionHost(
   }
 
   private fun requireRules(market: Market, order: NewOrder) {
+    if (order.type is NewOrder.Market &&
+        market.orderTypes.market == null &&
+        Fault.TAKES_A_MARKET_ORDER_IT_DOES_NOT_DECLARE in faults)
+        return
     val lax = has(Fault.TAKES_A_POSITION_EFFECT_IT_DOES_NOT_DECLARE, market.instrument)
+    val anyTif = has(Fault.TAKES_A_TIME_IN_FORCE_IT_DOES_NOT_DECLARE, market.instrument)
     val issues =
         asApplied(market).issuesWith(order).filterNot {
-          lax && (it.path == "order.position_effect" || it.path == "order.reduce_only")
+          lax && (it.path == "order.position_effect" || it.path == "order.reduce_only") ||
+              anyTif && it.path == "order.limit.time_in_force"
         }
     if (issues.isNotEmpty())
         throw ExecutionHostException(
@@ -706,10 +723,16 @@ class FakeExecutionHost(
         when (type) {
           is NewOrder.Limit -> {
             val crosses = if (order.side == OrderSide.BUY) type.price >= ask else type.price <= bid
-            if (crosses && type.postOnly)
+            if (crosses &&
+                type.postOnly &&
+                !has(Fault.LETS_A_POST_ONLY_ORDER_TRADE, instrument, PERP))
                 refuse(ErrorCodes.REJECTED, "A post only order would trade")
             requireFunds(market, order, type.price, type.size)
-            (type.size to touch).takeIf { crosses }
+            (type.size to touch).takeIf {
+              crosses ||
+                  (type.timeInForce != LimitOrderTif.GTC &&
+                      has(Fault.TRADES_A_LIMIT_ORDER_AT_ANY_PRICE, instrument, PERP))
+            }
           }
           is NewOrder.Market -> {
             val size =
@@ -745,7 +768,9 @@ class FakeExecutionHost(
     val rests =
         type is NewOrder.TriggerLimit ||
             type is NewOrder.TriggerMarket ||
-            (type is NewOrder.Limit && type.timeInForce == LimitOrderTif.GTC)
+            (type is NewOrder.Limit &&
+                (type.timeInForce == LimitOrderTif.GTC ||
+                    has(Fault.LETS_AN_ORDER_REST_THAT_MUST_NOT, instrument)))
     val effect =
         if (Fault.REPORTS_ANOTHER_POSITION_EFFECT in faults && order.positionEffect != null)
             PositionEffect.CLOSE
@@ -771,7 +796,19 @@ class FakeExecutionHost(
             type =
                 when (type) {
                   is NewOrder.Limit ->
-                      Order.Limit(type.size, type.price, type.timeInForce, type.postOnly)
+                      Order.Limit(
+                          type.size,
+                          type.price,
+                          if (trades != null &&
+                              type.timeInForce == LimitOrderTif.FOK &&
+                              has(
+                                  Fault.REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_FILL_OR_KILL_ORDER,
+                                  instrument,
+                                  PERP))
+                              LimitOrderTif.IOC
+                          else type.timeInForce,
+                          type.postOnly &&
+                              !has(Fault.FORGETS_AN_ORDER_IS_POST_ONLY, instrument, PERP))
                   is NewOrder.Market ->
                       Order.Market(
                           type.sizing,

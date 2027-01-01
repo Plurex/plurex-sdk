@@ -38,6 +38,7 @@ abstract class OrderPlacingCheck(name: String, scope: CheckScope = CheckScope.OR
       market: Market,
       side: OrderSide? = null,
       positionEffect: PositionEffect? = null,
+      postOnly: Boolean = false,
   ): Rested {
     val instrument = market.instrument
     if (LimitOrderTif.GTC !in market.orderTypes.limit.options.supportedTimeInForce)
@@ -55,8 +56,7 @@ abstract class OrderPlacingCheck(name: String, scope: CheckScope = CheckScope.OR
             reduceOnly = false,
             positionEffect = positionEffect,
             type =
-                NewOrder.Limit(
-                    market.smallestLimitSize(price), price, LimitOrderTif.GTC, postOnly = false),
+                NewOrder.Limit(market.smallestLimitSize(price), price, LimitOrderTif.GTC, postOnly),
         )
     val accepted = submit(submitted)
     ensure(!accepted.closed) {
@@ -422,32 +422,7 @@ class TriggerLimitOrderCheck(private val market: Market) :
             SkipClass.NOT_DECLARED,
             "$instrument does not declare trigger limit orders that rest until cancelled (GTC)")
     val side = context.fundedSide(market)
-    val conditions =
-        if (side == OrderSide.BUY) spec.trigger.buyConditions else spec.trigger.sellConditions
-    val condition =
-        conditions.firstOrNull()
-            ?: skip(
-                SkipClass.NOT_DECLARED,
-                "$instrument declares no trigger condition for an order to $side")
-    val book = context.book(market)
-    val current =
-        (if (side == OrderSide.BUY) book.ask ?: book.bid else book.bid ?: book.ask)
-            ?: skip(
-                SkipClass.CIRCUMSTANCE, "The top of the order book for $instrument has no price")
-    val rising = condition == TriggerCondition.REF_PRICE_GTE
-    val triggerPrice =
-        current
-            .multiply(BigDecimal(if (rising) "1.03" else "0.97"))
-            .roundTo(spec.trigger.price.increment, java.math.RoundingMode.HALF_UP)
-    val price =
-        current
-            .multiply(BigDecimal(if (side == OrderSide.BUY) "0.96" else "1.04"))
-            .roundTo(spec.price.increment, java.math.RoundingMode.HALF_UP)
-    val reference =
-        when (val policy = spec.trigger.referencePrice) {
-          is TriggerReferencePricePolicy.UserSelectable -> policy.prices.firstOrNull()
-          is TriggerReferencePricePolicy.HostSelected -> null
-        }
+    val order = context.restingTriggerLimit(market, spec, side)
     val submitted =
         NewOrder(
             instrument = instrument,
@@ -455,13 +430,7 @@ class TriggerLimitOrderCheck(private val market: Market) :
             clientOrderId =
                 clientOrderId().takeIf { host.host.capabilities.submitOrder.supportsClientOrderId },
             reduceOnly = false,
-            type =
-                NewOrder.TriggerLimit(
-                    size = market.smallestSize(spec.size, spec.value, price),
-                    price = price,
-                    timeInForce = LimitOrderTif.GTC,
-                    postOnly = false,
-                    trigger = Trigger(triggerPrice, condition, reference)),
+            type = order,
         )
     val accepted = with(context) { submit(submitted) }
     ensure(!accepted.closed) {
@@ -481,8 +450,52 @@ class TriggerLimitOrderCheck(private val market: Market) :
     context.ensureListedOpen(waiting, listed = true)
 
     with(context) { cancelRested(Rested(submitted, accepted)) }
-    return "$side when the price is $condition $triggerPrice, order ${accepted.id}"
+    return "$side when the price is ${order.trigger.condition} ${order.trigger.price}, " +
+        "order ${accepted.id}"
   }
+}
+
+/**
+ * The smallest trigger limit order to [side] that [market] accepts. Its trigger price is away from
+ * the market, and its limit price is on the side that does not trade.
+ */
+internal suspend fun CheckContext.restingTriggerLimit(
+    market: Market,
+    spec: TriggerLimitOrderSpec,
+    side: OrderSide,
+): NewOrder.TriggerLimit {
+  val instrument = market.instrument
+  val conditions =
+      if (side == OrderSide.BUY) spec.trigger.buyConditions else spec.trigger.sellConditions
+  val condition =
+      conditions.firstOrNull()
+          ?: skip(
+              SkipClass.NOT_DECLARED,
+              "$instrument declares no trigger condition for an order to $side")
+  val book = book(market)
+  val current =
+      (if (side == OrderSide.BUY) book.ask ?: book.bid else book.bid ?: book.ask)
+          ?: skip(SkipClass.CIRCUMSTANCE, "The top of the order book for $instrument has no price")
+  val rising = condition == TriggerCondition.REF_PRICE_GTE
+  val triggerPrice =
+      current
+          .multiply(BigDecimal(if (rising) "1.03" else "0.97"))
+          .roundTo(spec.trigger.price.increment, java.math.RoundingMode.HALF_UP)
+  val price =
+      current
+          .multiply(BigDecimal(if (side == OrderSide.BUY) "0.96" else "1.04"))
+          .roundTo(spec.price.increment, java.math.RoundingMode.HALF_UP)
+  val reference =
+      when (val policy = spec.trigger.referencePrice) {
+        is TriggerReferencePricePolicy.UserSelectable -> policy.prices.firstOrNull()
+        is TriggerReferencePricePolicy.HostSelected -> null
+      }
+  return NewOrder.TriggerLimit(
+      size = market.smallestSize(spec.size, spec.value, price),
+      price = price,
+      timeInForce = LimitOrderTif.GTC,
+      postOnly = false,
+      trigger = Trigger(triggerPrice, condition, reference))
 }
 
 /**

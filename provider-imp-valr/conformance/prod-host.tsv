@@ -1,4 +1,4 @@
-prod-host	2026-12-31	true	Passed: 53 passed, 0 failed, 24 skipped as accepted, 0 skipped unexpectedly
+prod-host	2027-01-01	true	Passed: 60 passed, 0 failed, 30 skipped as accepted, 0 skipped unexpectedly
 host-description	-	PASSED	-
 markets-listing	-	PASSED	-
 unsupported-reads	-	PASSED	-
@@ -31,8 +31,14 @@ order-position-effect	SPOT	PASSED	-
 insufficient-funds	SPOT	PASSED	-
 duplicate-client-order-id	SPOT	PASSED	-
 cancel-by-client-order-id	SPOT	PASSED	-
+unoffered-order-option	SPOT	PASSED	-
+post-only-order	SPOT	PASSED	-
+unfilled-limit-order	SPOT	PASSED	-
 market-order-trades	SPOT	SKIPPED	TRADING_OFF
 limit-order-fills	SPOT	SKIPPED	TRADING_OFF
+fill-or-kill-order	SPOT	SKIPPED	TRADING_OFF
+unoffered-market-order	SPOT	SKIPPED	TRADING_OFF
+post-only-order-at-the-touch	SPOT	SKIPPED	TRADING_OFF
 hedge-mode-position	SPOT	SKIPPED	TRADING_OFF
 trigger-market-order	SPOT	SKIPPED	TRADING_OFF
 trigger-market-order-fires	SPOT	SKIPPED	TRADING_OFF
@@ -51,8 +57,14 @@ order-position-effect	PERP	PASSED	-
 insufficient-funds	PERP	PASSED	-
 duplicate-client-order-id	PERP	PASSED	-
 cancel-by-client-order-id	PERP	PASSED	-
+unoffered-order-option	PERP	PASSED	-
+post-only-order	PERP	PASSED	-
+unfilled-limit-order	PERP	PASSED	-
 market-order-trades	PERP	SKIPPED	TRADING_OFF
 limit-order-fills	PERP	SKIPPED	TRADING_OFF
+fill-or-kill-order	PERP	SKIPPED	TRADING_OFF
+unoffered-market-order	PERP	SKIPPED	TRADING_OFF
+post-only-order-at-the-touch	PERP	SKIPPED	TRADING_OFF
 hedge-mode-position	PERP	SKIPPED	TRADING_OFF
 trigger-market-order	PERP	SKIPPED	TRADING_OFF
 trigger-market-order-fires	PERP	SKIPPED	TRADING_OFF
@@ -64,6 +76,7 @@ cancel-orders-by-client-order-ids-for-instrument	-	PASSED	-
 cancel-all-orders-in-market	SPOT	PASSED	-
 cancel-all-orders-in-market	PERP	PASSED	-
 cancel-all-orders	-	PASSED	-
+unsupported-commands	-	PASSED	-
 unknown-market-order	-	PASSED	-
 missing-order	-	PASSED	-
 order-stream	-	PASSED	-

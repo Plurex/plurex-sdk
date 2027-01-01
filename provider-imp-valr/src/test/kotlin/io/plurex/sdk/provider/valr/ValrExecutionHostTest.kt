@@ -574,7 +574,7 @@ class ValrExecutionHostTest {
       assertThat(report.failed.map { it.check.name }, name = report.format()).isEmpty()
       assertThat(report.fixtures.map { it.failed }, name = report.format())
           .containsExactly(false, false)
-      assertThat(report.conforms).isEqualTo(true)
+      assertThat(report.conforms, name = report.format()).isEqualTo(allowOrdersToTrade)
       // No check was left out, and every scope has one.
       assertThat(report.records.map { it.check.name })
           .isEqualTo(Conformance.checks(markets).map { it.name })
@@ -705,6 +705,9 @@ class ValrExecutionHostTest {
                       listOf(
                           "A market order trades and is traded back in $market",
                           "A limit order priced to trade fills in $market",
+                          "A fill or kill order trades its whole size in $market",
+                          "A market order $market does not declare is refused",
+                          "A post only order that would trade is refused in $market",
                           "A hedged $market holds a long and a short at once",
                           "A trigger market order rests and is cancelled in $market",
                           "A trigger market order fires and trades in $market",
@@ -753,11 +756,12 @@ class ValrExecutionHostTest {
     assertThat(client.balances().map { it.reserved.signum() }.distinct()).containsExactly(0)
     assertThat(report.markets.map { exchange.leverageOf(it.symbol) }.distinct()).containsExactly(5)
 
-    // In each market, a market order and a limit order traded. On spot, a trigger order traded too.
+    // In each market, two market orders and two limit orders traded. On spot, a trigger order
+    // traded too.
     // Each was then traded back.
     val traded = client.trades.filterNot { it.orderId == "aged" || it.orderId.startsWith("recent") }
     assertThat(traded.groupingBy { it.currencyPair }.eachCount())
-        .isEqualTo(tops.keys.associateWith { if (it.endsWith("PERP")) 4 else 6 })
+        .isEqualTo(tops.keys.associateWith { if (it.endsWith("PERP")) 8 else 10 })
     // Everything bought was sold again. The account holds what it started with, less the fees and
     // the spread of the trades. USDC was never traded.
     val funds = exchange.funds()

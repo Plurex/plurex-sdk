@@ -43,8 +43,8 @@ fun keyName(providerId: String, component: String? = null): String =
  * [component] is set when the key works for only one component. If a detail could not be confirmed
  * on the exchange's own pages, the text says so.
  *
- * The key is described only here. The comment above its variables in the keys file, the list in the
- * plugin's `CONFORMANCE.md` and the names of its variables are all made from this.
+ * The key is described only here. The comment above its variables in the keys file, the list that
+ * the plan prints and the names of its variables are all made from this.
  */
 data class ProviderKeys(
     val environment: ProviderEnvironment,
@@ -90,9 +90,7 @@ data class ProviderKeys(
               variables(providerId).map { "$it=$PLACEHOLDER" })
           .joinToString("\n")
 
-  /**
-   * The steps as they appear in a provider plugin's `CONFORMANCE.md`, under the key's environment.
-   */
+  /** The steps as the plan prints them, under the key's environment. */
   fun markdown(providerId: String): String =
       (listOf("Get the key ($title):", "") +
               steps(providerId).mapIndexed { index, step -> "${index + 1}. $step" } +

@@ -124,6 +124,7 @@ fun VenueConformanceReport.requireConforms(reportAt: Path? = null) {
             append(" Failed checks (${checks.size}): ${checks.joinToString("; ")}.")
         if (fixtures.isNotEmpty())
             append(" Could not be set up (${fixtures.size}): ${fixtures.joinToString("; ")}.")
+        notFull?.let { append(" It was $it.") }
         reportAt?.let { append(" The report is at ${it.toAbsolutePath()}") }
       })
 }
