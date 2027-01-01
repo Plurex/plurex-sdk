@@ -3,6 +3,7 @@ package io.plurex.sdk.conformance
 import io.plurex.sdk.conformance.checks.*
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ExecutionHost
+import io.plurex.sdk.execution.InstrumentType
 import io.plurex.sdk.execution.Market
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
@@ -22,7 +23,8 @@ data class CheckRecord(val check: Check, val result: CheckResult, val rollbackFa
 /**
  * What a run found. [nothingFailed] says that the host did nothing wrong in what was checked. A
  * host [conforms] only when every check that applies to it was also made: none is [notCovered] or
- * [leftOut]. For a run that is not meant to cover everything, a [Slice] says what it covers.
+ * [leftOut], and no kind of instrument is [notChecked]. For a run that is not meant to cover
+ * everything, a [Slice] says what it covers.
  */
 data class ConformanceReport(
     val hostId: String,
@@ -34,6 +36,8 @@ data class ConformanceReport(
     val notes: List<String> = emptyList(),
     /** The names of the checks that the run was told to leave out. */
     val leftOut: List<String> = emptyList(),
+    /** The kinds of instrument that the host lists and that no market was checked of. */
+    val notChecked: Set<InstrumentType> = emptySet(),
 ) {
   val failed: List<CheckRecord>
     get() = records.filter { it.failed }
@@ -53,7 +57,12 @@ data class ConformanceReport(
     get() = failed.isEmpty() && fixtures.none { it.failed }
 
   val conforms: Boolean
-    get() = nothingFailed && markets.isNotEmpty() && notCovered.isEmpty() && leftOut.isEmpty()
+    get() =
+        nothingFailed &&
+            markets.isNotEmpty() &&
+            notCovered.isEmpty() &&
+            leftOut.isEmpty() &&
+            notChecked.isEmpty()
 
   /**
    * What the run did not cover, in words, when nothing failed and the host still does not conform.
@@ -63,7 +72,8 @@ data class ConformanceReport(
         if (!nothingFailed || conforms) null
         else
             "not a full run: ${markets.size} markets checked, ${notCovered.size} checks skipped " +
-                "that may apply, ${leftOut.size} left out"
+                "that may apply, ${leftOut.size} left out" +
+                if (notChecked.isEmpty()) "" else ", no ${notChecked.joinToString()} market checked"
 
   fun format(): String = buildString {
     val passed = records.count { it.passed }
@@ -132,6 +142,15 @@ object Conformance {
           return@coroutineScope ConformanceReport(hostId, emptyList(), listOf(failed))
         }
     val markets = selection.markets
+    // If the markets cannot be listed, the check of the listing says so.
+    val listed =
+        try {
+          host.listEvery { host.listMarkets(cursor = it) }.map { it.instrument.type }.toSet()
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          emptySet()
+        }
     val capabilities = host.host.capabilities
     val orderStream =
         StreamObserver { host.subscribeToOrders(credential) }
@@ -196,7 +215,14 @@ object Conformance {
     }
     val inOrder =
         fixtureRecords.sortedBy { record -> fixtures.indexOfFirst { it.name == record.name } }
-    ConformanceReport(hostId, records, inOrder, markets, selection.notes, leftOut.map { it.name })
+    ConformanceReport(
+        hostId,
+        records,
+        inOrder,
+        markets,
+        selection.notes,
+        leftOut.map { it.name },
+        listed - markets.map { it.instrument.type }.toSet())
   }
 
   /** The checks, in the order they run. */

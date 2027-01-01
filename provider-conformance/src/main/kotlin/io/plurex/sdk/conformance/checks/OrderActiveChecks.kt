@@ -36,7 +36,18 @@ abstract class TradingCheck(name: String, protected val market: Market) : OrderP
 
   protected suspend fun CheckContext.requireTrading() {
     if (!config.allowOrdersToTrade) skip(SkipClass.TRADING_OFF, TRADING_OFF)
+    rememberPosition()
+  }
+
+  /** Keeps the position as it is now, which is what the rollback returns to. */
+  protected suspend fun CheckContext.rememberPosition() {
     before = position(market)?.sides()
+  }
+
+  /** Trades [order] back now, so that the check's next order needs no more funds than this one. */
+  protected suspend fun CheckContext.tradeBack(order: Order) {
+    unwind(order, effect = null)
+    undo(order.id)
   }
 
   /** Sizes a market order for [size] contracts, in a way that the market supports for [side]. */

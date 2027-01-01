@@ -208,7 +208,13 @@ class ConformanceTest {
     val report = assess(host)
 
     assertThat(namesOf(report.failed), name = report.format()).isEmpty()
-    assertThat(report.conforms).isTrue()
+    assertThat(report.nothingFailed).isTrue()
+    assertThat(report.conforms).isFalse()
+    assertThat(report.notChecked).isEqualTo(setOf(InstrumentType.PERP_INV))
+    assertThat(report.notFull)
+        .isEqualTo(
+            "not a full run: 2 markets checked, 0 checks skipped that may apply, 0 left out, " +
+                "no PERP_INV market checked")
     assertThat(report.markets.map { "${it.instrument}" }).containsExactly(SPOT, PERP)
     assertThat(report.notes)
         .containsExactly(
@@ -328,6 +334,8 @@ class ConformanceTest {
               "A post only order that would trade is refused in $PERP",
           Fault.LETS_AN_ORDER_REST_THAT_MUST_NOT to
               "A limit order that cannot trade at once does not rest in $SPOT",
+          Fault.TRADES_A_LIMIT_ORDER_AT_ANY_PRICE to
+              "A limit order that cannot trade at once does not rest in $PERP",
           Fault.REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_FILL_OR_KILL_ORDER to
               "A fill or kill order trades its whole size in $PERP",
           Fault.REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_MARKET_ORDER to
@@ -927,6 +935,21 @@ class ConformanceTest {
             "Every open order in $PERP is cancelled at once",
             "Every open order in $INVERSE is cancelled at once",
             "Every open order is cancelled at once")
+  }
+
+  @Test
+  fun `a cancel of every order that was not tried on a shared account is not covered`() {
+    val host =
+        FakeExecutionHost(
+            capabilities = FakeExecutionHost.MINIMAL,
+            markets = listOf(FakeExecutionHost.PLAIN_SPOT_MARKET))
+
+    val report = assess(host, config = config.copy(exclusiveAccount = false))
+
+    assertThat(report.nothingFailed, name = report.format()).isTrue()
+    assertThat(report.conforms).isFalse()
+    assertThat(namesOf(report.notCovered))
+        .contains("A command that is not supported is refused with NOT_SUPPORTED")
   }
 
   @Test

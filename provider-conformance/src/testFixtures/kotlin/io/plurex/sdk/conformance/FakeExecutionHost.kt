@@ -78,6 +78,7 @@ enum class Fault {
   FORGETS_AN_ORDER_IS_POST_ONLY,
   LETS_A_POST_ONLY_ORDER_TRADE,
   LETS_AN_ORDER_REST_THAT_MUST_NOT,
+  TRADES_A_LIMIT_ORDER_AT_ANY_PRICE,
   REPORTS_ANOTHER_TIME_IN_FORCE_OF_A_FILL_OR_KILL_ORDER,
 
   // Orders that trade.
@@ -727,7 +728,11 @@ class FakeExecutionHost(
                 !has(Fault.LETS_A_POST_ONLY_ORDER_TRADE, instrument, PERP))
                 refuse(ErrorCodes.REJECTED, "A post only order would trade")
             requireFunds(market, order, type.price, type.size)
-            (type.size to touch).takeIf { crosses }
+            (type.size to touch).takeIf {
+              crosses ||
+                  (type.timeInForce != LimitOrderTif.GTC &&
+                      has(Fault.TRADES_A_LIMIT_ORDER_AT_ANY_PRICE, instrument, PERP))
+            }
           }
           is NewOrder.Market -> {
             val size =

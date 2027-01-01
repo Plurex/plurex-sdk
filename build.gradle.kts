@@ -276,9 +276,6 @@ tasks.register<Zip>("centralBundle") {
   archiveFileName = "central-bundle.zip"
 }
 
-// Prints the providers' conformance statuses as the table that the root CONFORMANCE.md shows. It
-// makes each provider's plan, which runs nothing against an exchange, and reads the status from the
-// plan's first line.
 fun git(vararg arguments: String): String {
   val process =
       ProcessBuilder("git", *arguments).directory(rootDir).redirectErrorStream(true).start()
@@ -287,6 +284,9 @@ fun git(vararg arguments: String): String {
   return output
 }
 
+// Prints the providers' conformance statuses as the table that the root CONFORMANCE.md shows. It
+// makes each provider's plan, which runs nothing against an exchange, and reads the status from the
+// plan's first line.
 tasks.register("conformanceStatus") {
   description =
       "Prints each provider plugin's conformance status, and what changed since each slice's run."

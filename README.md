@@ -63,6 +63,8 @@ bybit
 valr
 ```
 
+It also lists the paper exchanges of Plurex Cloud, such as `bybit-paper`, when the gateway can reach it.
+
 Next, [read market data](https://docs.plurex.io/guides/market-data) or
 [place an order](https://docs.plurex.io/guides/orders).
 

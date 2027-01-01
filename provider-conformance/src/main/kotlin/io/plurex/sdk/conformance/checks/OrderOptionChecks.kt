@@ -8,9 +8,10 @@ import java.math.BigDecimal
 /**
  * A command that the host does not support is refused with NOT_SUPPORTED. The check tries each way
  * of cancelling that the host does not declare, and each setting that a market does not let the
- * account set. A host that wrongly accepts one of them changes nothing of the account's: the orders
- * named do not exist, and a setting that can be read is set to the value it has. Cancelling every
- * order is tried only when the run has the account to itself.
+ * account set. The orders named do not exist, and a setting that can be read is set to the value it
+ * has. A setting that cannot be read is set to a leverage of 1 or to netting, so a host that
+ * wrongly accepts it may have changed the account's. Cancelling every order is tried only when the
+ * run has the account to itself, and the check is otherwise skipped after the rest was tried.
  */
 class UnsupportedCommandsCheck :
     Check("A command that is not supported is refused with NOT_SUPPORTED", CheckScope.ORDERS) {
@@ -19,6 +20,7 @@ class UnsupportedCommandsCheck :
     val credential = context.credential
     val capabilities = host.host.capabilities
     val named = "conformance"
+    val alone = context.config.exclusiveAccount
     val commands =
         buildList<Pair<String, suspend () -> Any?>> {
           fun unless(supported: Boolean, what: String, command: suspend () -> Any?) {
@@ -36,7 +38,7 @@ class UnsupportedCommandsCheck :
           unless(several.supportsByClientOrderIds, "cancelOrders by client order IDs") {
             host.cancelOrders(credential, OrderIdentifiers.ByClientOrderIds(listOf(named)))
           }
-          if (context.config.exclusiveAccount)
+          if (alone)
               unless(all.supportsGlobal, "cancelAllOrders, every market") {
                 host.cancelAllOrders(credential, OrdersScope.Global)
               }
@@ -54,7 +56,7 @@ class UnsupportedCommandsCheck :
                       credential,
                       OrderIdentifiers.ByClientOrderIdsForInstrument(instrument, listOf(named)))
                 }
-            if (context.config.exclusiveAccount)
+            if (alone)
                 unless(all.supportsByInstrument, "cancelAllOrders, one market") {
                   host.cancelAllOrders(credential, OrdersScope.ByInstrument(instrument))
                 }
@@ -81,6 +83,12 @@ class UnsupportedCommandsCheck :
           }
         }
     for ((what, command) in commands) expectError(ErrorCodes.NOT_SUPPORTED, what, command)
+    val cancelsAll = capabilities.cancelAllOrders
+    if (!alone && !(cancelsAll.supportsGlobal && cancelsAll.supportsByInstrument))
+        skip(
+            SkipClass.SHARED_ACCOUNT,
+            "${commands.size} unsupported commands refused, but cancelAllOrders was not tried: the " +
+                "run does not have the account to itself (config.exclusiveAccount is off)")
     return "${commands.size} unsupported commands refused"
   }
 }
@@ -102,8 +110,11 @@ class UnofferedOrderOptionCheck(private val market: Market) :
     val side = context.fundedSide(market)
     val price = context.restingLimitPrice(market, side)
     val size = market.smallestLimitSize(price)
-    val resting = limit(market, side, size, price)
-    val plain = resting.type as NewOrder.Limit
+    val tif =
+        LimitOrderTif.GTC.takeIf { it in options.supportedTimeInForce }
+            ?: options.supportedTimeInForce.first()
+    val plain = NewOrder.Limit(size, price, tif, postOnly = false)
+    val resting = limit(market, side, size, price).copy(type = plain)
 
     suspend fun refuses(what: String, type: NewOrder.Type) {
       expectValidationFailure("An order that is $what, in a market without it", true) {
@@ -118,8 +129,8 @@ class UnofferedOrderOptionCheck(private val market: Market) :
           }
       refused += "a client order ID"
     }
-    for (tif in LimitOrderTif.entries - options.supportedTimeInForce.toSet()) refuses(
-        "limit $tif", plain.copy(timeInForce = tif))
+    for (other in LimitOrderTif.entries - options.supportedTimeInForce.toSet()) refuses(
+        "limit $other", plain.copy(timeInForce = other))
     if (!options.supportsPostOnly) refuses("limit post only", plain.copy(postOnly = true))
     if (triggers == null) {
       // The trigger is at the limit price, a fifth away from the market.
@@ -140,8 +151,8 @@ class UnofferedOrderOptionCheck(private val market: Market) :
       refused += "a trigger limit order"
     } else {
       val order = context.restingTriggerLimit(market, triggers, side)
-      for (tif in LimitOrderTif.entries - triggers.options.supportedTimeInForce.toSet()) refuses(
-          "trigger limit $tif", order.copy(timeInForce = tif))
+      for (other in LimitOrderTif.entries - triggers.options.supportedTimeInForce.toSet()) refuses(
+          "trigger limit $other", order.copy(timeInForce = other))
       if (!triggers.options.supportsPostOnly)
           refuses("trigger limit post only", order.copy(postOnly = true))
     }
@@ -292,11 +303,12 @@ class PostOnlyOrderAtTheTouchCheck(market: Market) :
 /**
  * An order that must trade at once or not at all, priced where nobody trades, neither trades nor
  * rests. The host refuses it with REJECTED, or accepts it and then closes it with nothing traded.
- * The check tries immediate or cancel and fill or kill, as the market declares them.
+ * The check tries immediate or cancel and fill or kill, as the market declares them. If a host that
+ * gets this wrong trades one, the rollback trades it back.
  */
-class UnfilledLimitOrderCheck(private val market: Market) :
-    OrderPlacingCheck(
-        "A limit order that cannot trade at once does not rest in ${market.instrument}") {
+class UnfilledLimitOrderCheck(market: Market) :
+    TradingCheck(
+        "A limit order that cannot trade at once does not rest in ${market.instrument}", market) {
   override suspend fun perform(context: CheckContext): String =
       with(context) {
         val declared =
@@ -309,6 +321,7 @@ class UnfilledLimitOrderCheck(private val market: Market) :
                 "${market.instrument} declares neither immediate or cancel nor fill or kill")
         val side = fundedSide(market)
         val price = restingLimitPrice(market, side)
+        rememberPosition()
         val ended = mutableListOf<String>()
         for (tif in declared) {
           val order =
@@ -333,12 +346,14 @@ class UnfilledLimitOrderCheck(private val market: Market) :
                 ended += "$tif refused"
                 continue
               }
+          toUnwind += accepted.id to null
           ensureEchoes(order, accepted, "as accepted")
           val closed = awaitClosed(accepted.id)
           working -= accepted.id
           ensure(closed.sizeTraded.signum() == 0 && closed.state != OrderState.FILLED) {
             "A $tif order at $price, a fifth away from the market, traded ${closed.sizeTraded}"
           }
+          toUnwind.removeAll { (id, _) -> id == accepted.id }
           ensureEchoes(order, closed, "as read once closed")
           if (closed.state == OrderState.CANCELLED)
               ledger.record(closed.id, market.instrument, OrderEvent.CREATED, OrderEvent.CANCELLED)
@@ -350,8 +365,8 @@ class UnfilledLimitOrderCheck(private val market: Market) :
 
 /**
  * A fill or kill order that the book can fill trades its whole size. The check tries a limit order
- * priced past the top of the order book, and a market order, as the market declares them. They are
- * then traded back.
+ * priced past the top of the order book, and a market order, as the market declares them. Each is
+ * traded back before the next.
  */
 class FillOrKillOrderCheck(market: Market) :
     TradingCheck("A fill or kill order trades its whole size in ${market.instrument}", market) {
@@ -390,6 +405,7 @@ class FillOrKillOrderCheck(market: Market) :
           ensure(whole == null || traded.sizeTraded.compareTo(whole) == 0) {
             "A fill or kill order of $whole traded ${traded.sizeTraded}"
           }
+          tradeBack(traded)
           done += "${if (asLimit) "limit" else "market"} $side ${traded.sizeTraded}"
         }
         done.joinToString()
@@ -397,6 +413,9 @@ class FillOrKillOrderCheck(market: Market) :
 }
 
 private fun requirePostOnly(market: Market) {
-  if (!market.orderTypes.limit.options.supportsPostOnly)
-      skip(SkipClass.NOT_DECLARED, "${market.instrument} does not declare post only")
+  val options = market.orderTypes.limit.options
+  if (!options.supportsPostOnly || LimitOrderTif.GTC !in options.supportedTimeInForce)
+      skip(
+          SkipClass.NOT_DECLARED,
+          "${market.instrument} does not declare post only orders that rest until cancelled (GTC)")
 }

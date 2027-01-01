@@ -21,8 +21,10 @@ To try a release first, tick `prerelease`. That makes a version such as `0.12.0-
 
 A version can be published only once.
 
-- **Before the GitHub release was made:** run the workflow again with `patch`. It uses the next version.
-- **After it:** publish the missing packages by hand from the files kept with the run, or make the next release.
+- **Before the tag was pushed:** run the workflow again with the same choice. It makes the same version.
+- **After the tag, and before the GitHub release:** that version is used up. Change the version that `README.md`,
+  `compose.yaml` and `VERIFYING.md` name to the next patch version, then run the workflow with `patch`.
+- **After the GitHub release:** publish the missing packages by hand from the files kept with the run, or make the next release.
 
 ## Where it is published
 
