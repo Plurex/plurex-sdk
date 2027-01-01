@@ -46,6 +46,12 @@ val liveProviders =
 // repository.
 val unpublished = setOf("gateway", "provider-fake", "assets-refresh")
 
+// The modules that a plugin is written against. The public API of each is written in its `api`
+// directory, and `checkKotlinAbi` fails when the code no longer matches it. So a change that can
+// break a plugin shows in the pull request, where somebody decides on it. `updateKotlinAbi` writes
+// the file again.
+val pluginInterface = setOf("provider", "gateway-extension")
+
 subprojects {
   group = "io.plurex.sdk"
   version = sdkVersion
@@ -56,6 +62,14 @@ subprojects {
 
   extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension> {
     jvmToolchain(jvmVersion)
+    if (project.name in pluginInterface) {
+      @OptIn(org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation::class)
+      (this as ExtensionAware)
+          .extensions
+          .getByType<org.jetbrains.kotlin.gradle.dsl.abi.AbiValidationExtension>()
+          .enabled
+          .set(true)
+    }
   }
 
   // Generated code is neither formatted nor checked.
@@ -265,8 +279,17 @@ tasks.register<Zip>("centralBundle") {
 // Prints the providers' conformance statuses as the table that the root CONFORMANCE.md shows. It
 // makes each provider's plan, which runs nothing against an exchange, and reads the status from the
 // plan's first line.
+fun git(vararg arguments: String): String {
+  val process =
+      ProcessBuilder("git", *arguments).directory(rootDir).redirectErrorStream(true).start()
+  val output = process.inputStream.bufferedReader().readText().trim()
+  check(process.waitFor() == 0) { "git ${arguments.joinToString(" ")} failed: $output" }
+  return output
+}
+
 tasks.register("conformanceStatus") {
-  description = "Prints each provider plugin's overall conformance status, from its plan."
+  description =
+      "Prints each provider plugin's conformance status, and what changed since each slice's run."
   group = "verification"
   val plans = liveProviders.sorted().map { it to file("$it/build/reports/conformance/plan.md") }
   val narrowed = providers.gradleProperty("slice").isPresent || providers.gradleProperty("env").isPresent
@@ -278,6 +301,32 @@ tasks.register("conformanceStatus") {
     for ((module, plan) in plans) {
       val status = plan.readLines().first().trim('*')
       println("| `${module.removePrefix("provider-imp-")}` | **$status** | [$module/CONFORMANCE.md]($module/CONFORMANCE.md) |")
+    }
+    // A result says what the code did on the day of its run. How much has changed since is for a
+    // person to judge: a count here fails nothing.
+    println()
+    println("Commits since each slice was run that changed the plugin, the code it shares, or the suite:")
+    println()
+    val shared =
+        rootDir
+            .listFiles { file -> file.name == "provider" || file.name.startsWith("provider-lib-") }
+            .orEmpty()
+            .map { "${it.name}/src/main" } + "provider-conformance/src/main"
+    for ((module, _) in plans) {
+      val results = file("$module/conformance").listFiles { file -> file.extension == "tsv" }
+      for (result in results.orEmpty().sorted()) {
+        val name = "${module.removePrefix("provider-imp-")} ${result.nameWithoutExtension}"
+        val path = result.relativeTo(rootDir).path
+        val recorded = git("log", "-1", "--format=%H %cs", "--", path).split(" ")
+        if (recorded.size < 2) {
+          println("- $name: its result is not committed")
+          continue
+        }
+        val (commit, day) = recorded
+        val since =
+            git("rev-list", "--count", "$commit..HEAD", "--", "$module/src/main", *shared.toTypedArray())
+        println("- $name: $since since $day")
+      }
     }
   }
 }

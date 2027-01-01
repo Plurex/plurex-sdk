@@ -51,6 +51,8 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Lint Kotlin
         run: ./gradlew ktfmtCheck
+      - name: Check that the plugin interface is the one on record
+        run: ./gradlew checkKotlinAbi
       - name: Check that the clients' examples mark the same parts
         run: python3 .github/scripts/check-example-parts.py
       - name: Test the script that checks a release

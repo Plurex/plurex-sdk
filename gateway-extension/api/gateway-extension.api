@@ -1,0 +1,9 @@
+public abstract interface class io/plurex/sdk/gateway/extension/GatewayCore {
+	public abstract fun getHosts ()Ljava/util/List;
+	public abstract fun getVenues ()Ljava/util/List;
+}
+
+public abstract interface class io/plurex/sdk/gateway/extension/GatewayExtension {
+	public abstract fun services (Lio/plurex/sdk/gateway/extension/GatewayCore;)Ljava/util/List;
+}
+

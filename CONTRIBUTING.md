@@ -35,6 +35,9 @@ The gateway, the plugins and the Kotlin client need JDK 17:
 ./gradlew ktfmtFormat    # format the Kotlin
 ```
 
+`provider/api` and `gateway-extension/api` hold the interface that plugins are built against, and a build fails when the
+code no longer matches it. If you meant to change the interface, run `./gradlew updateKotlinAbi` and commit the result.
+
 Build each of the other clients in its own directory. All but Go need their code generated first, which these commands
 do.
 

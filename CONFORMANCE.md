@@ -11,7 +11,7 @@ say. The suite runs against the exchange itself, and places orders there.
 | `valr` | **Fully covered** | [provider-imp-valr/CONFORMANCE.md](provider-imp-valr/CONFORMANCE.md) |
 
 **Fully covered** means that every check that applies has passed, and that no run that is on record failed.
-`./gradlew conformanceStatus` prints this table.
+`./gradlew conformanceStatus` prints this table, and how many commits have changed the code since each run.
 
 ## Run the suite
 
