@@ -1,7 +1,7 @@
 # A release is made by running this workflow on main and choosing which part of the version to bump. It builds
 # the gateway's two images, every module's jars, the Python package `plurex`, the C# package `Plurex`, the
 # TypeScript package `@plurex/sdk` and the Rust crate `plurex` at the next version, pushes the tag, publishes them and
-# creates the GitHub release, with the jars, the C# package, the TypeScript package and their checksums attached. The
+# creates the GitHub release, with every file it published, their checksums and their attestations attached. The
 # GitHub release is the record of a release. A tag triggers nothing: pushing one by hand publishes nothing. A second tag at the same commit,
 # `gateway-client-go/v<version>`, is the Go module's release: Go reads a module from the repository, at a tag that
 # names its directory.
@@ -73,9 +73,11 @@ jobs:
     outputs:
       publish_maven_site: ${{ steps.switches.outputs.publish_maven_site }}
       on_github: ${{ steps.github.outputs.released }}
+      version: ${{ steps.version.outputs.version }}
     permissions:
       contents: write # push the version tag and create the GitHub release
-      id-token: write # sign in to Google, to PyPI, to NuGet, to npm and to crates.io
+      id-token: write # sign in to Google, to PyPI, to NuGet, to npm and to crates.io, and sign the attestations
+      attestations: write # keep the attestations with this repository
       actions: read # read the Check run of the commit's pull request
       pull-requests: read # find that pull request
       packages: write # push the images to ghcr.io
@@ -116,6 +118,7 @@ jobs:
       # version, as PLUREX_SDK_VERSION: a commit can carry more than one tag, a pre-release's and then the
       # release's, and git does not say which.
       - name: Name the next version
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
           BUMP: ${{ inputs.bump }}
@@ -151,6 +154,7 @@ jobs:
             echo "PLUREX_SDK_VERSION=$version"
             echo "PREVIOUS_RELEASE=$previous"
           } >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # Print what this run publishes and where, before anything is built. A switch that is on and cannot work stops
       # the run here.
@@ -205,7 +209,8 @@ jobs:
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.x'
+          # The exact version, because the compiler is part of what makes an assembly's bytes.
+          dotnet-version: '10.0.405'
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -288,6 +293,32 @@ jobs:
           path: gateway-client-rust/target/package/plurex-*.crate
           if-no-files-found: error
 
+      # Every file the GitHub release holds, in one directory, each with its checksum in a file named for it, as
+      # sha256sum writes it and `sha256sum -c` reads it. Everything a registry is given is among them.
+      - name: Gather the files of the release
+        run: |
+          mkdir release
+          cp build/central/central-bundle.zip "release/plurex-sdk-maven-$VERSION.zip"
+          cp provider-imp-*/build/libs/*-"$VERSION"-plugin.jar \
+            gateway-extension-assets/build/libs/*-"$VERSION"-plugin.jar \
+            gateway-client-python/dist/* \
+            "gateway-client-csharp/dist/Plurex.$VERSION.nupkg" \
+            "gateway-client-typescript/plurex-sdk-$VERSION.tgz" \
+            "gateway-client-rust/target/package/plurex-$VERSION.crate" release/
+
+      # A signed statement, which GitHub calls an attestation, that this workflow made these files from this commit. It
+      # is signed with a key that exists for this run only, and is kept in a public log. The jars that
+      # maven.plurex.io serves are named one by one. `gh attestation verify` checks a file against it.
+      - name: Attest the files
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            release/*
+            build/central/staging/**/*.jar
+            build/central/staging/**/*.pom
+            build/central/staging/**/*.module
+
       # Central checks the archive and publishes nothing yet. It is here, before anything is pushed, because
       # this is where Central refuses a release: a signature it cannot verify, a version it already holds. A
       # release it refuses has gone nowhere.
@@ -330,6 +361,7 @@ jobs:
 
       # The same two images, under their public name.
       - name: Push the gateway's images to ghcr.io
+        id: ghcr
         if: env.PUBLISH_GHCR == 'true'
         env:
           TOKEN: ${{ github.token }}
@@ -339,36 +371,57 @@ jobs:
           for tag in "$VERSION" "$VERSION-all"; do
             docker tag "$IMAGE_REGISTRY/gateway:$tag" "$GHCR_IMAGE:$tag"
             docker push "$GHCR_IMAGE:$tag"
-            echo "- \`$GHCR_IMAGE:$tag\`" >> "$GITHUB_STEP_SUMMARY"
+            digest=$(docker buildx imagetools inspect "$GHCR_IMAGE:$tag" --format '{{json .Manifest.Digest}}' | tr -d '"')
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            echo "$GHCR_IMAGE:$tag@$digest" >> "release/gateway-images-$VERSION.txt"
+            echo "digest${tag#"$VERSION"}=$digest" >> "$GITHUB_OUTPUT"
+            echo "- \`$GHCR_IMAGE:$tag@$digest\`" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      # The jars' archive, each plugin jar, the C# package and the TypeScript package go with their checksums, each in
-      # a file named for it, as sha256sum writes it and `sha256sum -c` reads it. It is made here, from the file that is
-      # uploaded. The notes list what changed since the previous release. They ignore any pre-releases between the two.
+      # The same statement for each image, kept beside the image at ghcr.io too.
+      - name: Attest the gateway's image
+        if: env.PUBLISH_GHCR == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.GHCR_IMAGE }}
+          subject-digest: ${{ steps.ghcr.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest the gateway's image with every plugin
+        if: env.PUBLISH_GHCR == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.GHCR_IMAGE }}
+          subject-digest: ${{ steps.ghcr.outputs.digest-all }}
+          push-to-registry: true
+          create-storage-record: false
+
+      # The repository has immutable releases on: once this is published, GitHub lets nobody change its files or move
+      # its tag. `gh` uploads the files to a draft and publishes it when it has them all. The attestations go with them,
+      # so that they can be checked without an account at GitHub. The notes name the images by their digests, and
+      # list what changed since the previous release. They ignore any pre-releases between the two.
       - name: Create the GitHub release
         id: github
         env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ inputs.prerelease }}
+          ATTESTATIONS: ${{ steps.attest.outputs.bundle-path }}
         run: |
-          cp build/central/central-bundle.zip "build/central/plurex-sdk-maven-$VERSION.zip"
-          files=("build/central/plurex-sdk-maven-$VERSION.zip"
-            provider-imp-*/build/libs/*-"$VERSION"-plugin.jar
-            gateway-extension-assets/build/libs/*-"$VERSION"-plugin.jar
-            "gateway-client-csharp/dist/Plurex.$VERSION.nupkg"
-            "gateway-client-typescript/plurex-sdk-$VERSION.tgz")
-          for file in "${files[@]}"; do
-            (cd "$(dirname "$file")" && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
-          done
-          as=(--verify-tag --generate-notes --title "$VERSION")
+          (cd release && for file in *; do sha256sum "$file" > "$file.sha256"; done)
+          cp "$ATTESTATIONS" "release/plurex-sdk-$VERSION.sigstore.json"
+          notes="To check what you downloaded, see [VERIFYING.md](https://github.com/$GITHUB_REPOSITORY/blob/$VERSION/VERIFYING.md)."
+          if [ "$PUBLISH_GHCR" = "true" ]; then
+            notes+=$'\n\nThe images of the gateway, by digest:\n\n```\n'"$(cat "release/gateway-images-$VERSION.txt")"$'\n```'
+          fi
+          as=(--verify-tag --notes "$notes" --generate-notes --title "$VERSION")
           if [ -n "$PREVIOUS_RELEASE" ]; then as+=(--notes-start-tag "$PREVIOUS_RELEASE"); fi
           if [ "$PRERELEASE" = "true" ]; then as+=(--prerelease --latest=false); fi
           # Go reads the module in gateway-client-go at the tag that names its directory.
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/gateway-client-go/v$VERSION" -f "sha=$GITHUB_SHA" --silent
-          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" "${as[@]}" \
-            "${files[@]}" "${files[@]/%/.sha256}"
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" "${as[@]}" release/*
           echo "released=true" >> "$GITHUB_OUTPUT"
-          echo "- the GitHub release \`$VERSION\`, with the jars, the plugin jars, the C# package and the TypeScript package" >> "$GITHUB_STEP_SUMMARY"
+          echo "- the GitHub release \`$VERSION\`, with every file of this release, its checksums and its attestations" >> "$GITHUB_STEP_SUMMARY"
 
       # README.md and compose.yaml name the release a reader should run. Nothing here can change them, so a
       # release that leaves them behind says so.
@@ -477,3 +530,14 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/maven-site.yml
+
+  # The release, built again from its tag on another machine and compared with what was published. It changes nothing:
+  # a failure says that somebody who checks the release will find the same.
+  verify:
+    needs: release
+    if: ${{ !cancelled() && needs.release.outputs.on_github == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify-release.yml
+    with:
+      version: ${{ needs.release.outputs.version }}

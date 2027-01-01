@@ -25,20 +25,22 @@ checked against. It is for people who write their own trading programs.
 - **You call a paper account in the same way as a real one.** The difference is the credential: its provider chooses
   the exchange or the paper model of one, and its key chooses the account.
 
-## Documentation
+## Contents
 
-The documentation is at [docs.plurex.io](https://docs.plurex.io).
-
-| To | Read |
-|---|---|
-| start a gateway and make your first calls | [Gateway quickstart](https://docs.plurex.io/quickstart/gateway) |
-| learn what hosts, venues, credentials and capabilities are | [How Plurex works](https://docs.plurex.io/how-plurex-works) |
-| place orders, read an account and follow its streams | [Place and manage orders](https://docs.plurex.io/guides/orders), [Read an account](https://docs.plurex.io/guides/portfolio) and [Follow an account](https://docs.plurex.io/guides/account-streams) |
-| read market data | [Read market data](https://docs.plurex.io/guides/market-data) and [Follow market data](https://docs.plurex.io/guides/market-data-streams) |
-| set up the gateway and its plugins | [Run the gateway](https://docs.plurex.io/gateway/run) and [Provider plugins](https://docs.plurex.io/gateway/providers) |
-| install a client, or generate your own | [Clients](https://docs.plurex.io/gateway/clients) |
-| add an exchange | [Write a provider plugin](https://docs.plurex.io/gateway/write-a-provider) |
-| look up a call or a type | [The API](https://docs.plurex.io/api-reference/overview) |
+- [A first call](#a-first-call)
+- [Documentation](#documentation)
+- [The exchanges](#the-exchanges)
+- [The clients](#the-clients)
+- [Trust and verify](#trust-and-verify)
+- [What the gateway does and does not do](#what-the-gateway-does-and-does-not-do)
+- [Starting a gateway](#starting-a-gateway)
+- [Lists of markets](#lists-of-markets)
+- [When a provider cannot be reached](#when-a-provider-cannot-be-reached)
+- [The asset catalogue](#the-asset-catalogue)
+- [Write a provider plugin](#write-a-provider-plugin)
+- [Versions](#versions)
+- [Contributing](#contributing)
+- [Licence](#licence)
 
 ## A first call
 
@@ -79,24 +81,23 @@ The host has no such market.
   Plurex Cloud for the paper hosts when it starts. Once Plurex Cloud answers, the list of hosts also has them, such as
   `bybit-paper`.
 
-The current version is 0.11.0. Until 1.0.0, a new minor version can break a program: see [Releasing](#releasing).
+The current version is 0.11.0. [Versions](#versions) says what a new version can change. You can also
+[build the gateway from source](VERIFYING.md#build-it-yourself-and-compare).
 
-To do the same from source, you need JDK 17 in place of Docker:
+## Documentation
 
-```
-./gradlew :gateway:installDist :gateway:installPlugins
-PLUREX_GATEWAY_PLUGINS=gateway/build/install/plugins gateway/build/install/plurex-gateway/bin/plurex-gateway
-```
+The documentation is at [docs.plurex.io](https://docs.plurex.io).
 
-```
-pip install -e gateway-client-python
-python gateway-client-python/examples/first_calls.py
-```
-
-Next, call your own account. [The Python client](gateway-client-python/README.md) shows how to send a credential and
-read an error. The [gateway quickstart](https://docs.plurex.io/quickstart/gateway) shows how to read an order book
-and an account's wallets. A call with an API key that you made at the exchange itself, and not in its `demo` or
-`test` environment, is a call on your real account.
+| To | Read |
+|---|---|
+| start a gateway and make your first calls | [Gateway quickstart](https://docs.plurex.io/quickstart/gateway) |
+| learn what hosts, venues, credentials and capabilities are | [How Plurex works](https://docs.plurex.io/how-plurex-works) |
+| place orders, read an account and follow its streams | [Place and manage orders](https://docs.plurex.io/guides/orders), [Read an account](https://docs.plurex.io/guides/portfolio) and [Follow an account](https://docs.plurex.io/guides/account-streams) |
+| read market data | [Read market data](https://docs.plurex.io/guides/market-data) and [Follow market data](https://docs.plurex.io/guides/market-data-streams) |
+| set up the gateway and its plugins | [Run the gateway](https://docs.plurex.io/gateway/run) and [Provider plugins](https://docs.plurex.io/gateway/providers) |
+| install a client, or generate your own | [Clients](https://docs.plurex.io/gateway/clients) |
+| add an exchange | [Write a provider plugin](https://docs.plurex.io/gateway/write-a-provider) |
+| look up a call or a type | [The API](https://docs.plurex.io/api-reference/overview) |
 
 ## The exchanges
 
@@ -152,121 +153,23 @@ For any other language that gRPC supports, generate a client from the contract w
 contract is in [`gateway-api/src/main/proto`](gateway-api/src/main/proto). Take it from the release tag of the version
 your gateway runs. [Clients](https://docs.plurex.io/gateway/clients) has the `buf.gen.yaml` for each language.
 
-## Write a provider plugin
+## Trust and verify
 
-Anyone can add an exchange or a broker to a gateway by writing a provider plugin. It is a Kotlin jar.
+The gateway signs orders with your exchange keys, so you can check what you run instead of trusting us:
 
-1. **Implement the interfaces** in [`provider`](provider): `ExecutionHost` for accounts and orders, `ExecutionVenue`
-   for market data, or both. A host and a venue describe themselves without calling the exchange. Each loads its
-   markets when the gateway calls its `refreshMarkets`.
-2. **Offer them through a `Provider`, and make it in a `ProviderFactory`.** The factory is given the plugin's settings,
-   and the proxies its connections must use, if there are any. The plugin reads no environment variable of its own.
-   Name the factory in the file `META-INF/services/io.plurex.sdk.execution.ProviderFactory`.
-3. **Use the shared libraries** you need: [`provider-lib-json`](provider-lib-json),
-   [`provider-lib-http`](provider-lib-http), [`provider-lib-ws`](provider-lib-ws) and
-   [`provider-lib-grpc`](provider-lib-grpc). `exchangeHttpClient`, in `provider-lib-http`, makes a client that uses the
-   proxies you are given and never sends a request twice.
-4. **Pass the conformance suite**, in [`provider-conformance`](provider-conformance). It runs your host and your venue
-   against the exchange itself. It checks that they do what the API says, and what their own capabilities declare.
-5. **Build the plugin jar**, whose name ends `-plugin.jar`, and put it in the gateway's plugins directory.
+- **Read it.** All of the source is here. [VERIFYING.md](VERIFYING.md#review-the-source) says where the parts that
+  handle keys and orders are, and lists every address the gateway connects to.
+- **Check it.** Each file of a release has a checksum and an attestation, a signed statement of the commit and the
+  workflow it was built by. So has each image.
+- **Build it.** Two builds of a release make the same files. One script builds a release from source and compares it with
+  what we published.
+- **Keep it.** A release on GitHub cannot be changed once it is out. Run the gateway's image by its digest, and you
+  always run the version you reviewed.
+- **Have it audited.** There is [a prompt](VERIFYING.md#ask-an-agent-for-a-security-audit) you can give to a coding agent
+  to audit the source and what was published.
 
-The whole of a plugin around its host and its venue is this:
-
-```kotlin
-class MyProviderFactory : ProviderFactory {
-  override val providerId = "my-exchange"
-
-  override fun create(settings: ProviderSettings, proxies: ProxySelector?): Provider =
-      MyProvider(MyClient(settings["rest url"] ?: "https://api.my-exchange.com", exchangeHttpClient(proxies)))
-}
-
-class MyProvider(private val client: MyClient) : Provider {
-  private val markets = MarketCatalogue(load = client::markets)
-
-  override suspend fun hosts() = listOf(MyExecutionHost(client, markets))
-
-  override fun close() {
-    markets.close()
-    client.close()
-  }
-}
-```
-
-A user of the gateway sets the setting `rest url` as `PLUREX_PROVIDER_MY_EXCHANGE_REST_URL`.
-
-For more detail:
-
-- [Write a provider plugin](https://docs.plurex.io/gateway/write-a-provider), in the documentation: what a plugin is,
-  what each library gives it and how the suite is run.
-- [CONFORMANCE.md](CONFORMANCE.md): what the suite demands and why, how it is run and where its keys are kept, and the
-  steps of [adding a provider plugin](CONFORMANCE.md#adding-a-provider-plugin) to this repository.
-- [CONFORMANCE_TEMPLATE.md](provider-conformance/CONFORMANCE_TEMPLATE.md): the layout of a plugin's own conformance
-  record.
-- The plugins in this repository are examples to read. Start with [`provider-imp-bybit`](provider-imp-bybit): Bybit has
-  one API, one key and one account.
-
-## The asset catalogue
-
-Each exchange names assets its own way. Binance calls the Beam token `BEAMX` and Bybit calls it `BEAM`. `CAT` is a
-coin on Bybit and a contract on the shares of Caterpillar on Binance.
-
-A gateway does not change these names. Each host gives its markets, balances, orders and fills under its own names
-for assets, and takes them the same way. A program that works across hosts asks the asset catalogue which of those
-names are one asset. The catalogue gives each crypto asset and fiat currency one identifier that means the same on
-every exchange, and records the names each exchange uses for it.
-
-- We maintain it, from the market lists of every exchange that has a provider plugin here.
-- A gateway serves it as `AssetService` when it has the asset catalogue's plugin, which the `-all` image holds. The
-  service has four calls: find the asset a host's name stands for, find the name a host uses for an asset in markets
-  of one instrument type, read one asset, and list every asset.
-- A name is matched to an asset only where we have confirmed which asset it is on that exchange.
-- It is also released as the jar `io.plurex.sdk:assets`, with the catalogue inside it and nothing to configure, for a
-  program on the JVM that reads it without a gateway.
-
-[`assets/README.md`](assets/README.md) says why it is needed, what an identifier is, what is left out, how to ask a
-gateway and how the catalogue is kept up to date.
-
-## What is in the repository
-
-The gateway:
-
-| Part | What it is |
-|---|---|
-| [`gateway-api`](gateway-api) | the contract, as `.proto` files: what your program is written against |
-| [`gateway`](gateway) | the gateway: one container that stores nothing and serves the API through its plugins |
-| [`gateway-extension`](gateway-extension) | what a plugin that adds its own calls to a gateway's API is written against. Such a plugin is not a provider plugin |
-| [`gateway-extension-assets`](gateway-extension-assets) | the asset catalogue's plugin, which adds `AssetService` to a gateway's API, and the service itself, `AssetServer`, for anything else that offers hosts by the contract |
-| [`gateway-client-csharp`](gateway-client-csharp) | the C# client, the package `Plurex` |
-| [`gateway-client-go`](gateway-client-go) | the Go client, a module of that name |
-| [`gateway-client-kotlin`](gateway-client-kotlin) | the Kotlin client |
-| [`gateway-client-python`](gateway-client-python) | the Python client, the package `plurex` |
-| [`gateway-client-rust`](gateway-client-rust) | the Rust client, the crate `plurex` |
-| [`gateway-client-typescript`](gateway-client-typescript) | the TypeScript client, the package `@plurex/sdk` |
-
-Provider plugins:
-
-| Part | What it is |
-|---|---|
-| [`provider`](provider) | what a plugin is written against: `ExecutionHost`, `ExecutionVenue` and the types they use |
-| [`provider-conformance`](provider-conformance) | the conformance suite, for a host and for a venue |
-| `provider-lib-<what>` | code that plugins share: [`-json`](provider-lib-json), [`-ws`](provider-lib-ws), [`-http`](provider-lib-http), [`-grpc`](provider-lib-grpc) |
-| [`provider-imp-binance`](provider-imp-binance) | the plugin for Binance |
-| [`provider-imp-bybit`](provider-imp-bybit) | the plugin for Bybit |
-| [`provider-imp-valr`](provider-imp-valr) | the plugin for VALR |
-| [`provider-imp-paper`](provider-imp-paper) | the plugin for paper trading: gives the gateway the paper hosts of Plurex Cloud |
-| [`provider-fake`](provider-fake) | a plugin for an exchange that is not there, held in memory. The clients' examples are run against it. It is not released |
-
-- Each provider plugin is built as a jar whose name ends `-plugin.jar`, which the gateway loads from its plugins
-  directory.
-- The gateway gives each plugin its settings, from the gateway's environment variables named
-  `PLUREX_PROVIDER_<PROVIDER>_<SETTING>`.
-
-The asset catalogue:
-
-| Part | What it is |
-|---|---|
-| [`assets`](assets) | the catalogue: one identifier for an asset on every exchange, and the names each exchange uses |
-| [`assets-refresh`](assets-refresh) | the refresh that builds the catalogue from the exchanges' market lists. It is not released |
+[VERIFYING.md](VERIFYING.md) has each step, and says what the checks do not prove. To report a security problem, see
+[SECURITY.md](SECURITY.md).
 
 ## What the gateway does and does not do
 
@@ -360,157 +263,95 @@ A gateway does not need every provider to be reachable, either when it starts or
   waits a minute at most between tries. Once the list is two hours old, a call that needs it fails with
   `UNAVAILABLE` until the exchange answers.
 
-## Building
+## The asset catalogue
 
-Build with Gradle, on JDK 17.
+Each exchange names assets its own way. Binance calls the Beam token `BEAMX` and Bybit calls it `BEAM`. `CAT` is a
+coin on Bybit and a contract on the shares of Caterpillar on Binance.
 
-```
-./gradlew build          # generate from the API, lint, test, coverage
-./gradlew ktfmtFormat    # format the Kotlin
-buf lint                 # lint the API
-```
+A gateway does not change these names. Each host gives its markets, balances, orders and fills under its own names
+for assets, and takes them the same way. A program that works across hosts asks the asset catalogue which of those
+names are one asset. The catalogue gives each crypto asset and fiat currency one identifier that means the same on
+every exchange, and records the names each exchange uses for it.
 
-Test coverage reports are written to `<module>/build/reports/jacoco/test/`.
+- We maintain it, from the market lists of every exchange that has a provider plugin here.
+- A gateway serves it as `AssetService` when it has the asset catalogue's plugin, which the `-all` image holds. The
+  service has four calls: find the asset a host's name stands for, find the name a host uses for an asset in markets
+  of one instrument type, read one asset, and list every asset.
+- A name is matched to an asset only where we have confirmed which asset it is on that exchange.
+- It is also released as the jar `io.plurex.sdk:assets`, with the catalogue inside it and nothing to configure, for a
+  program on the JVM that reads it without a gateway.
 
-The Python client is not part of the Gradle build. Build it in [`gateway-client-python`](gateway-client-python), on
-Python 3.11 or later:
+[`assets/README.md`](assets/README.md) says why it is needed, what an identifier is, what is left out, how to ask a
+gateway and how the catalogue is kept up to date.
 
-```
-pip install --group dev  # the build, test and lint tools
-pip install -e .         # generate from the API, and install the client from this directory
-pytest                   # test
-ruff format . && ruff check .
-python -m build          # the sdist and the wheel, in dist/
-```
+## Write a provider plugin
 
-The C# client is not part of the Gradle build either. Build it in
-[`gateway-client-csharp`](gateway-client-csharp), with the .NET 10 SDK:
+Anyone can add an exchange or a broker to a gateway by writing a provider plugin. It is a Kotlin jar.
 
-```
-dotnet test --project tests/Plurex.Tests    # generate from the API, build and test
-dotnet tool restore                         # the formatter
-dotnet csharpier format .
-dotnet pack src/Plurex -o dist              # the package, in dist/
-dotnet run examples/FirstCalls.cs           # one example, with the client in this directory
-```
+1. **Implement the interfaces** in [`provider`](provider): `ExecutionHost` for accounts and orders, `ExecutionVenue`
+   for market data, or both. A host and a venue describe themselves without calling the exchange. Each loads its
+   markets when the gateway calls its `refreshMarkets`.
+2. **Offer them through a `Provider`, and make it in a `ProviderFactory`.** The factory is given the plugin's settings,
+   and the proxies its connections must use, if there are any. The plugin reads no environment variable of its own.
+   Name the factory in the file `META-INF/services/io.plurex.sdk.execution.ProviderFactory`.
+3. **Use the shared libraries** you need: [`provider-lib-json`](provider-lib-json),
+   [`provider-lib-http`](provider-lib-http), [`provider-lib-ws`](provider-lib-ws) and
+   [`provider-lib-grpc`](provider-lib-grpc). `exchangeHttpClient`, in `provider-lib-http`, makes a client that uses the
+   proxies you are given and never sends a request twice.
+4. **Pass the conformance suite**, in [`provider-conformance`](provider-conformance). It runs your host and your venue
+   against the exchange itself. It checks that they do what the API says, and what their own capabilities declare.
+5. **Build the plugin jar**, whose name ends `-plugin.jar`, and put it in the gateway's plugins directory.
 
-Nor is the TypeScript client. Build it in [`gateway-client-typescript`](gateway-client-typescript), with the version of
-Node.js that its `.nvmrc` names, which `nvm use` selects:
+The whole of a plugin around its host and its venue is this:
 
-```
-npm ci                         # the dependencies, and the build, test and lint tools
-npm run build                  # generate from the API, and compile
-npm test                       # test
-npm run format && npm run check
-npm pack                       # the package, as a .tgz file
-node examples/first-calls.ts   # one example, with the client in this directory
-```
+```kotlin
+class MyProviderFactory : ProviderFactory {
+  override val providerId = "my-exchange"
 
-Nor is the Rust client. Build it in [`gateway-client-rust`](gateway-client-rust), with Rust 1.88 or later and
-[buf](https://buf.build):
+  override fun create(settings: ProviderSettings, proxies: ProxySelector?): Provider =
+      MyProvider(MyClient(settings["rest url"] ?: "https://api.my-exchange.com", exchangeHttpClient(proxies)))
+}
 
-```
-cargo run --manifest-path generate/Cargo.toml   # generate from the API
-cargo test
-cargo fmt && cargo clippy --all-targets
-cargo run --example first_calls                 # one example, with the client in this directory
-```
+class MyProvider(private val client: MyClient) : Provider {
+  private val markets = MarketCatalogue(load = client::markets)
 
-The code of these four clients is generated from the API when the package is built, and is not committed.
+  override suspend fun hosts() = listOf(MyExecutionHost(client, markets))
 
-The Go client is in [`gateway-client-go`](gateway-client-go). Go reads a module from the repository, so its generated
-code is committed. When the API changes, generate it again with [buf](https://buf.build) and commit it:
-
-```
-go generate .                      # generate from the API
-go vet ./... && go test ./...      # lint and test
-go -C examples run ./first_calls   # one example, with the client in this directory
+  override fun close() {
+    markets.close()
+    client.close()
+  }
+}
 ```
 
-To run every example of every client, with the Python client installed and the TypeScript client built as
-above, the Rust client's code generated, the .NET 10 SDK and Go:
+A user of the gateway sets the setting `rest url` as `PLUREX_PROVIDER_MY_EXCHANGE_REST_URL`.
 
-```
-.github/scripts/run-examples.sh
-```
+For more detail:
 
-It starts a gateway whose only provider plugin is [`provider-fake`](provider-fake), so the examples need no API key
-and no network. The gateway also has the asset catalogue's plugin. It gives each example a new gateway, and it fails
-if any example fails. The check on every pull request runs it.
+- [Write a provider plugin](https://docs.plurex.io/gateway/write-a-provider), in the documentation: what a plugin is,
+  what each library gives it and how the suite is run.
+- [CONFORMANCE.md](CONFORMANCE.md): what the suite demands and why, how it is run and where its keys are kept, and the
+  steps of [adding a provider plugin](CONFORMANCE.md#adding-a-provider-plugin) to this repository.
+- [CONFORMANCE_TEMPLATE.md](provider-conformance/CONFORMANCE_TEMPLATE.md): the layout of a plugin's own conformance
+  record.
+- The plugins in this repository are examples to read. Start with [`provider-imp-bybit`](provider-imp-bybit): Bybit has
+  one API, one key and one account.
 
-The documentation shows parts of these examples, each part in every language. `.github/scripts/check-example-parts.py`
-checks that the clients have the same examples and mark the same parts.
-
-## Releasing
-
-To make a release, run the Release workflow by hand on `main`, and choose patch, minor or major. The workflow builds
-everything at the next version, pushes the tag, publishes to each place and creates the GitHub release. PyPI, NuGet, npm
-and crates.io come after that.
-
-- If a run fails after the tag and before the GitHub release, its version is used up. Run the workflow again and it makes
-  the version after it. Choose `patch` then, unless you want to skip a minor or a major version.
-- If a run fails after the GitHub release, the version is released, and the places that come later lack it. Publish it
-  there by hand, from the packages kept with the run, or make the next release.
+## Versions
 
 Until 1.0.0, a version means this:
 
 - **Minor**, such as 0.11.0 to 0.12.0: something changed that can break a program, a provider plugin or a setting.
 - **Patch**, such as 0.11.0 to 0.11.1: fixes, and additions that break nothing.
 
-So choose `minor` for a change that can break something, and `patch` for any other. By default npm and Cargo take a new
-patch version of the package you installed, and not a new minor version. In other languages, name the range yourself, such
-as `plurex~=0.11.0` for pip.
+By default npm and Cargo take a new patch version of the package you installed, and not a new minor version. In other
+languages, name the range yourself, such as `plurex~=0.11.0` for pip. Each
+[release](https://github.com/Plurex/plurex-sdk/releases) lists what changed.
 
-Every release publishes these:
+## Contributing
 
-- Every module except the gateway, as a jar in group `io.plurex.sdk`, to a Maven repository that only Plurex can read.
-  Each jar comes with its sources, and with its test fixtures if it has any. It also comes with a javadoc jar, which
-  holds only a note that says where the documentation is. A provider plugin, and the asset catalogue's plugin, also has
-  a plugin jar, `-plugin.jar`.
-- The gateway, as the container image `gateway`, to a registry that only Plurex can read. The image has two tags.
-  `<version>` holds no plugin. `<version>-all` holds the provider plugins for Binance, Bybit, VALR and paper trading,
-  and the asset catalogue's plugin.
-- The plugin jar of each provider plugin and of the asset catalogue's plugin, each with its SHA-256 checksum,
-  attached to the GitHub release.
-- The C# client, as the package `Plurex.<version>.nupkg` with its SHA-256 checksum, attached to the GitHub release.
-- The TypeScript client, as the package `plurex-sdk-<version>.tgz` with its SHA-256 checksum, attached to the GitHub
-  release.
-- The Go client, as the module `github.com/plurex/plurex-sdk/gateway-client-go`. A second tag on the same commit,
-  `gateway-client-go/v<version>`, publishes it.
-- The jars again, as one archive laid out as a Maven repository, `plurex-sdk-maven-<version>.zip`, with its SHA-256
-  checksum, attached to the GitHub release.
-
-A release can also publish to seven public places. Each place has a switch, which is a variable of the GitHub
-environment `release`. A release publishes to a place only when its variable is set to `true`.
-
-| Variable | What is published | Where |
-|---|---|---|
-| `PUBLISH_GHCR` | the gateway's image, under both tags | `ghcr.io/plurex/gateway` |
-| `PUBLISH_MAVEN_SITE` | the jars, without the plugin jars | the Maven repository `https://maven.plurex.io`, in group `io.plurex.sdk` |
-| `PUBLISH_MAVEN_CENTRAL` | the same jars, signed. This switch is not in use | Maven Central, in group `io.plurex.sdk` |
-| `PUBLISH_PYPI` | the Python client, as the package `plurex` | PyPI |
-| `PUBLISH_NUGET` | the C# client, as the package `Plurex` | NuGet, by the account that the variable `NUGET_USER` names |
-| `PUBLISH_NPM` | the TypeScript client, as the package `@plurex/sdk` | npm |
-| `PUBLISH_CRATE` | the Rust client, as the crate `plurex` | crates.io |
-
-`https://maven.plurex.io` is a GitHub Pages site. The workflow Maven site makes all of it again from the archives that
-the GitHub releases hold. A release starts it, and it can be run by hand if it failed.
-
-The summary of a run says which switches were on and lists what the run published. The two files of the Python package,
-the sdist and the wheel, are also kept with the run as the artifact `python-package`, the C# package as
-`csharp-package`, the TypeScript package as `typescript-package` and the Rust crate as `rust-crate`.
-
-To try a release without using up its version, tick `prerelease` when you start the workflow. The version is then the
-next version followed by `-rc.` and a number that counts up from 1, such as `0.6.0-rc.1`. The Python package writes the
-same version as `0.6.0rc1`. A pre-release is published to the same places as a release, by the same switches. Its GitHub
-release is marked as a pre-release and is not shown as the latest. On npm it has the tag `next`, so
-`npm install @plurex/sdk` does not install it.
-
-A version can be published only once. Maven Central, PyPI, NuGet, npm and crates.io keep a version for good, so a
-release publishes to them last. When its switch is on, Maven Central checks the jars before anything is published
-anywhere. If it refuses them, the release publishes nothing.
-
-`./gradlew publishToMavenLocal` puts the jars in your local Maven repository, at a version that no release can have.
+[CONTRIBUTING.md](CONTRIBUTING.md) says what is in this repository, and how to build and test it.
+[PUBLISHING.md](PUBLISHING.md) says how a release is made.
 
 ## Licence
 

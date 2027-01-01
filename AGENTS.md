@@ -1,6 +1,8 @@
 # Working in plurex-sdk
 
-[README.md](README.md) says what the SDK is and how it is built and run. This file holds what an agent or a
+[README.md](README.md) says what the SDK is and how it is run, and is written for the people who use it.
+[CONTRIBUTING.md](CONTRIBUTING.md) says what is in the repository and how it is built, [PUBLISHING.md](PUBLISHING.md)
+how a release is made, and [VERIFYING.md](VERIFYING.md) how a user checks one. This file holds what an agent or a
 contributor follows when writing here.
 
 ## Public text

@@ -9,3 +9,4 @@ local.properties
 .DS_Store
 conformance.*.env
 assets-refresh/workspace/
+__pycache__/
