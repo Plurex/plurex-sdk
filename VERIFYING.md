@@ -13,8 +13,8 @@ The commands use the release 0.11.1, the first that has all of these checks. Put
 
 ## Check what you downloaded
 
-Every file and image of a release has an attestation: a signed statement of the commit and the workflow that built it.
-Check it with the [GitHub CLI](https://cli.github.com), after `gh auth login`.
+Every package, plugin and image of a release has an attestation: a signed statement of the commit and the workflow that
+built it. Check it with the [GitHub CLI](https://cli.github.com), after `gh auth login`.
 
 The gateway's image:
 
