@@ -72,7 +72,7 @@ def fetch(url: str) -> bytes | None:
     """What is at the address, or None if nothing is."""
     request = urllib.request.Request(url, headers={"User-Agent": "plurex-sdk-verify-release"})
     try:
-        with urllib.request.urlopen(request) as answer:
+        with urllib.request.urlopen(request, timeout=60) as answer:
             return answer.read()
     except urllib.error.HTTPError as refused:
         if refused.code in (403, 404):

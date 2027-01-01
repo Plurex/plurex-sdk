@@ -233,9 +233,9 @@ Check:
    vulnerabilities, and for names that imitate a well-known library.
 9. The build. Read the build scripts and .github/workflows. Look for a way that a published file could hold something
    that is not in this source, and for who could cause it.
-10. What was published. Find the version from the git tag of this commit. If it has none, say so and skip this check. Read scripts/verify_release.py to satisfy
-    yourself that it compares what it says. Then, with my agreement, run it, and check the attestation of each file I
-    would use as VERIFYING.md describes. Report each command and its result.
+10. What was published. Find the version from the git tag of this commit. If it has none, say so and skip this check.
+    Read scripts/verify_release.py to satisfy yourself that it compares what it says. Then, with my agreement, run it,
+    and check the attestation of each file I would use as VERIFYING.md describes. Report each command and its result.
 
 End with: a list of findings, the worst first; what you confirmed, with the evidence; what you did not check; the commit
 you read, and the digest of each file and image you verified; and whether you would give this version a real key, and
