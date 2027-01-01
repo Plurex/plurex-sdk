@@ -24,8 +24,8 @@ The workflow Release is run by hand on `main`, with a choice of patch, minor or 
 version and attests it. Then it pushes the tag, pushes the images and creates the GitHub release. PyPI, NuGet, npm and
 crates.io come after that.
 
-- If a run fails after the tag and before the GitHub release, its version is used up. Run the workflow again and it makes
-  the version after it. Choose `patch` then, unless you want to skip a minor or a major version.
+- If a run fails after the tag and before the GitHub release, its version is used up. Run the workflow again and it
+  makes the version after it. Choose `patch` then, unless you want to skip a minor or a major version.
 - If a run fails after the GitHub release, the version is released, and the places that come later lack it. Publish it
   there by hand, from the packages kept with the run, or make the next release.
 
@@ -91,8 +91,8 @@ Users are told that they can check each of these, so a change must keep them tru
 - **A GitHub release is immutable**: a setting of the repository. Its files cannot be changed or added to, so a release
   that lacks one is replaced by the next version.
 - **A tag cannot be moved or deleted**: the ruleset "tags are permanent", which nobody can bypass.
-- **No stored key can publish.** Each registry accepts the workflow itself, in the environment `release`, which runs only
-  from `main` and waits for an approval. Each action the workflows use is named by its commit.
+- **No stored key can publish.** Each registry accepts the workflow itself, in the environment `release`, which runs
+  only from `main` and waits for an approval. Each action the workflows use is named by its commit.
 
 ## Try a release
 

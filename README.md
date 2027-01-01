@@ -159,14 +159,14 @@ The gateway signs orders with your exchange keys, so you can check what you run 
 
 - **Read it.** All of the source is here. [VERIFYING.md](VERIFYING.md#review-the-source) says where the parts that
   handle keys and orders are, and lists every address the gateway connects to.
-- **Check it.** Each file of a release has a checksum and an attestation, a signed statement of the commit and the
-  workflow it was built by. So has each image.
-- **Build it.** Two builds of a release make the same files. One script builds a release from source and compares it with
-  what we published.
-- **Keep it.** A release on GitHub cannot be changed once it is out. Run the gateway's image by its digest, and you
-  always run the version you reviewed.
-- **Have it audited.** There is [a prompt](VERIFYING.md#ask-an-agent-for-a-security-audit) you can give to a coding agent
-  to audit the source and what was published.
+- **Check it.** Each file of a release has a checksum and an attestation. An attestation is a signed statement of the
+  commit and the workflow that built the file. Each image has an attestation too.
+- **Build it.** Two builds of a release make the same files. One script builds a release from source and compares it
+  with what we published.
+- **Keep it.** A release on GitHub cannot be changed once it is out. Run the gateway's image by its digest, which is
+  its checksum, and you always run the version you reviewed.
+- **Have it audited.** There is [a prompt](VERIFYING.md#ask-an-agent-for-a-security-audit) you can give to a coding
+  agent to audit the source and what we published.
 
 [VERIFYING.md](VERIFYING.md) has each step, and says what the checks do not prove. To report a security problem, see
 [SECURITY.md](SECURITY.md).
