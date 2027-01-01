@@ -9,7 +9,8 @@ This page has the main checks. The [full guide](https://docs.plurex.io/gateway/v
 - [Keep the version you checked](#keep-the-version-you-checked)
 - [What these checks do not prove](#what-these-checks-do-not-prove)
 
-The commands use the release 0.11.1, the first that has all of these checks. Put your version in its place.
+The commands use the release 0.12.0. Put your version in its place. Releases before 0.11.1 do not have all of these
+checks.
 
 ## Check what you downloaded
 
@@ -19,7 +20,7 @@ built it. Check it with the [GitHub CLI](https://cli.github.com), after `gh auth
 The gateway's image:
 
 ```
-gh attestation verify oci://ghcr.io/plurex/gateway:0.11.1-all \
+gh attestation verify oci://ghcr.io/plurex/gateway:0.12.0-all \
   --repo Plurex/plurex-sdk \
   --signer-workflow Plurex/plurex-sdk/.github/workflows/release.yml
 ```
@@ -27,7 +28,7 @@ gh attestation verify oci://ghcr.io/plurex/gateway:0.11.1-all \
 A file from the [release on GitHub](https://github.com/Plurex/plurex-sdk/releases), such as a plugin:
 
 ```
-gh attestation verify plurex-provider-imp-bybit-0.11.1-plugin.jar \
+gh attestation verify plurex-provider-imp-bybit-0.12.0-plugin.jar \
   --repo Plurex/plurex-sdk \
   --signer-workflow Plurex/plurex-sdk/.github/workflows/release.yml
 ```
@@ -38,7 +39,7 @@ You need Python 3.11 or later, JDK 17 and Docker. This builds the release from s
 compares the two:
 
 ```
-git clone --branch 0.11.1 https://github.com/Plurex/plurex-sdk.git
+git clone --branch 0.12.0 https://github.com/Plurex/plurex-sdk.git
 cd plurex-sdk
 python3 scripts/verify_release.py
 ```
@@ -95,11 +96,11 @@ An agent can miss things and can be wrong. Read its evidence, and not only its c
 
 ## Keep the version you checked
 
-A tag such as `0.11.1-all` can be moved to another image. A digest cannot: it is the checksum of one image. Each
+A tag such as `0.12.0-all` can be moved to another image. A digest cannot: it is the checksum of one image. Each
 [release](https://github.com/Plurex/plurex-sdk/releases) lists the digests of its images. Run the one you checked:
 
 ```
-docker run --rm -p 127.0.0.1:7070:7070 ghcr.io/plurex/gateway:0.11.1-all@sha256:<digest>
+docker run --rm -p 127.0.0.1:7070:7070 ghcr.io/plurex/gateway:0.12.0-all@sha256:<digest>
 ```
 
 The gateway never updates itself. For the clients, commit your package manager's lock file.

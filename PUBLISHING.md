@@ -15,7 +15,7 @@ How a maintainer makes a release. [VERIFYING.md](VERIFYING.md) says how users ch
 6. NuGet can take an hour to list a version. When it does, run
    [Verify a release](.github/workflows/verify-release.yml) to check that copy too.
 
-To try a release first, tick `prerelease`. That makes a version such as `0.12.0-rc.1`, which nobody gets by default.
+To try a release first, tick `prerelease`. That makes a version such as `0.13.0-rc.1`, which nobody gets by default.
 
 ## If a run fails
 
@@ -24,7 +24,8 @@ A version can be published only once.
 - **Before the tag was pushed:** run the workflow again with the same choice. It makes the same version.
 - **After the tag, and before the GitHub release:** that version is used up. Change the version that `README.md`,
   `compose.yaml` and `VERIFYING.md` name to the next patch version, then run the workflow with `patch`.
-- **After the GitHub release:** publish the missing packages by hand from the files kept with the run, or make the next release.
+- **After the GitHub release:** publish the missing packages by hand from the files kept with the run, or make
+  the next release.
 
 ## Where it is published
 

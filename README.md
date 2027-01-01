@@ -26,6 +26,7 @@ your program  ──►  the gateway, on your machine  ──►  Binance, Bybit
 - [Quick start](#quick-start)
 - [Clients](#clients)
 - [Exchanges](#exchanges)
+- [What the gateway does not do](#what-the-gateway-does-not-do)
 - [Trust and verify](#trust-and-verify)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
@@ -35,7 +36,7 @@ your program  ──►  the gateway, on your machine  ──►  Binance, Bybit
 Start a gateway:
 
 ```
-docker run --rm -p 127.0.0.1:7070:7070 ghcr.io/plurex/gateway:0.11.1-all
+docker run --rm -p 127.0.0.1:7070:7070 ghcr.io/plurex/gateway:0.12.0-all
 ```
 
 Install a client, here for Python:
@@ -65,12 +66,55 @@ valr
 
 It also lists the paper exchanges of Plurex Cloud, such as `bybit-paper`, when the gateway can reach it.
 
-Next, [read market data](https://docs.plurex.io/guides/market-data) or
-[place an order](https://docs.plurex.io/guides/orders).
+### Place an order
 
-> An API key from your real exchange account trades with real money. To practise first, use a
-> [paper account](https://docs.plurex.io/quickstart/paper) or an
-> [exchange's demo environment](https://docs.plurex.io/gateway/providers#settings).
+This buys 25 USDT of bitcoin with pretend money, in
+[Bybit's demo environment](https://docs.plurex.io/gateway/providers#settings).
+
+1. Make an API key in Bybit's demo environment, and set it as `BYBIT_API_KEY` and `BYBIT_API_SECRET`.
+2. Stop the gateway, and start it again for that environment:
+
+   ```
+   docker run --rm -p 127.0.0.1:7070:7070 -e PLUREX_PROVIDER_BYBIT_ENV=demo ghcr.io/plurex/gateway:0.12.0-all
+   ```
+
+3. Add this to the program above, and run it:
+
+```python
+import os
+import uuid
+
+from plurex.common.v1.common_pb2 import Instrument, OrderSide
+from plurex.common.v1.credentials_pb2 import Credential
+from plurex.execution.hosts.v1.account_service_pb2 import SubmitOrderRequest
+from plurex.execution.hosts.v1.orders_pb2 import MarketOrderTif, MarketSizing, NewOrder
+
+credential = Credential(
+    provider_id="bybit",
+    api_key=Credential.ApiKey(
+        key=os.environ["BYBIT_API_KEY"], secret=os.environ["BYBIT_API_SECRET"]
+    ),
+)
+account = gateway.account(credential)
+
+order = NewOrder(
+    instrument=Instrument(base="BTC", quote="USDT", spot=Instrument.Spot()),
+    side=OrderSide.ORDER_SIDE_BUY,
+    reduce_only=False,
+    client_order_id=str(uuid.uuid4()),
+    market=NewOrder.Market(
+        sizing=MarketSizing(notional="25"),
+        time_in_force=MarketOrderTif.MARKET_ORDER_TIF_IOC,
+    ),
+)
+print(account.SubmitOrder(SubmitOrderRequest(order=order)).order.id)
+```
+
+Next, read the guides to [orders](https://docs.plurex.io/guides/orders) and
+[market data](https://docs.plurex.io/guides/market-data).
+
+> Without `PLUREX_PROVIDER_BYBIT_ENV`, the gateway uses the real exchange, and an order trades with real money. You can
+> also practise with a [paper account](https://docs.plurex.io/quickstart/paper).
 
 ## Clients
 
@@ -98,6 +142,14 @@ The API is gRPC, so you can also
 Every exchange must pass the same [conformance suite](CONFORMANCE.md), which runs against the exchange itself. To add
 one, see [Write a provider plugin](https://docs.plurex.io/gateway/write-a-provider).
 
+## What the gateway does not do
+
+- It does not store your keys, your orders or anything else.
+- It sends no telemetry.
+- It makes no decision about an order. Your program chooses the exchange, the account and the order.
+- It never sends your exchange keys to Plurex Cloud. With the paper trading plugin, which the `-all` image has, it asks
+  Plurex Cloud for the list of paper exchanges when it starts, and passes on your calls to them.
+
 ## Trust and verify
 
 Your program gives the gateway your exchange API keys, and the gateway uses them to trade on your account. You do not
@@ -119,7 +171,8 @@ Everything else is at [docs.plurex.io](https://docs.plurex.io):
 - [Guides](https://docs.plurex.io/guides/orders) to orders, accounts and market data
 - [API reference](https://docs.plurex.io/api-reference/overview)
 
-Until version 1.0.0, a minor version such as 0.12.0 can contain breaking changes. A patch version such as 0.11.2 cannot.
+Until version 1.0.0, a new minor version, such as 0.5.0 to 0.6.0, can contain breaking changes. A new patch version, such
+as 0.5.0 to 0.5.1, cannot.
 Each [release](https://github.com/Plurex/plurex-sdk/releases) lists what changed.
 
 ## Contributing
