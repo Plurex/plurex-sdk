@@ -19,6 +19,8 @@ the people who use a release.
 3. Merge that, run the workflow Release, and approve the run: the environment `release` waits for an approval.
 4. Look at the result of the job `verify`, which builds the release again and compares it. If it finds a difference,
    find out why before telling anyone to use the release.
+5. When NuGet lists the version, which can take an hour, run the workflow
+   [Verify a release](.github/workflows/verify-release.yml) by hand, so that its copy is compared too.
 
 The workflow Release is run by hand on `main`, with a choice of patch, minor or major. It builds everything at the next
 version and attests it. Then it pushes the tag, pushes the images and creates the GitHub release. PyPI, NuGet, npm and

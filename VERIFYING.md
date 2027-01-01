@@ -17,7 +17,7 @@ reviewed.
 - [What these checks do not prove](#what-these-checks-do-not-prove)
 
 The commands below use the release 0.11.1. Put the version you use in its place. The checks apply in full from 0.11.1.
-Releases before it have no attestations and no list of images, and GitHub can change them. An attestation is explained
+Releases before it have no attestations and no list of images, and we can change their files. An attestation is explained
 in the next section.
 
 ## What to check, in short
@@ -140,7 +140,8 @@ python3 scripts/verify_release.py
 ```
 
 You need Python 3.11 or later, JDK 17 and Docker. The script does not sign in to anything. It builds the plugin jars,
-the library jars and both images of the gateway, then downloads the published ones and compares them. For an image, it
+the library jars and both images of the gateway. Then it downloads the published ones, from the GitHub release,
+`maven.plurex.io` and `ghcr.io`, and compares them. For an image, it
 compares every file inside, with its owner and its permissions, and the settings the image starts with.
 
 | It says | Which means |
@@ -148,14 +149,15 @@ compares every file inside, with its owner and its permissions, and the settings
 | `identical` | Every byte is the same. |
 | `same contents` | Every file inside is the same. Only the packing differs, such as the compression. |
 | `DIFFERENT` | Something inside is not what the source makes. The script lists it, and exits with an error. |
-| `not there` | A registry does not have that version. The file on the GitHub release was compared all the same. |
+| `not there` | A registry does not have that version, or not yet. The file on the GitHub release was compared all the same. |
 
 With `--clients` it also builds the Python, TypeScript, C# and Rust packages, and compares them with the copies in their
 registries. For that you also need Node.js, the .NET SDK, Rust and [buf](https://buf.build), at the versions that
 [`release.yml`](.github/workflows/release.yml) names. The Go module has no build: Go downloads the source itself.
 
-We run the same script after each release, on another machine than the one that built it. Its results are public:
-[Verify a release](https://github.com/Plurex/plurex-sdk/actions/workflows/verify-release.yml).
+We run the same script after each release, on another machine than the one that built it. Its results are public: open a
+run of the workflow [Release](https://github.com/Plurex/plurex-sdk/actions/workflows/release.yml), and then its job
+`verify`.
 
 You can also run what you built, and use nothing that we published:
 
@@ -164,6 +166,13 @@ You can also run what you built, and use nothing that we published:
 docker build -t my-gateway gateway
 docker build -t my-gateway:all -f gateway/Dockerfile.all --build-arg GATEWAY_IMAGE=my-gateway gateway
 PLUREX_GATEWAY_IMAGE=my-gateway:all docker compose up
+```
+
+Or without Docker, with JDK 17 alone:
+
+```
+./gradlew :gateway:installDist :gateway:installPlugins
+PLUREX_GATEWAY_PLUGINS=gateway/build/install/plugins gateway/build/install/plurex-gateway/bin/plurex-gateway
 ```
 
 ## Review the source

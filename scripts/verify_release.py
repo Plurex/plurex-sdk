@@ -22,10 +22,12 @@ VERIFYING.md says what this proves and what it does not.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,10 +36,15 @@ import tempfile
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RELEASES = "https://github.com/Plurex/plurex-sdk/releases/download"
+SOURCE = "https://github.com/Plurex/plurex-sdk"
+ABOUT = "https://api.github.com/repos/Plurex/plurex-sdk/releases/tags"
+MAVEN = "https://maven.plurex.io"
+IMAGE = "ghcr.io/plurex/gateway"
 CHECKSUMS = ("md5", "sha1", "sha256", "sha512")
 # What NuGet adds to a package when it takes it.
 ADDED_BY_NUGET = {".signature.p7s"}
@@ -47,10 +54,11 @@ CONFIG = ("Entrypoint", "Cmd", "Env", "User", "WorkingDir", "Volumes", "ExposedP
 PLATFORM = "linux/amd64"
 
 differences = 0
+absent = 0
 
 
 def say(result: str, name: str, details: list[str] | None = None) -> None:
-    global differences
+    global differences, absent
     print(f"{result:<15} {name}", flush=True)
     for line in (details or [])[:20]:
         print(f"{'':<15}   {line}")
@@ -58,6 +66,8 @@ def say(result: str, name: str, details: list[str] | None = None) -> None:
         print(f"{'':<15}   and {len(details) - 20} more")
     if result == "DIFFERENT":
         differences += 1
+    if result == "not there":
+        absent += 1
 
 
 def run(*command: str, cwd: Path = ROOT, env: dict[str, str] | None = None) -> str:
@@ -83,23 +93,57 @@ def fetch(url: str) -> bytes | None:
 # Files
 
 
+class Unclear(Exception):
+    """An archive that one program could read in another way than this one does."""
+
+
+def zip_entries(archive: bytes) -> dict[str, bytes]:
+    with zipfile.ZipFile(io.BytesIO(archive)) as opened:
+        files = {}
+        at = 0
+        for held in sorted(opened.infolist(), key=lambda info: info.header_offset):
+            if held.filename in files:
+                raise Unclear(f"names {held.filename} twice")
+            # Every byte belongs to a file. The sizes of a file may follow it, in 12 to 24 bytes.
+            after = held.header_offset - at
+            if not (after == 0 or (at > 0 and after in (12, 16, 20, 24) and described)):
+                raise Unclear("holds data that is in none of its files")
+            described = held.flag_bits & 0x08
+            name, extra = (int.from_bytes(archive[held.header_offset + o : held.header_offset + o + 2], "little") for o in (26, 28))
+            at = held.header_offset + 30 + name + extra + held.compress_size
+            files[held.filename] = opened.read(held)
+        after = opened.start_dir - at
+        if not (after == 0 or (files and after in (12, 16, 20, 24) and described)) or opened.comment:
+            raise Unclear("holds data that is in none of its files")
+        return files
+
+
+def tar_entries(archive: bytes) -> dict[str, bytes]:
+    plain = gzip.decompress(archive)
+    files = {}
+    end = 0
+    with tarfile.open(fileobj=io.BytesIO(plain), mode="r:") as opened:
+        for member in opened:
+            if member.name in files:
+                raise Unclear(f"names {member.name} twice")
+            content = opened.extractfile(member).read() if member.isfile() else b""
+            # What a file is, and who may run it, are part of it.
+            files[member.name] = repr((member.type, member.mode, member.linkname)).encode() + b"\n" + content
+            end = member.offset_data + (-(-member.size // 512) * 512 if member.isfile() else 0)
+    if plain[end:].strip(b"\0"):
+        raise Unclear("holds data that is in none of its files")
+    return files
+
+
 def entries(archive: bytes) -> dict[str, bytes] | None:
     """The files inside a zip, a jar or a tar.gz, or None for any other file."""
-    if zipfile.is_zipfile(io.BytesIO(archive)):
-        with zipfile.ZipFile(io.BytesIO(archive)) as opened:
-            names = opened.namelist()
-            if len(names) != len(set(names)):
-                sys.exit("An archive names a file twice, so what it holds depends on who opens it")
-            return {name: opened.read(name) for name in names}
-    if archive[:2] == b"\x1f\x8b":
-        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as opened:
-            members = opened.getmembers()
-            if len(members) != len({member.name for member in members}):
-                sys.exit("An archive names a file twice, so what it holds depends on who opens it")
-            return {
-                member.name: opened.extractfile(member).read() if member.isfile() else repr((member.type, member.linkname)).encode()
-                for member in members
-            }
+    try:
+        if zipfile.is_zipfile(io.BytesIO(archive)):
+            return zip_entries(archive)
+        if archive[:2] == b"\x1f\x8b":
+            return tar_entries(archive)
+    except (zipfile.BadZipFile, tarfile.TarError, EOFError, OSError, zlib.error) as broken:
+        raise Unclear(f"cannot be read: {broken}") from broken
     return None
 
 
@@ -120,7 +164,16 @@ def without_checksums(name: str, files: dict[str, bytes]) -> bytes | None:
     """
     if not name.endswith(".module"):
         return None
-    described = json.loads(files[name])
+
+    def once(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("a name is given twice")
+        return dict(pairs)
+
+    try:
+        described = json.loads(files[name], object_pairs_hook=once)
+    except ValueError:
+        return None
     beside = name.rpartition("/")[0]
     for variant in described.get("variants", []):
         for file in variant.get("files", []):
@@ -136,7 +189,10 @@ def differing(built: bytes, published: bytes, ignore: set[str], within: str = ""
     """What differs between two files, looking inside them when they are archives."""
     if built == published:
         return []
-    ours, theirs = entries(built), entries(published)
+    try:
+        ours, theirs = entries(built), entries(published)
+    except Unclear as why:
+        return [f"{within or 'the file itself'} {why}"]
     if ours is None or theirs is None:
         return [within or "the file itself"]
     found = []
@@ -190,9 +246,9 @@ def filesystem(image: str) -> dict[str, tuple]:
         with tarfile.open(fileobj=export.stdout, mode="r|") as opened:
             for member in opened:
                 content = hashlib.sha256(opened.extractfile(member).read()).hexdigest() if member.isfile() else ""
-                # Whether a file's group may write to it follows the settings of the machine that built the image.
-                mode = member.mode & ~0o020
-                files[member.name] = (member.type, mode, member.uid, member.gid, member.linkname, content)
+                # Rights that a program has whoever runs it, such as file capabilities.
+                rights = tuple(sorted((k, v) for k, v in member.pax_headers.items() if "xattr" in k))
+                files[member.name] = (member.type, member.mode, member.uid, member.gid, member.linkname, rights, content)
         if export.wait() != 0:
             sys.exit(f"docker export of {image} failed")
         return files
@@ -234,7 +290,31 @@ def jars(version: str, release) -> None:
     for plugin in plugins:
         compare(plugin.name, plugin, release(plugin.name))
     archive = f"plurex-sdk-maven-{version}.zip"
-    compare(archive, only("build/central/central-bundle.zip"), release(archive))
+    bundle = only("build/central/central-bundle.zip")
+    compare(archive, bundle, release(archive))
+    maven_site(version, entries(bundle.read_bytes()))
+
+
+def maven_site(version: str, built: dict[str, bytes]) -> None:
+    """Compares what maven.plurex.io serves. It leaves out the plugin jars, which no build depends on."""
+    names = [name for name in built if not name.endswith("/") and "-plugin.jar" not in name]
+    with ThreadPoolExecutor(8) as several:
+        served = dict(zip(names, several.map(lambda name: fetch(f"{MAVEN}/{name}"), names)))
+    if not any(served.values()):
+        say("not there", f"{version} at maven.plurex.io")
+        return
+    found, packed = [], False
+    site = {**built, **{name: content for name, content in served.items() if content is not None}}
+    for name in names:
+        if served[name] is None:
+            found.append(f"{name} is not there")
+        elif served[name] != built[name]:
+            packed = True
+            here, there = without_checksums(name, built), without_checksums(name, site)
+            checksums = is_own_checksum(name, built) and is_own_checksum(name, site)
+            if not checksums and (here is None or here != there):
+                found += differing(built[name], served[name], set(), name)
+    say("DIFFERENT" if found else "same contents" if packed else "identical", f"{version} at maven.plurex.io, {len(names)} files", found)
 
 
 def images(version: str, release) -> None:
@@ -247,8 +327,20 @@ def images(version: str, release) -> None:
         run("docker", "build", "--platform", PLATFORM, "-t", plain, "gateway")
         run("docker", "build", "--platform", PLATFORM, "-t", every, "-f", "gateway/Dockerfile.all",
             "--build-arg", f"GATEWAY_IMAGE={plain}", "gateway")
-        for image in named.decode().split():
-            compare_image(every if image.partition("@")[0].endswith("-all") else plain, image)
+        found = re.fullmatch(
+            rf"{re.escape(IMAGE)}:{re.escape(version)}@(sha256:[0-9a-f]{{64}})\n"
+            rf"{re.escape(IMAGE)}:{re.escape(version)}-all@(sha256:[0-9a-f]{{64}})\n",
+            named.decode(),
+        )
+        if not found:
+            say("DIFFERENT", f"gateway-images-{version}.txt", ["it does not name the two images, each by its digest"])
+            return
+        for name, tag, digest in ((plain, version, found[1]), (every, f"{version}-all", found[2])):
+            compare_image(name, f"{IMAGE}@{digest}")
+            # The tag is what most people pull. It can be moved, so this is how it stands now.
+            tagged = run("docker", "buildx", "imagetools", "inspect", f"{IMAGE}:{tag}", "--format", "{{json .Manifest.Digest}}")
+            if tagged.strip('"') != digest:
+                say("DIFFERENT", f"{IMAGE}:{tag}", [f"the tag is now {tagged}, and the release named {digest}"])
     finally:
         subprocess.run(["docker", "image", "rm", "-f", every, plain], capture_output=True)
 
@@ -261,6 +353,8 @@ def clients(version: str, release) -> None:
         # Each is built from a copy, because a build writes the version into some of them.
         copy = out / "sdk"
         run("git", "clone", "--quiet", "--no-local", "--branch", version, str(ROOT), str(copy))
+        # The C# assembly records where its source is.
+        run("git", "remote", "set-url", "origin", SOURCE, cwd=copy)
 
         run(sys.executable, "-m", "venv", str(out / "venv"))
         python = str(out / "venv" / "bin" / "python")
@@ -302,6 +396,31 @@ def clients(version: str, release) -> None:
                 fetch(f"https://static.crates.io/crates/plurex/{name}"), optional=True)
 
 
+def attached(version: str) -> None:
+    """Checks that the GitHub release holds no file but those this script, or the guide, accounts for."""
+    about = fetch(f"{ABOUT}/{version}")
+    if about is None:
+        print("GitHub did not list the files of the release, so a file too many would not be noticed here.")
+        return
+    number, _, candidate = version.partition("-rc.")
+    python_version = f"{number}rc{candidate}" if candidate else number
+    plugins = [f"plurex-{path.name}-{version}-plugin.jar" for path in [*ROOT.glob("provider-imp-*"), ROOT / "gateway-extension-assets"]]
+    known = {
+        *plugins,
+        f"plurex-sdk-maven-{version}.zip",
+        f"gateway-images-{version}.txt",
+        f"plurex-{python_version}.tar.gz",
+        f"plurex-{python_version}-py3-none-any.whl",
+        f"plurex-sdk-{version}.tgz",
+        f"Plurex.{version}.nupkg",
+        f"plurex-{version}.crate",
+    }
+    known |= {f"{name}.sha256" for name in known} | {f"plurex-sdk-{version}.sigstore.json"}
+    extra = sorted({asset["name"] for asset in json.loads(about)["assets"]} - known)
+    if extra:
+        say("DIFFERENT", f"the GitHub release {version}", [f"{name} is a file too many" for name in extra])
+
+
 def main() -> None:
     asked = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     asked.add_argument("version", nargs="?", help="the release, when the commit carries more than one release's tag")
@@ -324,9 +443,11 @@ def main() -> None:
         if options.files:
             held = options.files / name
             return held.read_bytes() if held.exists() else None
-        return fetch(f"{RELEASES}/{version}/{name}")
+        return fetch(f"{SOURCE}/releases/download/{version}/{name}")
 
     print(f"Release {version}, commit {run('git', 'rev-parse', 'HEAD')}\n", flush=True)
+    if not options.files:
+        attached(version)
     jars(version, release)
     images(version, release)
     if options.clients:
@@ -335,6 +456,8 @@ def main() -> None:
     if differences:
         sys.exit(f"{differences} of these are not what the source builds.")
     print("Everything compared is what the source builds.")
+    if absent:
+        print(f"{absent} were not there to compare. A registry can take an hour to offer a new version: try again later.")
 
 
 if __name__ == "__main__":

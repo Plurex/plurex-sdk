@@ -228,7 +228,7 @@ subprojects {
 }
 
 // Two builds of one commit make the same bytes, so that anyone can build a release and compare it
-// with the one that was published, as scripts/verify-release.sh does. The dates, the order and the
+// with the one that was published, as scripts/verify_release.py does. The dates, the order and the
 // permissions of an archive's files otherwise come from the machine that builds it.
 fun Project.reproducible() {
   tasks.withType<AbstractArchiveTask>().configureEach {

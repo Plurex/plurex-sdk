@@ -66,6 +66,10 @@ class Differing(unittest.TestCase):
         self.assertEqual(found(archive(one), archive(other, named=one[:-1])), ["g/a.module"])
         self.assertEqual(found(archive(one), archive(other, needs="y")), ["g/a.module"])
 
+        twice = json.dumps({"variants": []}).encode().replace(b"{", b'{"variants": [{"evil": 1}], ')
+        plain = {"g/a.module": json.dumps({"variants": []}).encode()}
+        self.assertEqual(found(zipped(plain), zipped({"g/a.module": twice})), ["g/a.module"])
+
     def test_a_file_that_is_no_archive_is_compared_whole(self):
         self.assertEqual(found(b"1", b"2"), ["the file itself"])
         self.assertEqual(found(zipped({"a": b"1"}), b"2"), ["the file itself"])
@@ -74,8 +78,36 @@ class Differing(unittest.TestCase):
         out = io.BytesIO(zipped({"a": b"1"}))
         with zipfile.ZipFile(out, "a") as archive, self.assertWarns(UserWarning):
             archive.writestr("a", b"2")
-        with self.assertRaises(SystemExit):
-            found(zipped({"a": b"1"}), out.getvalue())
+        self.assertEqual(found(zipped({"a": b"1"}), out.getvalue()), ["the file itself names a twice"])
+
+    def test_data_that_is_in_no_file_is_found(self):
+        built = zipped({"a": b"1", "b": b"2"})
+        outside = ["the file itself holds data that is in none of its files"]
+        self.assertEqual(found(built, b"#!/bin/sh\n" + built), outside)
+        directory = built.index(b"PK\x01\x02")
+        self.assertNotEqual(found(built, built[:directory] + b"hidden" + built[directory:]), [])
+        commented = io.BytesIO(built)
+        with zipfile.ZipFile(commented, "a") as archive:
+            archive.comment = b"hidden"
+        self.assertEqual(found(built, commented.getvalue()), outside)
+
+    def test_a_file_behind_a_damaged_header_is_found(self):
+        plain = gzip.decompress(tarred({"a": b"1"}))[:1024]
+        more = gzip.decompress(tarred({"evil": b"2"}))
+        damaged = b"evil" + b"x" * 508
+        self.assertNotEqual(found(tarred({"a": b"1"}), gzip.compress(plain + damaged + more)), [])
+        self.assertNotEqual(found(tarred({"a": b"1"}), gzip.compress(plain + b"\0" * 1024 + more)), [])
+
+    def test_a_program_made_executable_is_found(self):
+        def archive(mode: int) -> bytes:
+            out = io.BytesIO()
+            with tarfile.open(fileobj=out, mode="w") as opened:
+                member = tarfile.TarInfo("a")
+                member.mode = mode
+                opened.addfile(member)
+            return gzip.compress(out.getvalue())
+
+        self.assertEqual(found(archive(0o644), archive(0o755)), ["a"])
 
     def test_only_the_signature_that_nuget_adds_is_passed_over(self):
         built, signed = zipped({"a": b"1"}), zipped({"a": b"1", ".signature.p7s": b"s"})

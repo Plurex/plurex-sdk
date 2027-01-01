@@ -81,6 +81,9 @@ The host has no such market.
   Plurex Cloud for the paper hosts when it starts. Once Plurex Cloud answers, the list of hosts also has them, such as
   `bybit-paper`.
 
+A call with an API key that you made at the exchange itself, and not in its `demo` or `test` environment, is a call on
+your real account.
+
 The current version is 0.11.1. [Versions](#versions) says what a new version can change. You can also
 [build the gateway from source](VERIFYING.md#build-it-yourself-and-compare).
 

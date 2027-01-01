@@ -11,7 +11,9 @@
 # grpcio-tools is pinned because the code it generates names the oldest grpcio and protobuf it runs
 # on: the two floors under [project] dependencies are the ones this version generates for.
 # protovalidate is here for the file its rules are written in, buf/validate/validate.proto.
-requires = ["hatchling>=1.27", "grpcio-tools==1.86.0", "protovalidate>=2.1,<3"]
+# All three are pinned, because they are part of what makes the wheel's bytes, and a user can build a release again and
+# compare it.
+requires = ["hatchling==1.33.0", "grpcio-tools==1.86.0", "protovalidate==2.2.0"]
 build-backend = "hatchling.build"
 
 [project]

@@ -156,6 +156,18 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # These files name the release a reader should run, and the release holds them as they are. So a run that would make
+      # another version than they name, such as by the wrong choice of `bump`, stops here.
+      - name: The files that name the release name this one
+        if: inputs.prerelease == false
+        run: |
+          for file in README.md compose.yaml VERIFYING.md; do
+            if ! grep -qF "$VERSION" "$file"; then
+              echo "::error file=$file::$file does not name $VERSION: change the version it names, or the choice of bump"
+              exit 1
+            fi
+          done
+
       # Print what this run publishes and where, before anything is built. A switch that is on and cannot work stops
       # the run here.
       - name: Read the switches
@@ -423,18 +435,6 @@ jobs:
           echo "released=true" >> "$GITHUB_OUTPUT"
           echo "- the GitHub release \`$VERSION\`, with every file of this release, its checksums and its attestations" >> "$GITHUB_STEP_SUMMARY"
 
-      # README.md and compose.yaml name the release a reader should run. Nothing here can change them, so a
-      # release that leaves them behind says so.
-      - name: Say which files still name another version
-        if: inputs.prerelease == false
-        run: |
-          for file in README.md compose.yaml; do
-            if ! grep -qF "$VERSION" "$file"; then
-              echo "::warning file=$file::$file does not name $VERSION: change the version it names"
-              echo "- **$file does not name $VERSION**: change the version it names" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          done
-
       # PyPI knows this workflow in the environment `release` as the publisher of `plurex`, so there is no
       # token. The files are the ones built above.
       - name: Publish the Python package to PyPI
@@ -532,9 +532,10 @@ jobs:
     uses: ./.github/workflows/maven-site.yml
 
   # The release, built again from its tag on another machine and compared with what was published. It changes nothing:
-  # a failure says that somebody who checks the release will find the same.
+  # a failure says that somebody who checks the release will find the same. It waits for maven.plurex.io, which it also
+  # compares. NuGet offers a package only after a while, so its copy is usually "not there" in this run.
   verify:
-    needs: release
+    needs: [release, maven-site]
     if: ${{ !cancelled() && needs.release.outputs.on_github == 'true' }}
     permissions:
       contents: read
