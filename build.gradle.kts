@@ -273,7 +273,7 @@ tasks.register("conformanceStatus") {
   dependsOn(liveProviders.map { ":$it:conformance" })
   doLast {
     require(!narrowed) { "conformanceStatus prints the plans: it takes no -Pslice and no -Penv" }
-    println("| Provider | Conformance status | Its plan, runs and gaps |")
+    println("| Provider | Conformance status | Details |")
     println("|---|---|---|")
     for ((module, plan) in plans) {
       val status = plan.readLines().first().trim('*')

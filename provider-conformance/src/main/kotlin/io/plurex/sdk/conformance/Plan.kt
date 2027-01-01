@@ -287,10 +287,8 @@ class ConformancePlan(
       if (gaps(results).isEmpty()) FULLY_COVERED else GAPS
 
   /**
-   * The plan as markdown, for a provider plugin's `CONFORMANCE.md`. It shows the status and the
-   * gaps, the coverage of each part of the surface, and each slice. The last result of each slice
-   * comes at the end. That part does not belong in `CONFORMANCE.md`, because each result is kept in
-   * the slice's own file.
+   * The plan as markdown. It shows the status and the gaps, the coverage of each part of the
+   * surface, and each slice. The last result of each slice comes at the end.
    */
   fun markdown(results: Map<String, SliceRecord> = emptyMap()): String = buildString {
     val gaps = gaps(results)
