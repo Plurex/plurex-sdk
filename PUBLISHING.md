@@ -16,13 +16,13 @@ the people who use a release.
    Java and Alpine.
 2. Put the new version in [`README.md`](README.md) and [`compose.yaml`](compose.yaml), which name the release a reader
    should run, and in [`VERIFYING.md`](VERIFYING.md).
-3. Merge that, run the workflow, and approve the run: the environment `release` waits for an approval.
+3. Merge that, run the workflow Release, and approve the run: the environment `release` waits for an approval.
 4. Look at the result of the job `verify`, which builds the release again and compares it. If it finds a difference,
    find out why before telling anyone to use the release.
 
-To make a release, run the Release workflow by hand on `main`, and choose patch, minor or major. The workflow builds
-everything at the next version, signs it, pushes the tag, publishes to each place and creates the GitHub release. PyPI, NuGet, npm
-and crates.io come after that.
+The workflow Release is run by hand on `main`, with a choice of patch, minor or major. It builds everything at the next
+version and attests it. Then it pushes the tag, pushes the images and creates the GitHub release. PyPI, NuGet, npm and
+crates.io come after that.
 
 - If a run fails after the tag and before the GitHub release, its version is used up. Run the workflow again and it makes
   the version after it. Choose `patch` then, unless you want to skip a minor or a major version.
@@ -56,7 +56,7 @@ Every release publishes these:
   | `Plurex.<version>.nupkg` | the C# client |
   | `plurex-<version>.crate` | the Rust client |
   | `gateway-images-<version>.txt` | the images at `ghcr.io`, by digest, when the release publishes there |
-  | `plurex-sdk-<version>.sigstore.json` | the attestations of the files above, but not of `gateway-images`, which names what has its own |
+  | `plurex-sdk-<version>.sigstore.json` | the attestations of the files above, except the list of images: each image has its own |
 
 A release can also publish to seven public places. Each place has a switch, which is a variable of the GitHub
 environment `release`. A release publishes to a place only when its variable is set to `true`.
