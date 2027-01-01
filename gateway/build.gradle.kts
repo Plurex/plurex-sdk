@@ -5,7 +5,8 @@ application {
   mainClass = "io.plurex.sdk.gateway.MainKt"
 }
 
-// The permissions of the files in the image, which otherwise come from the machine that builds it. An
+// The permissions of the files in the image, which otherwise come from the machine that builds it.
+// An
 // image that somebody builds again is compared with the published one, permissions included.
 distributions {
   main {
