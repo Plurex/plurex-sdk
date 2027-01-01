@@ -7,15 +7,20 @@
 # binds every address, because the container's network is its own; publish the port to the host's
 # loopback alone (-p 127.0.0.1:7070:7070), or give it a certificate, since every call carries its
 # account's secret.
-FROM eclipse-temurin:17-jre-alpine
+#
+# The base image is named by its digest, so that the image is built on the same files whenever it is built, and
+# anyone can build a release again and compare. PUBLISHING.md says when to move it on.
+FROM eclipse-temurin:17-jre-alpine@sha256:2b4113ae80e31f103b284dd3bc3e008add670cf8555417b5b289fa1128f2f0a3
 
 # What a registry shows of the image: where its source is, and its licence. A release adds the
 # version and the commit it was built from.
 LABEL org.opencontainers.image.source="https://github.com/Plurex/plurex-sdk" \
       org.opencontainers.image.licenses="Apache-2.0"
 
+# The day the user was added is written to /etc/shadow, and would make the image differ from one day to the next.
 RUN addgroup -S -g 10001 plurex \
     && adduser -S -u 10001 -G plurex -H plurex \
+    && sed -i -E 's/^(plurex:[^:]*):[0-9]*:/\1:0:/' /etc/shadow \
     && mkdir /plugins
 
 COPY build/install/plurex-gateway /opt/plurex-gateway
