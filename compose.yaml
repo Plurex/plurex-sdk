@@ -11,7 +11,7 @@
 # To run an image you built yourself, as gateway/Dockerfile.all says, set PLUREX_GATEWAY_IMAGE to its tag.
 services:
   gateway:
-    image: ${PLUREX_GATEWAY_IMAGE:-ghcr.io/plurex/gateway:0.11.0-all}
+    image: ${PLUREX_GATEWAY_IMAGE:-ghcr.io/plurex/gateway:0.11.1-all}
     # Only this machine reaches the port: every call carries its account's secret, in plaintext.
     ports:
       - "127.0.0.1:7070:7070"

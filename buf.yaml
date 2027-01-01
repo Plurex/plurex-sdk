@@ -10,6 +10,3 @@ lint:
 breaking:
   use:
     - FILE
-  # TODO remove after 0.11.0: it lets this release drop the separate kind of credential for paper keys.
-  ignore:
-    - gateway-api/src/main/proto/plurex/common/v1/credentials.proto

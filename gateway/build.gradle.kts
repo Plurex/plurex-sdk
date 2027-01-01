@@ -5,6 +5,18 @@ application {
   mainClass = "io.plurex.sdk.gateway.MainKt"
 }
 
+// The permissions of the files in the image, which otherwise come from the machine that builds it.
+// An
+// image that somebody builds again is compared with the published one, permissions included.
+distributions {
+  main {
+    contents {
+      dirPermissions { unix("0755") }
+      eachFile { permissions { unix(if ("/bin/" in "/$path") "0755" else "0644") } }
+    }
+  }
+}
+
 // The plugin jars that a user mounts. The tests load them as a gateway does.
 val testPlugins: Configuration by
     configurations.creating {
@@ -29,6 +41,7 @@ val installPlugins by
       group = "distribution"
       from(imagePlugins)
       into(layout.buildDirectory.dir("install/plugins"))
+      filePermissions { unix("0644") }
     }
 
 // The asset catalogue's plugin, as a user mounts it.

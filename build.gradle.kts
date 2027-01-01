@@ -63,6 +63,8 @@ subprojects {
 
   dependencies { add("testRuntimeOnly", rootProject.libs.junit.plat.launcher) }
 
+  reproducible()
+
   tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     systemProperty("junit.jupiter.execution.timeout.default", "60")
@@ -224,6 +226,22 @@ subprojects {
     )
   }
 }
+
+// Two builds of one commit make the same bytes, so that anyone can build a release and compare it
+// with the one that was published, as scripts/verify_release.py does. The dates, the order and the
+// permissions of an archive's files otherwise come from the machine that builds it.
+fun Project.reproducible() {
+  tasks.withType<AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+  }
+  tasks.withType<Jar>().configureEach {
+    filePermissions { unix("0644") }
+    dirPermissions { unix("0755") }
+  }
+}
+
+reproducible()
 
 tasks.register<Delete>("cleanCentralStaging") { delete(centralStaging) }
 
