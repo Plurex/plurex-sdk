@@ -25,7 +25,8 @@
     <Version>$(PLUREX_SDK_VERSION)</Version>
     <Version Condition="'$(Version)' == ''">0.0.0-local</Version>
     <!-- Leaves the build's own directories out of a release's assembly, so that two builds of it are the same. -->
-    <ContinuousIntegrationBuild Condition="'$(PLUREX_SDK_VERSION)' != ''">true</ContinuousIntegrationBuild>
+    <ContinuousIntegrationBuild Condition="'$(PLUREX_SDK_VERSION)' != ''"
+      >true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <PropertyGroup>

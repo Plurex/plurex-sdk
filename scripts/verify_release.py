@@ -113,6 +113,25 @@ def is_own_checksum(name: str, files: dict[str, bytes]) -> bool:
     )
 
 
+def without_checksums(name: str, files: dict[str, bytes]) -> bytes | None:
+    """Gradle's description of a module, `.module`, without the sizes and checksums it gives for the jars beside it.
+
+    None if one of them is wrong for the jar in its own archive, or if the file is no such description.
+    """
+    if not name.endswith(".module"):
+        return None
+    described = json.loads(files[name])
+    beside = name.rpartition("/")[0]
+    for variant in described.get("variants", []):
+        for file in variant.get("files", []):
+            jar = files.get(f"{beside}/{file['url']}" if beside else file["url"])
+            if jar is None or file.pop("size") != len(jar):
+                return None
+            if any(file.pop(kind) != hashlib.new(kind, jar).hexdigest() for kind in CHECKSUMS):
+                return None
+    return json.dumps(described).encode()
+
+
 def differing(built: bytes, published: bytes, ignore: set[str], within: str = "") -> list[str]:
     """What differs between two files, looking inside them when they are archives."""
     if built == published:
@@ -129,8 +148,12 @@ def differing(built: bytes, published: bytes, ignore: set[str], within: str = ""
             found.append(f"{path} is not in the published file")
         elif name not in ours:
             found.append(f"{path} is only in the published file")
-        elif not (is_own_checksum(name, ours) and is_own_checksum(name, theirs)):
-            found += differing(ours[name], theirs[name], ignore, path)
+        elif is_own_checksum(name, ours) and is_own_checksum(name, theirs):
+            continue
+        else:
+            here, there = without_checksums(name, ours), without_checksums(name, theirs)
+            if here is None or here != there:
+                found += differing(ours[name], theirs[name], ignore, path)
     return found
 
 

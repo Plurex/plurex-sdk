@@ -3,11 +3,12 @@
 import gzip
 import hashlib
 import io
+import json
 import tarfile
 import unittest
 import zipfile
 
-from verify_release import ADDED_BY_NUGET, differing
+from verify_release import ADDED_BY_NUGET, CHECKSUMS, differing
 
 
 def zipped(files: dict[str, bytes], date=(2027, 1, 1, 0, 0, 0), pack=zipfile.ZIP_DEFLATED) -> bytes:
@@ -52,6 +53,18 @@ class Differing(unittest.TestCase):
 
         self.assertEqual(found(archive(b"1"), archive(b"2")), ["x.jar!A.class"])
         self.assertEqual(found(archive(b"1"), archive(b"1", checksum_of=b"other")), ["x.jar.sha256"])
+
+    def test_a_module_may_differ_only_by_the_checksums_of_its_own_jars(self):
+        def archive(jar: bytes, named: bytes | None = None, needs: str = "x") -> bytes:
+            sums = {kind: hashlib.new(kind, named or jar).hexdigest() for kind in CHECKSUMS}
+            files = [{"url": "a.jar", "size": len(named or jar), **sums}]
+            described = {"variants": [{"dependencies": [needs], "files": files}]}
+            return zipped({"g/a.jar": jar, "g/a.module": json.dumps(described).encode()})
+
+        one, other = zipped({"A.class": b"1"}), zipped({"A.class": b"1"}, (2026, 5, 5, 5, 5, 4))
+        self.assertEqual(found(archive(one), archive(other)), [])
+        self.assertEqual(found(archive(one), archive(other, named=one[:-1])), ["g/a.module"])
+        self.assertEqual(found(archive(one), archive(other, needs="y")), ["g/a.module"])
 
     def test_a_file_that_is_no_archive_is_compared_whole(self):
         self.assertEqual(found(b"1", b"2"), ["the file itself"])
