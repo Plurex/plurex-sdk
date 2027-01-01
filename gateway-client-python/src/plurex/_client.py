@@ -32,7 +32,7 @@ class GatewayClient:
     through `paper_account`. You find which asset a host's name stands for, and what another host
     calls that asset, through `assets`.
 
-    A credential is the contract's `Credential` message. Printing one shows its secret.
+    A credential is the contract's `Credential` message. Printing one leaves its secret out.
 
     A request is sent as you give it. The gateway checks it against the rules written in the
     contract: one that breaks a rule fails with `INVALID_ARGUMENT`.

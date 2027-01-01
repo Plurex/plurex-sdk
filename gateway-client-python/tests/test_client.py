@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+import subprocess
+import sys
 from concurrent import futures
 from datetime import timedelta
 from pathlib import Path
@@ -200,6 +203,46 @@ def test_a_keys_passphrase_is_sent_where_it_has_one(gateway, client):
     client.account(with_passphrase).ListWallets(account_service_pb2.ListWalletsRequest())
 
     assert gateway.credential("ListWallets").api_key.passphrase == "sesame"
+
+
+def test_a_credential_never_shows_its_secret(client):
+    credential = Credential(
+        provider_id="okx",
+        api_key=Credential.ApiKey(key="public", secret="live-secret", passphrase="sesame"),
+    )
+    read_back = Credential.FromString(credential.SerializeToString())
+    for shown in (
+        str(credential),
+        repr(credential),
+        f"{credential}",
+        str([credential, read_back]),
+        str(credential.api_key),
+        repr(credential.api_key),
+    ):
+        assert "public" in shown
+        assert "secret" not in shown and "sesame" not in shown
+    for made in (
+        client.account(credential),
+        client.paper_account(credential),
+        client.venue("okx", credential),
+    ):
+        assert "secret" not in f"{made} {made!r} {vars(made)}"
+
+
+def test_a_credential_is_hidden_however_it_is_imported():
+    printing = (
+        "from plurex.common.v1.credentials_pb2 import Credential as C;"
+        "print(C(provider_id='okx', api_key=C.ApiKey(key='public', secret='live-secret')))"
+    )
+    for runtime in ("upb", "python"):
+        shown = subprocess.run(
+            [sys.executable, "-c", printing],
+            env={**os.environ, "PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": runtime},
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        assert shown == "Credential(provider_id='okx', key='public')\n"
 
 
 def test_a_call_that_is_not_an_accounts_carries_no_credential(gateway, client):

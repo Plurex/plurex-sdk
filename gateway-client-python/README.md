@@ -49,7 +49,7 @@ for wallet in account.ListWallets(ListWalletsRequest()).items:
 ```
 
 The client sends the key with each call, and the gateway does not store it.
-Printing a `Credential` shows its secret, so never log one.
+Printing a `Credential` leaves its secret out.
 
 For a [paper account](https://docs.plurex.io/quickstart/paper), use the ID of a paper exchange, such as `bybit-paper`,
 and the paper account's key.

@@ -7,6 +7,7 @@ a credential on a call, a request checked against the contract's rules, and the 
 carries.
 """
 
+from plurex import _credentials  # noqa: F401  (a credential prints without its secret)
 from plurex._client import CREDENTIAL_METADATA_KEY, GatewayClient
 from plurex._errors import ErrorCodes, error_detail
 
