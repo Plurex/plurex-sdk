@@ -85,8 +85,8 @@ classDiagram
   belongs here and not to the asset, because two hosts, or two pools, can weigh one asset differently.
 - **Equity**: the value of the pool's collateral, plus the unrealized profit and loss of its positions, less its loans.
 - **Exposure**: what can lose money beyond what was paid for it, and so needs margin. There are two kinds:
-  - a **position**: a holding in one market that gains or loses with its price. In a contract nothing is borrowed. In
-    a spot market it is an asset bought or sold with borrowed money and kept apart from the wallets, with its own loan;
+  - a **position**: what was bought or sold in one market, and gains or loses with its price. In a contract nothing is
+    borrowed. In a spot market a position is a source of a wallet, described below;
   - a **loan**: an asset that was borrowed, and is owed back with interest. A spot order on margin always makes one.
 - **Initial margin**: what the pool must have free before an exposure is opened.
 - **Maintenance margin**: what the pool must keep. When its equity falls below this, the host can start closing
@@ -195,7 +195,7 @@ isolated pool, a position can lose only what was set aside for it.
 ## An account's state in one market
 
 The state answers three questions: what can a new order use, what is held, and what is owed. A spot market is always
-spot. Margin is something an account can have there as well, beside its balances.
+spot. Margin is one thing beside its balances, and is absent where the account cannot trade on margin.
 
 ```mermaid
 classDiagram
@@ -208,16 +208,17 @@ classDiagram
   class Spot
   class Derivative
   class AssetBalance {
+    held
     available
+    owed
   }
   class SpotMargin
   class MarketCollateral {
     total
     available
   }
-  class Loan {
-    owed
-    interest
+  class Leverage {
+    multiple
   }
   class MarketPosition {
     longSide 0..1
@@ -227,29 +228,29 @@ classDiagram
   MarketState <|-- Spot
   MarketState <|-- Derivative
   Spot "1" *-- "2" AssetBalance : base and quote
+  Spot "1" *-- "0..1" MarketPosition : position
   Spot "1" *-- "0..1" SpotMargin : margin
   SpotMargin "1" *-- "1" MarketCollateral
-  SpotMargin "1" *-- "0..2" Loan : in base and quote
-  SpotMargin "1" *-- "0..1" MarketPosition
+  SpotMargin "1" *-- "0..1" Leverage
   Derivative "1" *-- "1" MarketCollateral
+  Derivative "1" *-- "0..1" Leverage
   Derivative "1" *-- "1" MarketPosition
 ```
 
-What is present says what the account can do:
-
-| In the state | Means | Seen on |
+| Spot state | Means | Seen on |
 |---|---|---|
-| No margin | The account cannot borrow here | plain spot |
-| Margin, no position | What is bought goes to a wallet, and the loan is on the account | Bybit, VALR, Binance margin |
-| Margin and a position | What is bought on margin is kept in the position, apart from the wallets | Kraken, some OKX accounts |
+| No margin, no position | Bought with the account's own money, and no entry price is reported | plain spot |
+| No margin, a position | Bought with the account's own money, and the host reports the entry price | Alpaca, without margin |
+| Margin, no position | An order can borrow, and no entry price is reported | Bybit, VALR, Binance margin |
+| Margin and a position | An order can borrow, and the host reports the entry price | Kraken, Alpaca |
 
-- A position is inside the margin, because a spot position exists only on margin.
-- A position with no side means that none is open. It is there all the same, as in a derivative market, so that a
-  program knows before its first order where the asset will go. Reduce only has a meaning only where there is a
-  position.
-- A balance is what the account owns. What it could borrow is not in it: that follows from the collateral.
-- A loan on the account is shown in every market of its asset. Loans cannot be added up across markets.
-- A position's own loan is shown with the position.
+- A balance gives amounts only. Their sources are in the wallets.
+- What is available is the account's own. What it could borrow is not in it: that follows from the collateral.
+- The position is the source that was opened in this market. It explains a balance, and is never added to it.
+- A position with no side means that none is open. The position is absent only where the host does not report them, so a
+  program knows before its first order which it is.
+- What is owed in an asset is shown in every market of that asset. It cannot be added up across markets.
+- A derivative is always on margin, so its collateral and position are directly in its state.
 
 ## Where leverage is chosen
 
