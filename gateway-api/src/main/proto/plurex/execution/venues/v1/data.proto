@@ -186,7 +186,7 @@ message MarketStatistics {
   google.protobuf.Timestamp received_at = 9 [(buf.validate.field).required = true];
 }
 
-// The funding rate a venue indicates for a perpetual's next funding. It is a forecast and changes until that funding
+// The funding rate a venue indicates for a market's next funding. It is a forecast and changes until that funding
 // happens; the rates actually paid are in ListFundingPeriods.
 message IndicativeFunding {
   // A fraction of position value for one funding: 0.0001 is one basis point. When positive, longs pay shorts. Absent
@@ -248,7 +248,7 @@ message Candles {
   repeated Candle candles = 1;
 }
 
-// The funding rate a venue finalized for a perpetual at one funding time. It never changes.
+// The funding rate a venue finalized for a market at one funding time. It never changes.
 message FundingPeriod {
   option (buf.validate.message).cel = {
     id: "funding_period.settlement_price_kind"

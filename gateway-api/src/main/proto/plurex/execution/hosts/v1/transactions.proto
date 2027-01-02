@@ -15,7 +15,7 @@ enum TransactionType {
   TRANSACTION_TYPE_UNSPECIFIED = 0;
   // A fee charged on a fill, or a maker rebate paid on a fill. A rebate has a positive amount.
   TRANSACTION_TYPE_TRADING_FEE = 1;
-  // A perpetual funding payment.
+  // A funding payment of a market that pays funding.
   TRANSACTION_TYPE_FUNDING_PAYMENT = 2;
   // Interest on borrowed assets.
   TRANSACTION_TYPE_BORROW_INTEREST = 3;

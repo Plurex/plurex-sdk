@@ -77,7 +77,7 @@ message MarketIncrements {
   ];
 }
 
-// How a perpetual is funded, as its venue currently reports it. A venue can change these terms.
+// How a market that pays funding is funded, as its venue currently reports it. A venue can change these terms.
 //
 // Everywhere in this API, a funding rate is a fraction of position value for one funding, and is positive when longs
 // pay shorts.
@@ -184,7 +184,7 @@ message StatisticsSpec {
   ];
 }
 
-// How a perpetual market offers its indicated funding: GetIndicativeFunding and SubscribeToIndicativeFundings.
+// How a market that pays funding offers its indicated funding: GetIndicativeFunding and SubscribeToIndicativeFundings.
 message IndicativeFundingSpec {
   // Whether GetIndicativeFunding is native or emulated; absent where the market does not have it.
   optional DataSource get_source = 1 [
@@ -247,7 +247,7 @@ message CandlesSpec {
   optional CandleSeriesSpec index = 3;
 }
 
-// How a perpetual market offers its finalized funding rates: ListFundingPeriods.
+// How a market that pays funding offers its finalized funding rates: ListFundingPeriods.
 message FundingPeriodsSpec {
   plurex.common.v1.CursorQueryCapability list_by_instrument = 1 [(buf.validate.field).required = true];
 }
@@ -277,7 +277,7 @@ message Market {
   plurex.common.v1.ContractDetails contract_details = 3 [(buf.validate.field).required = true];
   MarketStatus status = 4 [(buf.validate.field).required = true];
   MarketIncrements increments = 5 [(buf.validate.field).required = true];
-  // Absent on a market that is not a perpetual.
+  // Absent on a market that pays no funding. A perpetual pays it, and some dated futures do.
   optional FundingTerms funding_terms = 6;
   // The venue's stream group this market is in. One stream can take markets from only one group.
   string stream_group = 7 [(buf.validate.field).required = true];

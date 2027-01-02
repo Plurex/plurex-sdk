@@ -68,13 +68,13 @@ service VenueService {
   rpc GetPrice(GetPriceRequest) returns (GetPriceResponse);
   // Reads a market's statistics over the time window the venue uses.
   rpc GetMarketStatistics(GetMarketStatisticsRequest) returns (GetMarketStatisticsResponse);
-  // Reads the funding rate a venue indicates for a perpetual's next funding.
+  // Reads the funding rate a venue indicates for a market's next funding.
   rpc GetIndicativeFunding(GetIndicativeFundingRequest) returns (GetIndicativeFundingResponse);
   // Reads a market's open interest.
   rpc GetOpenInterest(GetOpenInterestRequest) returns (GetOpenInterestResponse);
   // Lists a market's candles of one price kind and one interval. The candle now forming is not listed.
   rpc ListCandles(ListCandlesRequest) returns (ListCandlesResponse);
-  // Lists the funding rates a venue finalized for a perpetual.
+  // Lists the funding rates a venue finalized for a market.
   rpc ListFundingPeriods(ListFundingPeriodsRequest) returns (ListFundingPeriodsResponse);
   // Lists a market's trading days, oldest first: the one now open, if any, and those of the next seven days.
   rpc ListTradingDays(ListTradingDaysRequest) returns (ListTradingDaysResponse);
@@ -91,7 +91,7 @@ service VenueService {
   rpc SubscribeToPrices(SubscribeToPricesRequest) returns (stream SubscribeToPricesResponse);
   // Follows markets' statistics: whole in the reset and in each update.
   rpc SubscribeToMarketStatistics(SubscribeToMarketStatisticsRequest) returns (stream SubscribeToMarketStatisticsResponse);
-  // Follows the funding rate indicated for perpetuals: whole in the reset and in each update.
+  // Follows the funding rate indicated for markets: whole in the reset and in each update.
   rpc SubscribeToIndicativeFundings(SubscribeToIndicativeFundingsRequest) returns (stream SubscribeToIndicativeFundingsResponse);
   // Follows markets' open interest: whole in the reset and in each update.
   rpc SubscribeToOpenInterests(SubscribeToOpenInterestsRequest) returns (stream SubscribeToOpenInterestsResponse);
@@ -281,7 +281,7 @@ message ListFundingPeriodsRequest {
   // next_cursor of the previous page, valid only if the rest of the request is unchanged; absent for the first page.
   optional string cursor = 3 [(buf.validate.field).string.min_len = 1];
 
-  // The funding periods of one perpetual.
+  // The funding periods of one market.
   message ByInstrument {
     plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   }
