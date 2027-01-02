@@ -27,7 +27,7 @@ classDiagram
     maintenanceMargin
     free = equity - initialMargin
   }
-  class Exposure {
+  class MarginUser {
     <<abstract>>
     notional
     initialMargin
@@ -61,29 +61,29 @@ classDiagram
   Wallet "1" <-- "*" Collateral : comes from
   MarginPool "1" *-- "*" Collateral : is made of
   MarginPool "*" --> "1" Asset : is valued in
-  MarginPool "1" o-- "*" Exposure : backs
+  MarginPool "1" o-- "*" MarginUser : backs
   MarginPool "1" o-- "*" OpenOrder : sets margin aside for
-  Exposure <|-- Position
-  Exposure <|-- Loan
+  MarginUser <|-- Position
+  MarginUser <|-- Loan
   Position "*" --> "1" Market : is in
-  Leverage "0..1" --> "*" Exposure : sets the initial margin of
+  Leverage "0..1" --> "*" MarginUser : sets the initial margin of
   Market "1" *-- "*" RiskTier : has
   RiskTier "1" --> "*" Position : sets the maintenance margin of
 ```
 
-- **Wallet**: an asset that an account physically holds. Part of it can be reserved, for an open order or a transfer out.
-  It is never below zero. It belongs to an asset and not to a market, so it does not matter what the asset was bought
-  with. A share that an account owns is in a wallet.
-- **Margin pool**: the collateral that stands behind a set of exposures, valued in one asset. The host compares the
-  pool's equity with what its exposures need.
+- **Wallet**: an asset that an account holds and that is not in a position, such as cash or coins. Part of it can be
+  reserved, for an open order or a transfer out. It is never below zero. It belongs to an asset and not to a market.
+- **Margin pool**: the collateral that stands behind a set of positions and loans, valued in one asset. The host
+  compares the pool's equity with what they need.
 - **Collateral**: what a wallet puts into a pool. Its weight is how much of its price the host counts. The weight
   belongs here and not to the asset, because two hosts, or two pools, can weigh one asset differently.
-- **Equity**: the value of the pool's collateral, plus the unrealized profit and loss of its positions, less its loans.
-- **Exposure**: what can lose money beyond what was paid for it, and so needs margin. There are two kinds:
-  - a **position**: what was bought or sold in one market, and gains or loses with its price. In a contract nothing is
-    borrowed. In a spot market a position is the record of a trade whose assets are in the wallets and loans;
-  - a **loan**: an asset that was borrowed, and is owed back with interest. A spot order on margin always makes one.
-- **Initial margin**: what the pool must have free before an exposure is opened.
+- **Equity**: the value of the pool's collateral, plus what its positions are worth, less its loans. A share is worth its
+  full price, because it was paid for. A contract is worth only its unrealized profit or loss.
+- **Margin user**: what can lose more than was paid for it, and so needs margin. There are two kinds:
+  - a **position**: a long or a short in one market, which gains or loses with its price. It can be a contract, a share,
+    or a coin bought on margin where the host keeps that as a position;
+  - a **loan**: an asset that was borrowed and is owed back with interest, and that is not in a position.
+- **Initial margin**: what the pool must have free before a position or a loan is opened.
 - **Maintenance margin**: what the pool must keep. When its equity falls below this, the host can start closing
   positions. Some hosts also warn before that point.
 - **Leverage**: a choice that sets the initial margin: `initial margin = notional / leverage`. It does not change the
@@ -96,7 +96,7 @@ There are two views of an account, and each answers one question.
 
 | View | Question | Has |
 |---|---|---|
-| Portfolio | What does the account have, and what does it owe? | Wallets, positions and loans |
+| Portfolio | What does the account have, and what does it owe? | Wallets, loans and positions |
 | Market state | What can it trade with, in this market? | What is available there, and what is open there |
 
 ```mermaid
@@ -122,36 +122,41 @@ classDiagram
     averageEntryPrice
     unrealizedPnl
   }
-  class AssetHolding {
+  class AssetExposure {
     <<worked out>>
     asset
-    held = sum of wallets
-    owed = sum of loans
-    net = held - owed
+    long
+    short
+    net = long - short
   }
 
   Portfolio "1" *-- "*" Wallet
   Portfolio "1" *-- "*" Loan
   Portfolio "1" *-- "*" Position
-  AssetHolding "1" ..> "*" Wallet : adds up
-  AssetHolding "1" ..> "*" Loan : takes away
-  AssetHolding "1" ..> "*" Position : shows, in spot
+  AssetExposure "1" ..> "*" Wallet : long
+  AssetExposure "1" ..> "*" Loan : short
+  AssetExposure "1" ..> "*" Position : long or short, in its base asset
 ```
 
-- The portfolio is three plain lists: wallets, loans and positions. None is inside another.
-- A position is long or short in one market. A contract position moves no asset. A spot position does, and what it moved
-  is already in the wallets and loans. So positions are never added to them.
-- An asset holding is a summary of one asset. It is worked out from the three lists, and no host is asked for it, so it
-  cannot disagree with them.
+Each thing is in one list, and the list is the one the host itself keeps it in:
 
-An example, where a broker keeps two listings of one share apart:
+| | Wallets | Loans | Positions |
+|---|---|---|---|
+| Alpaca | cash | cash below zero | shares |
+| Bybit, VALR, Binance | coins | borrowed coins | contracts |
+| Kraken | balances | | contracts, and spot bought on margin |
 
-| List | TSLA |
-|---|---|
-| Wallets | 10 |
-| Loans | 4 |
-| Positions | long 10 in TSLA/USD at 250 USD, and short 4 in TSLA/GBP at 200 GBP |
-| Asset holding | held 10, owed 4, net 6 |
+An **asset exposure** says how much an account gains or loses when the price of one asset moves. It is worked out from the
+three lists, and no host is asked for it. It does not say that the account owns the asset, or can withdraw it.
+
+| | Wallets | Loans | Positions | Long | Short | Net |
+|---|---|---|---|---|---|---|
+| A share in two listings | | | long 10 in TSLA/USD, short 4 in TSLA/GBP | 10 | 4 | 6 |
+| A coin, hedged | 1 BTC | | short 1 in the BTC-USDT perpetual | 1 | 1 | 0 |
+
+- A position counts in its base asset, at its size in units of that asset and not in contracts.
+- An inverse contract has a fixed value in the quote asset, so its exposure changes with the price.
+- An option is left out, because its exposure is not its size.
 
 ## Cross and isolated
 
@@ -171,14 +176,14 @@ classDiagram
     holds an amount set aside
   }
   class Wallet
-  class Exposure
+  class MarginUser
 
   MarginPool <|-- CrossPool
   MarginPool <|-- IsolatedPool
   CrossPool "*" --> "1..*" Wallet : can use all of
   IsolatedPool "*" --> "1" Wallet : was given an amount from
-  CrossPool "1" o-- "*" Exposure : backs many
-  IsolatedPool "1" o-- "1" Exposure : backs one
+  CrossPool "1" o-- "*" MarginUser : backs many
+  IsolatedPool "1" o-- "1" MarginUser : backs one
 ```
 
 In a cross pool, a loss in one position is paid from everything in the pool, and can bring down the others. In an
@@ -294,7 +299,7 @@ An exchange differs in how many pools an account has, and in what each one draws
 ## What is not settled
 
 1. **When are two listings of one share one asset?** Where a broker keeps them apart, they cannot be one wallet.
-2. **Can one exposure count in two pools?** Binance counts an isolated position in the totals of its asset as well.
+2. **Can one position count in two pools?** Binance counts an isolated position in the totals of its asset as well.
 3. **Is a warning level part of the model?** An exchange can send a warning, but the level is not always given.
 
 ## Where the API differs today
