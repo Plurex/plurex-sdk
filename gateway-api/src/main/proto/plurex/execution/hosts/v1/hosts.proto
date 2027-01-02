@@ -115,6 +115,13 @@ message HostCapabilities {
   bool supports_repay_loan = 22;
 }
 
+// How a host's markets take a credential. It is a credential of the host's provider, of one of its
+// supported_credential_types.
+message MarketsCredential {
+  // Whether a call for the markets without a credential is refused. If not, you can call with a credential or without one.
+  bool required = 1;
+}
+
 // What your accounts trade on: an exchange, a broker, or a paper simulation of one.
 message Host {
   // The ID you give ListMarkets and GetMarket to name the host.
@@ -152,6 +159,8 @@ message Host {
     (buf.validate.field).repeated.unique = true,
     (buf.validate.field).repeated.items.string.min_len = 1
   ];
+  // Absent if the host's markets are the same for every account; a credential sent with a call for them is then ignored.
+  optional MarketsCredential markets_credential = 9;
 
   // An exchange, where orders trade for real.
   message Exchange {}
