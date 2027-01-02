@@ -129,32 +129,37 @@ absent where a market has no leverage. On a spot market, it is what says that ma
 -  string step = 3;
 -  bool supports_get = 4;
 -  optional MarketSettingEffectScope set_effect_scope = 5;
-+  // Where the ratio comes from.
-+  oneof source {
++  // The leverage that applies in this market without an order saying its own. Absent where there is none, and only an
++  // order can give it.
++  oneof base {
 +    Fixed fixed = 6;
 +    Setting setting = 7;
-+    Order order = 8;
 +  }
-+  // Whether an order must say its leverage. If false, an order that says one is refused.
-+  bool requires_order_leverage = 9;
++  // What an order can say. Absent where an order cannot say anything, and then the base always applies.
++  optional OrderChoice order_choice = 8;
 +  // The sides that can use leverage. A market can offer it to buy and not to sell.
-+  repeated plurex.common.v1.OrderSide supported_sides = 10;
++  repeated plurex.common.v1.OrderSide supported_sides = 9;
 +
 +  // The host fixes it.
 +  message Fixed {
 +    string ratio = 1;
 +  }
 +
-+  // The account has a setting, which every order with leverage takes.
++  // The account has a setting.
 +  message Setting {
 +    LeverageValues values = 1;
-+    bool supports_get = 2;
-+    optional MarketSettingEffectScope set_effect_scope = 3;
++    // What shares the setting: this market, a group of markets, or the whole account.
++    MarketSettingEffectScope scope = 2;
++    bool supports_get = 3;
++    bool supports_set = 4;
 +  }
 +
-+  // Each order gives its own, and there is no setting.
-+  message Order {
-+    LeverageValues values = 1;
++  // An order must make one of these choices. At least one is there.
++  message OrderChoice {
++    // The order can use no leverage, and so borrow nothing.
++    bool supports_none = 1;
++    // The order can give its own ratio, for itself alone. Absent where it cannot.
++    optional LeverageValues ratio = 2;
 +  }
  }
 
@@ -182,7 +187,7 @@ absent where a market has no leverage. On a spot market, it is what says that ma
 A plugin gives the form that its host publishes: a range where the host gives limits, a set where it gives a list. In
 Kotlin, `LeverageValues` is a sealed interface with `Range` and `ExplicitSet`.
 
-`MarketLeverageSetting` stays as it is: the setting now. A market's state has it only where the source is `Setting`.
+`MarketLeverageSetting` stays as it is: the setting now. A market's state has it only where the base is `Setting`.
 
 ## Leverage on an order
 
@@ -192,20 +197,20 @@ Kotlin, `LeverageValues` is a sealed interface with `Range` and `ExplicitSet`.
 +  oneof choice {
 +    None none = 1;
 +    Market market = 2;
-+    // This ratio, one of the market's LeverageValues. Only where the source is Order.
++    // This ratio, for this order alone. Only where the market's order_choice has a ratio. It changes no setting.
 +    string ratio = 3;
 +  }
 +
-+  // The order uses only what the account has, and borrows nothing.
++  // The order uses only what the account has, and borrows nothing. Only where order_choice supports it.
 +  message None {}
 +
-+  // The order uses the market's leverage: the setting, or the fixed one. Not where the source is Order.
++  // The order uses the market's base: the setting, or the fixed one. Only where the market has a base.
 +  message Market {}
 +}
 
  message NewOrder {
    ...
-+  // Required where the market has requires_order_leverage, and refused elsewhere.
++  // Required where the market has an order_choice, and refused elsewhere.
 +  optional OrderLeverage leverage = 10;
  }
 
@@ -216,13 +221,16 @@ Kotlin, `LeverageValues` is a sealed interface with `Range` and `ExplicitSet`.
  }
 ```
 
-| Market | `source` | Values | `requires_order_leverage` | An order can say |
-|---|---|---|---|---|
-| Contracts we have today | `Setting` | `Range` | false | nothing |
-| Alpaca | `Setting` | `ExplicitSet`: 1, 2, 4 | false | nothing |
-| Bybit spot | `Setting` | `Range` | true | `none`, `market` |
-| VALR spot | `Fixed` | 10 | true | `none`, `market` |
-| Kraken spot | `Order` | `ExplicitSet`, such as 2, 3, 4, 5 | true | `none`, `ratio` |
+| Market | Base | Order choice | An order can say |
+|---|---|---|---|
+| Contracts we have today | `Setting`: a `Range` | absent | nothing |
+| Alpaca | `Setting` of the account: 1, 2, 4 | absent | nothing |
+| Bybit spot | `Setting` of the account: a `Range` | none | `none`, `market` |
+| VALR spot | `Fixed`: 10 | none | `none`, `market` |
+| Kraken spot | absent | none, or a ratio from a set such as 2, 3, 4, 5 | `none`, `ratio` |
+| A setting that an order can override | `Setting` | a ratio | `market`, `ratio` |
+
+No provider that is planned needs the last row. It is there to show that the shape has room for it.
 
 ## Capabilities
 
@@ -249,5 +257,5 @@ Asset exposure is worked out in the clients from the three lists, and is not a c
 - `MarketState.SpotMargin` is no longer a state of its own. No provider sends it today.
 - An order must say its leverage on a market that requires it: spot on Bybit and VALR, where margin is offered.
 - `MarketLeverageSpec` is in a new place, and its range, `supports_get` and `set_effect_scope` are
-  inside its source.
+  inside its `Setting`.
 - A market with a margin mode setting can hold isolated positions, where a program saw only cross.

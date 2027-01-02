@@ -288,28 +288,31 @@ classDiagram
 
 ## Where leverage comes from
 
-There are two questions, and a market answers them apart:
+It has two layers, and a market has one or both:
 
-1. **Where does the ratio come from?** It is fixed by the host, or is a setting, or is given on each order.
-2. **Must an order say whether it uses leverage?** On some markets every order does. On others an order cannot.
+1. **The base**: what applies without an order saying anything. It is a setting of the market or the account, or is fixed
+   by the host.
+2. **The order's choice**: what an order can say for itself alone. It can use the base, use none, or give its own ratio.
 
-| Market | The ratio | An order says |
+Where an order has a choice, it must make one. To use the base is one of the choices, so nothing is left to be guessed.
+
+| Market | The base | An order says |
 |---|---|---|
 | Contracts on Binance, Bybit, Hyperliquid and VALR | a setting | nothing |
 | Spot on Alpaca | a setting of the account | nothing |
-| Spot margin on Bybit | a setting of the account | whether it uses it |
-| Spot margin on VALR | fixed | whether it uses it |
-| Spot margin on Kraken | given on the order | none, or the ratio |
+| Spot margin on Bybit | a setting of the account | the base, or none |
+| Spot margin on VALR | fixed | the base, or none |
+| Spot margin on Kraken | there is none | its own ratio, or none |
 
 So leverage is in three places, and each has one job:
 
 | Place | Says |
 |---|---|
-| The market's description | what is possible: the ratios, where the ratio comes from, and whether an order must say |
-| The account's state in the market | the setting now, only where the ratio is a setting |
-| The order | its choice, only where the market says that an order must make one |
+| The market's description | what is possible: the base, what an order can say, and the ratios of each |
+| The account's state in the market | the setting now, only where the base is a setting |
+| The order | its choice, only where the market gives it one |
 
-A ratio on an order does not replace a setting. No host here has both in one market.
+A ratio on an order is for that order alone, and changes no setting.
 
 ## The same model on each exchange
 
