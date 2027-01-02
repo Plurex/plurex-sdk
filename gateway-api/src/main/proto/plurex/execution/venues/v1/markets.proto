@@ -39,7 +39,8 @@ message MarketStatus {
   // Orders are being matched.
   message Trading {}
 
-  // Matching has stopped and is expected to start again.
+  // Matching has stopped and is expected to start again. In a market with trading days, this is a halt in the trading day,
+  // and a normal close outside it.
   message Paused {}
 
   // A dated contract has stopped trading and is being settled.
@@ -263,6 +264,8 @@ message MarketData {
   optional OpenInterestSpec open_interest = 7;
   CandlesSpec candles = 8 [(buf.validate.field).required = true];
   optional FundingPeriodsSpec funding_periods = 9;
+  // Whether the market trades in days that open and close, which ListTradingDays lists. If not, it never closes.
+  bool supports_trading_days = 10;
 }
 
 // A market on a venue: what is trading there, and what the venue reports about it. How you can trade it is given on the

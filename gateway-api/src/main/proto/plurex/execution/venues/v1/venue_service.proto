@@ -76,6 +76,8 @@ service VenueService {
   rpc ListCandles(ListCandlesRequest) returns (ListCandlesResponse);
   // Lists the funding rates a venue finalized for a perpetual.
   rpc ListFundingPeriods(ListFundingPeriodsRequest) returns (ListFundingPeriodsResponse);
+  // Lists a market's trading days, oldest first: the one now open, if any, and those of the next seven days.
+  rpc ListTradingDays(ListTradingDaysRequest) returns (ListTradingDaysResponse);
 
   // Follows the books of markets: a reset with the whole book, then updates, each with the levels that changed.
   rpc SubscribeToOrderBookL2s(SubscribeToOrderBookL2sRequest) returns (stream SubscribeToOrderBookL2sResponse);
@@ -215,6 +217,16 @@ message GetOpenInterestRequest {
 
 message GetOpenInterestResponse {
   OpenInterest open_interest = 1 [(buf.validate.field).required = true];
+}
+
+message ListTradingDaysRequest {
+  string venue_id = 1 [(buf.validate.field).required = true];
+  plurex.common.v1.Instrument instrument = 2 [(buf.validate.field).required = true];
+}
+
+message ListTradingDaysResponse {
+  // Empty when the market does not trade in the next seven days.
+  repeated TradingDay items = 1;
 }
 
 message ListCandlesRequest {

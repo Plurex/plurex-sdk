@@ -123,6 +123,9 @@ Shares trade in days, and most orders for them last for one. `DAY` is a time in 
 - Orders for the opening and the closing auction are left out.
 - Not settled: Alpaca also takes `GTC` on a market order, which `MarketOrderTif` cannot say.
 
+A limit order has `extended_hours`: whether it may also trade outside regular hours. The default is `false`, and it does not
+apply on a market that has no such hours.
+
 ## Price steps
 
 The step between two prices can depend on the price. So a market has a list of steps, each with the price that it is from:

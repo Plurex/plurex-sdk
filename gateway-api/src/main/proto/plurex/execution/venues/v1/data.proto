@@ -273,3 +273,22 @@ message FundingPeriod {
     (buf.validate.field).enum.not_in = 0
   ];
 }
+
+// One trading day of a market, from its open to its close, with its regular hours in it. Where the market has no others,
+// the day opens and closes with them. A day without trading, such as a holiday, is not listed, and a short day has its
+// real times.
+message TradingDay {
+  option (buf.validate.message).cel = {
+    id: "trading_day.order"
+    message: "a trading day opens before it closes, and its regular hours are in it"
+    expression:
+      "!has(this.opens_at) || !has(this.regular_opens_at) || !has(this.regular_closes_at) || !has(this.closes_at) || "
+      "(this.opens_at <= this.regular_opens_at && this.regular_opens_at < this.regular_closes_at && "
+      "this.regular_closes_at <= this.closes_at)"
+  };
+
+  google.protobuf.Timestamp opens_at = 1 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp regular_opens_at = 2 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp regular_closes_at = 3 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp closes_at = 4 [(buf.validate.field).required = true];
+}
