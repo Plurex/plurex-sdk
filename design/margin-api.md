@@ -294,6 +294,48 @@ Where a spot market offers leverage, the default is `none`: an order that says n
 
 No provider that is planned needs the last row. It is there to show that the shape has room for it.
 
+## Margin pools
+
+`MarginState` has the totals of a "margin group", and nothing says what is in the group. It becomes `MarginPool`, the word
+of the model, so that it is not taken for a wallet's group. A pool is always cross: an isolated position has its own
+numbers, and is in no pool. So each position is behind one thing, and no margin is counted twice.
+
+```diff
+-message MarginState {
+-  string margin_group_id = 1;
++// Collateral that the account's cross positions and loans share, and the margin they need, valued in value_asset.
++message MarginPool {
++  // Identifies the pool within the account, and is the same each time it is read. Treat it as opaque.
++  string id = 1;
+   string value_asset = 2;
+   string collateral_value = 3;
+   string initial_margin = 4;
+   optional string maintenance_margin = 5;
+   optional string maintenance_margin_usage = 6;
+ }
+
+ message MarketPosition {
+   ...
++  // The pool behind the position. Absent when it is isolated, or has no margin.
++  optional string margin_pool_id = 6;
+ }
+
+ message MarketCollateral {
+   ...
++  // The pool that a new order here draws on. Absent in isolated.
++  optional string margin_pool_id = 4;
+ }
+
+ service AccountService {
+-  rpc ListMarginStates(ListMarginStatesRequest) returns (ListMarginStatesResponse);
++  rpc ListMarginPools(ListMarginPoolsRequest) returns (ListMarginPoolsResponse);
+ }
+```
+
+- To see what shares a pool, take the positions that have its ID.
+- A host can count isolated positions in its totals, as Binance does for each margin asset. The plugin takes them out.
+- The weight of each asset, and which wallets and loans a pool counts, are not in the API yet.
+
 ## Capabilities
 
 ```diff
@@ -317,5 +359,6 @@ Asset exposure is worked out in the clients from the three lists, and is not a c
 ## What breaks a program
 
 - `MarketState.SpotMargin` is no longer a state of its own. No provider sends it today.
+- `MarginState` is `MarginPool`, and has cross positions only.
 - `MarketSettingSpecs` goes. Leverage and position mode are directly in `Market`, in a new shape.
 - A market with a margin mode setting can hold isolated positions, where a program saw only cross.

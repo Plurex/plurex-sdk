@@ -333,11 +333,11 @@ An exchange differs in how many pools an account has, and in what each one draws
 | Kraken spot margin | one | an asset you ask for | none |
 | Alpaca, US shares | one | USD | none |
 
-## What is not settled
+## Smaller decisions
 
-1. **When are two listings of one share one asset?** Where a broker keeps them apart, they cannot be one wallet.
-2. **Can one position count in two pools?** Binance counts an isolated position in the totals of its asset as well.
-3. **Is a warning level part of the model?** An exchange can send a warning, but the level is not always given.
+- **A share in two listings** is one asset where the host keeps it as one, and two where it does not.
+- **A position is behind one pool**, or is isolated. It is never counted in two.
+- **A warning level** is not in the model, because not every host gives one.
 
 ## In the API
 
