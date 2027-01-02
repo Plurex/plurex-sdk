@@ -108,51 +108,93 @@ It works as position mode does.
  }
 ```
 
-## Orders on margin in a spot market
+## Leverage: what is possible, and what is set
+
+`MarketLeverageSpec` moves from the market's settings to the market, because leverage is not always a setting. It is
+absent where a market has no leverage. On a spot market, it is what says that margin is offered.
 
 ```diff
- message Market {
-   ...
-+  // Absent when nobody can trade on margin here, and on a market that is not spot.
-+  optional SpotMarginSpec spot_margin = 9;
+ message MarketSettingSpecs {
+-  optional MarketLeverageSpec leverage = 1;
  }
 
-+message SpotMarginSpec {
-+  // Whether each order says if it is on margin. If false, the account's own settings decide.
-+  bool set_on_order = 1;
-+  // Absent when an order on this side cannot be on margin.
-+  optional Side buy = 2;
-+  optional Side sell = 3;
-+
-+  message Side {
-+    // The leverage an order on margin must state; absent when an order does not take one.
-+    optional OrderLeverageSpec order_leverage = 1;
+ message Market {
+   ...
++  optional MarketLeverageSpec leverage = 9;
+ }
+
+ message MarketLeverageSpec {
+   string min = 1;
+   string max = 2;
+   string step = 3;
+-  bool supports_get = 4;
+-  optional MarketSettingEffectScope set_effect_scope = 5;
++  // Where the ratio comes from.
++  oneof source {
++    Fixed fixed = 6;
++    Setting setting = 7;
++    Order order = 8;
 +  }
++  // Whether an order must say its leverage. If false, an order that says one is refused.
++  bool requires_order_leverage = 9;
++  // The sides that can use leverage. A market can offer it to buy and not to sell.
++  repeated plurex.common.v1.OrderSide supported_sides = 10;
++
++  // The host fixes it, and min equals max.
++  message Fixed {}
++
++  // The account has a setting, which every order with leverage takes.
++  message Setting {
++    bool supports_get = 1;
++    optional MarketSettingEffectScope set_effect_scope = 2;
++  }
++
++  // Each order gives its own, and there is no setting.
++  message Order {}
+ }
+```
+
+`MarketLeverageSetting` stays as it is: the setting now. A market's state has it only where the source is `Setting`.
+
+## Leverage on an order
+
+```diff
++// Whether an order uses leverage, and which.
++message OrderLeverage {
++  oneof choice {
++    None none = 1;
++    Market market = 2;
++    // This ratio, within the market's MarketLeverageSpec. Only where the source is Order.
++    string ratio = 3;
++  }
++
++  // The order uses only what the account has, and borrows nothing.
++  message None {}
++
++  // The order uses the market's leverage: the setting, or the fixed one. Not where the source is Order.
++  message Market {}
 +}
 
  message NewOrder {
    ...
-+  // Whether the order may use borrowed money. Required where the market's spot_margin.set_on_order is true, and
-+  // refused elsewhere.
-+  optional bool on_margin = 10;
-+  // Required when on_margin is true and the market's spot_margin has an order_leverage for this side, and refused
-+  // otherwise.
-+  optional string leverage = 11;
++  // Required where the market has requires_order_leverage, and refused elsewhere.
++  optional OrderLeverage leverage = 10;
  }
 
  message Order {
    ...
-+  // Absent when the host does not report it.
-+  optional bool on_margin = 19;
-+  optional string leverage = 20;
++  // As it was submitted; absent when the host does not report it.
++  optional OrderLeverage leverage = 19;
  }
 ```
 
-| Host | `set_on_order` | `order_leverage` |
-|---|---|---|
-| Kraken | true | yes, and it can differ for buy and sell |
-| Bybit, VALR | true | no |
-| Alpaca | false | no |
+| Market | `source` | `requires_order_leverage` | An order can say |
+|---|---|---|---|
+| Contracts we have today | `Setting` | false | nothing |
+| Alpaca | `Setting` | false | nothing |
+| Bybit spot | `Setting` | true | `none`, `market` |
+| VALR spot | `Fixed`, 10 | true | `none`, `market` |
+| Kraken spot | `Order`, from 2 | true | `none`, `ratio` |
 
 ## Capabilities
 
@@ -177,5 +219,6 @@ Asset exposure is worked out in the clients from the three lists, and is not a c
 ## What breaks a program
 
 - `MarketState.SpotMargin` is no longer a state of its own. No provider sends it today.
-- An order on a spot market that offers margin must say `on_margin`.
+- An order must say its leverage on a market that requires it: spot on Bybit and VALR, where margin is offered.
+- `MarketLeverageSpec` is in a new place, and its `supports_get` and `set_effect_scope` are inside `Setting`.
 - A market with a margin mode setting can hold isolated positions, where a program saw only cross.

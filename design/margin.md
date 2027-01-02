@@ -89,16 +89,30 @@ classDiagram
   margin = notional / leverage`. It does not change the size of a position, its profit, or its maintenance margin.
 - **Risk tier**: the host's own rule. A larger position has a higher maintenance rate and a lower maximum leverage.
 
-Three of these words are often used for each other. Here each has one meaning:
+### Leverage, margin and collateral
+
+These three words are often used for each other. Here each has one meaning, in the API, its comments and the docs:
 
 | Word | Is | Belongs to |
 |---|---|---|
-| Leverage | a choice | a new buy or sell |
-| Margin | a requirement | a position or a loan, once it is open |
-| Collateral | what an account has to meet it | the account |
+| **Leverage** | a ratio that is chosen | a new buy or sell |
+| **Margin** | an amount that the host requires | a position or a loan, once it is open |
+| **Collateral** | what an account has to meet it | the account |
 
-Some hosts keep the choice as a setting of the market, which the next order takes. On some of those, a change also
-changes the initial margin of a position that is open.
+```mermaid
+flowchart LR
+  L[Leverage] -->|is chosen for| O[a new buy or sell]
+  O -->|opens| P[a position or a loan]
+  P -->|needs| M[Margin]
+  C[Collateral] -->|must cover| M
+```
+
+A buy of 10,000 USD at a leverage of 5 needs 2,000 USD of initial margin. The account's collateral must cover it.
+
+- Leverage has done its work once the order has traded. So a position has margin, and has no leverage of its own.
+- Many hosts keep leverage as a setting. It is the leverage that the next order takes. Some hosts let it be changed
+  while a position is open.
+- Say "initial margin" or "maintenance margin" for an amount. Never say "margin" for collateral, or for leverage.
 
 ## The portfolio and the market state
 
@@ -272,19 +286,30 @@ classDiagram
   is listed with its own mode. The market's state is refused while there is one, because it cannot be told truthfully.
 - Spot margin is cross only.
 
-## Where leverage is chosen
+## Where leverage comes from
 
-| Chosen on | Seen on |
+There are two questions, and a market answers them apart:
+
+1. **Where does the ratio come from?** It is fixed by the host, or is a setting, or is given on each order.
+2. **Must an order say whether it uses leverage?** On some markets every order does. On others an order cannot.
+
+| Market | The ratio | An order says |
+|---|---|---|
+| Contracts on Binance, Bybit, Hyperliquid and VALR | a setting | nothing |
+| Spot on Alpaca | a setting of the account | nothing |
+| Spot margin on Bybit | a setting of the account | whether it uses it |
+| Spot margin on VALR | fixed | whether it uses it |
+| Spot margin on Kraken | given on the order | none, or the ratio |
+
+So leverage is in three places, and each has one job:
+
+| Place | Says |
 |---|---|
-| Each order | Kraken spot margin |
-| The market | contracts on Binance, Bybit and Hyperliquid |
-| The market, for cross and isolated apart | OKX, where only cross is covered |
-| The whole account, as the most it can use | Alpaca |
-| Nowhere | portfolio margin, and spot on VALR |
+| The market's description | what is possible: the range, where the ratio comes from, and whether an order must say |
+| The account's state in the market | the setting now, only where the ratio is a setting |
+| The order | its choice, only where the market says that an order must make one |
 
-- The state of a market shows leverage only where it is a setting. Where it is absent, there is no such setting.
-- An order states its leverage only where the host takes it on each order, and then it must.
-- A market's description says which of these applies, and the range.
+A ratio on an order does not replace a setting. No host here has both in one market.
 
 ## The same model on each exchange
 
