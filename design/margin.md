@@ -73,7 +73,7 @@ classDiagram
 
 - **Wallet**: one asset that an account holds. Part of it can be reserved, for an open order or a transfer out.
 - A wallet belongs to an asset and not to a market, so it does not matter what the asset was bought with. A share that
-  an account owns is in a wallet too. What it cost on average can be given there, and names its own currency.
+  an account owns is in a wallet too.
 - **Margin pool**: the collateral that stands behind a set of exposures, valued in one asset. The host compares the
   pool's equity with what its exposures need.
 - **Collateral**: what a wallet puts into a pool. Its weight is how much of its price the host counts. The weight
@@ -89,6 +89,51 @@ classDiagram
 - **Leverage**: a choice that sets the initial margin: `initial margin = notional / leverage`. It does not change the
   size of a position, its profit, or its maintenance margin.
 - **Risk tier**: the host's own rule. A larger position has a higher maintenance rate and a lower maximum leverage.
+
+## A wallet and the positions behind it
+
+A broker reports shares as positions: a side, a size and an average entry price. Each was opened in one market, so each
+has its own quote asset. The wallet holds the result, and can name the positions it is made of.
+
+```mermaid
+classDiagram
+  direction LR
+
+  class Wallet {
+    asset
+    total
+    available
+  }
+  class Loan {
+    asset
+    owed
+  }
+  class BackingPosition {
+    market
+    side
+    size
+    averageEntryPrice
+    unrealizedPnl
+  }
+
+  Wallet "1" o-- "*" BackingPosition : long ones add up to the total
+  Wallet "1" o-- "*" BackingPosition : short ones add up to the loan
+  Loan "0..1" -- "1" Wallet : of the same asset
+```
+
+An example, where a broker keeps the two listings of one share apart:
+
+| | TSLA |
+|---|---|
+| Backing positions | long 10 in TSLA/USD at 250 USD, short 4 in TSLA/GBP at 200 GBP |
+| Wallet total | 10 |
+| Loan | 4 |
+| Net, worked out | 6 |
+
+- Backing positions explain a balance. They are never added to it.
+- A wallet is not net of its shorts. The 4 shares are borrowed and have a fee, and a total of 6 would hide them.
+- The list is absent where the host does not report positions for what an account owns, as on most crypto exchanges.
+- A wallet with only a short has a total of zero, and its backing position and loan say the rest.
 
 ## Cross and isolated
 
