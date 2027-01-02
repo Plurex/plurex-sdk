@@ -128,25 +128,22 @@ classDiagram
     interest
     rate
   }
-  class Lending {
-    interest
-    rate
-  }
 
   Wallet "1" *-- "1" Held : held
   Wallet "1" *-- "0..1" Owed : owed
-  Held "1" o-- "*" Source : a long position, or lending
-  Owed "1" o-- "*" Source : a short position, or a loan
+  Held "1" o-- "*" Source : bought, or lent out
+  Owed "1" o-- "*" Source : sold short, or borrowed
   Source <|-- Position
   Source <|-- Loan
-  Source <|-- Lending
 ```
+
+The sources are the same two kinds on both sides. The side says which way each one goes:
 
 | Source | Under held | Under owed |
 |---|---|---|
-| Position | long: bought in one market, at an average entry price | short: borrowed and sold in one market |
-| Loan | | borrowed, by the account or by an order |
-| Lending | lent out or staked. It is still the account's, and is not available | |
+| Position | long: bought in one market | short: borrowed and sold in one market |
+| Loan | given: lent out, and owed to the account | taken: borrowed, and owed by the account |
+| Interest on a loan | earned | charged |
 
 An example, where a broker keeps two listings of one share apart:
 
@@ -156,7 +153,8 @@ An example, where a broker keeps two listings of one share apart:
 | Owed | 4 | a position of 4 in TSLA/GBP at 200 GBP |
 | Net | 6 | |
 
-- A position needs no side of its own: under held it is long, and under owed it is short.
+- What is lent out is still held, because it is still the account's, but it is not available.
+- Staking is not a loan. An asset that is staked is in a wallet of its own group, until staking needs more than that.
 - Sources explain an amount, and are never added to it. Together they are at most the amount. The rest has no source
   that the host reports, such as a deposit.
 - Interest and its rate belong to each loan, because two loans of one asset can have different terms.
@@ -288,14 +286,12 @@ An exchange differs in how many pools an account has, and in what each one draws
 
 ## What is not settled
 
-1. **Is Kraken's spot position a source of a wallet?** The asset bought would be in a wallet kept apart, with the
-   position as its source, and the money borrowed would be a loan in the quote asset's wallet.
-2. **Can a market hold a cross and an isolated position at once?** On OKX it seems so. The state above has
+1. **Can a market hold a cross and an isolated position at once?** On OKX it seems so. The state above has
    one of each side.
-3. **When are two listings of one share one asset?** Where a broker keeps them apart, they cannot be one wallet.
-4. **Who chooses the pool?** An order (OKX), a market's setting (Binance, Hyperliquid) or the account (Bybit).
-5. **Can one exposure count in two pools?** Binance counts an isolated position in the totals of its asset as well.
-6. **Is a warning level part of the model?** An exchange can send a warning, but the level is not always given.
+2. **When are two listings of one share one asset?** Where a broker keeps them apart, they cannot be one wallet.
+3. **Who chooses the pool?** An order (OKX), a market's setting (Binance, Hyperliquid) or the account (Bybit).
+4. **Can one exposure count in two pools?** Binance counts an isolated position in the totals of its asset as well.
+5. **Is a warning level part of the model?** An exchange can send a warning, but the level is not always given.
 
 ## Where the API differs today
 
