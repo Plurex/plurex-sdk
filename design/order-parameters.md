@@ -136,6 +136,12 @@ Shares trade in days, and most orders for them last for one. `DAY` is a time in 
 A limit order has `extended_hours`: whether it may also trade outside regular hours. The default is `false`, and it does not
 apply on a market that has no such hours.
 
+## An accepted order, and a limit on calls
+
+- `Order.created_at` is optional. Some exchanges answer a submit with an ID and no time. To require the time would mean a
+  second call, and if that failed, an error for an order that is working.
+- `RATE_LIMITED` does not tell a program to hold back a cancel. Hyperliquid can refuse new orders and still take cancels.
+
 ## Price steps
 
 The step between two prices can depend on the price. So a market has a list of steps, each with the price that it is from:

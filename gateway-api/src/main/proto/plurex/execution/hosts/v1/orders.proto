@@ -136,7 +136,8 @@ message Trigger {
 // trigger fires.
 message Order {
   string id = 1 [(buf.validate.field).required = true];
-  google.protobuf.Timestamp created_at = 2 [(buf.validate.field).required = true];
+  // Absent when the host does not report it, as in some hosts' answers to a submit. It is never the gateway's own clock.
+  optional google.protobuf.Timestamp created_at = 2;
   // The time of the order's last change, as the host reports it; absent when the host does not report it. It is the
   // host's own time, never the gateway's clock.
   optional google.protobuf.Timestamp updated_at = 18;
