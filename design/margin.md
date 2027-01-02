@@ -171,11 +171,25 @@ What is present says what the account can do:
 | Margin and a position | What is bought on margin is kept in the position, apart from the wallets | Kraken, some OKX accounts |
 
 - A position is inside the margin, because a spot position exists only on margin.
-- A position with no side means that none is open. It is there all the same, as in a derivative market, so that a program
-  knows before its first order where the asset will go. Reduce only has a meaning only where there is a position.
+- A position with no side means that none is open. It is there all the same, as in a derivative market, so that a
+  program knows before its first order where the asset will go. Reduce only has a meaning only where there is a position.
 - A balance is what the account owns. What it could borrow is not in it: that follows from the collateral.
 - A loan on the account is shown in every market of its asset. Loans cannot be added up across markets.
 - A position's own loan is shown with the position.
+
+## Where leverage is chosen
+
+| Chosen on | Seen on |
+|---|---|
+| Each order | Kraken spot margin |
+| The market | contracts on Binance, Bybit and Hyperliquid |
+| The market, for cross and isolated apart | OKX |
+| The whole account, as the most it can use | Alpaca |
+| Nowhere | portfolio margin, and spot on VALR |
+
+- The state of a market shows leverage only where it is a setting. Where it is absent, there is no such setting.
+- An order states its leverage only where the host takes it on each order, and then it must.
+- A market's description says which of these applies, and the range.
 
 ## The same model on each exchange
 
@@ -194,14 +208,14 @@ An exchange differs in how many pools an account has, and in what each one draws
 | Hyperliquid, standard | one for each set of perpetual markets | its collateral asset | one for each isolated position |
 | Hyperliquid, unified | one for each collateral asset | that asset | one for each isolated position |
 | Kraken spot margin | one | an asset you ask for | none |
+| Alpaca, US shares | one | USD | none |
 
 ## What is not settled
 
 1. **Is a loan a thing of its own, or a wallet with a balance below zero?**
 2. **Can a market hold a cross and an isolated position at once?** On OKX it seems so. The state above has
    one of each side.
-3. **Where does leverage belong?** It can be given on an order (Kraken), on a market (Binance), on a market for each
-   margin mode and side (OKX), or nowhere (portfolio margin).
+3. **Is a share that was bought a balance or a position?** Alpaca calls it a position, also when it was paid for in full.
 4. **Who chooses the pool?** An order (OKX), a market's setting (Binance, Hyperliquid) or the account (Bybit).
 5. **Can one exposure count in two pools?** Binance counts an isolated position in the totals of its asset as well.
 6. **Is a warning level part of the model?** An exchange can send a warning, but the level is not always given.
