@@ -486,7 +486,7 @@ class ValrClient(
    * asks for a longer wait than that, its answer is returned at once.
    *
    * A GET is sent again in the same way if VALR answers it with [DUPLICATE_MESSAGE]. VALR does so
-   * at times when an order that has just closed is read from its history.
+   * at times when one order is read.
    */
   private suspend fun send(
       method: HttpMethod,
