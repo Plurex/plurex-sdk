@@ -296,9 +296,9 @@ No provider that is planned needs the last row. It is there to show that the sha
 
 ## Margin pools
 
-`MarginState` has the totals of a "margin group", and nothing says what is in the group. It becomes `MarginPool`, the word
-of the model, so that it is not taken for a wallet's group. A pool is always cross: an isolated position has its own
-numbers, and is in no pool. So each position is behind one thing, and no margin is counted twice.
+`MarginState` has the totals of a "margin group", and nothing says what is in the group. It becomes `MarginPool`, the
+word of the model, so that it is not taken for a wallet's group. A pool is always cross: an isolated position has its
+own numbers, and is in no pool. So each position is behind one thing, and no margin is counted twice.
 
 ```diff
 -message MarginState {
