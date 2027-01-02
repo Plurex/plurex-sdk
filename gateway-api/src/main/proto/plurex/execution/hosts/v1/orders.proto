@@ -11,21 +11,25 @@ import "plurex/common/v1/rules.proto";
 option java_multiple_files = true;
 option java_package = "io.plurex.sdk.execution.hosts.v1";
 
-// How long a limit order stays working: GTC (until cancelled), IOC (fill what it can now, cancel the rest) or
-// FOK (fill entirely now or cancel).
+// How long a limit order stays working: GTC (until cancelled, though a host can end it after a time of its own), IOC
+// (fill what it can now, cancel the rest), FOK (fill entirely now or cancel) or DAY (until the market's trading day
+// ends).
 enum LimitOrderTif {
   LIMIT_ORDER_TIF_UNSPECIFIED = 0;
   LIMIT_ORDER_TIF_GTC = 1;
   LIMIT_ORDER_TIF_FOK = 2;
   LIMIT_ORDER_TIF_IOC = 3;
+  LIMIT_ORDER_TIF_DAY = 4;
 }
 
 // How a market order handles what it cannot fill now: IOC cancels the rest, FOK cancels the whole order unless
-// it fills entirely.
+// it fills entirely, and DAY keeps it working until the market's trading day ends. A DAY order sent while the market is
+// closed waits for the next open.
 enum MarketOrderTif {
   MARKET_ORDER_TIF_UNSPECIFIED = 0;
   MARKET_ORDER_TIF_IOC = 1;
   MARKET_ORDER_TIF_FOK = 2;
+  MARKET_ORDER_TIF_DAY = 3;
 }
 
 // Where an order is in its life: PENDING (accepted but not yet reported as working, so no trades are reported), LIVE
@@ -136,6 +140,8 @@ message Order {
   // The time of the order's last change, as the host reports it; absent when the host does not report it. It is the
   // host's own time, never the gateway's clock.
   optional google.protobuf.Timestamp updated_at = 18;
+  // When the host ends the order if it is still working. Absent when it has no such time or the host does not report it.
+  optional google.protobuf.Timestamp expires_at = 21;
   plurex.common.v1.OrderSide side = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
@@ -335,7 +341,7 @@ message NewOrder {
     optional bool post_only = 4;
   }
 
-  // A market order: buy or sell immediately at the best available prices.
+  // A market order: buy or sell at the best available prices, immediately or, with DAY, when the market next opens.
   message Market {
     MarketSizing sizing = 1 [(buf.validate.field).required = true];
     optional MarketOrderTif time_in_force = 2 [

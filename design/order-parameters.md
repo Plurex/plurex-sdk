@@ -111,6 +111,18 @@ that is sent today stays valid.
 
 Leverage is described in [margin-api.md](margin-api.md), and its default is in the market's `OrderChoice`.
 
+## Orders for the day
+
+Shares trade in days, and most orders for them last for one. `DAY` is a time in force of limit orders and of market orders.
+
+- On a market for shares `DAY` is the default, for both. The usual defaults are refused there: `IOC` for a market order, and
+  `GTC` for part of a share.
+- A market order with `DAY` that is sent while the market is closed waits for the next open. So a market order is not always
+  immediate.
+- An order has `expires_at` where the host gives an end time. Alpaca ends a `GTC` order after 90 days.
+- Orders for the opening and the closing auction are left out.
+- Not settled: Alpaca also takes `GTC` on a market order, which `MarketOrderTif` cannot say.
+
 ## Price steps
 
 The step between two prices can depend on the price. So a market has a list of steps, each with the price that it is from:
