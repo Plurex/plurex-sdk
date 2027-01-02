@@ -111,6 +111,16 @@ that is sent today stays valid.
 
 Leverage is described in [margin-api.md](margin-api.md), and its default is in the market's `OrderChoice`.
 
+## Only the order types that the host has
+
+A market lists an order type only where the host has it. A plugin never makes one type out of another, because it would have
+to choose a price that the trader did not.
+
+Hyperliquid has no market order. Its own library sends a limit order that fills at once or is cancelled, 5% from the middle
+price. So its markets list no market order, and a trader sends a limit order with `IOC` and a price of their own. A trigger
+at market there must also carry a limit price, which `TriggerMarket` has no place for. So that type is not listed either,
+and a trader sends a trigger limit order.
+
 ## Orders for the day
 
 Shares trade in days, and most orders for them last for one. `DAY` is a time in force of limit orders and of market orders.
