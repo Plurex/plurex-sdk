@@ -11,9 +11,6 @@ classDiagram
 
   class Account
   class Wallet {
-    net = held - owed
-  }
-  class Held {
     amount
     reserved
     available = amount - reserved
@@ -59,9 +56,8 @@ classDiagram
 
   Account "1" *-- "*" Wallet : has
   Account "1" *-- "*" MarginPool : has
-  Wallet "*" --> "1" Asset : is for
-  Wallet "1" *-- "1" Held
-  Wallet "1" o-- "*" Loan : owes
+  Wallet "*" --> "1" Asset : holds
+  Loan "*" --> "1" Asset : is owed in
   Wallet "1" <-- "*" Collateral : comes from
   MarginPool "1" *-- "*" Collateral : is made of
   MarginPool "*" --> "1" Asset : is valued in
@@ -75,10 +71,9 @@ classDiagram
   RiskTier "1" --> "*" Position : sets the maintenance margin of
 ```
 
-- **Wallet**: what an account has of one asset: what it holds, what it owes, and the net of the two. Part of what it
-  holds can be reserved, for an open order or a transfer out. What is held is never below zero. The net can be.
-- A wallet belongs to an asset and not to a market, so it does not matter what the asset was bought with. A share that
-  an account owns is in a wallet too.
+- **Wallet**: an asset that an account physically holds. Part of it can be reserved, for an open order or a transfer out.
+  It is never below zero. It belongs to an asset and not to a market, so it does not matter what the asset was bought
+  with. A share that an account owns is in a wallet.
 - **Margin pool**: the collateral that stands behind a set of exposures, valued in one asset. The host compares the
   pool's equity with what its exposures need.
 - **Collateral**: what a wallet puts into a pool. Its weight is how much of its price the host counts. The weight
@@ -86,7 +81,7 @@ classDiagram
 - **Equity**: the value of the pool's collateral, plus the unrealized profit and loss of its positions, less its loans.
 - **Exposure**: what can lose money beyond what was paid for it, and so needs margin. There are two kinds:
   - a **position**: what was bought or sold in one market, and gains or loses with its price. In a contract nothing is
-    borrowed. In a spot market a position is a source of a wallet, described below;
+    borrowed. In a spot market a position is the record of a trade whose assets are in the wallets and loans;
   - a **loan**: an asset that was borrowed, and is owed back with interest. A spot order on margin always makes one.
 - **Initial margin**: what the pool must have free before an exposure is opened.
 - **Maintenance margin**: what the pool must keep. When its equity falls below this, the host can start closing
@@ -95,71 +90,68 @@ classDiagram
   size of a position, its profit, or its maintenance margin.
 - **Risk tier**: the host's own rule. A larger position has a higher maintenance rate and a lower maximum leverage.
 
-## What a wallet is made of
+## The portfolio and the market state
 
-What an account holds or owes of an asset can come from several things, and a host can report each of them. A wallet
-gives the amounts, and each of its two parts can list its sources.
+There are two views of an account, and each answers one question.
+
+| View | Question | Has |
+|---|---|---|
+| Portfolio | What does the account have, and what does it owe? | Wallets, positions and loans |
+| Market state | What can it trade with, in this market? | What is available there, and what is open there |
 
 ```mermaid
 classDiagram
   direction LR
 
+  class Portfolio
   class Wallet {
     asset
-    net = held - owed
-  }
-  class Held {
     amount
     available
   }
-  class Owed {
-    amount
-  }
-  class Source {
-    <<abstract>>
-    amount
-  }
-  class Position {
-    market
-    averageEntryPrice
-    unrealizedPnl
-  }
   class Loan {
+    asset
+    amount
     interest
     rate
   }
+  class Position {
+    market
+    side
+    size
+    averageEntryPrice
+    unrealizedPnl
+  }
+  class AssetHolding {
+    <<worked out>>
+    asset
+    held = sum of wallets
+    owed = sum of loans
+    net = held - owed
+  }
 
-  Wallet "1" *-- "1" Held : held
-  Wallet "1" *-- "0..1" Owed : owed
-  Held "1" o-- "*" Source : bought, or lent out
-  Owed "1" o-- "*" Source : sold short, or borrowed
-  Source <|-- Position
-  Source <|-- Loan
+  Portfolio "1" *-- "*" Wallet
+  Portfolio "1" *-- "*" Loan
+  Portfolio "1" *-- "*" Position
+  AssetHolding "1" ..> "*" Wallet : adds up
+  AssetHolding "1" ..> "*" Loan : takes away
+  AssetHolding "1" ..> "*" Position : shows, in spot
 ```
 
-The sources are the same two kinds on both sides. The side says which way each one goes:
-
-| Source | Under held | Under owed |
-|---|---|---|
-| Position | long: bought in one market | short: borrowed and sold in one market |
-| Loan | given: lent out, and owed to the account | taken: borrowed, and owed by the account |
-| Interest on a loan | earned | charged |
+- The portfolio is three plain lists: wallets, loans and positions. None is inside another.
+- A position is long or short in one market. A contract position moves no asset. A spot position does, and what it moved
+  is already in the wallets and loans. So positions are never added to them.
+- An asset holding is a summary of one asset. It is worked out from the three lists, and no host is asked for it, so it
+  cannot disagree with them.
 
 An example, where a broker keeps two listings of one share apart:
 
-| TSLA | Amount | Sources |
-|---|---|---|
-| Held | 10 | a position of 10 in TSLA/USD at 250 USD |
-| Owed | 4 | a position of 4 in TSLA/GBP at 200 GBP |
-| Net | 6 | |
-
-- What is lent out is still held, because it is still the account's, but it is not available.
-- Staking is not a loan. An asset that is staked is in a wallet of its own group, until staking needs more than that.
-- Sources explain an amount, and are never added to it. Together they are at most the amount. The rest has no source
-  that the host reports, such as a deposit.
-- Interest and its rate belong to each loan, because two loans of one asset can have different terms.
-- A position is listed once, in the wallet of its base asset. What it did to the quote asset is in the quote asset's
-  wallet.
+| List | TSLA |
+|---|---|
+| Wallets | 10 |
+| Loans | 4 |
+| Positions | long 10 in TSLA/USD at 250 USD, and short 4 in TSLA/GBP at 200 GBP |
+| Asset holding | held 10, owed 4, net 6 |
 
 ## Cross and isolated
 
@@ -194,7 +186,7 @@ isolated pool, a position can lose only what was set aside for it.
 
 ## An account's state in one market
 
-The state answers three questions: what can a new order use, what is held, and what is owed. A spot market is always
+The state says what an account can trade with in one market. What it owes is in the portfolio. A spot market is always
 spot. Margin is one thing beside its balances, and is absent where the account cannot trade on margin.
 
 ```mermaid
@@ -210,9 +202,7 @@ classDiagram
     marginMode
   }
   class AssetBalance {
-    held
     available
-    owed
   }
   class SpotMargin
   class MarketCollateral {
@@ -246,12 +236,10 @@ classDiagram
 | Margin, no position | An order can borrow, and no entry price is reported | Bybit, VALR, Binance margin |
 | Margin and a position | An order can borrow, and the host reports the entry price | Kraken, Alpaca |
 
-- A balance gives amounts only. Their sources are in the wallets.
 - What is available is the account's own. What it could borrow is not in it: that follows from the collateral.
-- The position is the source that was opened in this market. It explains a balance, and is never added to it.
+- The position is what is open in this market, and so what an order can close. It is never added to a balance.
 - A position with no side means that none is open. The position is absent only where the host does not report them, so a
   program knows before its first order which it is.
-- What is owed in an asset is shown in every market of that asset. It cannot be added up across markets.
 - A derivative is always on margin, so its collateral and position are directly in its state, with the margin mode they
   are in: cross or isolated.
 
