@@ -154,12 +154,14 @@ absent where a market has no leverage. On a spot market, it is what says that ma
 +    bool supports_set = 4;
 +  }
 +
-+  // An order must make one of these choices. At least one is there.
++  // The choices an order has.
 +  message OrderChoice {
 +    // The order can use no leverage, and so borrow nothing.
 +    bool supports_none = 1;
 +    // The order can give its own ratio, for itself alone. Absent where it cannot.
 +    optional LeverageValues ratio = 2;
++    // What an order that leaves it out takes; absent when an order must state it.
++    optional OrderLeverage default = 3;
 +  }
  }
 
@@ -210,7 +212,7 @@ Kotlin, `LeverageValues` is a sealed interface with `Range` and `ExplicitSet`.
 
  message NewOrder {
    ...
-+  // Required where the market has an order_choice, and refused elsewhere.
++  // If it is absent, the order takes the default of the market's order_choice.
 +  optional OrderLeverage leverage = 10;
  }
 
@@ -229,6 +231,9 @@ Kotlin, `LeverageValues` is a sealed interface with `Range` and `ExplicitSet`.
 | VALR spot | `Fixed`: 10 | none | `none`, `market` |
 | Kraken spot | absent | none, or a ratio from a set such as 2, 3, 4, 5 | `none`, `ratio` |
 | A setting that an order can override | `Setting` | a ratio | `market`, `ratio` |
+
+Where a spot market offers leverage, the default is `none`: an order that says nothing borrows nothing. See
+[order-parameters.md](order-parameters.md).
 
 No provider that is planned needs the last row. It is there to show that the shape has room for it.
 
@@ -255,7 +260,6 @@ Asset exposure is worked out in the clients from the three lists, and is not a c
 ## What breaks a program
 
 - `MarketState.SpotMargin` is no longer a state of its own. No provider sends it today.
-- An order must say its leverage on a market that requires it: spot on Bybit and VALR, where margin is offered.
 - `MarketLeverageSpec` is in a new place, and its range, `supports_get` and `set_effect_scope` are
   inside its `Setting`.
 - A market with a margin mode setting can hold isolated positions, where a program saw only cross.

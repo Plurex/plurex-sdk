@@ -294,7 +294,8 @@ It has two layers, and a market has one or both:
    fixed by the host.
 2. **The order's choice**: what an order can say for itself alone. It can use the base, use none, or give its own ratio.
 
-Where an order has a choice, it must make one. To use the base is one of the choices, so nothing is left to be guessed.
+Where an order has a choice, the market says what an order that makes none takes. In spot it is no leverage, so nothing
+is borrowed unless an order says so.
 
 | Market | The base | An order says |
 |---|---|---|
