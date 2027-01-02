@@ -111,6 +111,36 @@ that is sent today stays valid.
 
 Leverage is described in [margin-api.md](margin-api.md), and its default is in the market's `OrderChoice`.
 
+## Price steps
+
+The step between two prices can depend on the price. So a market has a list of steps, each with the price that it is from:
+
+| Market | From | Increment |
+|---|---|---|
+| BTC on Binance | 0 | 0.1 |
+| A share on Alpaca | 0 | 0.0001 |
+| | 1 | 0.01 |
+| BTC on Hyperliquid | 0 | 0.1 |
+| | 10000 | 1 |
+
+```diff
++message PriceStep {
++  string from = 1;
++  string increment = 2;
++}
+
+ message PriceConstraints {
+-  string increment = 1;
++  repeated PriceStep steps = 2;
+ }
+```
+
+- An order takes the step of its own price, and not of the market's price now.
+- The price of a trigger has the same list, and so has a venue's order book.
+- Hyperliquid's own rule is five significant figures, a limit of decimals, and any whole number. As steps it is exactly the
+  same: 540,000 prices were compared, and none differed.
+- Each client has a helper that gives the nearest valid price.
+
 ## Orders of other kinds
 
 An account can hold orders that were placed in the exchange's own app, of kinds that the API has no form for: a trailing

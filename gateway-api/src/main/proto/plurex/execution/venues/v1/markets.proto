@@ -58,11 +58,17 @@ message MarketStatus {
 // The price and size steps a venue quotes a market in, for reading its book. They are not the rules for your orders; a
 // host gives those.
 message MarketIncrements {
-  // A price on the venue is a whole multiple of this, in quote per base.
-  string price = 1 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.common.v1.decimal) = true
-  ];
+  option (buf.validate.message).cel = {
+    id: "market_increments.price_steps"
+    message: "the first price step is from 0"
+    expression: "size(this.price_steps) == 0 || this.price_steps[0].from == '0'"
+  };
+  reserved 1;
+  reserved "price";
+
+  // The steps, from the lowest price up. The first is from 0, and most markets have only that one. A price takes the last
+  // step whose from is not above it.
+  repeated plurex.common.v1.PriceStep price_steps = 3 [(buf.validate.field).repeated.min_items = 1];
   // A size on the venue is a whole multiple of this, in native contracts.
   string size = 2 [
     (buf.validate.field).required = true,

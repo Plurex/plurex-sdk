@@ -56,6 +56,20 @@ message ContractDetails {
   string contract_size_asset = 4 [(buf.validate.field).required = true];
 }
 
+// How prices move in a market, from one price upwards: a price at or above from is a whole multiple of increment.
+message PriceStep {
+  // Included, in quote per base.
+  string from = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true
+  ];
+  string increment = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true,
+    (buf.validate.field).string.(plurex.common.v1.positive) = true
+  ];
+}
+
 // The kind of an instrument, for filters that select by kind rather than by instrument.
 enum InstrumentType {
   INSTRUMENT_TYPE_UNSPECIFIED = 0;

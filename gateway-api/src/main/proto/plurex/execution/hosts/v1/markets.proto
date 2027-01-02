@@ -12,11 +12,17 @@ option java_package = "io.plurex.sdk.execution.hosts.v1";
 
 // Rules for a price you send: an order's price or a trigger price.
 message PriceConstraints {
-  // A valid price is a whole multiple of this, in quote per base.
-  string increment = 1 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.common.v1.decimal) = true
-  ];
+  option (buf.validate.message).cel = {
+    id: "price_constraints.steps"
+    message: "the first price step is from 0"
+    expression: "size(this.steps) == 0 || this.steps[0].from == '0'"
+  };
+  reserved 1;
+  reserved "increment";
+
+  // The steps, from the lowest price up. The first is from 0, and most markets have only that one. A price takes the last
+  // step whose from is not above it.
+  repeated plurex.common.v1.PriceStep steps = 2 [(buf.validate.field).repeated.min_items = 1];
 }
 
 // Rules for the size input, in native contracts; see ContractDetails.
