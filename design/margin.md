@@ -339,6 +339,19 @@ An exchange differs in how many pools an account has, and in what each one draws
 - **A position is behind one pool**, or is isolated. It is never counted in two.
 - **A warning level** is not in the model, because not every host gives one.
 
+## Lessons from other libraries
+
+What other trading libraries learned, and what it means here:
+
+- **Money borrowed by an order is not always paid back by the order that closes the trade.** On Bybit spot it stays owed,
+  with interest, until it is repaid by a call of its own. So a program that can borrow needs a way to repay. Open.
+- **Long and short can have different leverage**, in hedging mode with isolated margin. Our setting has one number. Open.
+- **Setting what is already set is not an error.** Some hosts refuse it, and the plugin then answers as if it had worked.
+- **Cash, the value of the account and what can be bought are three things.** A wallet has only what the account holds, and
+  a pool has the value. What is borrowed is never in a wallet's `available`.
+- **The leverage of a market must be readable with no position open**, or a program cannot work out an order's margin.
+- **The highest leverage falls as a position grows.** Here `LeverageValues` has the highest of all. Tiers can come later.
+
 ## In the API
 
 [margin-api.md](margin-api.md) is a draft of what this changes in the API.
