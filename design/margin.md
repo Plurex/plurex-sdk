@@ -11,9 +11,12 @@ classDiagram
 
   class Account
   class Wallet {
-    total
+    net = held - owed
+  }
+  class Held {
+    amount
     reserved
-    available = total - reserved
+    available = amount - reserved
   }
   class Asset
   class Collateral {
@@ -56,7 +59,9 @@ classDiagram
 
   Account "1" *-- "*" Wallet : has
   Account "1" *-- "*" MarginPool : has
-  Wallet "*" --> "1" Asset : holds
+  Wallet "*" --> "1" Asset : is for
+  Wallet "1" *-- "1" Held
+  Wallet "1" *-- "0..1" Loan : owes
   Wallet "1" <-- "*" Collateral : comes from
   MarginPool "1" *-- "*" Collateral : is made of
   MarginPool "*" --> "1" Asset : is valued in
@@ -64,14 +69,14 @@ classDiagram
   MarginPool "1" o-- "*" OpenOrder : sets margin aside for
   Exposure <|-- Position
   Exposure <|-- Loan
-  Loan "*" --> "1" Asset : is owed in
   Position "*" --> "1" Market : is in
   Leverage "0..1" --> "*" Exposure : sets the initial margin of
   Market "1" *-- "*" RiskTier : has
   RiskTier "1" --> "*" Position : sets the maintenance margin of
 ```
 
-- **Wallet**: one asset that an account holds. Part of it can be reserved, for an open order or a transfer out.
+- **Wallet**: what an account has of one asset: what it holds, what it owes, and the net of the two. Part of what it
+  holds can be reserved, for an open order or a transfer out. What is held is never below zero. The net can be.
 - A wallet belongs to an asset and not to a market, so it does not matter what the asset was bought with. A share that
   an account owns is in a wallet too.
 - **Margin pool**: the collateral that stands behind a set of exposures, valued in one asset. The host compares the
@@ -93,7 +98,7 @@ classDiagram
 ## A wallet and the positions behind it
 
 A broker reports shares as positions: a side, a size and an average entry price. Each was opened in one market, so each
-has its own quote asset. The wallet holds the result, and can name the positions it is made of.
+has its own quote asset. A wallet holds the result, and each of its two parts can name the positions it comes from.
 
 ```mermaid
 classDiagram
@@ -101,39 +106,43 @@ classDiagram
 
   class Wallet {
     asset
-    total
+    net = held - owed
+  }
+  class Held {
+    amount
     available
   }
   class Loan {
-    asset
-    owed
+    amount
+    interest
+    rate
   }
   class BackingPosition {
     market
-    side
     size
     averageEntryPrice
     unrealizedPnl
   }
 
-  Wallet "1" o-- "*" BackingPosition : long ones add up to the total
-  Wallet "1" o-- "*" BackingPosition : short ones add up to the loan
-  Loan "0..1" -- "1" Wallet : of the same asset
+  Wallet "1" *-- "1" Held : held
+  Wallet "1" *-- "0..1" Loan : owed
+  Held "1" o-- "*" BackingPosition : long
+  Loan "1" o-- "*" BackingPosition : short
 ```
 
-An example, where a broker keeps the two listings of one share apart:
+An example, where a broker keeps two listings of one share apart:
 
-| | TSLA |
-|---|---|
-| Backing positions | long 10 in TSLA/USD at 250 USD, short 4 in TSLA/GBP at 200 GBP |
-| Wallet total | 10 |
-| Loan | 4 |
-| Net, worked out | 6 |
+| TSLA | Amount | Backing positions |
+|---|---|---|
+| Held | 10 | 10 in TSLA/USD at 250 USD |
+| Owed | 4 | 4 in TSLA/GBP at 200 GBP |
+| Net | 6 | |
 
-- Backing positions explain a balance. They are never added to it.
-- A wallet is not net of its shorts. The 4 shares are borrowed and have a fee, and a total of 6 would hide them.
-- The list is absent where the host does not report positions for what an account owns, as on most crypto exchanges.
-- A wallet with only a short has a total of zero, and its backing position and loan say the rest.
+- A position under what is held is long, and one under what is owed is short. It needs no side of its own.
+- Backing positions explain an amount, and are never added to it. Where the list is present, its sizes add up to the
+  amount. It is absent where the host does not report such positions, as on most crypto exchanges.
+- A position is listed once, in the wallet of its base asset. What it did to the quote asset is in the quote asset's
+  wallet, as an amount only.
 
 ## Cross and isolated
 
@@ -260,7 +269,8 @@ An exchange differs in how many pools an account has, and in what each one draws
 
 ## What is not settled
 
-1. **Is a loan a thing of its own, or a wallet with a balance below zero?**
+1. **Is Kraken's spot position a backing position?** The asset bought would be in a wallet kept apart, with the position
+   behind it, and the money borrowed would be owed in the quote asset's wallet.
 2. **Can a market hold a cross and an isolated position at once?** On OKX it seems so. The state above has
    one of each side.
 3. **When are two listings of one share one asset?** Where a broker keeps them apart, they cannot be one wallet.
