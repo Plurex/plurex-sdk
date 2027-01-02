@@ -90,11 +90,19 @@ It works as position mode does.
 ```diff
 +message MarketMarginModeSpec {
 +  repeated MarginMode supported_modes = 1;
-+  // Whether GetMarketMarginMode is supported on this market.
-+  bool supports_get = 2;
-+  // What a call to SetMarketMarginMode affects; if absent, the mode cannot be set on this market.
-+  optional MarketSettingEffectScope set_effect_scope = 3;
++  // What shares the setting: this market, a group of markets, or the whole account.
++  MarketSettingEffectScope scope = 2;
++  bool supports_get = 3;
++  bool supports_set = 4;
 +}
+
+ message MarketPositionModeSpec {
+   repeated PositionMode supported_modes = 1;
+   bool supports_get = 2;
+-  optional MarketSettingEffectScope set_effect_scope = 3;
++  MarketSettingEffectScope scope = 4;
++  bool supports_set = 5;
+ }
 
  message MarketSettingSpecs {
    optional MarketLeverageSpec leverage = 1;

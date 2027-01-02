@@ -18,15 +18,15 @@ For each kind of order, a market describes each parameter in one of three ways:
 
 ## Rules
 
-1. **The default is sent to the host.** The SDK puts it in the order before the order goes out. The description stays true
-   if the host changes its own default.
+1. **The default is sent to the host.** The SDK puts it in the order before the order goes out. The description stays
+   true if the host changes its own default.
 2. **The default is the host's own.** A plugin describes what the host does with an order that leaves the parameter out.
    Where the host refuses such an order, the parameter is required.
 3. **The order that comes back has the value that was used.** A default is never hidden.
 4. **A parameter that is added later is never required in a market that took orders without it.** Its default is what
    happened before.
-5. **No is always an answer.** `false` is accepted for reduce only and post only, and `none` for leverage, also where the
-   parameter is not applicable. So one program can state everything in every market.
+5. **No is always an answer.** `false` is accepted for reduce only and post only, and `none` for leverage, also where
+   the parameter is not applicable. So one program can state everything in every market.
 
 Hosts differ in their defaults. A program for more than one host states each parameter that matters to it.
 
@@ -52,8 +52,8 @@ What the hosts say of a limit order that has no time in force:
 | [Kraken](https://docs.kraken.com/api-reference/trading/add-order) | good till cancelled | a default |
 | [Binance spot](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md) | refused | required |
 
-**Position effect** depends on the account, and not only on the market. In hedging mode an order must say whether it opens
-or closes, and in netting mode it need not. A market's description cannot say which mode an account is in. So this is a
+**Position effect** depends on the account, and not only on the market. In hedging mode an order must say whether it
+opens or closes, and in netting mode it need not. A market's description cannot say which mode an account is in. So this is a
 rule of the parameter itself, and it has no default.
 
 ## In the API
