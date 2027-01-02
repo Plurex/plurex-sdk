@@ -34,10 +34,10 @@ class WalletsCheck : Check("The wallets are listed", CheckScope.PORTFOLIO) {
         "The wallets of $group were asked for, and others were listed: $listed"
       }
     }
+    val inAnyGroup = context.wallets(WalletsQuery(groups)).map { it.id }.toSet()
     // A wallet can be emptied while the check runs, so only those listed before and after count.
     val again = context.wallets()
     val ids = again.map { it.id }.toSet()
-    val inAnyGroup = context.wallets(WalletsQuery(groups)).map { it.id }.toSet()
     for (wallet in wallets.filter { it.id in ids && it.group != null }) {
       ensure(inGroups.getValue(wallet.group!!).any { it.id == wallet.id }) {
         "A wallet of ${wallet.group} is not listed when that group is asked for: $wallet"
