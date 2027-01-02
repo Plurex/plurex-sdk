@@ -61,7 +61,7 @@ classDiagram
   Account "1" *-- "*" MarginPool : has
   Wallet "*" --> "1" Asset : is for
   Wallet "1" *-- "1" Held
-  Wallet "1" *-- "0..1" Loan : owes
+  Wallet "1" o-- "*" Loan : owes
   Wallet "1" <-- "*" Collateral : comes from
   MarginPool "1" *-- "*" Collateral : is made of
   MarginPool "*" --> "1" Asset : is valued in
@@ -95,10 +95,10 @@ classDiagram
   size of a position, its profit, or its maintenance margin.
 - **Risk tier**: the host's own rule. A larger position has a higher maintenance rate and a lower maximum leverage.
 
-## A wallet and the positions behind it
+## What a wallet is made of
 
-A broker reports shares as positions: a side, a size and an average entry price. Each was opened in one market, so each
-has its own quote asset. A wallet holds the result, and each of its two parts can name the positions it comes from.
+What an account holds or owes of an asset can come from several things, and a host can report each of them. A wallet
+gives the amounts, and each of its two parts can list its sources.
 
 ```mermaid
 classDiagram
@@ -112,37 +112,56 @@ classDiagram
     amount
     available
   }
-  class Loan {
+  class Owed {
     amount
-    interest
-    rate
   }
-  class BackingPosition {
+  class Source {
+    <<abstract>>
+    amount
+  }
+  class Position {
     market
-    size
     averageEntryPrice
     unrealizedPnl
   }
+  class Loan {
+    interest
+    rate
+  }
+  class Lending {
+    interest
+    rate
+  }
 
   Wallet "1" *-- "1" Held : held
-  Wallet "1" *-- "0..1" Loan : owed
-  Held "1" o-- "*" BackingPosition : long
-  Loan "1" o-- "*" BackingPosition : short
+  Wallet "1" *-- "0..1" Owed : owed
+  Held "1" o-- "*" Source : a long position, or lending
+  Owed "1" o-- "*" Source : a short position, or a loan
+  Source <|-- Position
+  Source <|-- Loan
+  Source <|-- Lending
 ```
+
+| Source | Under held | Under owed |
+|---|---|---|
+| Position | long: bought in one market, at an average entry price | short: borrowed and sold in one market |
+| Loan | | borrowed, by the account or by an order |
+| Lending | lent out or staked. It is still the account's, and is not available | |
 
 An example, where a broker keeps two listings of one share apart:
 
-| TSLA | Amount | Backing positions |
+| TSLA | Amount | Sources |
 |---|---|---|
-| Held | 10 | 10 in TSLA/USD at 250 USD |
-| Owed | 4 | 4 in TSLA/GBP at 200 GBP |
+| Held | 10 | a position of 10 in TSLA/USD at 250 USD |
+| Owed | 4 | a position of 4 in TSLA/GBP at 200 GBP |
 | Net | 6 | |
 
-- A position under what is held is long, and one under what is owed is short. It needs no side of its own.
-- Backing positions explain an amount, and are never added to it. Where the list is present, its sizes add up to the
-  amount. It is absent where the host does not report such positions, as on most crypto exchanges.
+- A position needs no side of its own: under held it is long, and under owed it is short.
+- Sources explain an amount, and are never added to it. Together they are at most the amount. The rest has no source
+  that the host reports, such as a deposit.
+- Interest and its rate belong to each loan, because two loans of one asset can have different terms.
 - A position is listed once, in the wallet of its base asset. What it did to the quote asset is in the quote asset's
-  wallet, as an amount only.
+  wallet.
 
 ## Cross and isolated
 
@@ -269,8 +288,8 @@ An exchange differs in how many pools an account has, and in what each one draws
 
 ## What is not settled
 
-1. **Is Kraken's spot position a backing position?** The asset bought would be in a wallet kept apart, with the position
-   behind it, and the money borrowed would be owed in the quote asset's wallet.
+1. **Is Kraken's spot position a source of a wallet?** The asset bought would be in a wallet kept apart, with the
+   position as its source, and the money borrowed would be a loan in the quote asset's wallet.
 2. **Can a market hold a cross and an isolated position at once?** On OKX it seems so. The state above has
    one of each side.
 3. **When are two listings of one share one asset?** Where a broker keeps them apart, they cannot be one wallet.
