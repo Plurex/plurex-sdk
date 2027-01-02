@@ -1,7 +1,7 @@
 # Margin, collateral and leverage
 
-This is the domain behind the API: what the things are, and how they relate, on every exchange. It is not the API. A
-name here can differ from a message in the API, and the last section says where they differ today. It is a draft.
+This is the domain behind the API: what the things are, and how they relate, on every exchange. It is not the API.
+It is a draft.
 
 ## The model
 
@@ -77,8 +77,8 @@ classDiagram
   compares the pool's equity with what they need.
 - **Collateral**: what a wallet puts into a pool. Its weight is how much of its price the host counts. The weight
   belongs here and not to the asset, because two hosts, or two pools, can weigh one asset differently.
-- **Equity**: the value of the pool's collateral, plus what its positions are worth, less its loans. A share is worth its
-  full price, because it was paid for. A contract is worth only its unrealized profit or loss.
+- **Equity**: the value of the pool's collateral, plus what its positions are worth, less its loans. A share is worth
+  its full price, because it was paid for. A contract is worth only its unrealized profit or loss.
 - **Margin user**: what can lose more than was paid for it, and so needs margin. There are two kinds:
   - a **position**: a long or a short in one market, which gains or loses with its price. It can be a contract, a share,
     or a coin bought on margin where the host keeps that as a position;
@@ -146,8 +146,8 @@ Each thing is in one list, and the list is the one the host itself keeps it in:
 | Bybit, VALR, Binance | coins | borrowed coins | contracts |
 | Kraken | balances | | contracts, and spot bought on margin |
 
-An **asset exposure** says how much an account gains or loses when the price of one asset moves. It is worked out from the
-three lists, and no host is asked for it. It does not say that the account owns the asset, or can withdraw it.
+An **asset exposure** says how much an account gains or loses when the price of one asset moves. It is worked out from
+the three lists, and no host is asked for it. It does not say that the account owns the asset, or can withdraw it.
 
 | | Wallets | Loans | Positions | Long | Short | Net |
 |---|---|---|---|---|---|---|
@@ -257,7 +257,8 @@ classDiagram
 | Nowhere: always cross | VALR, Alpaca |
 | Each order | OKX. Not covered, see below |
 
-- It is a setting, read and changed as position mode is. A market says which modes it takes, and how far a change reaches.
+- It is a setting, read and changed as position mode is. A market says which modes it takes, and how far a change
+  reaches.
 - An account has one mode in a market at a time. So a market's state has one collateral, one leverage and one position.
 - A host where each order chooses is used in cross only. A position there in the other mode, opened by another program,
   is listed with its own mode. The market's state is refused while there is one, because it cannot be told truthfully.
@@ -302,13 +303,6 @@ An exchange differs in how many pools an account has, and in what each one draws
 2. **Can one position count in two pools?** Binance counts an isolated position in the totals of its asset as well.
 3. **Is a warning level part of the model?** An exchange can send a warning, but the level is not always given.
 
-## Where the API differs today
+## In the API
 
-| Here | In the API |
-|---|---|
-| Margin pool | `MarginState`, called a margin group. It has totals, and does not say what is in it |
-| Cross and isolated | Not there. Nothing says which pool a position is in |
-| Loan | Not there |
-| Collateral and its weight | Not there. Only the pool's total value is given |
-| Leverage | `MarketLeverageSetting`: one for each market |
-| Risk tier | Not there. `MarketLeverageSpec.max` gives only the highest leverage |
+[margin-api.md](margin-api.md) is a draft of what this changes in the API.
