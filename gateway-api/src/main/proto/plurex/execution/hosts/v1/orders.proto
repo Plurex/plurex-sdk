@@ -179,6 +179,20 @@ message Order {
     TriggerLimit trigger_limit = 13;
     Market market = 14;
     TriggerMarket trigger_market = 15;
+    Other other = 20;
+  }
+
+  // An order of a kind that this API has no form for, such as a trailing stop, a TWAP or an iceberg. It was placed in the
+  // exchange's own app or by another program, and it can trade and hold funds like any order. You can read and cancel it,
+  // but not submit one.
+  message Other {
+    // The host's own name for the kind.
+    string native_description = 1 [(buf.validate.field).required = true];
+    // In native contracts; see ContractDetails. Absent when the order has no fixed size, as one that closes the whole
+    // position, or when the host does not report it.
+    optional string size = 2 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
+    // The price now. It can change without a change by you. Absent when the order has none or the host does not report it.
+    optional string price = 3 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   }
 
   // A limit order's own terms.

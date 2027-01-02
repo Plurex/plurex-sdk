@@ -111,6 +111,19 @@ that is sent today stays valid.
 
 Leverage is described in [margin-api.md](margin-api.md), and its default is in the market's `OrderChoice`.
 
+## Orders of other kinds
+
+An account can hold orders that were placed in the exchange's own app, of kinds that the API has no form for: a trailing
+stop, a TWAP, an iceberg, a bracket, or a stop that closes the whole position. Each is listed as `Other`, with the host's
+own name for its kind, and its size and price where there are any.
+
+- It is never left out of a list or a stream, and never shown as a kind that it is not.
+- It can be cancelled, and cannot be submitted. A kind that can be submitted gets a form of its own, one at a time.
+- An order in several markets, such as an option order with several legs, does not fit and is left out. Options are not
+  traded through the API.
+
+Today Binance's plugin shows a trailing stop as a market order, and VALR's leaves out a kind that it does not know.
+
 ## In the SDK
 
 `Market.requireAccepts(order)` checks an order against its market before it is sent. It takes on the defaults too: it
