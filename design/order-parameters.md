@@ -20,41 +20,41 @@ For each kind of order, a market describes each parameter in one of three ways:
 
 1. **The default is sent to the host.** The SDK puts it in the order before the order goes out. The description stays
    true if the host changes its own default.
-2. **The default is the host's own.** A plugin describes what the host does with an order that leaves the parameter out.
-   Where the host refuses such an order, the parameter is required.
-3. **The order that comes back has the value that was used.** A default is never hidden.
-4. **A parameter that is added later is never required in a market that took orders without it.** Its default is what
+2. **The plugin chooses the default.** It need not be the host's own, and a host that makes an order state the parameter
+   can have one too. It is one of the values that the market accepts.
+3. **The default is the same on every host, wherever the market accepts it.** The table below has it.
+4. **A parameter is required only where no default is safe**, because a wrong guess would trade something else.
+5. **The order that comes back has the value that was used.** A default is never hidden.
+6. **A parameter that is added later is never required in a market that took orders without it.** Its default is what
    happened before.
-5. **No is always an answer.** `false` is accepted for reduce only and post only, and `none` for leverage, also where
+7. **No is always an answer.** `false` is accepted for reduce only and post only, and `none` for leverage, also where
    the parameter is not applicable. So one program can state everything in every market.
-
-Hosts differ in their defaults. A program for more than one host states each parameter that matters to it.
 
 ## The parameters
 
 Side, size, price, and the price and condition of a trigger have no default anywhere, and are always required.
 
-| Parameter | Contracts | Spot |
+| Parameter | Default | Where it is not applicable |
 |---|---|---|
-| `reduce_only` | default `false` | not applicable, but default `false` on Kraken margin |
-| `post_only` | default `false` | default `false` |
-| `time_in_force` of a limit order | default or required, by host | default or required, by host |
-| `time_in_force` of a market order | default or required, by host | default or required, by host |
-| `reference` of a trigger | default or required, by host | by host. Not applicable where the host fixes it |
-| `leverage` | not applicable | default `none` where the market offers leverage |
-| `position_effect` | see below | not applicable |
+| `reduce_only` | `false` | spot without positions |
+| `post_only` | `false` | |
+| `time_in_force` of a limit order | good till cancelled | |
+| `time_in_force` of a market order | immediate or cancel | |
+| `reference` of a trigger | the last trade | where the host fixes it |
+| `leverage` | `none` | contracts, and spot without leverage |
+| `position_effect` | see below | spot |
 
-What the hosts say of a limit order that has no time in force:
+Where a market does not accept the default in the table, the plugin chooses another, and the market's description says
+which.
 
-| Host | Then | So it is |
-|---|---|---|
-| [Bybit](https://bybit-exchange.github.io/docs/v5/order/create-order) | good till cancelled | a default |
-| [Kraken](https://docs.kraken.com/api-reference/trading/add-order) | good till cancelled | a default |
-| [Binance spot](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md) | refused | required |
+For a limit order that has no time in force, [Bybit](https://bybit-exchange.github.io/docs/v5/order/create-order) and
+[Kraken](https://docs.kraken.com/api-reference/trading/add-order) take good till cancelled, and [Binance
+spot](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md) refuses the order. Here all three take
+good till cancelled.
 
 **Position effect** depends on the account, and not only on the market. In hedging mode an order must say whether it
-opens or closes, and in netting mode it need not. A market's description cannot say which mode an account is in. So this is a
-rule of the parameter itself, and it has no default.
+opens or closes, and in netting mode it need not. A market's description cannot say which mode an account is in. So
+this is a rule of the parameter itself, and it has no default.
 
 ## In the API
 
@@ -105,8 +105,8 @@ rule of the parameter itself, and it has no default.
  }
 ```
 
-In `NewOrder`, the rule `required` goes from `reduce_only`, `post_only` and both kinds of `time_in_force`. An order that
-is sent today stays valid.
+In `NewOrder`, the rule `required` goes from `reduce_only`, `post_only` and both kinds of `time_in_force`. An order
+that is sent today stays valid.
 
 Leverage is described in [margin-api.md](margin-api.md), and its default is in the market's `OrderChoice`.
 
@@ -116,9 +116,9 @@ Leverage is described in [margin-api.md](margin-api.md), and its default is in t
 returns the order with each one put in, or refuses it. So no plugin works out a default for itself.
 
 In the conformance suite, a check submits an order without the parameter and one with the default stated, and compares
-what the host made of them.
+the two orders.
 
 ## Not checked yet
 
-- What Binance futures, VALR, Hyperliquid, OKX, Coinbase and Alpaca do with each parameter that is left out.
+- Which markets do not accept a default in the table. Shares on Alpaca are one place to look.
 - Whether a host refuses a `false` that is sent where the parameter is not applicable. A plugin then leaves it out.
