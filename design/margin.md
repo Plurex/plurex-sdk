@@ -206,7 +206,9 @@ classDiagram
     market
   }
   class Spot
-  class Derivative
+  class Derivative {
+    marginMode
+  }
   class AssetBalance {
     held
     available
@@ -250,7 +252,23 @@ classDiagram
 - A position with no side means that none is open. The position is absent only where the host does not report them, so a
   program knows before its first order which it is.
 - What is owed in an asset is shown in every market of that asset. It cannot be added up across markets.
-- A derivative is always on margin, so its collateral and position are directly in its state.
+- A derivative is always on margin, so its collateral and position are directly in its state, with the margin mode they
+  are in: cross or isolated.
+
+## Where cross or isolated is chosen
+
+| Chosen on | Seen on |
+|---|---|
+| The market | contracts on Binance and Hyperliquid |
+| The whole account | Bybit |
+| Nowhere: always cross | VALR, Alpaca |
+| Each order | OKX. Not covered, see below |
+
+- It is a setting, read and changed as position mode is. A market says which modes it takes, and how far a change reaches.
+- An account has one mode in a market at a time. So a market's state has one collateral, one leverage and one position.
+- A host where each order chooses is used in cross only. A position there in the other mode, opened by another program,
+  is listed with its own mode. The market's state is refused while there is one, because it cannot be told truthfully.
+- Spot margin is cross only.
 
 ## Where leverage is chosen
 
@@ -258,7 +276,7 @@ classDiagram
 |---|---|
 | Each order | Kraken spot margin |
 | The market | contracts on Binance, Bybit and Hyperliquid |
-| The market, for cross and isolated apart | OKX |
+| The market, for cross and isolated apart | OKX, where only cross is covered |
 | The whole account, as the most it can use | Alpaca |
 | Nowhere | portfolio margin, and spot on VALR |
 
@@ -287,12 +305,9 @@ An exchange differs in how many pools an account has, and in what each one draws
 
 ## What is not settled
 
-1. **Can a market hold a cross and an isolated position at once?** On OKX it seems so. The state above has
-   one of each side.
-2. **When are two listings of one share one asset?** Where a broker keeps them apart, they cannot be one wallet.
-3. **Who chooses the pool?** An order (OKX), a market's setting (Binance, Hyperliquid) or the account (Bybit).
-4. **Can one exposure count in two pools?** Binance counts an isolated position in the totals of its asset as well.
-5. **Is a warning level part of the model?** An exchange can send a warning, but the level is not always given.
+1. **When are two listings of one share one asset?** Where a broker keeps them apart, they cannot be one wallet.
+2. **Can one exposure count in two pools?** Binance counts an isolated position in the totals of its asset as well.
+3. **Is a warning level part of the model?** An exchange can send a warning, but the level is not always given.
 
 ## Where the API differs today
 
