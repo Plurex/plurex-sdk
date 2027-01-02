@@ -269,8 +269,8 @@ market.
 A plugin gives the form that its host publishes: a range where the host gives limits, a set where it gives a list. In
 Kotlin, `LeverageValues` is a sealed interface with `Range` and `ExplicitSet`.
 
-`MarketLeverageSetting` is the setting now. A market's state has it only where the base is `Setting`. It has one number for
-each side, and so has the call that sets it:
+`MarketLeverageSetting` is the setting now. A market's state has it only where the base is `Setting`. It has one number
+for each side, and so has the call that sets it:
 
 ```diff
  message MarketLeverageSetting {

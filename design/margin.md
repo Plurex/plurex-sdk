@@ -78,10 +78,10 @@ classDiagram
   belongs here and not to the asset, because two hosts, or two pools, can weigh one asset differently.
 - **Equity**: the value of the pool's collateral, plus what its positions are worth, less its loans. A share is worth
   its full price, because it was paid for. A contract is worth only its unrealized profit or loss.
-- **Margin user**: what can lose more than was paid for it, and so needs margin. There are two kinds: - a
-  **position**: a long or a short in one market, which gains or loses with its price. It can be a contract, a share,
-  or a coin bought on margin where the host keeps that as a position; - a **loan**: an asset that was borrowed and is
-  owed back with interest, and that is not in a position.
+- **Margin user**: what can lose more than was paid for it, and so needs margin. There are two kinds:
+  - a **position**: a long or a short in one market, which gains or loses with its price. It can be a contract, a share,
+    or a coin bought on margin where the host keeps that as a position;
+  - a **loan**: an asset that was borrowed and is owed back with interest, and that is not in a position.
 - **Initial margin**: what the pool must have free before a position or a loan is opened.
 - **Maintenance margin**: what the pool must keep. When its equity falls below this, the host can start closing
   positions. Some hosts also warn before that point.
@@ -280,8 +280,8 @@ classDiagram
 | Each order | OKX. Not covered, see below |
 
 - It is described as leverage is: a base that is fixed or a setting, and a scope for the setting.
-- An account has one mode in a market at a time. So a market's state has one collateral, one leverage and one
-  position.
+- An account has one mode in a market at a time. So a market's state has one collateral, one leverage for each
+  side and one position.
 - A host where each order chooses is used in cross only. A position there in the other mode, opened by another
   program, is listed with its own mode. The market's state is refused while there is one, because it cannot be told
   truthfully.
