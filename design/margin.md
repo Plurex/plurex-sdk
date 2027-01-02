@@ -290,8 +290,8 @@ classDiagram
 
 It has two layers, and a market has one or both:
 
-1. **The base**: what applies without an order saying anything. It is a setting of the market or the account, or is fixed
-   by the host.
+1. **The base**: what applies without an order saying anything. It is a setting of the market or the account, or is
+   fixed by the host.
 2. **The order's choice**: what an order can say for itself alone. It can use the base, use none, or give its own ratio.
 
 Where an order has a choice, it must make one. To use the base is one of the choices, so nothing is left to be guessed.
