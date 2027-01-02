@@ -148,7 +148,7 @@ message Host {
   ];
   // The provider whose credentials accounts on this host use. A call on an account goes to the host whose provider_id
   // is the provider of the account's credential. No two hosts of a gateway have the same provider_id. A venue that
-  // accepts the same keys names this provider too.
+  // accepts the same credentials names this provider too.
   string provider_id = 7 [(buf.validate.field).required = true];
   // The IDs of the venues the host's markets trade on; each market's venue_id is one of them. An exchange's host names
   // the exchange's own venue, and a paper host names the venue of the host it simulates. A broker's host can name
