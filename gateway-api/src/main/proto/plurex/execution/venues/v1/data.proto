@@ -267,8 +267,7 @@ message FundingPeriod {
   optional google.protobuf.Duration interval = 3;
   // The price the funding was settled at; absent where the venue does not report it with the period.
   optional string settlement_price = 4 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
-  // Which kind of price settlement_price is; absent where there is no settlement_price, or where the venue does not
-  // say.
+  // Which kind of price settlement_price is; absent where there is no settlement_price, or where the venue does not say.
   optional PriceKind settlement_price_kind = 5 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
