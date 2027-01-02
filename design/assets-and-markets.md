@@ -26,27 +26,44 @@ The asset catalogue has the same pattern already, as in `MNT.MANTLE`.
 
 Not settled: what a company that is not listed is, such as `OAI` on Hyperliquid, and a measure such as `BTCD`.
 
-## A market: an instrument on a venue
+## A market: its instrument, with a segment where it has one
 
-- An **instrument** is what is traded: a base asset, a quote asset and a type.
-- A **venue** is where: one place with its own order book and its own prices.
-- A **market** is an instrument on a venue.
+| Level | Is | Example |
+|---|---|---|
+| Host | where the account is | Hyperliquid, or a paper account of it |
+| Venue | the exchange whose order books it trades on | Hyperliquid |
+| Segment | a named part of the venue, with its own listings | `XYZ` |
+| Market | one order book | the Tesla perpetual in `XYZ` |
 
-Most hosts are one venue, and there an instrument is enough. Some hosts have several:
+An **instrument** is the key of a market: a base asset, a quote asset, a type, and a segment where the market is in one.
 
-| Host | Its venues |
+```diff
+ message Instrument {
+   string base = 1;
+   string quote = 2;
+   oneof type { ... }
++  // The part of the venue that lists the market, such as "XYZ". Absent when the market is not in a segment.
++  optional string segment = 9;
+ }
+```
+
+| Market | Symbol |
 |---|---|
-| Hyperliquid | its own markets, and one for each operator: `xyz`, `para`, `io` |
-| Kraken spot | international, and Bitnomial |
+| Bitcoin, listed by Hyperliquid | `BTC-USDC-PERP` |
+| Tesla, listed by the operator `xyz` | `TSLA.SHARE-USDC-PERP@XYZ` |
+| Tesla, listed by the operator `io` | `TSLA.SHARE-USDC-PERP@IO` |
+| Ether on Kraken's Bitnomial | `ETH-USD-SPOT@BITNOMIAL` |
 
-Checked live on Hyperliquid: 36 codes are listed by more than one operator. None is listed twice by one operator. So the
-instrument and the venue together name every market.
+1. **Absent is a fact and not a default.** A market that is in a segment is never found by an instrument without it: the
+   call is refused, and names no other market.
+2. **A segment is the venue's own code**, in capitals, and is the same on each host that trades on the venue.
+3. **The venue stays a field of the market's description.** An instrument never names it.
+4. **A segment has its own order books.** Two listings of one order book are not two segments.
 
-The same share at two operators is one asset and one instrument, in two markets. So its exposure adds up, and its prices
-can be compared.
+Most venues have no segments. Binance, Bybit and VALR have none.
 
-The test is the order book. Two markets that share one book are not on two venues.
+Checked live on Hyperliquid: 36 codes are listed by more than one operator, and none is listed twice by one operator. So an
+instrument with its segment names every market.
 
-In the contract, a venue is already named beside the instrument in each call for market data, and `Market` has its
-`venue_id`. `Host.venue_ids` can have several. What an account does names the instrument alone: orders, fills, positions,
-the state of a market and its settings.
+The same share in two segments is one asset in two instruments. Exposure is worked out by asset, so it adds up. A program
+that compares a market on two exchanges leaves the segment out of the comparison.
