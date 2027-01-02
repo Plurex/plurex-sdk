@@ -1,6 +1,7 @@
 # Assets and markets
 
-How an asset is named, and how a market is told from another. It is a draft for review, and nothing here is built.
+How an asset is named, and how a market is told from another. The contract on this branch has it, and the code does not
+follow it yet.
 
 ## An asset: `CODE.DISCRIMINATOR`
 
@@ -11,8 +12,9 @@ an instrument, a wallet, a loan, a fee and every other amount.
 |---|---|---|
 | none | a coin, a stablecoin or a currency of a state | `BTC`, `USDC`, `USD` |
 | `SHARE` | a share, or a fund that trades as one | `TSLA.SHARE`, `STX.SHARE` |
-| `INDEX` | an index | `SPX.INDEX` |
+| `INDEX` | an index, or another measure of a market | `SPX.INDEX`, `BTCD.INDEX` |
 | `COMMODITY` | a commodity | `GOLD.COMMODITY` |
+| `PRIVATE` | a company that no stock exchange lists | `OAI.PRIVATE` |
 | `XSTOCK` | a token that stands for a share, by its issuer | `AAPL.XSTOCK` |
 
 1. **The discriminator is always there**, whether or not two names clash. So a name does not change when a new asset is
@@ -23,8 +25,6 @@ an instrument, a wallet, a loan, a fee and every other amount.
 4. **Nobody has to take a name apart.** What an asset is can be read, with the host's own name for it.
 
 The asset catalogue has the same pattern already, as in `MNT.MANTLE`.
-
-Not settled: what a company that is not listed is, such as `OAI` on Hyperliquid, and a measure such as `BTCD`.
 
 ## A market: its instrument, with a segment where it has one
 
@@ -62,8 +62,8 @@ An **instrument** is the key of a market: a base asset, a quote asset, a type, a
 
 Most venues have no segments. Binance, Bybit and VALR have none.
 
-Checked live on Hyperliquid: 36 codes are listed by more than one operator, and none is listed twice by one operator. So an
-instrument with its segment names every market.
+Checked live on Hyperliquid: 36 codes are listed by more than one operator, and none is listed twice by one operator. So
+an instrument with its segment names every market.
 
 The same share in two segments is one asset in two instruments. Exposure is worked out by asset, so it adds up. A program
 that compares a market on two exchanges leaves the segment out of the comparison.

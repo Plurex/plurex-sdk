@@ -12,9 +12,16 @@ option java_package = "io.plurex.sdk.common.v1";
 // exact number written as a string, so that no precision is lost in a float.
 message AssetValue {
   // An asset ID: 1 to 32 letters, digits and dots, as in BTC, USDC.E and 币安人生. The letters can be of any script, in
-  // capitals where the script has them, but not with combining marks. Here and everywhere in this API, an asset ID is
-  // the host's own name for the asset. Two hosts can name one asset differently, and can use one name for different
-  // assets. plurex.assets.v1.AssetService says which asset a host's name stands for.
+  // capitals where the script has them, but not with combining marks.
+  //
+  // Here and everywhere in this API, an asset ID is the host's own code for the asset. What is not a coin, a stablecoin
+  // or a currency of a state has a dot and a discriminator after its code: SHARE (a share, or a fund that trades as one),
+  // XSTOCK (a token of that issuer, which stands for a share), INDEX (an index or another measure), COMMODITY, or PRIVATE
+  // (a company that no stock exchange lists), as in TSLA.SHARE and BRK.B.SHARE. Any other part after a dot belongs to the
+  // code, as in USDC.E.
+  //
+  // On one host, an asset ID is always one asset. Two hosts can name one asset differently, and can use one name for
+  // different assets. plurex.assets.v1.AssetService says which asset a host's name stands for.
   string asset = 1 [(buf.validate.field).required = true];
   string value = 2 [
     (buf.validate.field).required = true,
@@ -67,14 +74,14 @@ enum OptionRight {
   OPTION_RIGHT_PUT = 2;
 }
 
-// An instrument, identified by its fields and not by a host's symbol.
+// An instrument, identified by its fields and not by a host's symbol. Its segment is one of them.
 message Instrument {
-  // The base asset's ID, which is the host's own name for the asset.
+  // The base asset's ID; see AssetValue.
   string base = 1 [
     (buf.validate.field).string.(plurex.common.v1.asset_name) = true,
     (buf.validate.field).required = true
   ];
-  // The quote asset's ID, which is the host's own name for the asset.
+  // The quote asset's ID; see AssetValue.
   string quote = 2 [
     (buf.validate.field).string.(plurex.common.v1.asset_name) = true,
     (buf.validate.field).required = true
@@ -90,6 +97,11 @@ message Instrument {
     FutureInv future_inv = 7;
     Option option = 8;
   }
+
+  // The part of the venue that lists the market, by the venue's own code in capitals, such as "XYZ". Absent when the
+  // market is not in a segment, as on most venues. It is never left out of an answer: an instrument without its segment
+  // is another market, or none.
+  optional string segment = 9 [(buf.validate.field).string.pattern = "^[A-Z0-9_]{1,32}$"];
 
   // A spot pair: buying or selling the base asset for the quote asset.
   message Spot {}

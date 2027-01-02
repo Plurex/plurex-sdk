@@ -16,6 +16,15 @@ enum AssetCategory {
   ASSET_CATEGORY_CRYPTO = 2;
   // A crypto asset held to the value of another asset.
   ASSET_CATEGORY_STABLECOIN = 3;
+  // A share, or a fund that trades as one.
+  ASSET_CATEGORY_SHARE = 4;
+  // A token that stands for a share.
+  ASSET_CATEGORY_TOKENIZED_SHARE = 5;
+  // An index, or another measure of a market.
+  ASSET_CATEGORY_INDEX = 6;
+  ASSET_CATEGORY_COMMODITY = 7;
+  // A company that no stock exchange lists.
+  ASSET_CATEGORY_PRIVATE_COMPANY = 8;
 }
 
 // One asset of the catalogue.
