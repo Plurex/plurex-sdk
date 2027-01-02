@@ -126,6 +126,7 @@ class ValrAccountTransactionsTest {
 
     assertThat(credit.type).isEqualTo(TransactionType.TRADE)
     assertThat(credit.amount).isEqualTo(AssetValue("BTC", BigDecimal("0.001")))
+    assertThat(listOf(debit.walletId, credit.walletId)).containsExactly("ZAR", "BTC")
     assertThat(credit.groupId).isEqualTo("valr-tx-1")
 
     assertThat(fee.type).isEqualTo(TransactionType.TRADING_FEE)

@@ -54,6 +54,7 @@ public sealed class GatewayClientTest : IAsyncLifetime
         var wallets = await _client.Account(Paper).ListWalletsAsync(new(), cancellationToken: Stop);
 
         Assert.Equal(["USDT"], wallets.Items.Select(wallet => wallet.Asset));
+        Assert.Equal(["wallet-usdt"], wallets.Items.Select(wallet => wallet.Id));
         Assert.Equal(PaperAsSent, _gateway.Credential("ListWallets"));
     }
 

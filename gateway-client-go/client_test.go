@@ -115,7 +115,7 @@ type accounts struct {
 
 func (accounts) ListWallets(context.Context, *hostsv1.ListWalletsRequest) (*hostsv1.ListWalletsResponse, error) {
 	return &hostsv1.ListWalletsResponse{
-		Items: []*hostsv1.Wallet{{Asset: "USDT", Total: "100", Available: "100"}},
+		Items: []*hostsv1.Wallet{{Id: "wallet-usdt", Asset: "USDT", Total: "100", Available: "100"}},
 	}, nil
 }
 
@@ -161,7 +161,7 @@ type paperAccounts struct {
 func (paperAccounts) Deposit(_ context.Context, r *paperv1.DepositRequest) (*paperv1.DepositResponse, error) {
 	amount := r.GetAmount()
 	return &paperv1.DepositResponse{
-		Wallet: &hostsv1.Wallet{Asset: amount.GetAsset(), Total: amount.GetValue(), Available: amount.GetValue()},
+		Wallet: &hostsv1.Wallet{Id: "wallet-usdt", Asset: amount.GetAsset(), Total: amount.GetValue(), Available: amount.GetValue()},
 	}, nil
 }
 
@@ -227,7 +227,7 @@ func TestAnAccountCallCarriesItsCredentialInTheMetadata(t *testing.T) {
 	client, calls := start(t)
 
 	wallets := must(client.Account(paper(t)).ListWallets(t.Context(), &hostsv1.ListWalletsRequest{}))(t)
-	if len(wallets.GetItems()) != 1 || wallets.GetItems()[0].GetAsset() != "USDT" {
+	if len(wallets.GetItems()) != 1 || wallets.GetItems()[0].GetId() != "wallet-usdt" || wallets.GetItems()[0].GetAsset() != "USDT" {
 		t.Errorf("wallets: %v", wallets)
 	}
 

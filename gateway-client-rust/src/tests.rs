@@ -102,7 +102,7 @@ impl AccountService for Asked {
         request: Request<hosts::ListWalletsRequest>,
     ) -> Result<Response<hosts::ListWalletsResponse>, Status> {
         self.note("list_wallets", &request);
-        let items = vec![hosts::Wallet { asset: USDT.into(), ..Default::default() }];
+        let items = vec![hosts::Wallet { id: "wallet-usdt".into(), asset: USDT.into(), ..Default::default() }];
         Ok(Response::new(hosts::ListWalletsResponse { items, ..Default::default() }))
     }
 }
@@ -158,7 +158,7 @@ impl PaperAccountService for Asked {
     async fn deposit(&self, request: Request<DepositRequest>) -> Result<Response<DepositResponse>, Status> {
         self.note("deposit", &request);
         let AssetValue { asset, value } = request.into_inner().amount.unwrap();
-        let wallet = hosts::Wallet { asset, total: value, ..Default::default() };
+        let wallet = hosts::Wallet { id: "wallet-usdt".into(), asset, total: value, ..Default::default() };
         Ok(Response::new(DepositResponse { wallet: Some(wallet) }))
     }
 }
@@ -199,6 +199,7 @@ async fn an_account_call_carries_its_credential_in_the_metadata() {
 
     let read = gateway.account(&paper()).list_wallets(wallets()).await.unwrap().into_inner();
 
+    assert_eq!(read.items[0].id, "wallet-usdt");
     assert_eq!(read.items[0].asset, USDT);
     let api_key = credential::ApiKey { key: "plxp_abc".into(), secret: "paper-secret".into(), passphrase: None };
     assert_eq!(

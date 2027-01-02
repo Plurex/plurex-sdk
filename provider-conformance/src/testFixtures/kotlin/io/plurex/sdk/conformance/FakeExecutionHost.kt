@@ -34,6 +34,9 @@ enum class Fault {
   CHANGES_A_WALLET_ID,
   IGNORES_THE_WALLET_GROUP_ASKED_FOR,
   TAKES_A_WALLET_GROUP_IT_DOES_NOT_HAVE,
+  TAKES_AN_UNKNOWN_WALLET_GROUP_BESIDE_A_KNOWN_ONE,
+  LISTS_ONLY_THE_FIRST_WALLET_GROUP,
+  GIVES_A_WALLET_NO_GROUP,
   OVERSTATES_A_MARKET_BALANCE,
   ANSWERS_FOR_AN_UNKNOWN_MARKET,
   IGNORES_THE_KINDS_OF_MARKET_ASKED_FOR,
@@ -106,6 +109,7 @@ enum class Fault {
   LISTS_AN_UNDECLARED_TRANSACTION_TYPE,
   POSTS_ANOTHER_POSITION,
   POSTS_TO_A_WALLET_OF_ANOTHER_ASSET,
+  POSTS_TO_WALLETS_BY_ANOTHER_ID,
   TRANSACTIONS_STOP_AT_A_DAY,
 
   // The credentials.
@@ -300,7 +304,12 @@ class FakeExecutionHost(
           Fault.CHANGES_A_WALLET_ID in faults -> "funding-${++walletListings}"
           else -> walletIdOf("USDT", FUNDING)
         }
-    return Wallet(id, "USDT", total = funding, available = funding, group = FUNDING)
+    return Wallet(
+        id,
+        "USDT",
+        total = funding,
+        available = funding,
+        group = FUNDING.takeUnless { Fault.GIVES_A_WALLET_NO_GROUP in faults })
   }
 
   private var walletListings = 0
@@ -353,12 +362,17 @@ class FakeExecutionHost(
       cursor: String?,
   ): Page<Wallet> {
     known(credential)
-    if (Fault.TAKES_A_WALLET_GROUP_IT_DOES_NOT_HAVE !in faults)
+    val anyKnown = query.groups.any { it in capabilities.supportedWalletGroups }
+    if (Fault.TAKES_A_WALLET_GROUP_IT_DOES_NOT_HAVE !in faults &&
+        !(anyKnown && Fault.TAKES_AN_UNKNOWN_WALLET_GROUP_BESIDE_A_KNOWN_ONE in faults))
         capabilities.requireWalletGroups(query)
+    val asked =
+        if (Fault.LISTS_ONLY_THE_FIRST_WALLET_GROUP in faults) WalletsQuery(query.groups.take(1))
+        else query
     val wallets = balances.map { (asset, held) -> wallet(asset, held) } + fundingWallet()
     return page(
         wallets.filter {
-          Fault.IGNORES_THE_WALLET_GROUP_ASKED_FOR in faults || query.matches(it.group)
+          Fault.IGNORES_THE_WALLET_GROUP_ASKED_FOR in faults || asked.matches(it.group)
         },
         cursor)
   }
@@ -1056,6 +1070,7 @@ class FakeExecutionHost(
               walletId =
                   if (Fault.POSTS_TO_A_WALLET_OF_ANOTHER_ASSET in faults)
                       walletId(if (amount.asset == "BTC") "USDT" else "BTC")
+                  else if (Fault.POSTS_TO_WALLETS_BY_ANOTHER_ID in faults) "wallet-${amount.asset}"
                   else walletId(amount.asset),
               instrument = order.instrument,
               orderId = order.id,

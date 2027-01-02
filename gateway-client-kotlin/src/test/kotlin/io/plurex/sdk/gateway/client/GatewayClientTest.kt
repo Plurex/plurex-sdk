@@ -73,6 +73,7 @@ class GatewayClientTest {
                       io.plurex.sdk.paper.v1.depositResponse {
                         wallet =
                             io.plurex.sdk.execution.hosts.v1.wallet {
+                              id = "wallet-usdt"
                               asset = request.amount.asset
                               total = request.amount.value
                               available = request.amount.value
@@ -108,6 +109,7 @@ class GatewayClientTest {
     val wallets = client.account(paper).listWallets(listWalletsRequest {})
 
     assertThat(wallets.itemsList.map { it.asset }).containsExactly("USDT")
+    assertThat(wallets.itemsList.map { it.id }).containsExactly("wallet-usdt")
     val sent = credentials.getValue("ListWallets")!!
     assertThat(sent.providerId).isEqualTo("bybit-paper")
     assertThat(sent.apiKey.key).isEqualTo("plxp_abc")
@@ -278,6 +280,7 @@ class GatewayClientTest {
     override suspend fun listWallets(request: ListWalletsRequest): ListWalletsResponse =
         listWalletsResponse {
           items += wallet {
+            id = "wallet-usdt"
             asset = "USDT"
             total = "100"
             available = "100"

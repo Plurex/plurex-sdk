@@ -222,6 +222,7 @@ class BybitTransactionsTest {
     assertThat(feeTx.groupId).isEqualTo("tx-trade-split")
     assertThat(feeTx.type).isEqualTo(TransactionType.TRADING_FEE)
     assertThat(feeTx.amount).isEqualTo(AssetValue("USDT", bd("-1.25")))
+    assertThat(listOf(feeTx.walletId, pnlTx.walletId)).containsExactly("USDT", "USDT")
     assertThat(feeTx.orderId).isEqualTo("ord-close")
     assertThat(feeTx.fillId).isEqualTo("fill-close")
     assertThat(pnlTx.id).isEqualTo("tx-trade-split:settlement")

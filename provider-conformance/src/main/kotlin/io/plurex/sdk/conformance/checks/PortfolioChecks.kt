@@ -6,9 +6,10 @@ import io.plurex.sdk.execution.*
 import java.math.BigDecimal
 
 /**
- * Each wallet has an ID of its own, which is the same when the wallets are listed again. Its group
- * is one that the host declares. A listing of one group has the wallets of that group and no
- * others, and a group that the host does not declare is refused.
+ * Each wallet has an ID of its own, which is the same when the wallets are listed again. If the
+ * host declares groups, each wallet is in one of them. A listing of some groups has the wallets of
+ * those groups and no others, and a listing that names a group the host does not declare is
+ * refused.
  */
 class WalletsCheck : Check("The wallets are listed", CheckScope.PORTFOLIO) {
   override suspend fun perform(context: CheckContext): String {
@@ -17,8 +18,8 @@ class WalletsCheck : Check("The wallets are listed", CheckScope.PORTFOLIO) {
     for (wallet in wallets) {
       ensure(wallet.id.isNotBlank()) { "A wallet has no ID: $wallet" }
       ensure(wallet.asset.isNotBlank()) { "A wallet has no asset: $wallet" }
-      ensure(wallet.group == null || wallet.group in groups) {
-        "A wallet is in a group that is not among those the host declares, $groups: $wallet"
+      ensure(if (groups.isEmpty()) wallet.group == null else wallet.group in groups) {
+        "A wallet is not in one of the groups the host declares, $groups: $wallet"
       }
       ensure(wallet.available <= wallet.total || wallet.total.signum() < 0) {
         "A wallet has more available than it holds: $wallet"
@@ -36,9 +37,13 @@ class WalletsCheck : Check("The wallets are listed", CheckScope.PORTFOLIO) {
     // A wallet can be emptied while the check runs, so only those listed before and after count.
     val again = context.wallets()
     val ids = again.map { it.id }.toSet()
+    val inAnyGroup = context.wallets(WalletsQuery(groups)).map { it.id }.toSet()
     for (wallet in wallets.filter { it.id in ids && it.group != null }) {
       ensure(inGroups.getValue(wallet.group!!).any { it.id == wallet.id }) {
         "A wallet of ${wallet.group} is not listed when that group is asked for: $wallet"
+      }
+      ensure(wallet.id in inAnyGroup) {
+        "A wallet of ${wallet.group} is not listed when the groups $groups are asked for: $wallet"
       }
     }
     fun Wallet.told() = Triple(group, name, asset)
@@ -54,6 +59,10 @@ class WalletsCheck : Check("The wallets are listed", CheckScope.PORTFOLIO) {
     expectError(ErrorCodes.INVALID_REQUEST, "Listing the wallets of $NO_GROUP") {
       context.host.listWallets(context.credential, WalletsQuery(listOf(NO_GROUP)))
     }
+    if (groups.isNotEmpty())
+        expectError(ErrorCodes.INVALID_REQUEST, "Listing the wallets of $groups and $NO_GROUP") {
+          context.host.listWallets(context.credential, WalletsQuery(groups + NO_GROUP))
+        }
     return "${wallets.size} wallets" +
         if (groups.isEmpty()) "" else " in the groups ${groups.joinToString()}"
   }

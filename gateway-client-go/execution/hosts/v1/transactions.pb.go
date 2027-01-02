@@ -146,8 +146,7 @@ type Transaction struct {
 	NativeType *string `protobuf:"bytes,10,opt,name=native_type,json=nativeType,proto3,oneof" json:"native_type,omitempty"`
 	// Absent when the host does not report it.
 	Description *string `protobuf:"bytes,11,opt,name=description,proto3,oneof" json:"description,omitempty"`
-	// The ID of the wallet whose balance changed; absent when the host does not report it. A transfer between two wallets of
-	// the account makes a posting for each.
+	// The ID of the wallet whose balance changed; absent when the host does not report it.
 	WalletId      *string `protobuf:"bytes,12,opt,name=wallet_id,json=walletId,proto3,oneof" json:"wallet_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -268,6 +268,9 @@ class ConformanceTest {
           Fault.CHANGES_A_WALLET_ID to "The wallets are listed",
           Fault.IGNORES_THE_WALLET_GROUP_ASKED_FOR to "The wallets are listed",
           Fault.TAKES_A_WALLET_GROUP_IT_DOES_NOT_HAVE to "The wallets are listed",
+          Fault.TAKES_AN_UNKNOWN_WALLET_GROUP_BESIDE_A_KNOWN_ONE to "The wallets are listed",
+          Fault.LISTS_ONLY_THE_FIRST_WALLET_GROUP to "The wallets are listed",
+          Fault.GIVES_A_WALLET_NO_GROUP to "The wallets are listed",
           Fault.OVERSTATES_A_MARKET_BALANCE to
               "The balances of the wallets and of the markets agree",
           Fault.ANSWERS_FOR_AN_UNKNOWN_MARKET to "A market that does not exist is not found",
@@ -362,6 +365,7 @@ class ConformanceTest {
               "The transactions can be listed to their end",
           Fault.POSTS_ANOTHER_POSITION to "The transactions can be listed to their end",
           Fault.POSTS_TO_A_WALLET_OF_ANOTHER_ASSET to "The transactions can be listed to their end",
+          Fault.POSTS_TO_WALLETS_BY_ANOTHER_ID to "The transactions can be listed to their end",
           Fault.TRANSACTIONS_STOP_AT_A_DAY to
               "The histories reach back to an order older than a week",
           Fault.TAKES_ANY_CREDENTIAL to "A credential that belongs to no account is rejected",
