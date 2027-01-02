@@ -67,3 +67,19 @@ an instrument with its segment names every market.
 
 The same share in two segments is one asset in two instruments. Exposure is worked out by asset, so it adds up. A program
 that compares a market on two exchanges leaves the segment out of the comparison.
+
+## Two markets with one order book
+
+On Coinbase, `BTC-USDC` is another name for `BTC-USD`: one order book, with a different asset to pay with. Both are markets, to
+trade and to read. The venue's market says it in `alias_of`:
+
+| Market | `alias_of` |
+|---|---|
+| `BTC-USD` | absent |
+| `BTC-USDC` | `BTC-USD` |
+| `USDT-USDC`, which has its own book | absent |
+
+It is information for a program, which would else count volume twice or trade with itself. A plugin sets it only where the
+exchange says so, and never from prices that look the same.
+
+Left until OKX is built: a choice of the asset that pays for an order, `payment_asset`, whose default is the quote asset.

@@ -282,4 +282,8 @@ message Market {
   // The venue's stream group this market is in. One stream can take markets from only one group.
   string stream_group = 7 [(buf.validate.field).required = true];
   MarketData data = 8 [(buf.validate.field).required = true];
+  // The market whose order book this one shares, where the venue says so: a trade in one is a trade in the other, and only
+  // what you pay with differs. Do not add up their volume or depth. Absent on the main market, and where the venue does
+  // not say.
+  optional plurex.common.v1.Instrument alias_of = 9;
 }
