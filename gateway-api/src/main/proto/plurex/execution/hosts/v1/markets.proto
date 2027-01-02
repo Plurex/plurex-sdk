@@ -363,6 +363,9 @@ message MarketLeverageSpec {
     bool supports_get = 3;
     // Whether SetMarketLeverage is supported on this market.
     bool supports_set = 4;
+    // Whether the long and the short side can have different leverage. If so, they can only while the account is in
+    // hedging mode with isolated margin. In any other mode both sides have one leverage.
+    bool supports_leverage_by_side = 5;
   }
 
   // The choices an order has. An order can choose market wherever there is a base.
@@ -460,10 +463,18 @@ message MarketLeverageSetting {
     Unknown unknown = 3;
   }
 
-  // Leverage is on, at this multiple. It can be above the market's maximum, where the host has lowered the maximum and
-  // left the account's setting as it was.
+  // Leverage is on, at this ratio for each side. The two differ only where the market's supports_leverage_by_side is
+  // true. Either can be above the market's maximum, where the host has lowered the maximum and left the account's
+  // setting as it was.
   message Enabled {
-    string leverage = 1 [
+    reserved 1;
+    reserved "leverage";
+
+    string long_leverage = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
+    ];
+    string short_leverage = 3 [
       (buf.validate.field).required = true,
       (buf.validate.field).string.(plurex.common.v1.decimal) = true
     ];

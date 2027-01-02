@@ -44,6 +44,26 @@ Wallets do not change. What they hold is widened in the comment: a wallet holds 
  }
 ```
 
+### Repaying a loan
+
+An order can borrow, and on some hosts the order that closes the trade does not pay the loan back. So there is a call
+for it:
+
+```diff
++message RepayLoanRequest {
++  string asset = 1;
++  // If absent, as much as the account can repay from what it holds of the asset.
++  optional string amount = 2;
++}
+
+ service AccountService {
++  rpc RepayLoan(RepayLoanRequest) returns (RepayLoanResponse);
+ }
+```
+
+It uses only what the account holds of the asset, and sells nothing else to pay for it. On Bybit it is the repayment
+without conversion. Whether VALR repays by itself is still to be checked.
+
 ## Market state
 
 ```diff
@@ -94,7 +114,8 @@ A market describes the three in the same way, each with a `Spec` of its own:
 | base: `Setting` | the account has a setting: the supported values, its scope, and whether it can be read and set | yes | yes | yes |
 | `order_choice` | what an order can say for itself alone | yes | not now | no |
 
-All three are directly in `Market`, and `MarketSettingSpecs` goes, because not all of them are settings in every market.
+All three are directly in `Market`, and `MarketSettingSpecs` goes, because not all of them are settings in every
+market.
 
 ```diff
 -message MarketSettingSpecs { ... }
@@ -210,6 +231,7 @@ All three are directly in `Market`, and `MarketSettingSpecs` goes, because not a
 +    MarketSettingEffectScope scope = 2;
 +    bool supports_get = 3;
 +    bool supports_set = 4;
++    bool supports_leverage_by_side = 5;
 +  }
 +
 +  // The choices an order has.
@@ -247,7 +269,28 @@ All three are directly in `Market`, and `MarketSettingSpecs` goes, because not a
 A plugin gives the form that its host publishes: a range where the host gives limits, a set where it gives a list. In
 Kotlin, `LeverageValues` is a sealed interface with `Range` and `ExplicitSet`.
 
-`MarketLeverageSetting` stays as it is: the setting now. A market's state has it only where the base is `Setting`.
+`MarketLeverageSetting` is the setting now. A market's state has it only where the base is `Setting`. It has one number for
+each side, and so has the call that sets it:
+
+```diff
+ message MarketLeverageSetting {
+   message Enabled {
+-    string leverage = 1;
++    string long_leverage = 2;
++    string short_leverage = 3;
+   }
+ }
+
+ message SetMarketLeverageRequest {
+-  string leverage = 2;
++  string long_leverage = 3;
++  string short_leverage = 4;
+ }
+```
+
+The two are the same almost everywhere. They can differ where the market's `supports_leverage_by_side` is true, and
+then only in hedging mode with isolated margin, as on Bybit and OKX. The margin of each side follows from its own
+leverage.
 
 ## Leverage on an order
 
@@ -344,6 +387,7 @@ own numbers, and is in no pool. So each position is behind one thing, and no mar
 +  bool supports_get_market_margin_mode = 19;
 +  bool supports_set_market_margin_mode = 20;
 +  bool supports_list_loans = 21;
++  bool supports_repay_loan = 22;
  }
 ```
 
@@ -361,5 +405,6 @@ Asset exposure is worked out in the clients from the three lists, and is not a c
 
 - `MarketState.SpotMargin` is no longer a state of its own. No provider sends it today.
 - `MarginState` is `MarginPool`, and has cross positions only.
+- The leverage setting has a number for each side.
 - `MarketSettingSpecs` goes. Leverage and position mode are directly in `Market`, in a new shape.
 - A market with a margin mode setting can hold isolated positions, where a program saw only cross.

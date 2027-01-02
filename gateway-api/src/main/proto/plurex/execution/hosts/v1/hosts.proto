@@ -112,6 +112,7 @@ message HostCapabilities {
   bool supports_set_market_margin_mode = 20;
   // Whether the host has loans. If false, ListLoans is refused with NOT_SUPPORTED.
   bool supports_list_loans = 21;
+  bool supports_repay_loan = 22;
 }
 
 // What your accounts trade on: an exchange, a broker, or a paper simulation of one.

@@ -78,12 +78,18 @@ service AccountService {
   // cancel for every order open in that scope. One may still fill, and an order placed meanwhile is not included.
   // Refused with CANCEL_ALL_FAILED if any cancel failed: reconcile with ListOpenOrders.
   rpc CancelAllOrders(CancelAllOrdersRequest) returns (CancelAllOrdersResponse);
-  // Sets the account's leverage in one market. It never changes the margin mode.
+  // Sets the account's leverage in one market. It never changes the margin mode. Setting
+  // what is already set succeeds, here and for the two modes.
   rpc SetMarketLeverage(SetMarketLeverageRequest) returns (SetMarketLeverageResponse);
   // Sets the account's position mode in one market.
   rpc SetMarketPositionMode(SetMarketPositionModeRequest) returns (SetMarketPositionModeResponse);
   // Sets the account's margin mode in one market. It never changes the leverage.
   rpc SetMarketMarginMode(SetMarketMarginModeRequest) returns (SetMarketMarginModeResponse);
+
+  // Repays what the account owes of one asset, from what it holds of that asset. Nothing else is sold to pay for it. A
+  // successful answer means the host accepted the repayment: read ListLoans for what is still owed. On some hosts a
+  // loan stays, with interest, after the order that closes the trade, and only this ends it.
+  rpc RepayLoan(RepayLoanRequest) returns (RepayLoanResponse);
 
   // Follows the account's orders: first a reset that holds all open orders, then an update for each change.
   rpc SubscribeToOrders(SubscribeToOrdersRequest) returns (stream SubscribeToOrdersResponse);
@@ -462,13 +468,21 @@ message CancelAllOrdersRequest {
 
 message CancelAllOrdersResponse {}
 
-// Sets the account's leverage multiple in one market. It never turns leverage on or off: no value means off, and where
-// a host lets leverage be turned off, that is done at the host. While the account's setting reads Disabled, this call
-// is refused with REJECTED; turn leverage on at the host.
+// Sets the account's leverage in one market, for each side. It never turns leverage on or off: no value means off, and
+// where a host lets leverage be turned off, that is done at the host. While the account's setting reads Disabled, this
+// call is refused with REJECTED; turn leverage on at the host.
 message SetMarketLeverageRequest {
   plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
-  // One of the supported_ratios of the market's leverage setting. Any other value is refused with VALIDATION_FAILED.
-  string leverage = 2 [
+  reserved 2;
+  reserved "leverage";
+  // Each is one of the supported_ratios of the market's leverage setting. They are the same unless the sides can
+  // differ; see supports_leverage_by_side. Any other value is refused with VALIDATION_FAILED.
+  string long_leverage = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true,
+    (buf.validate.field).string.(plurex.common.v1.positive) = true
+  ];
+  string short_leverage = 4 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.common.v1.decimal) = true,
     (buf.validate.field).string.(plurex.common.v1.positive) = true
@@ -508,6 +522,18 @@ message SetMarketMarginModeResponse {
     (buf.validate.field).enum.defined_only = true
   ];
 }
+
+message RepayLoanRequest {
+  string asset = 1 [(buf.validate.field).required = true];
+  // Not more than is owed, or the call is refused with VALIDATION_FAILED. If absent, as much as the account can repay
+  // from what it holds of the asset.
+  optional string amount = 2 [
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true,
+    (buf.validate.field).string.(plurex.common.v1.positive) = true
+  ];
+}
+
+message RepayLoanResponse {}
 
 message SubscribeToOrdersRequest {}
 

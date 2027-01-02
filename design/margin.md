@@ -78,10 +78,10 @@ classDiagram
   belongs here and not to the asset, because two hosts, or two pools, can weigh one asset differently.
 - **Equity**: the value of the pool's collateral, plus what its positions are worth, less its loans. A share is worth
   its full price, because it was paid for. A contract is worth only its unrealized profit or loss.
-- **Margin user**: what can lose more than was paid for it, and so needs margin. There are two kinds:
-  - a **position**: a long or a short in one market, which gains or loses with its price. It can be a contract, a share,
-    or a coin bought on margin where the host keeps that as a position;
-  - a **loan**: an asset that was borrowed and is owed back with interest, and that is not in a position.
+- **Margin user**: what can lose more than was paid for it, and so needs margin. There are two kinds: - a
+  **position**: a long or a short in one market, which gains or loses with its price. It can be a contract, a share,
+  or a coin bought on margin where the host keeps that as a position; - a **loan**: an asset that was borrowed and is
+  owed back with interest, and that is not in a position.
 - **Initial margin**: what the pool must have free before a position or a loan is opened.
 - **Maintenance margin**: what the pool must keep. When its equity falls below this, the host can start closing
   positions. Some hosts also warn before that point.
@@ -265,10 +265,10 @@ classDiagram
 
 - What is available is the account's own. What it could borrow is not in it: that follows from the collateral.
 - The position is what is open in this market, and so what an order can close. It is never added to a balance.
-- A position with no side means that none is open. The position is absent only where the host does not report them, so a
-  program knows before its first order which it is.
-- A derivative is always on margin, so its collateral and position are directly in its state, with the margin mode they
-  are in: cross or isolated.
+- A position with no side means that none is open. The position is absent only where the host does not report them, so
+  a program knows before its first order which it is.
+- A derivative is always on margin, so its collateral and position are directly in its state, with the margin mode
+  they are in: cross or isolated.
 
 ## Where cross or isolated is chosen
 
@@ -280,9 +280,11 @@ classDiagram
 | Each order | OKX. Not covered, see below |
 
 - It is described as leverage is: a base that is fixed or a setting, and a scope for the setting.
-- An account has one mode in a market at a time. So a market's state has one collateral, one leverage and one position.
-- A host where each order chooses is used in cross only. A position there in the other mode, opened by another program,
-  is listed with its own mode. The market's state is refused while there is one, because it cannot be told truthfully.
+- An account has one mode in a market at a time. So a market's state has one collateral, one leverage and one
+  position.
+- A host where each order chooses is used in cross only. A position there in the other mode, opened by another
+  program, is listed with its own mode. The market's state is refused while there is one, because it cannot be told
+  truthfully.
 - Spot margin is cross only.
 
 ## Where leverage comes from
@@ -291,10 +293,11 @@ It has two layers, and a market has one or both:
 
 1. **The base**: what applies without an order saying anything. It is a setting of the market or the account, or is
    fixed by the host.
-2. **The order's choice**: what an order can say for itself alone. It can use the base, use none, or give its own ratio.
+2. **The order's choice**: what an order can say for itself alone. It can use the base, use none, or give its own
+   ratio.
 
-Where an order has a choice, the market says what an order that makes none takes. In spot it is no leverage, so nothing
-is borrowed unless an order says so.
+Where an order has a choice, the market says what an order that makes none takes. In spot it is no leverage, so
+nothing is borrowed unless an order says so.
 
 | Market | The base | An order says |
 |---|---|---|
@@ -343,14 +346,17 @@ An exchange differs in how many pools an account has, and in what each one draws
 
 What other trading libraries learned, and what it means here:
 
-- **Money borrowed by an order is not always paid back by the order that closes the trade.** On Bybit spot it stays owed,
-  with interest, until it is repaid by a call of its own. So a program that can borrow needs a way to repay. Open.
-- **Long and short can have different leverage**, in hedging mode with isolated margin. Our setting has one number. Open.
-- **Setting what is already set is not an error.** Some hosts refuse it, and the plugin then answers as if it had worked.
-- **Cash, the value of the account and what can be bought are three things.** A wallet has only what the account holds, and
-  a pool has the value. What is borrowed is never in a wallet's `available`.
+- **Money borrowed by an order is not always paid back by the order that closes the trade.** On Bybit spot it stays
+  owed, with interest, until it is repaid by a call of its own. So a program that can borrow has a call to repay.
+- **Long and short can have different leverage**, in hedging mode with isolated margin. So the setting has a number
+  for each side.
+- **Setting what is already set is not an error.** Some hosts refuse it, and the plugin then answers as if it had
+  worked.
+- **Cash, the value of the account and what can be bought are three things.** A wallet has only what the account
+  holds, and a pool has the value. What is borrowed is never in a wallet's `available`.
 - **The leverage of a market must be readable with no position open**, or a program cannot work out an order's margin.
-- **The highest leverage falls as a position grows.** Here `LeverageValues` has the highest of all. Tiers can come later.
+- **The highest leverage falls as a position grows.** Here `LeverageValues` has the highest of all. Tiers can come
+  later.
 
 ## In the API
 
