@@ -29,6 +29,7 @@ import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
 import io.plurex.sdk.execution.Wallet
+import io.plurex.sdk.execution.WalletsQuery
 import io.plurex.sdk.execution.hosts.v1.cancelOrdersResponse
 import io.plurex.sdk.execution.hosts.v1.getMarketLeverageResponse
 import io.plurex.sdk.execution.hosts.v1.getMarketPositionModeResponse
@@ -221,8 +222,12 @@ class ContractCheckingExecutionHost(
         }
       }
 
-  override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> =
-      wrapped.listWallets(credential, cursor).checked("ListWallets") { page ->
+  override suspend fun listWallets(
+      credential: Credential,
+      query: WalletsQuery,
+      cursor: String?,
+  ): Page<Wallet> =
+      wrapped.listWallets(credential, query, cursor).checked("ListWallets") { page ->
         listWalletsResponse {
           items += page.items.map { it.toContract() }
           page.nextCursor?.let { nextCursor = it }

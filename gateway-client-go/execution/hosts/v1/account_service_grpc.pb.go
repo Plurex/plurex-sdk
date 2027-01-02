@@ -78,7 +78,7 @@ type AccountServiceClient interface {
 	ListFills(ctx context.Context, in *ListFillsRequest, opts ...grpc.CallOption) (*ListFillsResponse, error)
 	// Lists the postings to the account's balances: each entry that changed a balance.
 	ListTransactions(ctx context.Context, in *ListTransactionsRequest, opts ...grpc.CallOption) (*ListTransactionsResponse, error)
-	// Lists the account's balances.
+	// Lists the account's wallets, each with its balance of one asset.
 	ListWallets(ctx context.Context, in *ListWalletsRequest, opts ...grpc.CallOption) (*ListWalletsResponse, error)
 	// Lists the account's open positions.
 	ListOpenPositions(ctx context.Context, in *ListOpenPositionsRequest, opts ...grpc.CallOption) (*ListOpenPositionsResponse, error)
@@ -378,7 +378,7 @@ type AccountServiceServer interface {
 	ListFills(context.Context, *ListFillsRequest) (*ListFillsResponse, error)
 	// Lists the postings to the account's balances: each entry that changed a balance.
 	ListTransactions(context.Context, *ListTransactionsRequest) (*ListTransactionsResponse, error)
-	// Lists the account's balances.
+	// Lists the account's wallets, each with its balance of one asset.
 	ListWallets(context.Context, *ListWalletsRequest) (*ListWalletsResponse, error)
 	// Lists the account's open positions.
 	ListOpenPositions(context.Context, *ListOpenPositionsRequest) (*ListOpenPositionsResponse, error)

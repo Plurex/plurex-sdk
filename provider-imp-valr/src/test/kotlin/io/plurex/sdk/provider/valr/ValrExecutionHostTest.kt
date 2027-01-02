@@ -184,6 +184,7 @@ class ValrExecutionHostTest {
                 supportsSetMarketPositionMode = false,
                 supportsSubscribeToOrders = true,
                 supportsSubscribeToTransactions = true,
+                supportedWalletGroups = emptyList(),
                 supportedTransactionTypes =
                     listOf(
                         TransactionType.TRADING_FEE,
@@ -414,7 +415,7 @@ class ValrExecutionHostTest {
   fun `a listing VALR answers whole gave out no cursor, and refuses any`() {
     val calls =
         listOf<suspend () -> Any?>(
-            { testObj.listWallets(account, "1") },
+            { testObj.listWallets(account, cursor = "1") },
             { testObj.listOpenPositions(account, "1") },
             { testObj.listMarginStates(account, "1") },
             { testObj.listOpenOrders(account, OrdersScope.Global, "1") },

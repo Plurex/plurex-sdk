@@ -15,6 +15,7 @@ import io.plurex.sdk.common.v1.OptionRight as OptionRightP
 import io.plurex.sdk.common.v1.OrderSide as OrderSideP
 import io.plurex.sdk.execution.*
 import io.plurex.sdk.execution.UntradedClosedOrdersListed
+import io.plurex.sdk.execution.WalletsQuery
 import io.plurex.sdk.execution.hosts.v1.AssetBalance as AssetBalanceP
 import io.plurex.sdk.execution.hosts.v1.CancelAllOrdersCapabilities as CancelAllOrdersCapabilitiesP
 import io.plurex.sdk.execution.hosts.v1.CancelAllOrdersRequest as CancelAllOrdersRequestP
@@ -40,6 +41,7 @@ import io.plurex.sdk.execution.hosts.v1.ListFillsRequest as ListFillsRequestP
 import io.plurex.sdk.execution.hosts.v1.ListMarketsRequest as ListMarketsRequestP
 import io.plurex.sdk.execution.hosts.v1.ListOpenOrdersCapabilities as ListOpenOrdersCapabilitiesP
 import io.plurex.sdk.execution.hosts.v1.ListOpenOrdersRequest as ListOpenOrdersRequestP
+import io.plurex.sdk.execution.hosts.v1.ListWalletsRequest as ListWalletsRequestP
 import io.plurex.sdk.execution.hosts.v1.MarginState as MarginStateP
 import io.plurex.sdk.execution.hosts.v1.Market as MarketP
 import io.plurex.sdk.execution.hosts.v1.MarketCollateral as MarketCollateralP
@@ -267,6 +269,7 @@ fun HostCapabilities.toContract(): HostCapabilitiesP =
         .setSupportsSubscribeToOrders(supportsSubscribeToOrders)
         .setSupportsSubscribeToTransactions(supportsSubscribeToTransactions)
         .addAllSupportedTransactionTypes(supportedTransactionTypes.map { it.toContract() })
+        .addAllSupportedWalletGroups(supportedWalletGroups)
         .build()
 
 fun Host.toContract(): HostP {
@@ -785,6 +788,12 @@ fun ClosedOrdersQuery.toListClosedOrdersRequest(cursor: String?): ListClosedOrde
   return b.build()
 }
 
+fun WalletsQuery.toListWalletsRequest(cursor: String?): ListWalletsRequestP {
+  val b = ListWalletsRequestP.newBuilder().addAllGroups(groups)
+  cursor?.let { b.setCursor(it) }
+  return b.build()
+}
+
 fun FillsQuery.toListFillsRequest(cursor: String?): ListFillsRequestP {
   val b = ListFillsRequestP.newBuilder()
   cursor?.let { b.setCursor(it) }
@@ -822,7 +831,10 @@ fun MarketPosition.toContract(): MarketPositionP =
         .build()
 
 fun AssetBalance.toContract(): AssetBalanceP =
-    AssetBalanceP.newBuilder().setAvailable(available.text()).build()
+    AssetBalanceP.newBuilder()
+        .setAvailable(available.text())
+        .also { b -> walletId?.let { b.setWalletId(it) } }
+        .build()
 
 fun MarginState.toContract(): MarginStateP =
     MarginStateP.newBuilder()
@@ -841,6 +853,7 @@ fun MarketCollateral.toContract(): MarketCollateralP =
         .setValueAsset(valueAsset)
         .setTotal(total.text())
         .setAvailable(available.text())
+        .addAllWalletIds(walletIds)
         .build()
 
 fun MarketState.toContract(): MarketStateP {
@@ -868,12 +881,13 @@ fun MarketState.toContract(): MarketStateP {
 
 fun Wallet.toContract(): WalletP =
     WalletP.newBuilder()
+        .setId(id)
         .setAsset(asset)
         .setTotal(total.text())
         .setAvailable(available.text())
         .also { b ->
-          id?.let { b.setId(it) }
           name?.let { b.setName(it) }
+          group?.let { b.setGroup(it) }
         }
         .build()
 
@@ -884,6 +898,7 @@ fun Transaction.toContract(): TransactionP =
         .setAmount(amount.toContract())
         .setType(type.toContract())
         .also { b ->
+          walletId?.let { b.setWalletId(it) }
           instrument?.let { b.setInstrument(it.toContract()) }
           orderId?.let { b.setOrderId(it) }
           fillId?.let { b.setFillId(it) }

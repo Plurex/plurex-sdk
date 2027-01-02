@@ -12,6 +12,7 @@ import io.plurex.sdk.execution.MarketLeverageSetting
 import io.plurex.sdk.execution.MarketState
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.TransactionType
+import io.plurex.sdk.execution.WalletsQuery
 import io.plurex.sdk.execution.name
 import io.plurex.sdk.provider.binance.ACCOUNT
 import io.plurex.sdk.provider.binance.FakeBinanceClient
@@ -74,14 +75,26 @@ class BinancePortfolioTest {
 
     assertThat(
             wallets.map {
-              "${it.id} ${it.asset} ${it.total.toPlainString()} ${it.available.toPlainString()}"
+              "${it.id} ${it.group} ${it.asset} ${it.total.toPlainString()} ${it.available.toPlainString()}"
             })
         .containsExactly(
-            "spot BTC 1.00009000 1.00009000",
-            "spot USDT 9994.99780310 9949.99780310",
-            "usdm USDT 100 95",
-            "coinm BTC 0.5 0.45")
+            "SPOT:BTC SPOT BTC 1.00009000 1.00009000",
+            "SPOT:USDT SPOT USDT 9994.99780310 9949.99780310",
+            "USDM_FUTURES:USDT USDM_FUTURES USDT 100 95",
+            "COINM_FUTURES:BTC COINM_FUTURES BTC 0.5 0.45")
     assertThat(binance.asked.first().parameters).isEqualTo(mapOf("omitZeroBalances" to "true"))
+  }
+
+  @Test
+  fun `only the accounts of the groups asked for are read`() {
+    binance.on("GET", BinanceProduct.coinm, "v1/balance") {
+      """[{"asset":"BTC","balance":"0.5","withdrawAvailable":"0.4","availableBalance":"0.45"}]"""
+    }
+
+    val wallets = runBlocking { testObj.wallets(account, WalletsQuery(listOf("COINM_FUTURES"))) }
+
+    assertThat(wallets.map { it.id }).containsExactly("COINM_FUTURES:BTC")
+    assertThat(binance.asked.size).isEqualTo(1)
   }
 
   @Test
@@ -218,17 +231,43 @@ class BinancePortfolioTest {
     spot as MarketState.Spot
     assertThat(spot.base.available).isNumber("1.00009")
     assertThat(spot.quote.available).isNumber("9949.9978031")
+    assertThat(listOf(spot.base.walletId, spot.quote.walletId))
+        .containsExactly("SPOT:BTC", "SPOT:USDT")
     derivative as MarketState.Derivative
     assertThat(derivative.leverageSetting)
         .isEqualTo(MarketLeverageSetting.Enabled(BigDecimal("21")))
     assertThat(derivative.collateral.valueAsset).isEqualTo("USDT")
     assertThat(derivative.collateral.total).isNumber("105")
     assertThat(derivative.collateral.available).isNumber("95")
+    assertThat(derivative.collateral.walletIds).containsExactly("USDM_FUTURES:USDT")
     // Binance returns no row for a market without a position, so its mode is unknown.
     assertThat(derivative.position.longSide).isNull()
     assertThat(derivative.position.mode).isNull()
     assertThat(binance.asked("GET", "v3/positionRisk").single().parameters)
         .isEqualTo(mapOf("symbol" to "BTCUSDT"))
+  }
+
+  @Test
+  fun `with multi-assets margin a market's collateral names every wallet the account holds`() {
+    binance.on("GET", BinanceProduct.usdm, "v3/account") {
+      usdmAccount
+          .replace("\"asset\":\"USDT\"", "\"asset\":\"BNB\"")
+          .replace("\"asset\":\"USDC\"", "\"asset\":\"USDT\"")
+    }
+    binance.on("GET", BinanceProduct.usdm, "v1/multiAssetsMargin") {
+      """{"multiAssetsMargin":true}"""
+    }
+    binance.on("GET", BinanceProduct.usdm, "v1/symbolConfig") {
+      """[{"symbol":"BTCUSDT","marginType":"CROSSED","isAutoAddMargin":false,"leverage":21,"maxNotionalValue":"1000000"}]"""
+    }
+    binance.on("GET", BinanceProduct.usdm, "v3/positionRisk") { "[]" }
+
+    val state = runBlocking { testObj.marketState(account, markets.get(perp)) }
+
+    val collateral = (state as MarketState.Derivative).collateral
+    assertThat(collateral.valueAsset).isEqualTo("USD")
+    // The account holds no USDT, which is what the market settles in.
+    assertThat(collateral.walletIds).containsExactly("USDM_FUTURES:BNB", "USDM_FUTURES:USDT")
   }
 
   @Test
@@ -321,6 +360,7 @@ class BinancePortfolioTest {
     assertThat(fee.instrument).isEqualTo(perp)
     assertThat(fee.fillId).isEqualTo("BTCUSDT:2059192")
     assertThat(fee.nativeType).isEqualTo("COMMISSION")
+    assertThat(fee.walletId).isEqualTo("USDM_FUTURES:${fee.amount.asset}")
     assertThat(fee.description).isEqualTo("8886774")
     // A transaction in a market that the host does not list has no instrument and no fill ID.
     assertThat(page.items.last().instrument).isNull()

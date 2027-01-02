@@ -5,6 +5,7 @@ import io.plurex.sdk.execution.ErrorCodes
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionType
+import io.plurex.sdk.execution.walletIdOf
 import io.plurex.sdk.provider.valr.client.ValrTransactionRecord
 import io.plurex.sdk.provider.valr.client.valrError
 import io.plurex.sdk.provider.valr.host.orders.toOrderId
@@ -59,6 +60,7 @@ internal fun ValrTransactionRecord.toTransactions(
         effectiveAt = effectiveAt,
         amount = AssetValue(currency, amount),
         type = type,
+        walletId = walletIdOf(currency),
         instrument = instrument,
         orderId = orderId,
         positionId = positionId,

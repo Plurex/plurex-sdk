@@ -210,6 +210,7 @@ internal object HostCapabilitiesFixture {
         supportsSubscribeToOrders = false,
         supportsSubscribeToTransactions = false,
         supportedTransactionTypes = emptyList(),
+        supportedWalletGroups = emptyList(),
     )
   }
 }

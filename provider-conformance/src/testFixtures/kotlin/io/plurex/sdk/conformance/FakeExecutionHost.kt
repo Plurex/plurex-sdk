@@ -30,6 +30,12 @@ enum class Fault {
   ANSWERS_AN_UNSUPPORTED_READ,
 
   // The portfolio.
+  SHARES_A_WALLET_ID,
+  CHANGES_A_WALLET_ID,
+  IGNORES_THE_WALLET_GROUP_ASKED_FOR,
+  TAKES_A_WALLET_GROUP_IT_DOES_NOT_HAVE,
+  NAMES_A_WALLET_OF_ANOTHER_ASSET,
+  NAMES_A_COLLATERAL_WALLET_NOT_LISTED,
   OVERSTATES_A_MARKET_BALANCE,
   ANSWERS_FOR_AN_UNKNOWN_MARKET,
   IGNORES_THE_KINDS_OF_MARKET_ASKED_FOR,
@@ -101,6 +107,7 @@ enum class Fault {
   LISTS_A_TRANSACTION_TWICE,
   LISTS_AN_UNDECLARED_TRANSACTION_TYPE,
   POSTS_ANOTHER_POSITION,
+  POSTS_TO_A_WALLET_OF_ANOTHER_ASSET,
   TRANSACTIONS_STOP_AT_A_DAY,
 
   // The credentials.
@@ -174,6 +181,9 @@ class FakeExecutionHost(
           }
 
   private val balances = mutableMapOf("USDT" to usdt, "BTC" to btc)
+
+  /** What the wallet outside the markets holds, which is nothing when the account has no USDT. */
+  private val funding = usdt.min(BigDecimal.TEN)
   private val orders = linkedMapOf<String, Order>()
   private val fills = mutableListOf<Fill>()
   private val transactions = mutableListOf<Transaction>()
@@ -252,6 +262,7 @@ class FakeExecutionHost(
             type =
                 if (Fault.LISTS_AN_UNDECLARED_TRANSACTION_TYPE in faults) TransactionType.REBATE
                 else TransactionType.DEPOSIT,
+            walletId = walletId("USDT"),
         )
     record(old, BigDecimal("0.001"), BigDecimal("50000"), then, positionId = null, streamed = false)
   }
@@ -278,6 +289,24 @@ class FakeExecutionHost(
 
   private fun balance(asset: String) = balances[asset] ?: BigDecimal.ZERO
 
+  private fun walletId(asset: String) = walletIdOf(asset, TRADING)
+
+  private fun wallet(asset: String, held: BigDecimal) =
+      Wallet(walletId(asset), asset, total = held, available = held, group = TRADING)
+
+  /** What the account holds outside the wallets that the markets use. */
+  private fun fundingWallet(): Wallet {
+    val id =
+        when {
+          Fault.SHARES_A_WALLET_ID in faults -> walletId("USDT")
+          Fault.CHANGES_A_WALLET_ID in faults -> "funding-${++walletListings}"
+          else -> walletIdOf("USDT", FUNDING)
+        }
+    return Wallet(id, "USDT", total = funding, available = funding, group = FUNDING)
+  }
+
+  private var walletListings = 0
+
   /**
    * Adds [amount] to the account, or takes it away if it is negative, as a paper host's funding
    * does. Returns the new state of the wallet. Taking more than the account holds is refused.
@@ -288,7 +317,7 @@ class FakeExecutionHost(
     if (held.signum() < 0)
         refuse(ErrorCodes.INSUFFICIENT_FUNDS, "The account has less ${amount.asset} than that")
     balances[amount.asset] = held
-    return Wallet(asset = amount.asset, total = held, available = held)
+    return wallet(amount.asset, held)
   }
 
   /** Refuses [credential] when it is not known, as any call on the account would. */
@@ -320,10 +349,19 @@ class FakeExecutionHost(
 
   // The portfolio.
 
-  override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> {
+  override suspend fun listWallets(
+      credential: Credential,
+      query: WalletsQuery,
+      cursor: String?,
+  ): Page<Wallet> {
     known(credential)
+    if (Fault.TAKES_A_WALLET_GROUP_IT_DOES_NOT_HAVE !in faults)
+        capabilities.requireWalletGroups(query)
+    val wallets = balances.map { (asset, held) -> wallet(asset, held) } + fundingWallet()
     return page(
-        balances.map { (asset, held) -> Wallet(asset = asset, total = held, available = held) },
+        wallets.filter {
+          Fault.IGNORES_THE_WALLET_GROUP_ASKED_FOR in faults || query.matches(it.group)
+        },
         cursor)
   }
 
@@ -376,19 +414,31 @@ class FakeExecutionHost(
     if (markets.none { it.instrument == instrument } &&
         Fault.ANSWERS_FOR_AN_UNKNOWN_MARKET in faults)
         return MarketState.Spot(
-            instrument, AssetBalance(BigDecimal.ZERO), AssetBalance(BigDecimal.ZERO))
+            instrument, AssetBalance(BigDecimal.ZERO, null), AssetBalance(BigDecimal.ZERO, null))
     val market = the(instrument)
     if (instrument == SPOT) {
       val more =
           if (Fault.OVERSTATES_A_MARKET_BALANCE in faults) BigDecimal.ONE else BigDecimal.ZERO
       return MarketState.Spot(
-          instrument, AssetBalance(balance("BTC")), AssetBalance(balance("USDT") + more))
+          instrument,
+          AssetBalance(balance("BTC"), walletId("BTC")),
+          AssetBalance(
+              balance("USDT") + more,
+              walletId(if (Fault.NAMES_A_WALLET_OF_ANOTHER_ASSET in faults) "BTC" else "USDT")))
     }
     val asset = collateralAsset(instrument)
     return MarketState.Derivative(
         instrument,
         leverageSetting = market.settingSpecs.leverage?.let { leverageSetting(instrument) },
-        collateral = MarketCollateral(asset, balance(asset), balance(asset)),
+        collateral =
+            MarketCollateral(
+                asset,
+                balance(asset),
+                balance(asset),
+                walletIds =
+                    listOf(
+                        if (Fault.NAMES_A_COLLATERAL_WALLET_NOT_LISTED in faults) "elsewhere"
+                        else walletId(asset))),
         position = position(instrument))
   }
 
@@ -1016,6 +1066,10 @@ class FakeExecutionHost(
               effectiveAt = at,
               amount = amount,
               type = type,
+              walletId =
+                  if (Fault.POSTS_TO_A_WALLET_OF_ANOTHER_ASSET in faults)
+                      walletId(if (amount.asset == "BTC") "USDT" else "BTC")
+                  else walletId(amount.asset),
               instrument = order.instrument,
               orderId = order.id,
               fillId = fillId,
@@ -1220,6 +1274,11 @@ class FakeExecutionHost(
     val PERP = Instrument.Perp("BTC", "USDT")
     val INVERSE = Instrument.PerpInv("BTC", "USD")
 
+    /** The group of the wallets that the markets use, and the group of the one they do not. */
+    const val TRADING = "TRADING"
+    const val FUNDING = "FUNDING"
+    private val WALLET_GROUPS = listOf(TRADING, FUNDING)
+
     private val FEE_RATE = BigDecimal("0.001")
     private val CLOSED = setOf(OrderState.FILLED, OrderState.CANCELLED, OrderState.REJECTED)
     private val paged = CursorQueryCapability(true, CursorResultOrdering.CHRONOLOGICAL)
@@ -1247,6 +1306,7 @@ class FakeExecutionHost(
             supportsSubscribeToTransactions = true,
             supportedTransactionTypes =
                 listOf(TransactionType.TRADE, TransactionType.TRADING_FEE, TransactionType.DEPOSIT),
+            supportedWalletGroups = WALLET_GROUPS,
         )
 
     /** Only what every host must have: submitting orders, and reading and cancelling them by ID. */
@@ -1269,6 +1329,7 @@ class FakeExecutionHost(
             supportsSubscribeToOrders = false,
             supportsSubscribeToTransactions = false,
             supportedTransactionTypes = emptyList(),
+            supportedWalletGroups = WALLET_GROUPS,
         )
 
     private val limitOnly =

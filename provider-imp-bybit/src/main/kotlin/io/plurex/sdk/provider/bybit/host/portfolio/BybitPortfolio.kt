@@ -13,6 +13,7 @@ import io.plurex.sdk.execution.MarketState
 import io.plurex.sdk.execution.Position
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.Wallet
+import io.plurex.sdk.execution.walletIdOf
 import io.plurex.sdk.provider.bybit.client.BybitProductType
 import io.plurex.sdk.provider.bybit.client.BybitSideV5
 import io.plurex.sdk.provider.bybit.client.BybitV5AccountType
@@ -43,7 +44,11 @@ class BybitPortfolio(private val client: BybitV5ClientApi) {
         val asset = coinBalance.coin
         val existing =
             wallets[asset]
-                ?: Wallet(asset = asset, total = BigDecimal.ZERO, available = BigDecimal.ZERO)
+                ?: Wallet(
+                    id = walletIdOf(asset),
+                    asset = asset,
+                    total = BigDecimal.ZERO,
+                    available = BigDecimal.ZERO)
         wallets[asset] =
             existing.copy(
                 total = existing.total + coinBalance.walletBalance,
@@ -115,8 +120,8 @@ class BybitPortfolio(private val client: BybitV5ClientApi) {
     val wallets = wallets(credential).associateBy { it.asset }
     return MarketState.Spot(
         instrument = instrument,
-        base = AssetBalance(wallets[instrument.base]?.available ?: BigDecimal.ZERO),
-        quote = AssetBalance(wallets[instrument.quote]?.available ?: BigDecimal.ZERO),
+        base = wallets.balanceOf(instrument.base),
+        quote = wallets.balanceOf(instrument.quote),
     )
   }
 
@@ -145,6 +150,9 @@ class BybitPortfolio(private val client: BybitV5ClientApi) {
           ?: throw bybitError(ErrorCodes.UPSTREAM_FAILURE, "Bybit returned no unified wallet")
 }
 
+private fun Map<String, Wallet>.balanceOf(asset: String) =
+    AssetBalance(this[asset]?.available ?: BigDecimal.ZERO, walletIdOf(asset))
+
 private const val ACCOUNT_MARGIN_GROUP = "account"
 
 private const val USD = "USD"
@@ -166,6 +174,7 @@ private fun BybitV5WalletBalance.marketCollateral(
               valueAsset = USD,
               total = marginValue(marginMode),
               available = totalAvailableBalance.reported("totalAvailableBalance"),
+              walletIds = collateralWalletIds(instrument.settlementAsset()),
           )
     }
 
@@ -175,7 +184,19 @@ private fun BybitV5WalletBalance.settlementCoinCollateral(asset: String): Market
       valueAsset = asset,
       total = balance?.walletBalance ?: BigDecimal.ZERO,
       available = balance?.isolatedAvailableBalance() ?: BigDecimal.ZERO,
+      walletIds = listOf(walletIdOf(asset)),
   )
+}
+
+/**
+ * The wallets that count as collateral of the unified account. Bybit lists only the coins the
+ * account holds, so the settlement coin is added unless Bybit says that it does not count.
+ */
+private fun BybitV5WalletBalance.collateralWalletIds(settlementAsset: String): List<String> {
+  val (counted, notCounted) = coin.partition { it.countsAsCollateral() }
+  val assets = counted.map { it.coin }.toMutableSet()
+  if (notCounted.none { it.coin == settlementAsset }) assets += settlementAsset
+  return assets.map { walletIdOf(it) }
 }
 
 private fun BybitV5WalletCoinBalance.isolatedAvailableBalance(): BigDecimal =

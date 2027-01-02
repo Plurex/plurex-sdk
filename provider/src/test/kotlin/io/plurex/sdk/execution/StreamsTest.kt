@@ -386,6 +386,7 @@ class StreamsTest {
           effectiveAt = Instant.fromEpochMilliseconds(1),
           amount = AssetValue("USDT", bd("1")),
           type = TransactionType.DEPOSIT,
+          walletId = null,
       )
 
   @Test

@@ -16,6 +16,7 @@ import io.plurex.sdk.common.v1.OptionRight as OptionRightP
 import io.plurex.sdk.common.v1.OrderSide as OrderSideP
 import io.plurex.sdk.execution.*
 import io.plurex.sdk.execution.UntradedClosedOrdersListed
+import io.plurex.sdk.execution.WalletsQuery
 import io.plurex.sdk.execution.hosts.v1.AssetBalance as AssetBalanceP
 import io.plurex.sdk.execution.hosts.v1.CancelAllOrdersRequest as CancelAllOrdersRequestP
 import io.plurex.sdk.execution.hosts.v1.CancelOrderRequest as CancelOrderRequestP
@@ -33,6 +34,7 @@ import io.plurex.sdk.execution.hosts.v1.ListClosedOrdersRequest as ListClosedOrd
 import io.plurex.sdk.execution.hosts.v1.ListFillsRequest as ListFillsRequestP
 import io.plurex.sdk.execution.hosts.v1.ListMarketsRequest as ListMarketsRequestP
 import io.plurex.sdk.execution.hosts.v1.ListOpenOrdersRequest as ListOpenOrdersRequestP
+import io.plurex.sdk.execution.hosts.v1.ListWalletsRequest as ListWalletsRequestP
 import io.plurex.sdk.execution.hosts.v1.MarginState as MarginStateP
 import io.plurex.sdk.execution.hosts.v1.Market as MarketP
 import io.plurex.sdk.execution.hosts.v1.MarketCollateral as MarketCollateralP
@@ -257,6 +259,7 @@ fun HostCapabilitiesP.toModel(): HostCapabilities =
         supportsSubscribeToOrders = supportsSubscribeToOrders,
         supportsSubscribeToTransactions = supportsSubscribeToTransactions,
         supportedTransactionTypes = supportedTransactionTypesList.map { it.toModel() },
+        supportedWalletGroups = supportedWalletGroupsList.toList(),
     )
 
 fun HostP.toModel(): Host =
@@ -707,6 +710,8 @@ fun ListClosedOrdersRequestP.toModel(): ClosedOrdersQuery =
       null -> unset("ListClosedOrdersRequest.query")
     }
 
+fun ListWalletsRequestP.toModel(): WalletsQuery = WalletsQuery(groupsList.toList())
+
 fun ListFillsRequestP.toModel(): FillsQuery =
     when (queryCase) {
       ListFillsRequestP.QueryCase.BY_ORDER_ID -> FillsQuery.ByOrderId(byOrderId.orderId)
@@ -735,7 +740,8 @@ fun MarketPositionP.toModel(): MarketPosition =
         mode = if (hasMode()) mode.toModel() else null,
     )
 
-fun AssetBalanceP.toModel(): AssetBalance = AssetBalance(available.decimal())
+fun AssetBalanceP.toModel(): AssetBalance =
+    AssetBalance(available.decimal(), walletId.takeIf { hasWalletId() })
 
 fun MarginStateP.toModel(): MarginState =
     MarginState(
@@ -749,7 +755,8 @@ fun MarginStateP.toModel(): MarginState =
     )
 
 fun MarketCollateralP.toModel(): MarketCollateral =
-    MarketCollateral(valueAsset, total.decimal(), available.decimal())
+    MarketCollateral(
+        valueAsset, total.decimal(), available.decimal(), walletIds = walletIdsList.toList())
 
 fun MarketStateP.toModel(): MarketState {
   val instrument = instrument.toModel()
@@ -779,8 +786,9 @@ fun MarketStateP.toModel(): MarketState {
 
 fun WalletP.toModel(): Wallet =
     Wallet(
-        id = id.takeIf { hasId() },
+        id = id,
         name = name.takeIf { hasName() },
+        group = group.takeIf { hasGroup() },
         asset = asset,
         total = total.decimal(),
         available = available.decimal(),
@@ -792,6 +800,7 @@ fun TransactionP.toModel(): Transaction =
         effectiveAt = effectiveAt.toModel(),
         amount = amount.toModel(),
         type = type.toModel(),
+        walletId = walletId.takeIf { hasWalletId() },
         instrument = if (hasInstrument()) instrument.toModel() else null,
         orderId = orderId.takeIf { hasOrderId() },
         fillId = fillId.takeIf { hasFillId() },

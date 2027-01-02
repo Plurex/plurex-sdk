@@ -119,7 +119,7 @@ class BinanceExecutionHostTest {
         .isEqualTo(ErrorCodes.NOT_FOUND)
     assertThat(codeOf { testObj.getMarketState(ACCOUNT, Instrument.Spot("NONE", "USDT")) })
         .isEqualTo(ErrorCodes.NOT_FOUND)
-    assertThat(codeOf { testObj.listWallets(Credential.ApiKey("another", "key", "secret"), null) })
+    assertThat(codeOf { testObj.listWallets(Credential.ApiKey("another", "key", "secret")) })
         .isEqualTo(ErrorCodes.INVALID_CREDENTIAL)
     assertThat(binance.asked).isEmpty()
   }

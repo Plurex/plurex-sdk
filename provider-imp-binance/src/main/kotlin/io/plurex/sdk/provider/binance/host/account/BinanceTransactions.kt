@@ -17,6 +17,7 @@ import io.plurex.sdk.provider.binance.host.orders.fillId
 import io.plurex.sdk.provider.binance.host.orders.path
 import io.plurex.sdk.provider.binance.host.orders.read
 import io.plurex.sdk.provider.binance.host.pageOfWindows
+import io.plurex.sdk.provider.binance.host.portfolio.walletId
 import io.plurex.sdk.provider.binance.host.rowsBetween
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -85,7 +86,9 @@ class BinanceTransactions(
                       val income = dated.row
                       val symbol = income.symbol?.takeIf { it.isNotBlank() }
                       income.toTransaction(
-                          dated.id, symbol?.let { markets.ifKnown(product, it) }?.instrument)
+                          dated.id,
+                          product,
+                          symbol?.let { markets.ifKnown(product, it) }?.instrument)
                     }
               }
               .sortedWith(
@@ -134,13 +137,18 @@ internal fun transactionType(incomeType: String): TransactionType =
  * Converts a row of income to a transaction. [instrument] is the market of the row's symbol, or
  * null if the host does not list it.
  */
-internal fun BinanceIncome.toTransaction(id: String, instrument: Instrument?): Transaction {
+internal fun BinanceIncome.toTransaction(
+    id: String,
+    product: BinanceProduct,
+    instrument: Instrument?,
+): Transaction {
   val symbol = symbol?.takeIf { it.isNotBlank() }
   return Transaction(
       id = id,
       effectiveAt = Instant.fromEpochMilliseconds(time),
       amount = AssetValue(asset, income),
       type = transactionType(incomeType),
+      walletId = product.walletId(asset),
       instrument = instrument,
       // The host has no fills for a market that it does not list.
       fillId =

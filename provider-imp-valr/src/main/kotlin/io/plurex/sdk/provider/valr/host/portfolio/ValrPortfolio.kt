@@ -15,6 +15,8 @@ import io.plurex.sdk.execution.Position
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.Wallet
 import io.plurex.sdk.execution.maintenanceMarginUsage
+import io.plurex.sdk.execution.walletIdOf
+import io.plurex.sdk.provider.valr.client.ValrAccount
 import io.plurex.sdk.provider.valr.client.ValrAccountMarginInformation
 import io.plurex.sdk.provider.valr.client.ValrClientApi
 import io.plurex.sdk.provider.valr.client.ValrPosition
@@ -37,7 +39,13 @@ class ValrPortfolio(
       client
           .myBalances(credential)
           .filter { it.total.signum() > 0 }
-          .map { Wallet(asset = it.currency, total = it.total, available = it.available) }
+          .map {
+            Wallet(
+                id = walletIdOf(it.currency),
+                asset = it.currency,
+                total = it.total,
+                available = it.available)
+          }
 
   /**
    * The markets where the account has a position. A pair that VALR does not list fails the listing,
@@ -89,6 +97,8 @@ class ValrPortfolio(
                 valueAsset = margin.referenceCurrency,
                 total = margin.totalCollateralValue(),
                 available = margin.availableInReference,
+                // VALR does not report which currencies count.
+                walletIds = emptyList(),
             ),
         position =
             if (held.isEmpty()) MarketPosition(instrument = instrument, mode = PositionMode.NETTING)
@@ -107,8 +117,8 @@ class ValrPortfolio(
     val balances = client.myBalances(credential).associateBy { it.currency }
     return MarketState.Spot(
         instrument = instrument,
-        base = AssetBalance(balances[instrument.base]?.available ?: BigDecimal.ZERO),
-        quote = AssetBalance(balances[instrument.quote]?.available ?: BigDecimal.ZERO),
+        base = balances.balanceOf(instrument.base),
+        quote = balances.balanceOf(instrument.quote),
     )
   }
 
@@ -131,6 +141,9 @@ class ValrPortfolio(
         ))
   }
 }
+
+private fun Map<String, ValrAccount>.balanceOf(asset: String) =
+    AssetBalance(this[asset]?.available ?: BigDecimal.ZERO, walletIdOf(asset))
 
 private const val ACCOUNT_MARGIN_GROUP = "account"
 

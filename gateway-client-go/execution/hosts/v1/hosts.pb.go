@@ -577,8 +577,12 @@ type HostCapabilities struct {
 	SupportsSubscribeToTransactions bool `protobuf:"varint,16,opt,name=supports_subscribe_to_transactions,json=supportsSubscribeToTransactions,proto3" json:"supports_subscribe_to_transactions,omitempty"`
 	// The types of transaction the host reports, in ListTransactions and on the stream alike.
 	SupportedTransactionTypes []TransactionType `protobuf:"varint,17,rep,packed,name=supported_transaction_types,json=supportedTransactionTypes,proto3,enum=plurex.execution.hosts.v1.TransactionType" json:"supported_transaction_types,omitempty"`
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	// The code of every group that a wallet of any account on the host can be in, such as "USDM_FUTURES". Each can be given
+	// to ListWallets. An account can have only some of them, depending on its type and settings. Empty when the host does
+	// not divide an account's wallets.
+	SupportedWalletGroups []string `protobuf:"bytes,18,rep,name=supported_wallet_groups,json=supportedWalletGroups,proto3" json:"supported_wallet_groups,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *HostCapabilities) Reset() {
@@ -726,6 +730,13 @@ func (x *HostCapabilities) GetSupportsSubscribeToTransactions() bool {
 func (x *HostCapabilities) GetSupportedTransactionTypes() []TransactionType {
 	if x != nil {
 		return x.SupportedTransactionTypes
+	}
+	return nil
+}
+
+func (x *HostCapabilities) GetSupportedWalletGroups() []string {
+	if x != nil {
+		return x.SupportedWalletGroups
 	}
 	return nil
 }
@@ -991,7 +1002,7 @@ const file_plurex_execution_hosts_v1_hosts_proto_rawDesc = "" +
 	"\x15ListFillsCapabilities\x12O\n" +
 	"\vby_order_id\x18\x01 \x01(\v2'.plurex.common.v1.CursorQueryCapabilityB\x06\xbaH\x03\xc8\x01\x01R\tbyOrderId\x12G\n" +
 	"\x06global\x18\x02 \x01(\v2'.plurex.common.v1.CursorQueryCapabilityB\x06\xbaH\x03\xc8\x01\x01R\x06global\x12T\n" +
-	"\rby_instrument\x18\x03 \x01(\v2'.plurex.common.v1.CursorQueryCapabilityB\x06\xbaH\x03\xc8\x01\x01R\fbyInstrument\"\xfd\v\n" +
+	"\rby_instrument\x18\x03 \x01(\v2'.plurex.common.v1.CursorQueryCapabilityB\x06\xbaH\x03\xc8\x01\x01R\fbyInstrument\"\xd6\f\n" +
 	"\x10HostCapabilities\x12T\n" +
 	"\tget_order\x18\x01 \x01(\v2/.plurex.execution.hosts.v1.GetOrderCapabilitiesB\x06\xbaH\x03\xc8\x01\x01R\bgetOrder\x12W\n" +
 	"\n" +
@@ -1012,7 +1023,8 @@ const file_plurex_execution_hosts_v1_hosts_proto_rawDesc = "" +
 	"!supports_set_market_position_mode\x18\x0e \x01(\bR\x1dsupportsSetMarketPositionMode\x12?\n" +
 	"\x1csupports_subscribe_to_orders\x18\x0f \x01(\bR\x19supportsSubscribeToOrders\x12K\n" +
 	"\"supports_subscribe_to_transactions\x18\x10 \x01(\bR\x1fsupportsSubscribeToTransactions\x12{\n" +
-	"\x1bsupported_transaction_types\x18\x11 \x03(\x0e2*.plurex.execution.hosts.v1.TransactionTypeB\x0f\xbaH\f\x92\x01\t\"\a\x82\x01\x04\x10\x01 \x00R\x19supportedTransactionTypes\"\x8a\x05\n" +
+	"\x1bsupported_transaction_types\x18\x11 \x03(\x0e2*.plurex.execution.hosts.v1.TransactionTypeB\x0f\xbaH\f\x92\x01\t\"\a\x82\x01\x04\x10\x01 \x00R\x19supportedTransactionTypes\x12W\n" +
+	"\x17supported_wallet_groups\x18\x12 \x03(\tB\x1f\xbaH\x1c\x92\x01\x19\x18\x01\"\x15r\x132\x11^[A-Z][A-Z0-9_]*$R\x15supportedWalletGroups\"\x8a\x05\n" +
 	"\x04Host\x12\x16\n" +
 	"\x02id\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x02id\x12F\n" +
 	"\bexchange\x18\x02 \x01(\v2(.plurex.execution.hosts.v1.Host.ExchangeH\x00R\bexchange\x12=\n" +

@@ -25,6 +25,7 @@ import io.plurex.sdk.execution.hosts.v1.ListFillsRequest
 import io.plurex.sdk.execution.hosts.v1.ListHostsResponse
 import io.plurex.sdk.execution.hosts.v1.ListMarketsRequest
 import io.plurex.sdk.execution.hosts.v1.ListOpenOrdersRequest
+import io.plurex.sdk.execution.hosts.v1.ListWalletsRequest
 import io.plurex.sdk.execution.hosts.v1.MarginState
 import io.plurex.sdk.execution.hosts.v1.Market
 import io.plurex.sdk.execution.hosts.v1.MarketLeverageSetting
@@ -82,6 +83,9 @@ class RoundTripTest {
           },
           Trip(ListFillsRequest.getDefaultInstance()) {
             it.toModel().toListFillsRequest(it.cursor.takeIf { _ -> it.hasCursor() })
+          },
+          Trip(ListWalletsRequest.getDefaultInstance()) {
+            it.toModel().toListWalletsRequest(it.cursor.takeIf { _ -> it.hasCursor() })
           },
           Trip(ListMarketsRequest.getDefaultInstance()) {
             it.toModel().toListMarketsRequest(it.hostId, it.cursor.takeIf { _ -> it.hasCursor() })
@@ -179,6 +183,7 @@ class RoundTripTest {
   private fun text(field: FieldDescriptor, index: Int): String =
       when {
         field.name == "expiry" -> "2026-12-2${5 + index}"
+        field.name == "supported_wallet_groups" -> "GROUP_$index"
         else -> "${field.number}${index}.5"
       }
 

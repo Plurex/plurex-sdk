@@ -26,6 +26,7 @@ import io.plurex.sdk.provider.bybit.client.BybitProductType
 import io.plurex.sdk.provider.bybit.client.BybitSideV5
 import io.plurex.sdk.provider.bybit.client.BybitV5Position
 import io.plurex.sdk.provider.bybit.client.BybitV5WalletBalance
+import io.plurex.sdk.provider.bybit.client.BybitV5WalletCoinBalance
 import io.plurex.sdk.provider.bybit.inTurn
 import io.plurex.sdk.provider.bybit.unifiedWalletFixture
 import io.plurex.sdk.provider.bybit.walletCoinJson
@@ -75,8 +76,8 @@ class BybitPortfolioTest {
 
     assertThat(actual)
         .containsExactly(
-            Wallet(asset = "BTC", total = bd(4), available = bd(4)),
-            Wallet(asset = "USDT", total = bd(100), available = bd(50)))
+            Wallet(id = "BTC", asset = "BTC", total = bd(4), available = bd(4)),
+            Wallet(id = "USDT", asset = "USDT", total = bd(100), available = bd(50)))
   }
 
   @Test
@@ -414,8 +415,29 @@ class BybitPortfolioTest {
     assertThat(market.collateral)
         .isEqualTo(
             MarketCollateral(
-                valueAsset = row.valueAsset, total = row.collateralValue, available = bd("60")))
+                valueAsset = row.valueAsset,
+                total = row.collateralValue,
+                available = bd("60"),
+                walletIds = market.collateral.walletIds))
     assertThat(market.leverageSetting).isEqualTo(MarketLeverageSetting.Enabled(bd("10")))
+  }
+
+  @Test
+  fun `a cross market names the wallets that count as collateral, and its settlement coin`() {
+    stubMarginMode("REGULAR_MARGIN")
+    stubHedgedBtcPositions()
+    val held = bybitV5WalletCoinBalanceFixture()
+    fun walletIdsWith(vararg coins: BybitV5WalletCoinBalance): List<String> {
+      stubWallet(unifiedWalletFixture().copy(coin = coins.toList()))
+      return derivativeState(btcPerp).collateral.walletIds
+    }
+    val counted = held.copy(coin = "BTC", marginCollateral = true, collateralSwitch = true)
+    val switchedOff = held.copy(coin = "ETH", marginCollateral = true, collateralSwitch = false)
+    val notTaken = held.copy(coin = "XYZ", marginCollateral = false, collateralSwitch = true)
+
+    assertThat(walletIdsWith(counted, switchedOff, notTaken)).containsExactly("BTC", "USDT")
+    assertThat(walletIdsWith()).containsExactly("USDT")
+    assertThat(walletIdsWith(counted, switchedOff.copy(coin = "USDT"))).containsExactly("BTC")
   }
 
   @Test
@@ -469,8 +491,7 @@ class BybitPortfolioTest {
     assertThat(market.position.longSide!!.size).isEqualTo(bd(1))
     assertThat(market.leverageSetting).isEqualTo(MarketLeverageSetting.Enabled(bd("10")))
     assertThat(market.collateral)
-        .isEqualTo(
-            MarketCollateral(valueAsset = "USDT", total = bd("61.08"), available = bd("34.58")))
+        .isEqualTo(MarketCollateral("USDT", bd("61.08"), bd("34.58"), walletIds = listOf("USDT")))
   }
 
   @Test
@@ -487,8 +508,7 @@ class BybitPortfolioTest {
 
     assertThat(market.collateral)
         .isEqualTo(
-            MarketCollateral(
-                valueAsset = "BTC", total = bd("0.00011992"), available = bd("0.00011992")))
+            MarketCollateral("BTC", bd("0.00011992"), bd("0.00011992"), walletIds = listOf("BTC")))
   }
 
   @Test
@@ -500,7 +520,7 @@ class BybitPortfolioTest {
     val market = derivativeState(btcPerp)
 
     assertThat(market.collateral)
-        .isEqualTo(MarketCollateral(valueAsset = "USDT", total = bd(0), available = bd(0)))
+        .isEqualTo(MarketCollateral("USDT", bd(0), bd(0), walletIds = listOf("USDT")))
   }
 
   @Test

@@ -514,7 +514,13 @@ data class BybitV5WalletCoinBalance(
     val totalPositionMM: BigDecimal?,
     @Serializable(with = BigDecimalSerializer::class) val unrealisedPnl: BigDecimal,
     @Serializable(with = BigDecimalSerializer::class) val cumRealisedPnl: BigDecimal,
-)
+    /** Whether Bybit takes the coin as collateral. */
+    val marginCollateral: Boolean? = null,
+    /** Whether the account's owner has the coin switched on as collateral. */
+    val collateralSwitch: Boolean? = null,
+) {
+  fun countsAsCollateral(): Boolean = marginCollateral != false && collateralSwitch != false
+}
 
 @Serializable
 data class BybitV5CoinsBalance(

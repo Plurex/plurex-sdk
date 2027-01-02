@@ -15,7 +15,6 @@ import io.plurex.sdk.execution.hosts.v1.HostServiceGrpcKt.HostServiceCoroutineSt
 import io.plurex.sdk.execution.hosts.v1.ListMarginStatesRequest
 import io.plurex.sdk.execution.hosts.v1.ListOpenPositionsRequest
 import io.plurex.sdk.execution.hosts.v1.ListTransactionsRequest
-import io.plurex.sdk.execution.hosts.v1.ListWalletsRequest
 import io.plurex.sdk.execution.hosts.v1.Market as MarketP
 import io.plurex.sdk.execution.hosts.v1.SetMarketLeverageRequest
 import io.plurex.sdk.execution.hosts.v1.SetMarketPositionModeRequest
@@ -131,10 +130,12 @@ class RemoteExecutionHost(
     Page(page.itemsList.map { it.toModel() }, page.nextCursor.takeIf { page.hasNextCursor() })
   }
 
-  override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> = call {
-    val request = ListWalletsRequest.newBuilder()
-    cursor?.let { request.setCursor(it) }
-    val page = account(credential).listWallets(request.build())
+  override suspend fun listWallets(
+      credential: Credential,
+      query: WalletsQuery,
+      cursor: String?,
+  ): Page<Wallet> = call {
+    val page = account(credential).listWallets(query.toListWalletsRequest(cursor))
     Page(page.itemsList.map { it.toModel() }, page.nextCursor.takeIf { page.hasNextCursor() })
   }
 

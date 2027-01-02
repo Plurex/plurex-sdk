@@ -145,7 +145,10 @@ type Transaction struct {
 	// Absent when the host does not report it.
 	NativeType *string `protobuf:"bytes,10,opt,name=native_type,json=nativeType,proto3,oneof" json:"native_type,omitempty"`
 	// Absent when the host does not report it.
-	Description   *string `protobuf:"bytes,11,opt,name=description,proto3,oneof" json:"description,omitempty"`
+	Description *string `protobuf:"bytes,11,opt,name=description,proto3,oneof" json:"description,omitempty"`
+	// The ID of the wallet whose balance changed; absent when the host does not report it. A transfer between two wallets of
+	// the account makes a posting for each.
+	WalletId      *string `protobuf:"bytes,12,opt,name=wallet_id,json=walletId,proto3,oneof" json:"wallet_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -257,11 +260,18 @@ func (x *Transaction) GetDescription() string {
 	return ""
 }
 
+func (x *Transaction) GetWalletId() string {
+	if x != nil && x.WalletId != nil {
+		return *x.WalletId
+	}
+	return ""
+}
+
 var File_plurex_execution_hosts_v1_transactions_proto protoreflect.FileDescriptor
 
 const file_plurex_execution_hosts_v1_transactions_proto_rawDesc = "" +
 	"\n" +
-	",plurex/execution/hosts/v1/transactions.proto\x12\x19plurex.execution.hosts.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dplurex/common/v1/common.proto\"\xa6\x05\n" +
+	",plurex/execution/hosts/v1/transactions.proto\x12\x19plurex.execution.hosts.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dplurex/common/v1/common.proto\"\xdf\x05\n" +
 	"\vTransaction\x12\x16\n" +
 	"\x02id\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x02id\x12E\n" +
 	"\feffective_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\veffectiveAt\x12<\n" +
@@ -278,7 +288,8 @@ const file_plurex_execution_hosts_v1_transactions_proto_rawDesc = "" +
 	"\vnative_type\x18\n" +
 	" \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x05R\n" +
 	"nativeType\x88\x01\x01\x12.\n" +
-	"\vdescription\x18\v \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x06R\vdescription\x88\x01\x01B\r\n" +
+	"\vdescription\x18\v \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x06R\vdescription\x88\x01\x01\x12)\n" +
+	"\twallet_id\x18\f \x01(\tB\a\xbaH\x04r\x02\x10\x01H\aR\bwalletId\x88\x01\x01B\r\n" +
 	"\v_instrumentB\v\n" +
 	"\t_order_idB\n" +
 	"\n" +
@@ -286,7 +297,9 @@ const file_plurex_execution_hosts_v1_transactions_proto_rawDesc = "" +
 	"\f_position_idB\v\n" +
 	"\t_group_idB\x0e\n" +
 	"\f_native_typeB\x0e\n" +
-	"\f_description*\xfd\x03\n" +
+	"\f_descriptionB\f\n" +
+	"\n" +
+	"_wallet_id*\xfd\x03\n" +
 	"\x0fTransactionType\x12 \n" +
 	"\x1cTRANSACTION_TYPE_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cTRANSACTION_TYPE_TRADING_FEE\x10\x01\x12$\n" +

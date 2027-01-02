@@ -65,7 +65,16 @@ interface ExecutionHost {
 
   suspend fun listTransactions(credential: Credential, cursor: String? = null): Page<Transaction>
 
-  suspend fun listWallets(credential: Credential, cursor: String? = null): Page<Wallet>
+  /**
+   * Throws with [ErrorCodes.INVALID_REQUEST] when the query names a group the host does not
+   * declare, which [requireWalletGroups] checks. A group that the host declares and the account
+   * does not have matches no wallet.
+   */
+  suspend fun listWallets(
+      credential: Credential,
+      query: WalletsQuery = WalletsQuery(),
+      cursor: String? = null,
+  ): Page<Wallet>
 
   suspend fun listOpenPositions(
       credential: Credential,

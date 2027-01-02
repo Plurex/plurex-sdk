@@ -14,5 +14,8 @@ Set `PLUREX_PROVIDER_BINANCE_ENV` to choose where it trades, and use an API key 
 > The plugin does not show your orders and positions in dated futures. If you cancel every open order of an account,
 > those orders are cancelled too.
 
+Binance keeps your money for each kind of market apart. Each wallet says which it belongs to in its `group`: `SPOT`,
+`USDM_FUTURES` or `COINM_FUTURES`.
+
 Settings and other details are in [the documentation](https://docs.plurex.io/gateway/providers). How the plugin is
 tested is in [CONFORMANCE.md](CONFORMANCE.md).

@@ -71,7 +71,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Println(wallet.GetAsset(), wallet.GetTotal(), wallet.GetAvailable())
+		fmt.Println(wallet.GetId(), wallet.GetAsset(), wallet.GetTotal(), wallet.GetAvailable())
 		// endregion
 		assets[wallet.GetAsset()] = true
 		// region wallets

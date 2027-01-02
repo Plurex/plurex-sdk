@@ -47,7 +47,7 @@ service AccountService {
   rpc ListFills(ListFillsRequest) returns (ListFillsResponse);
   // Lists the postings to the account's balances: each entry that changed a balance.
   rpc ListTransactions(ListTransactionsRequest) returns (ListTransactionsResponse);
-  // Lists the account's balances.
+  // Lists the account's wallets, each with its balance of one asset.
   rpc ListWallets(ListWalletsRequest) returns (ListWalletsResponse);
   // Lists the account's open positions.
   rpc ListOpenPositions(ListOpenPositionsRequest) returns (ListOpenPositionsResponse);
@@ -277,8 +277,11 @@ message ListTransactionsResponse {
 }
 
 message ListWalletsRequest {
-  // next_cursor of the previous page; absent for the first page.
+  // next_cursor of the previous page, valid only if the rest of the request is unchanged; absent for the first page.
   optional string cursor = 1 [(buf.validate.field).string.min_len = 1];
+  // Matches the wallets in any group in the list; leave it empty to match every wallet. Refused with INVALID_REQUEST
+  // when a group is not one of the host's supported_wallet_groups.
+  repeated string groups = 2 [(buf.validate.field).repeated.items.string.min_len = 1];
 }
 
 message ListWalletsResponse {

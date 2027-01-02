@@ -10,9 +10,9 @@ import kotlin.time.Duration.Companion.minutes
 /**
  * The listing of transactions can be followed to its end. Every posting has its own ID and a type
  * that the host declares. A posting for an order of the run must not name a different market, or a
- * position that the order did not trade into. If the host declares the type TRADE, each spot order
- * of the run that traded has a leg in its base asset and one in its quote asset. One of them is
- * credited and the other debited.
+ * position that the order did not trade into. A posting that names a listed wallet has that
+ * wallet's asset. If the host declares the type TRADE, each spot order of the run that traded has a
+ * leg in its base asset and one in its quote asset. One of them is credited and the other debited.
  */
 class TransactionsListingCheck :
     Check("The transactions can be listed to their end", CheckScope.TRANSACTIONS) {
@@ -40,6 +40,14 @@ class TransactionsListingCheck :
             "declares $declared"
       }
       ensure(transaction.amount.asset.isNotBlank()) { "Posting ${transaction.id} has no asset" }
+    }
+    val wallets = context.wallets().associateBy { it.id }
+    for (transaction in transactions) {
+      val wallet = wallets[transaction.walletId] ?: continue
+      ensure(wallet.asset == transaction.amount.asset) {
+        "Posting ${transaction.id} is of ${transaction.amount.asset}, but names the wallet " +
+            "${wallet.id}, which holds ${wallet.asset}"
+      }
     }
 
     val orders = context.ledger.orders.associateBy { it.orderId }

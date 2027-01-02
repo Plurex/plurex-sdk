@@ -10,3 +10,7 @@ lint:
 breaking:
   use:
     - FILE
+  # Wallet.id is always given from 0.13.0 on, which breaks the contract on purpose. This goes once 0.13.0 is out.
+  ignore_only:
+    FIELD_SAME_CARDINALITY:
+      - gateway-api/src/main/proto/plurex/execution/hosts/v1/portfolio.proto

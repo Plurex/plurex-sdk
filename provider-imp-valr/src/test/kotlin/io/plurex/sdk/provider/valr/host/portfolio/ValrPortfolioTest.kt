@@ -69,7 +69,8 @@ class ValrPortfolioTest {
     assertThat(actual.map { it.asset }).containsExactly("BTC", "USDT")
     assertThat(actual[0].total).isEqualTo(bd("1.5"))
     assertThat(actual[0].available).isEqualTo(bd("0.5"))
-    assertThat(actual[0].id).isNull()
+    assertThat(actual.map { it.id }).containsExactly("BTC", "USDT")
+    assertThat(actual[0].group).isNull()
   }
 
   @Test
@@ -148,6 +149,8 @@ class ValrPortfolioTest {
     assertThat(actual.position.longSide!!.markPrice).isEqualTo(bd("51000"))
     assertThat(actual.position.shortSide).isNull()
     assertThat(actual.collateral.valueAsset).isEqualTo("USDC")
+    // VALR does not say which currencies count.
+    assertThat(actual.collateral.walletIds).isEmpty()
     assertThat(actual.collateral.total)
         .isEqualTo(runBlocking { testObj.marginStates(account) }.single().collateralValue)
     assertThat(actual.collateral.total).isEqualByComparingTo(bd("5500"))
@@ -202,6 +205,8 @@ class ValrPortfolioTest {
 
     assertThat(actual.base.available).isEqualTo(BigDecimal.ZERO)
     assertThat(actual.quote.available).isEqualTo(BigDecimal.ZERO)
+    // An empty wallet is still named.
+    assertThat(listOf(actual.base.walletId, actual.quote.walletId)).containsExactly("BTC", "USDT")
   }
 
   @Test

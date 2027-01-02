@@ -5,18 +5,66 @@ import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
 import java.math.BigDecimal
 
+/**
+ * Each wallet has an ID of its own, which is the same when the wallets are listed again. Its group
+ * is one that the host declares. A listing of one group has the wallets of that group and no
+ * others, and a group that the host does not declare is refused.
+ */
 class WalletsCheck : Check("The wallets are listed", CheckScope.PORTFOLIO) {
   override suspend fun perform(context: CheckContext): String {
-    val wallets = context.host.listEvery { context.host.listWallets(context.credential, it) }
+    val groups = context.host.host.capabilities.supportedWalletGroups
+    val wallets = context.wallets()
     for (wallet in wallets) {
+      ensure(wallet.id.isNotBlank()) { "A wallet has no ID: $wallet" }
       ensure(wallet.asset.isNotBlank()) { "A wallet has no asset: $wallet" }
+      ensure(wallet.group == null || wallet.group in groups) {
+        "A wallet is in a group that is not among those the host declares, $groups: $wallet"
+      }
       ensure(wallet.available <= wallet.total || wallet.total.signum() < 0) {
         "A wallet has more available than it holds: $wallet"
       }
     }
-    return "${wallets.size} wallets"
+    val shared = wallets.groupBy { it.id }.filterValues { it.size > 1 }
+    ensure(shared.isEmpty()) { "Several wallets have the same ID: ${shared.values.flatten()}" }
+
+    val inGroups = groups.associateWith { context.wallets(WalletsQuery(listOf(it))) }
+    for ((group, listed) in inGroups) {
+      ensure(listed.all { it.group == group }) {
+        "The wallets of $group were asked for, and others were listed: $listed"
+      }
+    }
+    // A wallet can be emptied while the check runs, so only those listed before and after count.
+    val again = context.wallets()
+    val ids = again.map { it.id }.toSet()
+    for (wallet in wallets.filter { it.id in ids && it.group != null }) {
+      ensure(inGroups.getValue(wallet.group!!).any { it.id == wallet.id }) {
+        "A wallet of ${wallet.group} is not listed when that group is asked for: $wallet"
+      }
+    }
+    fun Wallet.told() = Triple(group, name, asset)
+    val before = wallets.groupBy { it.told() }.mapValues { (_, same) -> same.map { it.id }.toSet() }
+    val after = again.groupBy { it.told() }.mapValues { (_, same) -> same.map { it.id }.toSet() }
+    for ((wallet, had) in before) {
+      val has = after[wallet] ?: continue
+      ensure(had.size != has.size || had == has) {
+        "The ID of a wallet changed from $had to $has between two listings"
+      }
+    }
+
+    expectError(ErrorCodes.INVALID_REQUEST, "Listing the wallets of $NO_GROUP") {
+      context.host.listWallets(context.credential, WalletsQuery(listOf(NO_GROUP)))
+    }
+    return "${wallets.size} wallets" +
+        if (groups.isEmpty()) "" else " in the groups ${groups.joinToString()}"
+  }
+
+  private companion object {
+    const val NO_GROUP = "NO_SUCH_GROUP"
   }
 }
+
+internal suspend fun CheckContext.wallets(query: WalletsQuery = WalletsQuery()): List<Wallet> =
+    host.listEvery { host.listWallets(credential, query, it) }
 
 /**
  * Every open position has a side, and every side that is reported has a size. A netting position
@@ -151,8 +199,10 @@ internal fun sameLeverage(one: MarketLeverageSetting, other: MarketLeverageSetti
     else one::class == other::class
 
 /**
- * The balance that the account's state in a market reports as available is no more than the wallets
- * hold. For a spot market, its base and quote are compared with the wallets of those assets.
+ * The wallets that the account's state in a market names agree with the listing of wallets. For a
+ * spot market, each of the base and the quote names a wallet of that asset, which has at least the
+ * balance that the market reports. Where collateral is available and its wallets are named, the
+ * listing has at least one of them.
  */
 class BalanceConsistencyCheck :
     Check("The balances of the wallets and of the markets agree", CheckScope.PORTFOLIO) {
@@ -167,29 +217,57 @@ class BalanceConsistencyCheck :
       val fault =
           context.await<String?>({ it == null }) {
             val state = context.host.getMarketState(context.credential, instrument)
-            val wallets =
-                context.host
-                    .listEvery { context.host.listWallets(context.credential, it) }
-                    .groupBy { it.asset }
-                    .mapValues { (_, held) ->
-                      held.fold(BigDecimal.ZERO) { sum, wallet -> sum + wallet.available }
-                    }
-            fun held(asset: String) = wallets[asset] ?: BigDecimal.ZERO
-            when {
-              state !is MarketState.Spot -> null
-              state.base.available > held(instrument.base) ->
-                  "$instrument has ${state.base.available} ${instrument.base} " +
-                      "available, but the wallets have only ${held(instrument.base)}"
-              state.quote.available > held(instrument.quote) ->
-                  "$instrument has ${state.quote.available} ${instrument.quote} " +
-                      "available, but the wallets have only ${held(instrument.quote)}"
-              else -> null
+            val wallets = context.wallets()
+            when (state) {
+              is MarketState.Spot ->
+                  wrong(instrument, instrument.base, state.base, wallets)
+                      ?: wrong(instrument, instrument.quote, state.quote, wallets)
+              is MarketState.SpotMargin ->
+                  wrong(instrument, instrument.base, state.base, wallets)
+                      ?: wrong(instrument, instrument.quote, state.quote, wallets)
+                      ?: wrong(instrument, state.collateral, wallets)
+              is MarketState.Derivative -> wrong(instrument, state.collateral, wallets)
             }
           }
       fault?.let { fail(it) }
       compared++
     }
     return "$compared markets agree with the wallets"
+  }
+
+  private fun wrong(
+      instrument: Instrument,
+      asset: String,
+      balance: AssetBalance,
+      wallets: List<Wallet>,
+  ): String? {
+    val id = balance.walletId
+    val wallet = wallets.firstOrNull { it.id == id }
+    return when {
+      id == null && balance.available.signum() > 0 ->
+          "$instrument has ${balance.available} $asset available, but names no wallet for it"
+      wallet != null && wallet.asset != asset ->
+          "$instrument names the wallet $id for its $asset, but that wallet holds ${wallet.asset}"
+      balance.available > (wallet?.available ?: BigDecimal.ZERO) ->
+          "$instrument has ${balance.available} $asset available, but the wallet $id has " +
+              if (wallet == null) "no entry in the listing" else "only ${wallet.available}"
+      else -> null
+    }
+  }
+
+  private fun wrong(
+      instrument: Instrument,
+      collateral: MarketCollateral,
+      wallets: List<Wallet>,
+  ): String? {
+    val named = collateral.walletIds
+    return when {
+      named.toSet().size != named.size ->
+          "The collateral of $instrument names a wallet twice: $named"
+      named.isNotEmpty() && collateral.available.signum() > 0 && wallets.none { it.id in named } ->
+          "$instrument has collateral available, but none of the wallets it names is listed: $named"
+      else -> null
+    }
   }
 }
 

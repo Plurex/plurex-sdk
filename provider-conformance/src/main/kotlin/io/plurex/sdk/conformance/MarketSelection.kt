@@ -74,7 +74,7 @@ internal object MarketSelector {
     val all = host.listEvery { host.listMarkets(cursor = it) }
     val balances =
         host
-            .listEvery { host.listWallets(credential, it) }
+            .listEvery { host.listWallets(credential, cursor = it) }
             .groupBy { it.asset }
             .mapValues { (_, wallets) ->
               wallets.fold(BigDecimal.ZERO) { sum, w -> sum + w.available }

@@ -272,7 +272,9 @@ internal class AccountServer(
 
   override suspend fun listWallets(request: ListWalletsRequest): ListWalletsResponse =
       onAccount("ListWallets", request) {
-        val page = host.listWallets(credential, request.cursor.takeIf { request.hasCursor() })
+        val page =
+            host.listWallets(
+                credential, request.toModel(), request.cursor.takeIf { request.hasCursor() })
         listWalletsResponse {
           items += page.items.map { it.toContract() }
           page.nextCursor?.let { nextCursor = it }
