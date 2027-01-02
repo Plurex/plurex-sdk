@@ -18,8 +18,11 @@ Wallets do not change. What they hold is widened in the comment: a wallet holds 
 
  message Position {
    ...
++  // What the host needs behind this side. Each is absent when the host does not report it for a position.
++  optional plurex.common.v1.AssetValue initial_margin = 7;
++  optional plurex.common.v1.AssetValue maintenance_margin = 8;
 +  // The collateral set aside for this side; absent in cross, and when the host does not report it.
-+  optional plurex.common.v1.AssetValue isolated_collateral = 7;
++  optional plurex.common.v1.AssetValue isolated_collateral = 9;
  }
 
  message MarketPosition {
@@ -28,19 +31,11 @@ Wallets do not change. What they hold is widened in the comment: a wallet holds 
 +  optional MarginMode margin_mode = 5;
  }
 
-+// An asset the account borrowed and owes back. What is owed inside a position is not listed here.
++// What the account owes of one asset. There is one for each asset. What is owed inside a position is not here.
 +message Loan {
-+  // Identifies the loan within the account, and is the same each time it is read. Treat it as opaque.
-+  string id = 1;
-+  string asset = 2;
-+  // What is owed, without the interest in accrued_interest. Always above zero.
-+  string amount = 3;
-+  // Interest that is owed and not yet in the amount; absent when the host does not report it.
-+  optional string accrued_interest = 4;
-+  // A fraction for a year, so 0.0675 is 6.75%; absent when the host does not report it.
-+  optional string annual_interest_rate = 5;
-+  // The group of the wallets the loan belongs with; absent when the host does not divide an account's wallets.
-+  optional string group = 6;
++  string asset = 1;
++  // Always above zero. It has the interest in it where the host counts the interest as owed.
++  string amount = 2;
 +}
 
  service AccountService {

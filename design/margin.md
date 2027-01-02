@@ -41,7 +41,6 @@ classDiagram
   }
   class Loan {
     amount
-    interestRate
   }
   class OpenOrder
   class Leverage {
@@ -86,9 +85,20 @@ classDiagram
 - **Initial margin**: what the pool must have free before a position or a loan is opened.
 - **Maintenance margin**: what the pool must keep. When its equity falls below this, the host can start closing
   positions. Some hosts also warn before that point.
-- **Leverage**: a choice that sets the initial margin: `initial margin = notional / leverage`. It does not change the
-  size of a position, its profit, or its maintenance margin.
+- **Leverage**: the ratio a trader chooses for a new buy or sell. It sets how much initial margin it needs: `initial
+  margin = notional / leverage`. It does not change the size of a position, its profit, or its maintenance margin.
 - **Risk tier**: the host's own rule. A larger position has a higher maintenance rate and a lower maximum leverage.
+
+Three of these words are often used for each other. Here each has one meaning:
+
+| Word | Is | Belongs to |
+|---|---|---|
+| Leverage | a choice | a new buy or sell |
+| Margin | a requirement | a position or a loan, once it is open |
+| Collateral | what an account has to meet it | the account |
+
+Some hosts keep the choice as a setting of the market, which the next order takes. On some of those, a change also
+changes the initial margin of a position that is open.
 
 ## The portfolio and the market state
 
@@ -112,8 +122,6 @@ classDiagram
   class Loan {
     asset
     amount
-    interest
-    rate
   }
   class Position {
     market
