@@ -167,6 +167,7 @@ class BybitExecutionHostTest {
                 supportsSubscribeToOrders = true,
                 supportsSubscribeToTransactions = false,
                 supportedTransactionTypes = TransactionType.entries,
+                supportedWalletGroups = emptyList(),
             ))
   }
 
@@ -326,7 +327,7 @@ class BybitExecutionHostTest {
   fun `a listing that is one page takes no cursor, and refuses one before Bybit is called`() {
     val calls =
         listOf<suspend () -> Any?>(
-            { testObj.listWallets(account, "a cursor") },
+            { testObj.listWallets(account, cursor = "a cursor") },
             { testObj.listOpenPositions(account, "a cursor") },
             { testObj.listMarginStates(account, "a cursor") },
             { testObj.listOpenOrders(account, OrdersScope.Global, "a cursor") },

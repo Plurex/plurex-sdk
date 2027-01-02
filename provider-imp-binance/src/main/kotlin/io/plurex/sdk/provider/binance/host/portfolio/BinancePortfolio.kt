@@ -12,7 +12,9 @@ import io.plurex.sdk.execution.MarketState
 import io.plurex.sdk.execution.Position
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.Wallet
+import io.plurex.sdk.execution.WalletsQuery
 import io.plurex.sdk.execution.maintenanceMarginUsage
+import io.plurex.sdk.execution.walletIdOf
 import io.plurex.sdk.provider.binance.client.BinanceClientApi
 import io.plurex.sdk.provider.binance.client.BinanceFuturesAccount
 import io.plurex.sdk.provider.binance.client.BinanceFuturesBalance
@@ -51,12 +53,15 @@ class BinancePortfolio(
 ) {
 
   /**
-   * One wallet for each asset that the account holds. Its ID and name are those of the product it
-   * belongs to.
+   * One wallet for each asset that each product's account holds. Its group is the product's code.
+   * Only the products whose group is asked for are read.
    */
-  suspend fun wallets(credential: Credential.ApiKey): List<Wallet> =
+  suspend fun wallets(
+      credential: Credential.ApiKey,
+      query: WalletsQuery = WalletsQuery(),
+  ): List<Wallet> =
       BinanceProduct.entries
-          .filter { it in products }
+          .filter { it in products && query.matches(it.walletGroup) }
           .flatMap { product ->
             when (product) {
               BinanceProduct.spot ->
@@ -215,18 +220,25 @@ class BinancePortfolio(
               .read()
 }
 
+/** The code of the group that a product's wallets are in. */
+internal val BinanceProduct.walletGroup: String
+  get() =
+      when (this) {
+        BinanceProduct.spot -> "SPOT"
+        BinanceProduct.usdm -> "USDM_FUTURES"
+        BinanceProduct.coinm -> "COINM_FUTURES"
+      }
+
+/** Binance gives a wallet no ID, so it is made from the group and the asset. */
+internal fun BinanceProduct.walletId(asset: String): String = walletIdOf(asset, group = walletGroup)
+
 private fun BinanceProduct.wallet(asset: String, total: BigDecimal, available: BigDecimal) =
     Wallet(
-        id = name,
-        name =
-            when (this) {
-              BinanceProduct.spot -> "Spot"
-              BinanceProduct.usdm -> "USDⓈ-M futures"
-              BinanceProduct.coinm -> "COIN-M futures"
-            },
+        id = walletId(asset),
         asset = asset,
         total = total,
         available = available,
+        group = walletGroup,
     )
 
 /** Converts a USDⓈ-M account with multi-assets margin to its single margin group, valued in USD. */

@@ -36,6 +36,7 @@ import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
 import io.plurex.sdk.execution.TransactionType
 import io.plurex.sdk.execution.Wallet
+import io.plurex.sdk.execution.WalletsQuery
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
@@ -77,8 +78,11 @@ class ContractCheckingExecutionHostTest {
     override suspend fun getOrders(credential: Credential, orders: OrderIdentifiers): List<Order> =
         this.orders ?: fake.getOrders(credential, orders)
 
-    override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> =
-        wallets ?: fake.listWallets(credential, cursor)
+    override suspend fun listWallets(
+        credential: Credential,
+        query: WalletsQuery,
+        cursor: String?,
+    ): Page<Wallet> = wallets ?: fake.listWallets(credential, query, cursor)
 
     override fun subscribeToOrders(credential: Credential): Flow<OrderStreamMessage> =
         orderStream ?: fake.subscribeToOrders(credential)
@@ -202,11 +206,15 @@ class ContractCheckingExecutionHostTest {
     // When one answer has two faults, both are named: here, a blank asset and an empty cursor.
     scripted.wallets =
         Page(
-            listOf(Wallet(asset = "", total = BigDecimal.ONE, available = BigDecimal.ONE)),
+            listOf(Wallet(id = "", asset = "", total = BigDecimal.ONE, available = BigDecimal.ONE)),
             nextCursor = "")
     assertThat(caught { testObj.listWallets(account) })
         .isEqualTo(
-            "ListWallets" to listOf("items[0].asset: required", "next_cursor: string.min_len"))
+            "ListWallets" to
+                listOf(
+                    "items[0].id: required",
+                    "items[0].asset: required",
+                    "next_cursor: string.min_len"))
 
     // A rule about a whole message: when market orders can be sized by size, the size constraints
     // must be given.
@@ -254,7 +262,8 @@ class ContractCheckingExecutionHostTest {
             id = "",
             effectiveAt = Instant.fromEpochSeconds(1_700_000_000),
             amount = AssetValue("USDT", BigDecimal.ONE),
-            type = TransactionType.DEPOSIT)
+            type = TransactionType.DEPOSIT,
+            walletId = null)
     scripted.transactionStream =
         flowOf(TransactionStreamMessage.Opened, TransactionStreamMessage.Posted(posted))
 

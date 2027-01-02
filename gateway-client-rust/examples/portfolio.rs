@@ -92,12 +92,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // region wallets
     let wallets = every(async |cursor| {
-        let page = account.list_wallets(ListWalletsRequest { cursor }).await?.into_inner();
+        let page = account.list_wallets(ListWalletsRequest { cursor, ..Default::default() }).await?.into_inner();
         Ok((page.items, page.next_cursor))
     })
     .await?;
     for wallet in &wallets {
-        println!("{} {} {}", wallet.asset, wallet.total, wallet.available);
+        println!("{} {} {} {}", wallet.id, wallet.asset, wallet.total, wallet.available);
     }
     // endregion
     assert!(wallets.iter().any(|wallet| wallet.asset == "USDT"));

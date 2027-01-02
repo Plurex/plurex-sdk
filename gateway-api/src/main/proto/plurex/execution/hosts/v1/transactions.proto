@@ -66,4 +66,6 @@ message Transaction {
   optional string native_type = 10 [(buf.validate.field).string.min_len = 1];
   // Absent when the host does not report it.
   optional string description = 11 [(buf.validate.field).string.min_len = 1];
+  // The ID of the wallet whose balance changed; absent when the host does not report it.
+  optional string wallet_id = 12 [(buf.validate.field).string.min_len = 1];
 }

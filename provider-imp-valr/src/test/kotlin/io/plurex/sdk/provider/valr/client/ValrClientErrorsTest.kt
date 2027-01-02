@@ -232,6 +232,42 @@ class ValrClientErrorsTest {
   }
 
   @Test
+  fun `a read that VALR calls a duplicate message is sent again, and an order or a cancel is not`() {
+    runBlocking {
+      var attempts = 0
+      var failures = 2
+      val engine = MockEngine {
+        if (attempts++ < failures)
+            respond(
+                """{"code":-11257,"message":"Duplicate message received"}""",
+                HttpStatusCode.InternalServerError)
+        else respond("[]")
+      }
+      HttpClient(engine).use { http ->
+        val client = ValrClient(rateLimitBackoffMillis = 1, httpClient = http)
+        assertThat(client.openOrders(credential)).isEqualTo(emptyList())
+        assertThat(attempts).isEqualTo(3)
+
+        failures = Int.MAX_VALUE
+        suspend fun attemptsOf(call: suspend () -> Unit): Int {
+          attempts = 0
+          val error = errorOf { call() }
+          assertThat(error.code).isEqualTo(ErrorCodes.UPSTREAM_FAILURE)
+          assertThat(error.nativeCode).isEqualTo("-11257")
+          return attempts
+        }
+        assertThat(attemptsOf { client.openOrders(credential) }).isEqualTo(4)
+        assertThat(attemptsOf { client.submitLimitOrder(credential, order()) }).isEqualTo(1)
+        assertThat(
+                attemptsOf {
+                  client.cancelOrder(credential, ValrOrderRequest("BTCZAR", orderId = "order-1"))
+                })
+            .isEqualTo(1)
+      }
+    }
+  }
+
+  @Test
   fun `a request still rate limited after its retries is rate limited`() {
     runBlocking {
       var attempts = 0

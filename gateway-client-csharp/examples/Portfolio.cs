@@ -96,7 +96,7 @@ var wallets = Pages(async from =>
 });
 await foreach (var wallet in wallets)
 {
-    Console.WriteLine($"{wallet.Asset} {wallet.Total} {wallet.Available}");
+    Console.WriteLine($"{wallet.Id} {wallet.Asset} {wallet.Total} {wallet.Available}");
     // endregion
     assets.Add(wallet.Asset);
     // region wallets

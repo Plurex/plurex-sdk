@@ -525,7 +525,7 @@ class GatewayTest {
   fun `an answer that breaks the contract's rules is passed on as the host gave it`() {
     // A host's answers are checked by its tests and its conformance run, not by the gateway.
     exchange.wallets =
-        listOf(Wallet(asset = "", total = BigDecimal.ONE, available = BigDecimal.ONE))
+        listOf(Wallet(id = "", asset = "", total = BigDecimal.ONE, available = BigDecimal.ONE))
     val unnamed =
         Order(
             id = "",

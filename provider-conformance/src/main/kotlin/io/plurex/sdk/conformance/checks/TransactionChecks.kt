@@ -10,9 +10,10 @@ import kotlin.time.Duration.Companion.minutes
 /**
  * The listing of transactions can be followed to its end. Every posting has its own ID and a type
  * that the host declares. A posting for an order of the run must not name a different market, or a
- * position that the order did not trade into. If the host declares the type TRADE, each spot order
- * of the run that traded has a leg in its base asset and one in its quote asset. One of them is
- * credited and the other debited.
+ * position that the order did not trade into. A posting that names a listed wallet has that
+ * wallet's asset, and the postings in the markets that the run traded in name at least one listed
+ * wallet. If the host declares the type TRADE, each spot order of the run that traded has a leg in
+ * its base asset and one in its quote asset. One of them is credited and the other debited.
  */
 class TransactionsListingCheck :
     Check("The transactions can be listed to their end", CheckScope.TRANSACTIONS) {
@@ -41,8 +42,30 @@ class TransactionsListingCheck :
       }
       ensure(transaction.amount.asset.isNotBlank()) { "Posting ${transaction.id} has no asset" }
     }
+    val wallets = context.wallets().associateBy { it.id }
+    for (transaction in transactions) {
+      val wallet = wallets[transaction.walletId] ?: continue
+      ensure(wallet.asset == transaction.amount.asset) {
+        "Posting ${transaction.id} is of ${transaction.amount.asset}, but names the wallet " +
+            "${wallet.id}, which holds ${wallet.asset}"
+      }
+    }
 
     val orders = context.ledger.orders.associateBy { it.orderId }
+    // An emptied wallet may not be listed, but the account has money in the markets that the run
+    // traded in. A host may give a posting no order ID, so the market counts too.
+    val tradedIn =
+        orders.values.filter { OrderEvent.TRADED in it.events }.map { it.instrument }.toSet()
+    val named =
+        transactions
+            .filter { it.orderId in orders || it.instrument in tradedIn }
+            .mapNotNull { it.walletId }
+            .toSet()
+    val listed = named.filter { it in wallets }
+    ensure(named.isEmpty() || listed.isNotEmpty()) {
+      "The postings in the markets the run traded in name the wallets $named, and none of them " +
+          "is listed"
+    }
     val positionIds = context.ledger.positionIds
     var joined = 0
     for (transaction in transactions) {
@@ -95,7 +118,8 @@ class TransactionsListingCheck :
             "debits the other: ${left.map { "${it.orderId} (${it.instrument})" }}"
       }
     }
-    return "${transactions.size} postings, $joined of them for the run's orders"
+    return "${transactions.size} postings, $joined of them for the run's orders" +
+        if (named.isEmpty()) "" else ", in the wallets ${listed.sorted().joinToString()}"
   }
 }
 

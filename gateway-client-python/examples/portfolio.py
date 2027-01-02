@@ -91,7 +91,7 @@ def pages(call, request):
 
 # region wallets
 for wallet in pages(account.ListWallets, ListWalletsRequest()):
-    print(wallet.asset, wallet.total, wallet.available)
+    print(wallet.id, wallet.asset, wallet.total, wallet.available)
 # endregion
 assert {wallet.asset for wallet in pages(account.ListWallets, ListWalletsRequest())} >= {"USDT"}
 

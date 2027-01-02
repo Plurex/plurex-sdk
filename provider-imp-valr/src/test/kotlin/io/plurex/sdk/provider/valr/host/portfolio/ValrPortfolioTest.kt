@@ -69,7 +69,8 @@ class ValrPortfolioTest {
     assertThat(actual.map { it.asset }).containsExactly("BTC", "USDT")
     assertThat(actual[0].total).isEqualTo(bd("1.5"))
     assertThat(actual[0].available).isEqualTo(bd("0.5"))
-    assertThat(actual[0].id).isNull()
+    assertThat(actual.map { it.id }).containsExactly("BTC", "USDT")
+    assertThat(actual[0].group).isNull()
   }
 
   @Test

@@ -4,6 +4,7 @@ import io.ktor.client.*
 import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import io.plurex.sdk.execution.Credential
 import io.plurex.sdk.execution.ErrorCodes
@@ -39,6 +40,9 @@ private const val HOST = "api.valr.com"
 private val INSTRUMENTS_RELOAD_INTERVAL = 1.minutes
 
 private const val RATE_LIMIT_RETRIES = 3
+
+/** What VALR says, with status 500, when it fails a read that succeeds if it is sent again. */
+private const val DUPLICATE_MESSAGE = "Duplicate message received"
 
 /** The most trades of a pair that VALR returns in one answer. */
 private const val RECENT_TRADES = 100
@@ -480,6 +484,9 @@ class ValrClient(
    * (429), it did not act on the request. The request is then sent again with a new signature, up
    * to [RATE_LIMIT_RETRIES] times, and the wait doubles each time. A DELETE is not retried. If VALR
    * asks for a longer wait than that, its answer is returned at once.
+   *
+   * A GET is sent again in the same way if VALR answers it with [DUPLICATE_MESSAGE]. VALR does so
+   * at times when one order is read.
    */
   private suspend fun send(
       method: HttpMethod,
@@ -507,11 +514,16 @@ class ValrClient(
               credential?.let { sign(it, body ?: "") }
             }
           }
-      if (response.status != HttpStatusCode.TooManyRequests ||
-          method == HttpMethod.Delete ||
-          retries == RATE_LIMIT_RETRIES) {
-        return response
-      }
+      val sendAgain =
+          when {
+            retries == RATE_LIMIT_RETRIES -> false
+            response.status == HttpStatusCode.TooManyRequests -> method != HttpMethod.Delete
+            response.status == HttpStatusCode.InternalServerError ->
+                method == HttpMethod.Get &&
+                    DUPLICATE_MESSAGE in upstream(VALR) { response.bodyAsText() }
+            else -> false
+          }
+      if (!sendAgain) return response
       val jittered =
           Random.nextLong(
               (0.95 * rateLimitBackoffMillis).toLong(),

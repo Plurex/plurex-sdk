@@ -68,6 +68,7 @@ class AccountChecksTest {
             supportsSubscribeToOrders = every,
             supportsSubscribeToTransactions = every,
             supportedTransactionTypes = emptyList(),
+            supportedWalletGroups = emptyList(),
         )
       }
 
@@ -101,6 +102,38 @@ class AccountChecksTest {
     for ((call, check) in calls(every, market())) {
       assertThat(codeOf(check), name = call).isNull()
     }
+  }
+
+  @Test
+  fun `a query for wallets names only groups the host declares`() {
+    val grouped = none.copy(supportedWalletGroups = listOf("SPOT", "USDM_FUTURES"))
+    fun refusal(capabilities: HostCapabilities, vararg groups: String) = errorOf {
+      capabilities.requireWalletGroups(WalletsQuery(groups.toList()))
+    }
+
+    assertThat(refusal(none)).isNull()
+    assertThat(refusal(grouped)).isNull()
+    assertThat(refusal(grouped, "SPOT", "USDM_FUTURES")).isNull()
+    assertThat(refusal(none, "SPOT")?.code).isEqualTo(ErrorCodes.INVALID_REQUEST)
+    val unknown = refusal(grouped, "SPOT", "EARN")
+    assertThat(unknown?.code).isEqualTo(ErrorCodes.INVALID_REQUEST)
+    assertThat(unknown?.message)
+        .isEqualTo("The host has no wallet group named EARN. Its groups are SPOT, USDM_FUTURES")
+  }
+
+  @Test
+  fun `a wallet group is a code of capital letters, digits and underscores, declared once`() {
+    for (groups in listOf(listOf("Spot"), listOf("USD-M"), listOf(""), listOf("SPOT", "SPOT"))) {
+      assertThat(runCatching { none.copy(supportedWalletGroups = groups) }.isFailure, "$groups")
+          .isTrue()
+    }
+  }
+
+  @Test
+  fun `a wallet with no ID of the host's is named by what tells it apart`() {
+    assertThat(walletIdOf("USDT")).isEqualTo("USDT")
+    assertThat(walletIdOf("USDT", "USDM_FUTURES")).isEqualTo("USDM_FUTURES:USDT")
+    assertThat(walletIdOf("USDT", "EARN", "bonded")).isEqualTo("EARN:bonded:USDT")
   }
 
   @Test

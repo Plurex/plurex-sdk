@@ -75,8 +75,8 @@ class BybitPortfolioTest {
 
     assertThat(actual)
         .containsExactly(
-            Wallet(asset = "BTC", total = bd(4), available = bd(4)),
-            Wallet(asset = "USDT", total = bd(100), available = bd(50)))
+            Wallet(id = "BTC", asset = "BTC", total = bd(4), available = bd(4)),
+            Wallet(id = "USDT", asset = "USDT", total = bd(100), available = bd(50)))
   }
 
   @Test
@@ -468,9 +468,7 @@ class BybitPortfolioTest {
 
     assertThat(market.position.longSide!!.size).isEqualTo(bd(1))
     assertThat(market.leverageSetting).isEqualTo(MarketLeverageSetting.Enabled(bd("10")))
-    assertThat(market.collateral)
-        .isEqualTo(
-            MarketCollateral(valueAsset = "USDT", total = bd("61.08"), available = bd("34.58")))
+    assertThat(market.collateral).isEqualTo(MarketCollateral("USDT", bd("61.08"), bd("34.58")))
   }
 
   @Test
@@ -486,9 +484,7 @@ class BybitPortfolioTest {
     val market = derivativeState(inverse)
 
     assertThat(market.collateral)
-        .isEqualTo(
-            MarketCollateral(
-                valueAsset = "BTC", total = bd("0.00011992"), available = bd("0.00011992")))
+        .isEqualTo(MarketCollateral("BTC", bd("0.00011992"), bd("0.00011992")))
   }
 
   @Test
@@ -499,8 +495,7 @@ class BybitPortfolioTest {
 
     val market = derivativeState(btcPerp)
 
-    assertThat(market.collateral)
-        .isEqualTo(MarketCollateral(valueAsset = "USDT", total = bd(0), available = bd(0)))
+    assertThat(market.collateral).isEqualTo(MarketCollateral("USDT", bd(0), bd(0)))
   }
 
   @Test

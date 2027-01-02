@@ -46,6 +46,7 @@ import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
 import io.plurex.sdk.execution.Wallet
+import io.plurex.sdk.execution.WalletsQuery
 import io.plurex.sdk.execution.instrument
 import io.plurex.sdk.execution.requireApiKey
 import io.plurex.sdk.execution.requireCancelAllOrders
@@ -65,6 +66,7 @@ import io.plurex.sdk.execution.requireSetMarketPositionMode
 import io.plurex.sdk.execution.requireSubmitOrder
 import io.plurex.sdk.execution.requireSubscribeToOrders
 import io.plurex.sdk.execution.requireSubscribeToTransactions
+import io.plurex.sdk.execution.requireWalletGroups
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.execution.venue.VenueMarketCatalogue
 import io.plurex.sdk.provider.binance.client.BinanceClient
@@ -80,6 +82,7 @@ import io.plurex.sdk.provider.binance.host.markets.BinanceMarkets
 import io.plurex.sdk.provider.binance.host.orders.BinanceOrders
 import io.plurex.sdk.provider.binance.host.orders.product
 import io.plurex.sdk.provider.binance.host.portfolio.BinancePortfolio
+import io.plurex.sdk.provider.binance.host.portfolio.walletGroup
 import io.plurex.sdk.provider.binance.host.settings.BinanceLeverageMaximums
 import io.plurex.sdk.provider.binance.host.settings.BinanceSettings
 import io.plurex.sdk.provider.binance.venue.BinanceVenueMarkets
@@ -156,10 +159,15 @@ class BinanceExecutionHost(
   override suspend fun getMarket(instrument: Instrument): Market =
       leverageMaximums.declaredOn(markets.get(instrument))
 
-  override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> {
+  override suspend fun listWallets(
+      credential: Credential,
+      query: WalletsQuery,
+      cursor: String?,
+  ): Page<Wallet> {
     val account = apiKey(credential)
+    capabilities.requireWalletGroups(query)
     requireNoCursor(cursor)
-    return Page(portfolio.wallets(account))
+    return Page(portfolio.wallets(account, query))
   }
 
   override suspend fun listOpenPositions(
@@ -423,6 +431,8 @@ class BinanceExecutionHost(
           supportsSubscribeToOrders = true,
           supportsSubscribeToTransactions = false,
           supportedTransactionTypes = if (futures) BINANCE_TRANSACTION_TYPES else emptyList(),
+          supportedWalletGroups =
+              BinanceProduct.entries.filter { it in products }.map { it.walletGroup },
       )
     }
   }

@@ -46,6 +46,7 @@ import io.plurex.sdk.execution.SubmitOrderCapabilities
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionStreamMessage
 import io.plurex.sdk.execution.Wallet
+import io.plurex.sdk.execution.WalletsQuery
 import io.plurex.sdk.execution.instrument
 import io.plurex.sdk.execution.requireApiKey
 import io.plurex.sdk.execution.requireCancelAllOrders
@@ -63,6 +64,7 @@ import io.plurex.sdk.execution.requireSetMarketLeverage
 import io.plurex.sdk.execution.requireSubmitOrder
 import io.plurex.sdk.execution.requireSubscribeToOrders
 import io.plurex.sdk.execution.requireSubscribeToTransactions
+import io.plurex.sdk.execution.requireWalletGroups
 import io.plurex.sdk.execution.venue.ExecutionVenue
 import io.plurex.sdk.execution.venue.VenueMarketCatalogue
 import io.plurex.sdk.provider.valr.client.ValrClient
@@ -119,8 +121,13 @@ class ValrExecutionHost(
 
   override suspend fun getMarket(instrument: Instrument): Market = markets.get(instrument)
 
-  override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> {
+  override suspend fun listWallets(
+      credential: Credential,
+      query: WalletsQuery,
+      cursor: String?,
+  ): Page<Wallet> {
     val account = apiKey(credential)
+    host.capabilities.requireWalletGroups(query)
     requireNoCursor(cursor)
     return Page(portfolio.wallets(account))
   }
@@ -364,6 +371,7 @@ class ValrExecutionHost(
             supportsSubscribeToOrders = true,
             supportsSubscribeToTransactions = true,
             supportedTransactionTypes = ValrAccountTransactions.SUPPORTED_TYPES,
+            supportedWalletGroups = emptyList(),
         )
   }
 }

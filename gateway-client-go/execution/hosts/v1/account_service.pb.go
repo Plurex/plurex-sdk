@@ -920,8 +920,11 @@ func (x *ListTransactionsResponse) GetNextCursor() string {
 
 type ListWalletsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// next_cursor of the previous page; absent for the first page.
-	Cursor        *string `protobuf:"bytes,1,opt,name=cursor,proto3,oneof" json:"cursor,omitempty"`
+	// next_cursor of the previous page, valid only if the rest of the request is unchanged; absent for the first page.
+	Cursor *string `protobuf:"bytes,1,opt,name=cursor,proto3,oneof" json:"cursor,omitempty"`
+	// Matches the wallets in any group in the list; leave it empty to match every wallet. Refused with INVALID_REQUEST
+	// when a group is not one of the host's supported_wallet_groups.
+	Groups        []string `protobuf:"bytes,2,rep,name=groups,proto3" json:"groups,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -961,6 +964,13 @@ func (x *ListWalletsRequest) GetCursor() string {
 		return *x.Cursor
 	}
 	return ""
+}
+
+func (x *ListWalletsRequest) GetGroups() []string {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
 }
 
 type ListWalletsResponse struct {
@@ -3683,9 +3693,10 @@ const file_plurex_execution_hosts_v1_account_service_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2&.plurex.execution.hosts.v1.TransactionR\x05items\x12-\n" +
 	"\vnext_cursor\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x00R\n" +
 	"nextCursor\x88\x01\x01B\x0e\n" +
-	"\f_next_cursor\"E\n" +
+	"\f_next_cursor\"k\n" +
 	"\x12ListWalletsRequest\x12$\n" +
-	"\x06cursor\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x00R\x06cursor\x88\x01\x01B\t\n" +
+	"\x06cursor\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x00R\x06cursor\x88\x01\x01\x12$\n" +
+	"\x06groups\x18\x02 \x03(\tB\f\xbaH\t\x92\x01\x06\"\x04r\x02\x10\x01R\x06groupsB\t\n" +
 	"\a_cursor\"\x8d\x01\n" +
 	"\x13ListWalletsResponse\x127\n" +
 	"\x05items\x18\x01 \x03(\v2!.plurex.execution.hosts.v1.WalletR\x05items\x12-\n" +

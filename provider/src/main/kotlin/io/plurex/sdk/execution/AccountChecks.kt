@@ -25,6 +25,21 @@ fun HostCapabilities.requireSubscribeToTransactions() {
 }
 
 /**
+ * Throws with [ErrorCodes.INVALID_REQUEST] when the query names a wallet group that the host does
+ * not declare.
+ */
+fun HostCapabilities.requireWalletGroups(query: WalletsQuery) {
+  val unknown = query.groups.filter { it !in supportedWalletGroups }
+  if (unknown.isNotEmpty())
+      throw ExecutionHostException(
+          ExecutionError(
+              ErrorCodes.INVALID_REQUEST,
+              "The host has no wallet group named ${unknown.joinToString()}. " +
+                  if (supportedWalletGroups.isEmpty()) "Its wallets are not in groups"
+                  else "Its groups are ${supportedWalletGroups.joinToString()}"))
+}
+
+/**
  * Throws with [ErrorCodes.NOT_SUPPORTED] when the host does not read leverage, or when the leverage
  * of [market] cannot be read.
  */

@@ -101,6 +101,13 @@ message HostCapabilities {
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
   ];
+  // The code of every group that a wallet of any account on the host can be in, such as "USDM_FUTURES". Each can be given
+  // to ListWallets. An account can have only some of them, depending on its type and settings. Empty when the host does
+  // not divide an account's wallets.
+  repeated string supported_wallet_groups = 18 [
+    (buf.validate.field).repeated.unique = true,
+    (buf.validate.field).repeated.items.string.pattern = "^[A-Z][A-Z0-9_]*$"
+  ];
 }
 
 // What your accounts trade on: an exchange, a broker, or a paper simulation of one.

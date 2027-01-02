@@ -19,6 +19,7 @@ import io.plurex.sdk.execution.OrderStreamMessage
 import io.plurex.sdk.execution.Page
 import io.plurex.sdk.execution.Provider
 import io.plurex.sdk.execution.Wallet
+import io.plurex.sdk.execution.WalletsQuery
 import io.plurex.sdk.execution.contract.CREDENTIAL_METADATA
 import io.plurex.sdk.execution.contract.errorDetail
 import io.plurex.sdk.execution.contract.toContract
@@ -237,7 +238,11 @@ class ScriptedHost(
   @Volatile var wallets: List<Wallet> = emptyList()
   @Volatile var orders: (Credential) -> Flow<OrderStreamMessage> = { emptyFlow() }
 
-  override suspend fun listWallets(credential: Credential, cursor: String?): Page<Wallet> {
+  override suspend fun listWallets(
+      credential: Credential,
+      query: WalletsQuery,
+      cursor: String?,
+  ): Page<Wallet> {
     reached += credential
     onCall(credential)
     return Page(wallets)

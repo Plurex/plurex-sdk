@@ -84,7 +84,7 @@ async function* pages<T>(call: (cursor?: string) => Promise<{ items: T[]; nextCu
 const assets: string[] = [];
 // region wallets
 for await (const wallet of pages((cursor) => account.listWallets({ cursor }))) {
-  console.log(wallet.asset, wallet.total, wallet.available);
+  console.log(wallet.id, wallet.asset, wallet.total, wallet.available);
   // endregion
   assets.push(wallet.asset);
   // region wallets

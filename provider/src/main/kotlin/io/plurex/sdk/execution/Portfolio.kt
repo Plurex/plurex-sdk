@@ -87,14 +87,41 @@ sealed interface MarketState {
   ) : MarketState
 }
 
-/** An account's balance of one asset in one of the host's wallets. */
+/**
+ * A wallet holds one asset in an account. An account can have several wallets for the same asset.
+ *
+ * [id] identifies the wallet within the account, and is the same each time it is read. When the
+ * host gives a wallet no ID, the plugin makes one from what the host tells its wallets apart by,
+ * with [walletIdOf]. Balances that the host does not tell apart are one wallet.
+ *
+ * [group] is a code for the wallets that the host keeps together, such as `USDM_FUTURES`. It is
+ * capital letters, digits and underscores, and is one of [HostCapabilities.supportedWalletGroups].
+ * It is null when the host does not divide the account's wallets. [name] is the host's own name for
+ * the wallet, or null when it gives none.
+ */
 data class Wallet(
-    val id: String? = null,
-    val name: String? = null,
+    val id: String,
     val asset: String,
     val total: BigDecimal,
     val available: BigDecimal,
+    val group: String? = null,
+    val name: String? = null,
 )
+
+/**
+ * Which of an account's wallets to list: those in any of [groups], or every wallet if it is empty.
+ */
+data class WalletsQuery(val groups: List<String> = emptyList()) {
+  /** Whether a wallet in [group] is asked for. */
+  fun matches(group: String?): Boolean = groups.isEmpty() || group in groups
+}
+
+/**
+ * The ID of a wallet to which the host gives none. It is made from the wallet's [group], the host's
+ * own [label] for it when a group has several wallets for one asset, and its [asset].
+ */
+fun walletIdOf(asset: String, group: String? = null, label: String? = null): String =
+    listOfNotNull(group, label, asset).joinToString(":")
 
 enum class TransactionType {
   TRADING_FEE,
@@ -113,12 +140,16 @@ enum class TransactionType {
   OTHER,
 }
 
-/** One posting to an account's balance. A field is null when the host does not report it. */
+/**
+ * One posting to an account's balance. A field is null when the host does not report it. [walletId]
+ * is the ID of the wallet whose balance changed.
+ */
 data class Transaction(
     val id: String,
     val effectiveAt: Instant,
     val amount: AssetValue,
     val type: TransactionType,
+    val walletId: String?,
     val instrument: Instrument? = null,
     val orderId: String? = null,
     val fillId: String? = null,

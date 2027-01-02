@@ -105,7 +105,9 @@ suspend fun main() {
     val page = account.listWallets(listWalletsRequest { from?.let { cursor = it } })
     page.itemsList to page.nextCursor.takeIf { page.hasNextCursor() }
   }
-  wallets.collect { wallet -> println("${wallet.asset} ${wallet.total} ${wallet.available}") }
+  wallets.collect { wallet ->
+    println("${wallet.id} ${wallet.asset} ${wallet.total} ${wallet.available}")
+  }
   // endregion
   check("USDT" in wallets.toList().map { it.asset })
 

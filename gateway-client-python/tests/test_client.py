@@ -99,7 +99,9 @@ class Accounts(account_service_pb2_grpc.AccountServiceServicer):
     def ListWallets(self, request, context):
         self.gateway.asked("ListWallets", context)
         return account_service_pb2.ListWalletsResponse(
-            items=[portfolio_pb2.Wallet(asset="USDT", total="100", available="100")]
+            items=[
+                portfolio_pb2.Wallet(id="wallet-usdt", asset="USDT", total="100", available="100")
+            ]
         )
 
 
@@ -144,6 +146,7 @@ class PaperAccounts(paper_account_service_pb2_grpc.PaperAccountServiceServicer):
         self.gateway.asked("Deposit", context)
         return paper_account_service_pb2.DepositResponse(
             wallet=portfolio_pb2.Wallet(
+                id="wallet-usdt",
                 asset=request.amount.asset,
                 total=request.amount.value,
                 available=request.amount.value,
@@ -180,7 +183,7 @@ BTC_PERP = common_pb2.Instrument(base="BTC", quote="USDT", perp=common_pb2.Instr
 def test_an_account_call_carries_its_credential_in_the_metadata(gateway, client):
     wallets = client.account(PAPER).ListWallets(account_service_pb2.ListWalletsRequest())
 
-    assert [wallet.asset for wallet in wallets.items] == ["USDT"]
+    assert [(wallet.id, wallet.asset) for wallet in wallets.items] == [("wallet-usdt", "USDT")]
     assert gateway.credential("ListWallets") == PAPER
 
 
@@ -375,7 +378,9 @@ def test_a_channel_for_asyncio_is_served_the_same_way(gateway):
             wallets = await client.account(PAPER).ListWallets(
                 account_service_pb2.ListWalletsRequest()
             )
-            assert [wallet.asset for wallet in wallets.items] == ["USDT"]
+            assert [(wallet.id, wallet.asset) for wallet in wallets.items] == [
+                ("wallet-usdt", "USDT")
+            ]
             assert gateway.credential("ListWallets") == PAPER
 
             request = venue_service_pb2.SubscribeToPricesRequest(

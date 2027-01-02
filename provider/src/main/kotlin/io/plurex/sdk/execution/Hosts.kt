@@ -53,6 +53,10 @@ data class ListFillsCapabilities(
  * Everything a host supports, one entry for each call. A call, or a variant of one, that the host
  * does not support fails with [ErrorCodes.NOT_SUPPORTED]. Reading or cancelling one order by its ID
  * is always supported.
+ *
+ * [supportedWalletGroups] has the code of every group that a wallet of any account on the host can
+ * be in. An account can have only some of them, depending on its type and settings. It is empty
+ * when the host does not divide an account's wallets.
  */
 data class HostCapabilities(
     val getOrder: GetOrderCapabilities,
@@ -72,7 +76,23 @@ data class HostCapabilities(
     val supportsSubscribeToOrders: Boolean,
     val supportsSubscribeToTransactions: Boolean,
     val supportedTransactionTypes: List<TransactionType>,
-)
+    val supportedWalletGroups: List<String>,
+) {
+  init {
+    for (group in supportedWalletGroups) {
+      require(WALLET_GROUP.matches(group)) {
+        "The wallet group '$group' is not a code of capital letters, digits and underscores"
+      }
+    }
+    require(supportedWalletGroups.toSet().size == supportedWalletGroups.size) {
+      "A wallet group is declared twice: $supportedWalletGroups"
+    }
+  }
+
+  private companion object {
+    val WALLET_GROUP = Regex("[A-Z][A-Z0-9_]*")
+  }
+}
 
 /** What a host is: an exchange, or a simulation of one. */
 sealed interface HostKind {

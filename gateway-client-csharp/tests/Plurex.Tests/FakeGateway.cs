@@ -129,6 +129,7 @@ public sealed class FakeGateway : IAsyncLifetime
             gateway.Asked("ListWallets", context);
             var wallet = new Wallet
             {
+                Id = "wallet-usdt",
                 Asset = "USDT",
                 Total = "100",
                 Available = "100",
@@ -205,6 +206,7 @@ public sealed class FakeGateway : IAsyncLifetime
             gateway.Asked("Deposit", context);
             var wallet = new Wallet
             {
+                Id = "wallet-usdt",
                 Asset = request.Amount.Asset,
                 Total = request.Amount.Value,
                 Available = request.Amount.Value,

@@ -15,6 +15,7 @@ import io.plurex.sdk.execution.Position
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.Wallet
 import io.plurex.sdk.execution.maintenanceMarginUsage
+import io.plurex.sdk.execution.walletIdOf
 import io.plurex.sdk.provider.valr.client.ValrAccountMarginInformation
 import io.plurex.sdk.provider.valr.client.ValrClientApi
 import io.plurex.sdk.provider.valr.client.ValrPosition
@@ -37,7 +38,13 @@ class ValrPortfolio(
       client
           .myBalances(credential)
           .filter { it.total.signum() > 0 }
-          .map { Wallet(asset = it.currency, total = it.total, available = it.available) }
+          .map {
+            Wallet(
+                id = walletIdOf(it.currency),
+                asset = it.currency,
+                total = it.total,
+                available = it.available)
+          }
 
   /**
    * The markets where the account has a position. A pair that VALR does not list fails the listing,

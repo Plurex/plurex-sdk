@@ -13,6 +13,7 @@ import io.plurex.sdk.execution.MarketState
 import io.plurex.sdk.execution.Position
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.Wallet
+import io.plurex.sdk.execution.walletIdOf
 import io.plurex.sdk.provider.bybit.client.BybitProductType
 import io.plurex.sdk.provider.bybit.client.BybitSideV5
 import io.plurex.sdk.provider.bybit.client.BybitV5AccountType
@@ -43,7 +44,11 @@ class BybitPortfolio(private val client: BybitV5ClientApi) {
         val asset = coinBalance.coin
         val existing =
             wallets[asset]
-                ?: Wallet(asset = asset, total = BigDecimal.ZERO, available = BigDecimal.ZERO)
+                ?: Wallet(
+                    id = walletIdOf(asset),
+                    asset = asset,
+                    total = BigDecimal.ZERO,
+                    available = BigDecimal.ZERO)
         wallets[asset] =
             existing.copy(
                 total = existing.total + coinBalance.walletBalance,

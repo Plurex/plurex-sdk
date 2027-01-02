@@ -4,6 +4,7 @@ import io.plurex.sdk.execution.AssetValue
 import io.plurex.sdk.execution.Instrument
 import io.plurex.sdk.execution.Transaction
 import io.plurex.sdk.execution.TransactionType
+import io.plurex.sdk.execution.walletIdOf
 import io.plurex.sdk.provider.bybit.client.BybitProductType
 import io.plurex.sdk.provider.bybit.client.BybitV5TransactionLogEntry
 import io.plurex.sdk.provider.bybit.host.orders.bybitMillis
@@ -78,6 +79,7 @@ internal fun BybitV5TransactionLogEntry.toTransactions(instrument: Instrument?):
           effectiveAt = effectiveAt,
           amount = AssetValue(currency, amount),
           type = type,
+          walletId = walletIdOf(currency),
           instrument = instrument,
           orderId = orderId,
           fillId = fillId,

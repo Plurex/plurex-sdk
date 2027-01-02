@@ -5,18 +5,75 @@ import io.plurex.sdk.conformance.SkipClass
 import io.plurex.sdk.execution.*
 import java.math.BigDecimal
 
+/**
+ * Each wallet has an ID of its own, which is the same when the wallets are listed again. If the
+ * host declares groups, each wallet is in one of them. A listing of some groups has the wallets of
+ * those groups and no others, and a listing that names a group the host does not declare is
+ * refused.
+ */
 class WalletsCheck : Check("The wallets are listed", CheckScope.PORTFOLIO) {
   override suspend fun perform(context: CheckContext): String {
-    val wallets = context.host.listEvery { context.host.listWallets(context.credential, it) }
+    val groups = context.host.host.capabilities.supportedWalletGroups
+    val wallets = context.wallets()
     for (wallet in wallets) {
+      ensure(wallet.id.isNotBlank()) { "A wallet has no ID: $wallet" }
       ensure(wallet.asset.isNotBlank()) { "A wallet has no asset: $wallet" }
+      ensure(if (groups.isEmpty()) wallet.group == null else wallet.group in groups) {
+        "A wallet is not in one of the groups the host declares, $groups: $wallet"
+      }
       ensure(wallet.available <= wallet.total || wallet.total.signum() < 0) {
         "A wallet has more available than it holds: $wallet"
       }
     }
-    return "${wallets.size} wallets"
+    val shared = wallets.groupBy { it.id }.filterValues { it.size > 1 }
+    ensure(shared.isEmpty()) { "Several wallets have the same ID: ${shared.values.flatten()}" }
+
+    val inGroups = groups.associateWith { context.wallets(WalletsQuery(listOf(it))) }
+    for ((group, listed) in inGroups) {
+      ensure(listed.all { it.group == group }) {
+        "The wallets of $group were asked for, and others were listed: $listed"
+      }
+    }
+    val inAnyGroup = context.wallets(WalletsQuery(groups)).map { it.id }.toSet()
+    // A wallet can be emptied while the check runs, so only those listed before and after count.
+    val again = context.wallets()
+    val ids = again.map { it.id }.toSet()
+    for (wallet in wallets.filter { it.id in ids && it.group != null }) {
+      ensure(inGroups.getValue(wallet.group!!).any { it.id == wallet.id }) {
+        "A wallet of ${wallet.group} is not listed when that group is asked for: $wallet"
+      }
+      ensure(wallet.id in inAnyGroup) {
+        "A wallet of ${wallet.group} is not listed when the groups $groups are asked for: $wallet"
+      }
+    }
+    fun Wallet.told() = Triple(group, name, asset)
+    val before = wallets.groupBy { it.told() }.mapValues { (_, same) -> same.map { it.id }.toSet() }
+    val after = again.groupBy { it.told() }.mapValues { (_, same) -> same.map { it.id }.toSet() }
+    for ((wallet, had) in before) {
+      val has = after[wallet] ?: continue
+      ensure(had.size != has.size || had == has) {
+        "The ID of a wallet changed from $had to $has between two listings"
+      }
+    }
+
+    expectError(ErrorCodes.INVALID_REQUEST, "Listing the wallets of $NO_GROUP") {
+      context.host.listWallets(context.credential, WalletsQuery(listOf(NO_GROUP)))
+    }
+    if (groups.isNotEmpty())
+        expectError(ErrorCodes.INVALID_REQUEST, "Listing the wallets of $groups and $NO_GROUP") {
+          context.host.listWallets(context.credential, WalletsQuery(groups + NO_GROUP))
+        }
+    return "${wallets.size} wallets" +
+        if (groups.isEmpty()) "" else " in the groups ${groups.joinToString()}"
+  }
+
+  private companion object {
+    const val NO_GROUP = "NO_SUCH_GROUP"
   }
 }
+
+internal suspend fun CheckContext.wallets(query: WalletsQuery = WalletsQuery()): List<Wallet> =
+    host.listEvery { host.listWallets(credential, query, it) }
 
 /**
  * Every open position has a side, and every side that is reported has a size. A netting position
@@ -168,8 +225,8 @@ class BalanceConsistencyCheck :
           context.await<String?>({ it == null }) {
             val state = context.host.getMarketState(context.credential, instrument)
             val wallets =
-                context.host
-                    .listEvery { context.host.listWallets(context.credential, it) }
+                context
+                    .wallets()
                     .groupBy { it.asset }
                     .mapValues { (_, held) ->
                       held.fold(BigDecimal.ZERO) { sum, wallet -> sum + wallet.available }

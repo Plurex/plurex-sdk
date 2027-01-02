@@ -90,7 +90,9 @@ before(async () => {
         router.service(AccountService, {
           listWallets(_, context) {
             note(context);
-            return { items: [{ asset: "USDT", total: "100", available: "100" }] };
+            return {
+              items: [{ id: "wallet-usdt", asset: "USDT", total: "100", available: "100" }],
+            };
           },
         });
         router.service(VenueService, {
@@ -119,7 +121,9 @@ before(async () => {
           deposit({ amount }, context) {
             note(context);
             const total = amount?.value ?? "";
-            return { wallet: { asset: amount?.asset ?? "", total, available: total } };
+            return {
+              wallet: { id: "wallet-usdt", asset: amount?.asset ?? "", total, available: total },
+            };
           },
         });
       },
@@ -143,8 +147,8 @@ test("an account call carries its credential in the metadata", async () => {
   const wallets = await client.account(PAPER).listWallets({});
 
   assert.deepEqual(
-    wallets.items.map((wallet) => wallet.asset),
-    ["USDT"],
+    wallets.items.map((wallet) => [wallet.id, wallet.asset]),
+    [["wallet-usdt", "USDT"]],
   );
   const sent = credentialOf("ListWallets");
   assert.equal(sent?.providerId, "bybit-paper");

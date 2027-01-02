@@ -499,16 +499,22 @@ func (*MarketState_Spot_) isMarketState_State() {}
 
 func (*MarketState_SpotMargin_) isMarketState_State() {}
 
-// The account's balance of one asset in one of the host's wallets.
+// A wallet holds one asset in an account. An account can have several wallets for the same asset, and money in one wallet
+// is not always available to trade in every market. GetMarketState says how much an account has for one market.
 type Wallet struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The host's wallet identifier; absent when the host has one unnamed wallet per asset.
-	Id *string `protobuf:"bytes,1,opt,name=id,proto3,oneof" json:"id,omitempty"`
-	// The host's wallet name; absent when the host does not name wallets.
-	Name          *string `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
-	Asset         string  `protobuf:"bytes,3,opt,name=asset,proto3" json:"asset,omitempty"`
-	Total         string  `protobuf:"bytes,4,opt,name=total,proto3" json:"total,omitempty"`
-	Available     string  `protobuf:"bytes,5,opt,name=available,proto3" json:"available,omitempty"`
+	// Identifies the wallet within the account, and is the same each time it is read. Treat it as opaque: read the asset
+	// and the group from their own fields.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The host's name for the wallet; absent when the host does not name it.
+	Name      *string `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Asset     string  `protobuf:"bytes,3,opt,name=asset,proto3" json:"asset,omitempty"`
+	Total     string  `protobuf:"bytes,4,opt,name=total,proto3" json:"total,omitempty"`
+	Available string  `protobuf:"bytes,5,opt,name=available,proto3" json:"available,omitempty"`
+	// A code for the wallets that the host keeps together, such as "USDM_FUTURES". Absent when the host does not divide an
+	// account's wallets. It is one of the host's supported_wallet_groups. A group can hold several wallets for the
+	// same asset.
+	Group         *string `protobuf:"bytes,6,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -544,8 +550,8 @@ func (*Wallet) Descriptor() ([]byte, []int) {
 }
 
 func (x *Wallet) GetId() string {
-	if x != nil && x.Id != nil {
-		return *x.Id
+	if x != nil {
+		return x.Id
 	}
 	return ""
 }
@@ -574,6 +580,13 @@ func (x *Wallet) GetTotal() string {
 func (x *Wallet) GetAvailable() string {
 	if x != nil {
 		return x.Available
+	}
+	return ""
+}
+
+func (x *Wallet) GetGroup() string {
+	if x != nil && x.Group != nil {
+		return *x.Group
 	}
 	return ""
 }
@@ -840,15 +853,16 @@ const file_plurex_execution_hosts_v1_portfolio_proto_rawDesc = "" +
 	"collateral\x12C\n" +
 	"\x04base\x18\x03 \x01(\v2'.plurex.execution.hosts.v1.AssetBalanceB\x06\xbaH\x03\xc8\x01\x01R\x04base\x12E\n" +
 	"\x05quote\x18\x04 \x01(\v2'.plurex.execution.hosts.v1.AssetBalanceB\x06\xbaH\x03\xc8\x01\x01R\x05quoteB\x0e\n" +
-	"\x05state\x12\x05\xbaH\x02\b\x01\"\xc6\x01\n" +
-	"\x06Wallet\x12\x1c\n" +
-	"\x02id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x00R\x02id\x88\x01\x01\x12 \n" +
-	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x01R\x04name\x88\x01\x01\x12\x1c\n" +
+	"\x05state\x12\x05\xbaH\x02\b\x01\"\xf8\x01\n" +
+	"\x06Wallet\x12\x16\n" +
+	"\x02id\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x02id\x12 \n" +
+	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x00R\x04name\x88\x01\x01\x12\x1c\n" +
 	"\x05asset\x18\x03 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x05asset\x12\"\n" +
 	"\x05total\x18\x04 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x04ȷ,\x01R\x05total\x12*\n" +
-	"\tavailable\x18\x05 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x04ȷ,\x01R\tavailableB\x05\n" +
-	"\x03_idB\a\n" +
-	"\x05_nameB\x81\x02\n" +
+	"\tavailable\x18\x05 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x04ȷ,\x01R\tavailable\x123\n" +
+	"\x05group\x18\x06 \x01(\tB\x18\xbaH\x15r\x132\x11^[A-Z][A-Z0-9_]*$H\x01R\x05group\x88\x01\x01B\a\n" +
+	"\x05_nameB\b\n" +
+	"\x06_groupB\x81\x02\n" +
 	"\x1dcom.plurex.execution.hosts.v1B\x0ePortfolioProtoP\x01ZIgithub.com/plurex/plurex-sdk/gateway-client-go/execution/hosts/v1;hostsv1\xa2\x02\x03PEH\xaa\x02\x19Plurex.Execution.Hosts.V1\xca\x02\x19Plurex\\Execution\\Hosts\\V1\xe2\x02%Plurex\\Execution\\Hosts\\V1\\GPBMetadata\xea\x02\x1cPlurex::Execution::Hosts::V1b\x06proto3"
 
 var (

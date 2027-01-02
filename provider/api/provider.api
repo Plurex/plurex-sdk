@@ -7,6 +7,7 @@ public final class io/plurex/sdk/execution/AccountChecksKt {
 	public static final fun requireSetMarketPositionMode (Lio/plurex/sdk/execution/HostCapabilities;Lio/plurex/sdk/execution/Market;Lio/plurex/sdk/execution/PositionMode;)V
 	public static final fun requireSubscribeToOrders (Lio/plurex/sdk/execution/HostCapabilities;)V
 	public static final fun requireSubscribeToTransactions (Lio/plurex/sdk/execution/HostCapabilities;)V
+	public static final fun requireWalletGroups (Lio/plurex/sdk/execution/HostCapabilities;Lio/plurex/sdk/execution/WalletsQuery;)V
 }
 
 public final class io/plurex/sdk/execution/AllAtOnceKt {
@@ -289,8 +290,8 @@ public abstract interface class io/plurex/sdk/execution/ExecutionHost {
 	public static synthetic fun listOpenPositions$default (Lio/plurex/sdk/execution/ExecutionHost;Lio/plurex/sdk/execution/Credential;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun listTransactions (Lio/plurex/sdk/execution/Credential;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun listTransactions$default (Lio/plurex/sdk/execution/ExecutionHost;Lio/plurex/sdk/execution/Credential;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public abstract fun listWallets (Lio/plurex/sdk/execution/Credential;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun listWallets$default (Lio/plurex/sdk/execution/ExecutionHost;Lio/plurex/sdk/execution/Credential;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun listWallets (Lio/plurex/sdk/execution/Credential;Lio/plurex/sdk/execution/WalletsQuery;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun listWallets$default (Lio/plurex/sdk/execution/ExecutionHost;Lio/plurex/sdk/execution/Credential;Lio/plurex/sdk/execution/WalletsQuery;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun refreshMarkets-VtjQ1oo (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun setMarketLeverage (Lio/plurex/sdk/execution/Credential;Lio/plurex/sdk/execution/Instrument;Ljava/math/BigDecimal;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun setMarketPositionMode (Lio/plurex/sdk/execution/Credential;Lio/plurex/sdk/execution/Instrument;Lio/plurex/sdk/execution/PositionMode;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -308,7 +309,7 @@ public final class io/plurex/sdk/execution/ExecutionHost$DefaultImpls {
 	public static synthetic fun listOpenOrders$default (Lio/plurex/sdk/execution/ExecutionHost;Lio/plurex/sdk/execution/Credential;Lio/plurex/sdk/execution/OrdersScope;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun listOpenPositions$default (Lio/plurex/sdk/execution/ExecutionHost;Lio/plurex/sdk/execution/Credential;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun listTransactions$default (Lio/plurex/sdk/execution/ExecutionHost;Lio/plurex/sdk/execution/Credential;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun listWallets$default (Lio/plurex/sdk/execution/ExecutionHost;Lio/plurex/sdk/execution/Credential;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun listWallets$default (Lio/plurex/sdk/execution/ExecutionHost;Lio/plurex/sdk/execution/Credential;Lio/plurex/sdk/execution/WalletsQuery;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
 public final class io/plurex/sdk/execution/ExecutionHostException : java/lang/Exception {
@@ -478,7 +479,7 @@ public final class io/plurex/sdk/execution/Host {
 }
 
 public final class io/plurex/sdk/execution/HostCapabilities {
-	public fun <init> (Lio/plurex/sdk/execution/GetOrderCapabilities;Lio/plurex/sdk/execution/GetOrdersCapabilities;Lio/plurex/sdk/execution/ListOpenOrdersCapabilities;Lio/plurex/sdk/execution/ListClosedOrdersCapabilities;Lio/plurex/sdk/execution/ListFillsCapabilities;Lio/plurex/sdk/execution/CursorQueryCapability;Lio/plurex/sdk/execution/SubmitOrderCapabilities;Lio/plurex/sdk/execution/CancelOrderCapabilities;Lio/plurex/sdk/execution/CancelOrdersCapabilities;Lio/plurex/sdk/execution/CancelAllOrdersCapabilities;ZZZZZZLjava/util/List;)V
+	public fun <init> (Lio/plurex/sdk/execution/GetOrderCapabilities;Lio/plurex/sdk/execution/GetOrdersCapabilities;Lio/plurex/sdk/execution/ListOpenOrdersCapabilities;Lio/plurex/sdk/execution/ListClosedOrdersCapabilities;Lio/plurex/sdk/execution/ListFillsCapabilities;Lio/plurex/sdk/execution/CursorQueryCapability;Lio/plurex/sdk/execution/SubmitOrderCapabilities;Lio/plurex/sdk/execution/CancelOrderCapabilities;Lio/plurex/sdk/execution/CancelOrdersCapabilities;Lio/plurex/sdk/execution/CancelAllOrdersCapabilities;ZZZZZZLjava/util/List;Ljava/util/List;)V
 	public final fun component1 ()Lio/plurex/sdk/execution/GetOrderCapabilities;
 	public final fun component10 ()Lio/plurex/sdk/execution/CancelAllOrdersCapabilities;
 	public final fun component11 ()Z
@@ -488,6 +489,7 @@ public final class io/plurex/sdk/execution/HostCapabilities {
 	public final fun component15 ()Z
 	public final fun component16 ()Z
 	public final fun component17 ()Ljava/util/List;
+	public final fun component18 ()Ljava/util/List;
 	public final fun component2 ()Lio/plurex/sdk/execution/GetOrdersCapabilities;
 	public final fun component3 ()Lio/plurex/sdk/execution/ListOpenOrdersCapabilities;
 	public final fun component4 ()Lio/plurex/sdk/execution/ListClosedOrdersCapabilities;
@@ -496,8 +498,8 @@ public final class io/plurex/sdk/execution/HostCapabilities {
 	public final fun component7 ()Lio/plurex/sdk/execution/SubmitOrderCapabilities;
 	public final fun component8 ()Lio/plurex/sdk/execution/CancelOrderCapabilities;
 	public final fun component9 ()Lio/plurex/sdk/execution/CancelOrdersCapabilities;
-	public final fun copy (Lio/plurex/sdk/execution/GetOrderCapabilities;Lio/plurex/sdk/execution/GetOrdersCapabilities;Lio/plurex/sdk/execution/ListOpenOrdersCapabilities;Lio/plurex/sdk/execution/ListClosedOrdersCapabilities;Lio/plurex/sdk/execution/ListFillsCapabilities;Lio/plurex/sdk/execution/CursorQueryCapability;Lio/plurex/sdk/execution/SubmitOrderCapabilities;Lio/plurex/sdk/execution/CancelOrderCapabilities;Lio/plurex/sdk/execution/CancelOrdersCapabilities;Lio/plurex/sdk/execution/CancelAllOrdersCapabilities;ZZZZZZLjava/util/List;)Lio/plurex/sdk/execution/HostCapabilities;
-	public static synthetic fun copy$default (Lio/plurex/sdk/execution/HostCapabilities;Lio/plurex/sdk/execution/GetOrderCapabilities;Lio/plurex/sdk/execution/GetOrdersCapabilities;Lio/plurex/sdk/execution/ListOpenOrdersCapabilities;Lio/plurex/sdk/execution/ListClosedOrdersCapabilities;Lio/plurex/sdk/execution/ListFillsCapabilities;Lio/plurex/sdk/execution/CursorQueryCapability;Lio/plurex/sdk/execution/SubmitOrderCapabilities;Lio/plurex/sdk/execution/CancelOrderCapabilities;Lio/plurex/sdk/execution/CancelOrdersCapabilities;Lio/plurex/sdk/execution/CancelAllOrdersCapabilities;ZZZZZZLjava/util/List;ILjava/lang/Object;)Lio/plurex/sdk/execution/HostCapabilities;
+	public final fun copy (Lio/plurex/sdk/execution/GetOrderCapabilities;Lio/plurex/sdk/execution/GetOrdersCapabilities;Lio/plurex/sdk/execution/ListOpenOrdersCapabilities;Lio/plurex/sdk/execution/ListClosedOrdersCapabilities;Lio/plurex/sdk/execution/ListFillsCapabilities;Lio/plurex/sdk/execution/CursorQueryCapability;Lio/plurex/sdk/execution/SubmitOrderCapabilities;Lio/plurex/sdk/execution/CancelOrderCapabilities;Lio/plurex/sdk/execution/CancelOrdersCapabilities;Lio/plurex/sdk/execution/CancelAllOrdersCapabilities;ZZZZZZLjava/util/List;Ljava/util/List;)Lio/plurex/sdk/execution/HostCapabilities;
+	public static synthetic fun copy$default (Lio/plurex/sdk/execution/HostCapabilities;Lio/plurex/sdk/execution/GetOrderCapabilities;Lio/plurex/sdk/execution/GetOrdersCapabilities;Lio/plurex/sdk/execution/ListOpenOrdersCapabilities;Lio/plurex/sdk/execution/ListClosedOrdersCapabilities;Lio/plurex/sdk/execution/ListFillsCapabilities;Lio/plurex/sdk/execution/CursorQueryCapability;Lio/plurex/sdk/execution/SubmitOrderCapabilities;Lio/plurex/sdk/execution/CancelOrderCapabilities;Lio/plurex/sdk/execution/CancelOrdersCapabilities;Lio/plurex/sdk/execution/CancelAllOrdersCapabilities;ZZZZZZLjava/util/List;Ljava/util/List;ILjava/lang/Object;)Lio/plurex/sdk/execution/HostCapabilities;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCancelAllOrders ()Lio/plurex/sdk/execution/CancelAllOrdersCapabilities;
 	public final fun getCancelOrder ()Lio/plurex/sdk/execution/CancelOrderCapabilities;
@@ -510,6 +512,7 @@ public final class io/plurex/sdk/execution/HostCapabilities {
 	public final fun getListTransactions ()Lio/plurex/sdk/execution/CursorQueryCapability;
 	public final fun getSubmitOrder ()Lio/plurex/sdk/execution/SubmitOrderCapabilities;
 	public final fun getSupportedTransactionTypes ()Ljava/util/List;
+	public final fun getSupportedWalletGroups ()Ljava/util/List;
 	public final fun getSupportsGetMarketLeverage ()Z
 	public final fun getSupportsGetMarketPositionMode ()Z
 	public final fun getSupportsSetMarketLeverage ()Z
@@ -1746,6 +1749,8 @@ public abstract interface class io/plurex/sdk/execution/PaperAccountHost {
 
 public final class io/plurex/sdk/execution/PortfolioKt {
 	public static final fun maintenanceMarginUsage (Ljava/math/BigDecimal;Ljava/math/BigDecimal;)Ljava/math/BigDecimal;
+	public static final fun walletIdOf (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+	public static synthetic fun walletIdOf$default (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ljava/lang/String;
 }
 
 public final class io/plurex/sdk/execution/Position {
@@ -1921,21 +1926,22 @@ public final class io/plurex/sdk/execution/TradeRole : java/lang/Enum {
 }
 
 public final class io/plurex/sdk/execution/Transaction {
-	public fun <init> (Ljava/lang/String;Lkotlin/time/Instant;Lio/plurex/sdk/execution/AssetValue;Lio/plurex/sdk/execution/TransactionType;Lio/plurex/sdk/execution/Instrument;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
-	public synthetic fun <init> (Ljava/lang/String;Lkotlin/time/Instant;Lio/plurex/sdk/execution/AssetValue;Lio/plurex/sdk/execution/TransactionType;Lio/plurex/sdk/execution/Instrument;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Lkotlin/time/Instant;Lio/plurex/sdk/execution/AssetValue;Lio/plurex/sdk/execution/TransactionType;Ljava/lang/String;Lio/plurex/sdk/execution/Instrument;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/time/Instant;Lio/plurex/sdk/execution/AssetValue;Lio/plurex/sdk/execution/TransactionType;Ljava/lang/String;Lio/plurex/sdk/execution/Instrument;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component10 ()Ljava/lang/String;
 	public final fun component11 ()Ljava/lang/String;
+	public final fun component12 ()Ljava/lang/String;
 	public final fun component2 ()Lkotlin/time/Instant;
 	public final fun component3 ()Lio/plurex/sdk/execution/AssetValue;
 	public final fun component4 ()Lio/plurex/sdk/execution/TransactionType;
-	public final fun component5 ()Lio/plurex/sdk/execution/Instrument;
-	public final fun component6 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Lio/plurex/sdk/execution/Instrument;
 	public final fun component7 ()Ljava/lang/String;
 	public final fun component8 ()Ljava/lang/String;
 	public final fun component9 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Lkotlin/time/Instant;Lio/plurex/sdk/execution/AssetValue;Lio/plurex/sdk/execution/TransactionType;Lio/plurex/sdk/execution/Instrument;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/plurex/sdk/execution/Transaction;
-	public static synthetic fun copy$default (Lio/plurex/sdk/execution/Transaction;Ljava/lang/String;Lkotlin/time/Instant;Lio/plurex/sdk/execution/AssetValue;Lio/plurex/sdk/execution/TransactionType;Lio/plurex/sdk/execution/Instrument;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/plurex/sdk/execution/Transaction;
+	public final fun copy (Ljava/lang/String;Lkotlin/time/Instant;Lio/plurex/sdk/execution/AssetValue;Lio/plurex/sdk/execution/TransactionType;Ljava/lang/String;Lio/plurex/sdk/execution/Instrument;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/plurex/sdk/execution/Transaction;
+	public static synthetic fun copy$default (Lio/plurex/sdk/execution/Transaction;Ljava/lang/String;Lkotlin/time/Instant;Lio/plurex/sdk/execution/AssetValue;Lio/plurex/sdk/execution/TransactionType;Ljava/lang/String;Lio/plurex/sdk/execution/Instrument;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/plurex/sdk/execution/Transaction;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAmount ()Lio/plurex/sdk/execution/AssetValue;
 	public final fun getDescription ()Ljava/lang/String;
@@ -1948,6 +1954,7 @@ public final class io/plurex/sdk/execution/Transaction {
 	public final fun getOrderId ()Ljava/lang/String;
 	public final fun getPositionId ()Ljava/lang/String;
 	public final fun getType ()Lio/plurex/sdk/execution/TransactionType;
+	public final fun getWalletId ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -2139,22 +2146,38 @@ public final class io/plurex/sdk/execution/ValueConstraints {
 }
 
 public final class io/plurex/sdk/execution/Wallet {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/math/BigDecimal;
 	public final fun component4 ()Ljava/math/BigDecimal;
-	public final fun component5 ()Ljava/math/BigDecimal;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;)Lio/plurex/sdk/execution/Wallet;
-	public static synthetic fun copy$default (Lio/plurex/sdk/execution/Wallet;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;ILjava/lang/Object;)Lio/plurex/sdk/execution/Wallet;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/lang/String;Ljava/lang/String;)Lio/plurex/sdk/execution/Wallet;
+	public static synthetic fun copy$default (Lio/plurex/sdk/execution/Wallet;Ljava/lang/String;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/plurex/sdk/execution/Wallet;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAsset ()Ljava/lang/String;
 	public final fun getAvailable ()Ljava/math/BigDecimal;
+	public final fun getGroup ()Ljava/lang/String;
 	public final fun getId ()Ljava/lang/String;
 	public final fun getName ()Ljava/lang/String;
 	public final fun getTotal ()Ljava/math/BigDecimal;
 	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/plurex/sdk/execution/WalletsQuery {
+	public fun <init> ()V
+	public fun <init> (Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;)Lio/plurex/sdk/execution/WalletsQuery;
+	public static synthetic fun copy$default (Lio/plurex/sdk/execution/WalletsQuery;Ljava/util/List;ILjava/lang/Object;)Lio/plurex/sdk/execution/WalletsQuery;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getGroups ()Ljava/util/List;
+	public fun hashCode ()I
+	public final fun matches (Ljava/lang/String;)Z
 	public fun toString ()Ljava/lang/String;
 }
 

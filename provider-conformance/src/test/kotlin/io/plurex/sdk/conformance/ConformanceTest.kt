@@ -16,7 +16,6 @@ import io.plurex.sdk.conformance.checks.HostDescriptionCheck
 import io.plurex.sdk.conformance.checks.MarginStatesCheck
 import io.plurex.sdk.conformance.checks.MarketStateCheck
 import io.plurex.sdk.conformance.checks.OpenPositionsCheck
-import io.plurex.sdk.conformance.checks.WalletsCheck
 import io.plurex.sdk.conformance.checks.sameAverage
 import io.plurex.sdk.conformance.checks.wrong
 import io.plurex.sdk.execution.*
@@ -265,6 +264,13 @@ class ConformanceTest {
           Fault.LISTS_A_STATUS_WITH_NO_WORD to "The markets are listed and read back",
           Fault.ANSWERS_AN_UNSUPPORTED_READ to
               "A read that is not supported is refused with NOT_SUPPORTED",
+          Fault.SHARES_A_WALLET_ID to "The wallets are listed",
+          Fault.CHANGES_A_WALLET_ID to "The wallets are listed",
+          Fault.IGNORES_THE_WALLET_GROUP_ASKED_FOR to "The wallets are listed",
+          Fault.TAKES_A_WALLET_GROUP_IT_DOES_NOT_HAVE to "The wallets are listed",
+          Fault.TAKES_AN_UNKNOWN_WALLET_GROUP_BESIDE_A_KNOWN_ONE to "The wallets are listed",
+          Fault.LISTS_ONLY_THE_FIRST_WALLET_GROUP to "The wallets are listed",
+          Fault.GIVES_A_WALLET_NO_GROUP to "The wallets are listed",
           Fault.OVERSTATES_A_MARKET_BALANCE to
               "The balances of the wallets and of the markets agree",
           Fault.ANSWERS_FOR_AN_UNKNOWN_MARKET to "A market that does not exist is not found",
@@ -358,6 +364,8 @@ class ConformanceTest {
           Fault.LISTS_AN_UNDECLARED_TRANSACTION_TYPE to
               "The transactions can be listed to their end",
           Fault.POSTS_ANOTHER_POSITION to "The transactions can be listed to their end",
+          Fault.POSTS_TO_A_WALLET_OF_ANOTHER_ASSET to "The transactions can be listed to their end",
+          Fault.POSTS_TO_WALLETS_BY_ANOTHER_ID to "The transactions can be listed to their end",
           Fault.TRANSACTIONS_STOP_AT_A_DAY to
               "The histories reach back to an order older than a week",
           Fault.TAKES_ANY_CREDENTIAL to "A credential that belongs to no account is rejected",
@@ -464,7 +472,7 @@ class ConformanceTest {
   }
 
   @Test
-  fun `every check has a fault that fails it alone, bar five of the first that only read`() {
+  fun `every check has a fault that fails it alone, bar four of the first that only read`() {
     val checks =
         Conformance.checks(FakeExecutionHost.MARKETS) + Conformance.checks(neverListingUntraded)
     val failedByAFault =
@@ -473,7 +481,6 @@ class ConformanceTest {
     assertThat(checks.map { it::class }.toSet() - failedByAFault)
         .containsExactlyInAnyOrder(
             HostDescriptionCheck::class,
-            WalletsCheck::class,
             OpenPositionsCheck::class,
             MarginStatesCheck::class,
             MarketStateCheck::class)
@@ -1021,7 +1028,9 @@ class ConformanceTest {
         .contains(
             "[ORDERS] skipped  An order that does not exist is not found: This check needs " +
                 "the ID")
-    assertThat(conforming).contains("[PORTFOLIO] passed   The wallets are listed: 2 wallets\n")
+    assertThat(conforming)
+        .contains(
+            "[PORTFOLIO] passed   The wallets are listed: 3 wallets in the groups TRADING, FUNDING\n")
 
     val failing = assess(FakeExecutionHost(setOf(Fault.TAKES_ANY_SIZE))).format()
 

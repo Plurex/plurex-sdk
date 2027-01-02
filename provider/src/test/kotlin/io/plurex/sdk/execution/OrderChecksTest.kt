@@ -357,6 +357,7 @@ class OrderChecksTest {
             supportsSubscribeToOrders = every,
             supportsSubscribeToTransactions = every,
             supportedTransactionTypes = emptyList(),
+            supportedWalletGroups = emptyList(),
         )
       }
 

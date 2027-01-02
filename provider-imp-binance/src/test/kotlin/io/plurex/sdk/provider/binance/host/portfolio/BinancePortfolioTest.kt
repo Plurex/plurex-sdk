@@ -12,6 +12,7 @@ import io.plurex.sdk.execution.MarketLeverageSetting
 import io.plurex.sdk.execution.MarketState
 import io.plurex.sdk.execution.PositionMode
 import io.plurex.sdk.execution.TransactionType
+import io.plurex.sdk.execution.WalletsQuery
 import io.plurex.sdk.execution.name
 import io.plurex.sdk.provider.binance.ACCOUNT
 import io.plurex.sdk.provider.binance.FakeBinanceClient
@@ -74,14 +75,26 @@ class BinancePortfolioTest {
 
     assertThat(
             wallets.map {
-              "${it.id} ${it.asset} ${it.total.toPlainString()} ${it.available.toPlainString()}"
+              "${it.id} ${it.group} ${it.asset} ${it.total.toPlainString()} ${it.available.toPlainString()}"
             })
         .containsExactly(
-            "spot BTC 1.00009000 1.00009000",
-            "spot USDT 9994.99780310 9949.99780310",
-            "usdm USDT 100 95",
-            "coinm BTC 0.5 0.45")
+            "SPOT:BTC SPOT BTC 1.00009000 1.00009000",
+            "SPOT:USDT SPOT USDT 9994.99780310 9949.99780310",
+            "USDM_FUTURES:USDT USDM_FUTURES USDT 100 95",
+            "COINM_FUTURES:BTC COINM_FUTURES BTC 0.5 0.45")
     assertThat(binance.asked.first().parameters).isEqualTo(mapOf("omitZeroBalances" to "true"))
+  }
+
+  @Test
+  fun `only the accounts of the groups asked for are read`() {
+    binance.on("GET", BinanceProduct.coinm, "v1/balance") {
+      """[{"asset":"BTC","balance":"0.5","withdrawAvailable":"0.4","availableBalance":"0.45"}]"""
+    }
+
+    val wallets = runBlocking { testObj.wallets(account, WalletsQuery(listOf("COINM_FUTURES"))) }
+
+    assertThat(wallets.map { it.id }).containsExactly("COINM_FUTURES:BTC")
+    assertThat(binance.asked.size).isEqualTo(1)
   }
 
   @Test
@@ -321,6 +334,7 @@ class BinancePortfolioTest {
     assertThat(fee.instrument).isEqualTo(perp)
     assertThat(fee.fillId).isEqualTo("BTCUSDT:2059192")
     assertThat(fee.nativeType).isEqualTo("COMMISSION")
+    assertThat(fee.walletId).isEqualTo("USDM_FUTURES:${fee.amount.asset}")
     assertThat(fee.description).isEqualTo("8886774")
     // A transaction in a market that the host does not list has no instrument and no fill ID.
     assertThat(page.items.last().instrument).isNull()
