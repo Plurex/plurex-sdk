@@ -72,6 +72,8 @@ classDiagram
 ```
 
 - **Wallet**: one asset that an account holds. Part of it can be reserved, for an open order or a transfer out.
+- A wallet belongs to an asset and not to a market, so it does not matter what the asset was bought with. A share that
+  an account owns is in a wallet too. What it cost on average can be given there, and names its own currency.
 - **Margin pool**: the collateral that stands behind a set of exposures, valued in one asset. The host compares the
   pool's equity with what its exposures need.
 - **Collateral**: what a wallet puts into a pool. Its weight is how much of its price the host counts. The weight
@@ -172,7 +174,8 @@ What is present says what the account can do:
 
 - A position is inside the margin, because a spot position exists only on margin.
 - A position with no side means that none is open. It is there all the same, as in a derivative market, so that a
-  program knows before its first order where the asset will go. Reduce only has a meaning only where there is a position.
+  program knows before its first order where the asset will go. Reduce only has a meaning only where there is a
+  position.
 - A balance is what the account owns. What it could borrow is not in it: that follows from the collateral.
 - A loan on the account is shown in every market of its asset. Loans cannot be added up across markets.
 - A position's own loan is shown with the position.
@@ -215,7 +218,7 @@ An exchange differs in how many pools an account has, and in what each one draws
 1. **Is a loan a thing of its own, or a wallet with a balance below zero?**
 2. **Can a market hold a cross and an isolated position at once?** On OKX it seems so. The state above has
    one of each side.
-3. **Is a share that was bought a balance or a position?** Alpaca calls it a position, also when it was paid for in full.
+3. **When are two listings of one share one asset?** Where a broker keeps them apart, they cannot be one wallet.
 4. **Who chooses the pool?** An order (OKX), a market's setting (Binance, Hyperliquid) or the account (Bybit).
 5. **Can one exposure count in two pools?** Binance counts an isolated position in the totals of its asset as well.
 6. **Is a warning level part of the model?** An exchange can send a warning, but the level is not always given.
