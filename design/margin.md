@@ -121,67 +121,61 @@ isolated pool, a position can lose only what was set aside for it.
 
 ## An account's state in one market
 
-The state answers three questions: what can a new order use, what is held, and what is owed. There are four forms. A
-market has one form for an account, and two accounts can have different forms in one market.
+The state answers three questions: what can a new order use, what is held, and what is owed. A spot market is always
+spot. Margin is something an account can have there as well, beside its balances.
 
 ```mermaid
 classDiagram
-  direction TB
+  direction LR
 
   class MarketState {
     <<abstract>>
     market
   }
   class Spot
-  class SpotMargin
-  class SpotPosition
   class Derivative
   class AssetBalance {
+    available
+  }
+  class SpotMargin
+  class MarketCollateral {
+    total
     available
   }
   class Loan {
     owed
     interest
   }
-  class MarketCollateral {
-    total
-    available
-  }
-  class Position {
-    side
-    size
-    entryPrice
-    unrealizedPnl
+  class MarketPosition {
+    longSide 0..1
+    shortSide 0..1
   }
 
   MarketState <|-- Spot
-  MarketState <|-- SpotMargin
-  MarketState <|-- SpotPosition
   MarketState <|-- Derivative
-
   Spot "1" *-- "2" AssetBalance : base and quote
-  SpotMargin "1" *-- "2" AssetBalance : base and quote
-  SpotMargin "1" *-- "0..2" Loan : in base and quote
+  Spot "1" *-- "0..1" SpotMargin : margin
   SpotMargin "1" *-- "1" MarketCollateral
-  SpotPosition "1" *-- "2" AssetBalance : base and quote
-  SpotPosition "1" *-- "1" MarketCollateral
-  SpotPosition "1" *-- "0..1" Position
+  SpotMargin "1" *-- "0..2" Loan : in base and quote
+  SpotMargin "1" *-- "0..1" MarketPosition
   Derivative "1" *-- "1" MarketCollateral
-  Derivative "1" *-- "0..*" Position
-  Position "1" *-- "0..1" Loan : in a spot market
+  Derivative "1" *-- "1" MarketPosition
 ```
 
-| Form | A new order uses | What is bought goes to | Ends by | Seen on |
-|---|---|---|---|---|
-| Spot | your own balance | a wallet | selling it | every spot market |
-| Spot margin | your balance and a loan against collateral | a wallet | paying back the loan | Bybit, VALR, Binance margin |
-| Spot position | your balance, or a loan against collateral | the position | closing or settling it | Kraken, some OKX accounts |
-| Derivative | collateral | the position | closing it | every contract market |
+What is present says what the account can do:
 
+| In the state | Means | Seen on |
+|---|---|---|
+| No margin | The account cannot borrow here | plain spot |
+| Margin, no position | What is bought goes to a wallet, and the loan is on the account | Bybit, VALR, Binance margin |
+| Margin and a position | What is bought on margin is kept in the position, apart from the wallets | Kraken, some OKX accounts |
+
+- A position is inside the margin, because a spot position exists only on margin.
+- A position with no side means that none is open. It is there all the same, as in a derivative market, so that a program
+  knows before its first order where the asset will go. Reduce only has a meaning only where there is a position.
 - A balance is what the account owns. What it could borrow is not in it: that follows from the collateral.
-- Reduce only has a meaning only where there is a position: in the last two forms.
-- A loan in base or quote is shown in every market of that asset, because it belongs to the account. Loans cannot be
-  added up across markets.
+- A loan on the account is shown in every market of its asset. Loans cannot be added up across markets.
+- A position's own loan is shown with the position.
 
 ## The same model on each exchange
 
@@ -204,8 +198,8 @@ An exchange differs in how many pools an account has, and in what each one draws
 ## What is not settled
 
 1. **Is a loan a thing of its own, or a wallet with a balance below zero?**
-2. **Are the four forms of a market's state the right ones?** The API has three today. Its spot margin form needs a
-   leverage setting, and has no loan.
+2. **Can a market hold a cross and an isolated position at once?** On OKX it seems so. The state above has
+   one of each side.
 3. **Where does leverage belong?** It can be given on an order (Kraken), on a market (Binance), on a market for each
    margin mode and side (OKX), or nowhere (portfolio margin).
 4. **Who chooses the pool?** An order (OKX), a market's setting (Binance, Hyperliquid) or the account (Bybit).
