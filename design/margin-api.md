@@ -124,9 +124,9 @@ absent where a market has no leverage. On a spot market, it is what says that ma
  }
 
  message MarketLeverageSpec {
-   string min = 1;
-   string max = 2;
-   string step = 3;
+-  string min = 1;
+-  string max = 2;
+-  string step = 3;
 -  bool supports_get = 4;
 -  optional MarketSettingEffectScope set_effect_scope = 5;
 +  // Where the ratio comes from.
@@ -140,19 +140,47 @@ absent where a market has no leverage. On a spot market, it is what says that ma
 +  // The sides that can use leverage. A market can offer it to buy and not to sell.
 +  repeated plurex.common.v1.OrderSide supported_sides = 10;
 +
-+  // The host fixes it, and min equals max.
-+  message Fixed {}
++  // The host fixes it.
++  message Fixed {
++    string ratio = 1;
++  }
 +
 +  // The account has a setting, which every order with leverage takes.
 +  message Setting {
-+    bool supports_get = 1;
-+    optional MarketSettingEffectScope set_effect_scope = 2;
++    LeverageValues values = 1;
++    bool supports_get = 2;
++    optional MarketSettingEffectScope set_effect_scope = 3;
 +  }
 +
 +  // Each order gives its own, and there is no setting.
-+  message Order {}
++  message Order {
++    LeverageValues values = 1;
++  }
  }
+
++// The ratios that are accepted.
++message LeverageValues {
++  oneof values {
++    Range range = 1;
++    ExplicitSet explicit_set = 2;
++  }
++
++  // From min to max, both included, where a valid value is min plus a whole number of steps.
++  message Range {
++    string min = 1;
++    string max = 2;
++    string step = 3;
++  }
++
++  // Only these, from the lowest to the highest. There is at least one, and none is there twice.
++  message ExplicitSet {
++    repeated string ratios = 1;
++  }
++}
 ```
+
+A plugin gives the form that its host publishes: a range where the host gives limits, a set where it gives a list. In
+Kotlin, `LeverageValues` is a sealed interface with `Range` and `ExplicitSet`.
 
 `MarketLeverageSetting` stays as it is: the setting now. A market's state has it only where the source is `Setting`.
 
@@ -164,7 +192,7 @@ absent where a market has no leverage. On a spot market, it is what says that ma
 +  oneof choice {
 +    None none = 1;
 +    Market market = 2;
-+    // This ratio, within the market's MarketLeverageSpec. Only where the source is Order.
++    // This ratio, one of the market's LeverageValues. Only where the source is Order.
 +    string ratio = 3;
 +  }
 +
@@ -188,13 +216,13 @@ absent where a market has no leverage. On a spot market, it is what says that ma
  }
 ```
 
-| Market | `source` | `requires_order_leverage` | An order can say |
-|---|---|---|---|
-| Contracts we have today | `Setting` | false | nothing |
-| Alpaca | `Setting` | false | nothing |
-| Bybit spot | `Setting` | true | `none`, `market` |
-| VALR spot | `Fixed`, 10 | true | `none`, `market` |
-| Kraken spot | `Order`, from 2 | true | `none`, `ratio` |
+| Market | `source` | Values | `requires_order_leverage` | An order can say |
+|---|---|---|---|---|
+| Contracts we have today | `Setting` | `Range` | false | nothing |
+| Alpaca | `Setting` | `ExplicitSet`: 1, 2, 4 | false | nothing |
+| Bybit spot | `Setting` | `Range` | true | `none`, `market` |
+| VALR spot | `Fixed` | 10 | true | `none`, `market` |
+| Kraken spot | `Order` | `ExplicitSet`, such as 2, 3, 4, 5 | true | `none`, `ratio` |
 
 ## Capabilities
 
@@ -220,5 +248,6 @@ Asset exposure is worked out in the clients from the three lists, and is not a c
 
 - `MarketState.SpotMargin` is no longer a state of its own. No provider sends it today.
 - An order must say its leverage on a market that requires it: spot on Bybit and VALR, where margin is offered.
-- `MarketLeverageSpec` is in a new place, and its `supports_get` and `set_effect_scope` are inside `Setting`.
+- `MarketLeverageSpec` is in a new place, and its range, `supports_get` and `set_effect_scope` are
+  inside its source.
 - A market with a margin mode setting can hold isolated positions, where a program saw only cross.

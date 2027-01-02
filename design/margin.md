@@ -305,7 +305,7 @@ So leverage is in three places, and each has one job:
 
 | Place | Says |
 |---|---|
-| The market's description | what is possible: the range, where the ratio comes from, and whether an order must say |
+| The market's description | what is possible: the ratios, where the ratio comes from, and whether an order must say |
 | The account's state in the market | the setting now, only where the ratio is a setting |
 | The order | its choice, only where the market says that an order must make one |
 
