@@ -31,6 +31,12 @@ message Position {
   // The host's ID for this side's position, the same ID a transaction gives in position_id; absent when the host does
   // not report it.
   optional string id = 6 [(buf.validate.field).string.min_len = 1];
+  // The margin the host required to open this side; absent when the host does not report it.
+  optional plurex.common.v1.AssetValue initial_margin = 7;
+  // The margin the host requires to keep this side open; absent when the host does not report it.
+  optional plurex.common.v1.AssetValue maintenance_margin = 8;
+  // The collateral set aside for this side. Absent in cross, and when the host does not report it.
+  optional plurex.common.v1.AssetValue isolated_collateral = 9;
 }
 
 // The account's position in one market, as a long side and a short side. A side is absent when it is empty. In netting
@@ -44,6 +50,25 @@ message MarketPosition {
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
+  // Absent when the position has no margin, as a share that was bought without it.
+  optional MarginMode margin_mode = 5 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+  // The ID of the margin pool behind the position. Absent when it is isolated, or has no margin.
+  optional string margin_pool_id = 6 [(buf.validate.field).string.min_len = 1];
+}
+
+// What the account borrowed of one asset and owes back. There is one for each asset. What is owed inside a position is
+// not here.
+message Loan {
+  string asset = 1 [(buf.validate.field).required = true];
+  // Always above zero. It has the interest in it where the host counts the interest as owed.
+  string amount = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.(plurex.common.v1.decimal) = true,
+    (buf.validate.field).string.(plurex.common.v1.positive) = true
+  ];
 }
 
 // The balance of one asset available to trade.
@@ -54,26 +79,25 @@ message AssetBalance {
   ];
 }
 
-// One margin group's totals, valued in value_asset. A margin group is a set of positions and debts, with the collateral
-// their margin is measured against. An account can have any number of groups, groups can overlap, and their totals
-// cannot be added together.
-message MarginState {
-  // Identifies this group within the account for as long as the group exists. Treat it as opaque.
-  string margin_group_id = 1 [(buf.validate.field).required = true];
+// The collateral that the account's cross positions and loans share, and the margin they need, valued in value_asset.
+// An account can have any number of pools. An isolated position is in none: its numbers are in the position.
+message MarginPool {
+  // Identifies the pool within the account, and is the same each time it is read. Treat it as opaque.
+  string id = 1 [(buf.validate.field).required = true];
   // The asset every amount here is valued in. The account need not hold it.
   string value_asset = 2 [(buf.validate.field).required = true];
-  // The value the host checks this group's margin against: the collateral as the host values it, plus unrealized profit
+  // The value the host checks this pool's margin against: the collateral as the host values it, plus unrealized profit
   // and loss.
   string collateral_value = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
-  // The margin in use by the group's positions and open orders.
+  // The margin in use by the pool's positions and open orders.
   string initial_margin = 4 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
-  // The equity below which the host may start closing the group's positions; absent when the host does not
+  // The equity below which the host may start closing the pool's positions; absent when the host does not
   // report it.
   optional string maintenance_margin = 5 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // The maintenance requirement as a fraction of equity; at 1 or more, the host may start closing positions. Absent
@@ -93,18 +117,22 @@ message MarketCollateral {
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
+  // The ID of the margin pool that a new order here draws on. Absent in isolated.
+  optional string margin_pool_id = 4 [(buf.validate.field).string.min_len = 1];
 }
 
 // The account's state in one market. Its form depends on the kind of market.
 message MarketState {
   plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
 
+  reserved 4;
+  reserved "spot_margin";
+
   oneof state {
     option (buf.validate.oneof).required = true;
 
     Derivative derivative = 2;
     Spot spot = 3;
-    SpotMargin spot_margin = 4;
   }
 
   // The account's state in a derivative market: a perpetual, a future or an option.
@@ -115,23 +143,26 @@ message MarketState {
     MarketPosition position = 3 [(buf.validate.field).required = true];
   }
 
-  // The account's state in a spot market: its base and quote asset balances.
+  // The account's state in a spot market.
   message Spot {
     AssetBalance base = 1 [(buf.validate.field).required = true];
     AssetBalance quote = 2 [(buf.validate.field).required = true];
+    // What is open here. With no side, nothing is open. Absent when the host does not report positions in spot markets.
+    optional MarketPosition position = 3;
+    // Absent when the account cannot use leverage here.
+    optional SpotMargin margin = 4;
   }
 
-  // The account's state in a spot market with a market-level leverage setting.
+  // What the account has to trade with leverage in a spot market.
   message SpotMargin {
-    MarketLeverageSetting leverage_setting = 1 [(buf.validate.field).required = true];
+    // Absent when leverage is not a setting here.
+    optional MarketLeverageSetting leverage_setting = 1;
     MarketCollateral collateral = 2 [(buf.validate.field).required = true];
-    AssetBalance base = 3 [(buf.validate.field).required = true];
-    AssetBalance quote = 4 [(buf.validate.field).required = true];
   }
 }
 
-// A wallet holds one asset in an account. An account can have several wallets for the same asset, and money in one wallet
-// is not always available to trade in every market. GetMarketState says how much an account has for one market.
+// A wallet holds one asset in an account. An account can have several wallets for the same asset, and money in one
+// wallet is not always available to trade in every market. GetMarketState says how much an account has for one market.
 message Wallet {
   // Identifies the wallet within the account, and is the same each time it is read. Treat it as opaque: read the asset
   // and the group from their own fields.
@@ -147,8 +178,8 @@ message Wallet {
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
-  // A code for the wallets that the host keeps together, such as "USDM_FUTURES". Absent when the host does not divide an
-  // account's wallets. It is one of the host's supported_wallet_groups. A group can hold several wallets for the
+  // A code for the wallets that the host keeps together, such as "USDM_FUTURES". Absent when the host does not divide
+  // an account's wallets. It is one of the host's supported_wallet_groups. A group can hold several wallets for the
   // same asset.
   optional string group = 6 [(buf.validate.field).string.pattern = "^[A-Z][A-Z0-9_]*$"];
 }

@@ -53,29 +53,70 @@ enum MarketOrderSizingType {
   MARKET_ORDER_SIZING_TYPE_NOTIONAL = 2;
 }
 
-// The options supported for limit orders on a market.
-message LimitOrderOptionSupport {
-  bool supports_reduce_only = 1;
-  // Never empty.
-  repeated LimitOrderTif supported_time_in_force = 2 [
-    (buf.validate.field).repeated.min_items = 1,
-    (buf.validate.field).repeated.items.enum.defined_only = true,
-    (buf.validate.field).repeated.items.enum.not_in = 0
-  ];
-  bool supports_post_only = 3;
-  bool supports_position_effect = 4;
+// A parameter of an order that is true or false. Where a market does not have it, an order can only say false.
+message OrderFlagSpec {
+  // What an order that leaves the parameter out takes; absent when an order must state it.
+  optional bool default = 1;
 }
 
-// The options supported for market orders on a market.
-message MarketOrderOptionSupport {
-  bool supports_reduce_only = 1;
+// The time in force of a limit order.
+message LimitOrderTifSpec {
+  option (buf.validate.message).cel = {
+    id: "limit_order_tif.default"
+    message: "the default is one of the supported values"
+    expression: "!has(this.default) || this.default in this.supported_values"
+  };
+
   // Never empty.
-  repeated MarketOrderTif supported_time_in_force = 2 [
+  repeated LimitOrderTif supported_values = 1 [
     (buf.validate.field).repeated.min_items = 1,
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
   ];
+  // What an order that leaves the parameter out takes; absent when an order must state it.
+  optional LimitOrderTif default = 2 [(buf.validate.field).enum.defined_only = true];
+}
+
+// The time in force of a market order.
+message MarketOrderTifSpec {
+  option (buf.validate.message).cel = {
+    id: "market_order_tif.default"
+    message: "the default is one of the supported values"
+    expression: "!has(this.default) || this.default in this.supported_values"
+  };
+
+  // Never empty.
+  repeated MarketOrderTif supported_values = 1 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.enum.defined_only = true,
+    (buf.validate.field).repeated.items.enum.not_in = 0
+  ];
+  // What an order that leaves the parameter out takes; absent when an order must state it.
+  optional MarketOrderTif default = 2 [(buf.validate.field).enum.defined_only = true];
+}
+
+// The parameters of a limit order on a market.
+message LimitOrderOptionSupport {
+  reserved 1, 2, 3;
+  reserved "supports_reduce_only", "supported_time_in_force", "supports_post_only";
+
+  bool supports_position_effect = 4;
+  // Absent when the market does not have it.
+  optional OrderFlagSpec reduce_only = 5;
+  LimitOrderTifSpec time_in_force = 6 [(buf.validate.field).required = true];
+  // Absent when the market does not have it.
+  optional OrderFlagSpec post_only = 7;
+}
+
+// The parameters of a market order on a market.
+message MarketOrderOptionSupport {
+  reserved 1, 2;
+  reserved "supports_reduce_only", "supported_time_in_force";
+
   bool supports_position_effect = 3;
+  // Absent when the market does not have it.
+  optional OrderFlagSpec reduce_only = 4;
+  MarketOrderTifSpec time_in_force = 5 [(buf.validate.field).required = true];
 }
 
 // The sizing types supported for buy and for sell market orders.
@@ -101,13 +142,21 @@ message TriggerReferencePricePolicy {
     HostSelected host_selected = 2;
   }
 
-  // Each trigger order must set a reference price, chosen from prices.
+  // A trigger order chooses its reference price from prices.
   message UserSelectable {
+    option (buf.validate.message).cel = {
+      id: "trigger_reference_price.default"
+      message: "the default is one of the prices"
+      expression: "!has(this.default) || this.default in this.prices"
+    };
+
     repeated TriggerReferencePrice prices = 1 [
       (buf.validate.field).repeated.min_items = 1,
       (buf.validate.field).repeated.items.enum.defined_only = true,
       (buf.validate.field).repeated.items.enum.not_in = 0
     ];
+    // What an order that leaves it out takes; absent when an order must state it.
+    optional TriggerReferencePrice default = 2 [(buf.validate.field).enum.defined_only = true];
   }
 
   // The host fixes the reference price that triggers watch on this market. Orders must not set a reference price.
@@ -210,6 +259,16 @@ enum PositionMode {
   POSITION_MODE_NETTING = 2;
 }
 
+// What stands behind a position: the collateral of its margin pool, which it shares with the other positions in the
+// pool, or only an amount set aside for it.
+enum MarginMode {
+  MARGIN_MODE_UNSPECIFIED = 0;
+  // A loss in one position can bring down the others in the pool.
+  MARGIN_MODE_CROSS = 1;
+  // The position can lose only what is set aside for it.
+  MARGIN_MODE_ISOLATED = 2;
+}
+
 // What changing a market setting affects: only this market, a host-defined group of markets, or the whole
 // account.
 enum MarketSettingEffectScope {
@@ -219,54 +278,176 @@ enum MarketSettingEffectScope {
   MARKET_SETTING_EFFECT_SCOPE_ACCOUNT = 3;
 }
 
-// The leverage a market accepts: inclusive min and max, where a valid value is min plus a whole number of
-// steps.
-message MarketLeverageSpec {
-  string min = 1 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.common.v1.decimal) = true
-  ];
-  // No higher leverage is accepted. If the host tells a market's own maximum to an account only, this is the highest
-  // of all its markets until a call with a credential reads this market's leverage or its state, or sets its leverage.
-  // The market's own can be lower: get the market again after that call.
-  string max = 2 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.common.v1.decimal) = true
-  ];
-  // Positive. Irrelevant when min equals max.
-  string step = 3 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.(plurex.common.v1.decimal) = true
-  ];
-  // Whether GetMarketLeverage is supported on this market.
-  bool supports_get = 4;
-  // What a call to SetMarketLeverage affects; if absent, leverage cannot be set on this market.
-  optional MarketSettingEffectScope set_effect_scope = 5 [
-    (buf.validate.field).enum.defined_only = true,
-    (buf.validate.field).enum.not_in = 0
-  ];
+// The ratios of leverage that are accepted.
+message LeverageValues {
+  oneof values {
+    option (buf.validate.oneof).required = true;
+
+    Range range = 1;
+    ExplicitSet explicit_set = 2;
+  }
+
+  // From min to max, both included, where a valid value is min plus a whole number of steps.
+  message Range {
+    string min = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
+    ];
+    // No higher leverage is accepted. If the host tells a market's own maximum to an account only, this is the highest
+    // of all its markets until a call with a credential reads this market's leverage or its state, or sets its
+    // leverage. The market's own can be lower: get the market again after that call.
+    string max = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
+    ];
+    // Positive. Irrelevant when min equals max.
+    string step = 3 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
+    ];
+  }
+
+  // Only these, from the lowest to the highest.
+  message ExplicitSet {
+    repeated string ratios = 1 [
+      (buf.validate.field).repeated.min_items = 1,
+      (buf.validate.field).repeated.unique = true,
+      (buf.validate.field).repeated.items.string.(plurex.common.v1.decimal) = true
+    ];
+  }
 }
 
-// The position modes a market offers, and whether the account's mode can be read and set here.
-message MarketPositionModeSpec {
-  repeated PositionMode supported_modes = 1 [
+// The leverage a market offers. Leverage is the ratio chosen for a new buy or sell: it sets the initial margin that the
+// order needs. At least one of base and order_choice is present.
+message MarketLeverageSpec {
+  option (buf.validate.message).cel = {
+    id: "market_leverage.source"
+    message: "leverage comes from a base, from the order, or from both"
+    expression: "has(this.fixed) || has(this.setting) || has(this.order_choice)"
+  };
+  reserved 1, 2, 3, 4, 5;
+  reserved "min", "max", "step", "supports_get", "set_effect_scope";
+
+  // The leverage that applies when an order gives no ratio of its own. Absent when only an order can give one.
+  oneof base {
+    Fixed fixed = 6;
+    Setting setting = 7;
+  }
+  // What an order can say. If absent, an order says nothing, and the base always applies.
+  optional OrderChoice order_choice = 8;
+  // The sides that can use leverage. A market can offer it to buy and not to sell.
+  repeated plurex.common.v1.OrderSide supported_sides = 9 [
     (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.unique = true,
     (buf.validate.field).repeated.items.enum.defined_only = true,
     (buf.validate.field).repeated.items.enum.not_in = 0
   ];
-  // Whether GetMarketPositionMode is supported on this market.
-  bool supports_get = 2;
-  // What a call to SetMarketPositionMode affects; if absent, the mode cannot be set on this market.
-  optional MarketSettingEffectScope set_effect_scope = 3 [
-    (buf.validate.field).enum.defined_only = true,
-    (buf.validate.field).enum.not_in = 0
-  ];
+
+  // The host fixes it.
+  message Fixed {
+    string ratio = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true
+    ];
+  }
+
+  // The account has a setting.
+  message Setting {
+    LeverageValues supported_ratios = 1 [(buf.validate.field).required = true];
+    // What shares the setting: only this market, a group of markets, or the whole account.
+    MarketSettingEffectScope scope = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).enum.defined_only = true
+    ];
+    // Whether GetMarketLeverage is supported on this market.
+    bool supports_get = 3;
+    // Whether SetMarketLeverage is supported on this market.
+    bool supports_set = 4;
+  }
+
+  // The choices an order has. An order can choose market wherever there is a base.
+  message OrderChoice {
+    bool supports_none = 1;
+    // Absent when an order cannot give a ratio of its own.
+    optional LeverageValues supported_ratios = 2;
+    // What an order that says nothing takes; absent when an order must state it.
+    optional OrderLeverage default = 3;
+  }
 }
 
-// What a market accepts for each setting an account has in it. If a setting is absent, the market does not have it.
-message MarketSettingSpecs {
-  optional MarketLeverageSpec leverage = 1;
-  optional MarketPositionModeSpec position_mode = 2;
+// Whether the positions of a market share their collateral, and whether the account can choose.
+message MarketMarginModeSpec {
+  oneof base {
+    option (buf.validate.oneof).required = true;
+
+    Fixed fixed = 1;
+    Setting setting = 2;
+  }
+
+  // The host fixes it.
+  message Fixed {
+    MarginMode mode = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).enum.defined_only = true
+    ];
+  }
+
+  // The account has a setting.
+  message Setting {
+    repeated MarginMode supported_modes = 1 [
+      (buf.validate.field).repeated.min_items = 1,
+      (buf.validate.field).repeated.items.enum.defined_only = true,
+      (buf.validate.field).repeated.items.enum.not_in = 0
+    ];
+    // What shares the setting: only this market, a group of markets, or the whole account.
+    MarketSettingEffectScope scope = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).enum.defined_only = true
+    ];
+    // Whether GetMarketMarginMode is supported on this market.
+    bool supports_get = 3;
+    // Whether SetMarketMarginMode is supported on this market.
+    bool supports_set = 4;
+  }
+}
+
+// How an account's positions in a market are kept, and whether the account can choose.
+message MarketPositionModeSpec {
+  reserved 1, 2, 3;
+  reserved "supported_modes", "supports_get", "set_effect_scope";
+
+  oneof base {
+    option (buf.validate.oneof).required = true;
+
+    Fixed fixed = 4;
+    Setting setting = 5;
+  }
+
+  // The host fixes it.
+  message Fixed {
+    PositionMode mode = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).enum.defined_only = true
+    ];
+  }
+
+  // The account has a setting.
+  message Setting {
+    repeated PositionMode supported_modes = 1 [
+      (buf.validate.field).repeated.min_items = 1,
+      (buf.validate.field).repeated.items.enum.defined_only = true,
+      (buf.validate.field).repeated.items.enum.not_in = 0
+    ];
+    // What shares the setting: only this market, a group of markets, or the whole account.
+    MarketSettingEffectScope scope = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).enum.defined_only = true
+    ];
+    // Whether GetMarketPositionMode is supported on this market.
+    bool supports_get = 3;
+    // Whether SetMarketPositionMode is supported on this market.
+    bool supports_set = 4;
+  }
 }
 
 // The account's current leverage in a market.
@@ -331,9 +512,9 @@ message MarketStatus {
 // Whether the closed orders of a market list an order that closed with nothing traded: one that was cancelled, that
 // expired, or that the venue rejected. An order that traded, in part or in full, is not what this is about.
 //
-// Either way, an order missing from the closed orders may still have been placed. Follow the order stream, or
-// read the order by its ID soon after it closes, to learn what became of it. A host can stop finding such an order by its
-// ID as well, so ORDER_NOT_FOUND does not prove that it was never placed.
+// Either way, an order missing from the closed orders may still have been placed. Follow the order stream, or read the
+// order by its ID soon after it closes, to learn what became of it. A host can stop finding such an order by its ID as
+// well, so ORDER_NOT_FOUND does not prove that it was never placed.
 message UntradedClosedOrdersListed {
   oneof listed {
     option (buf.validate.oneof).required = true;
@@ -353,12 +534,14 @@ message UntradedClosedOrdersListed {
 // A market a host lists, with its contract details, order rules and account settings. A market is listed whether or not
 // the host takes orders on it now; its status says which.
 message Market {
+  reserved 5;
+  reserved "setting_specs";
+
   plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   // The host's own name for the market, for people to read. The search of ListMarkets does not look at it.
   string symbol = 2 [(buf.validate.field).required = true];
   plurex.common.v1.ContractDetails contract_details = 3 [(buf.validate.field).required = true];
   OrderTypes order_types = 4 [(buf.validate.field).required = true];
-  MarketSettingSpecs setting_specs = 5 [(buf.validate.field).required = true];
   // The ID of the venue this market trades on; it is one of the host's venue_ids. This market's data is that of the
   // venue's market in the same instrument, and an order here joins that market's book. Take the venue from this field;
   // never assume it from a host and a venue having the same name. The gateway lists that venue only if its plugin is
@@ -370,4 +553,10 @@ message Market {
   MarketStatus status = 7 [(buf.validate.field).required = true];
   // Whether ListClosedOrders lists this market's orders that closed with nothing traded.
   UntradedClosedOrdersListed untraded_closed_orders_listed = 8 [(buf.validate.field).required = true];
+  // Absent when the market has no leverage. In a spot market, this is what says that leverage is offered.
+  optional MarketLeverageSpec leverage = 9;
+  // Absent when the market has no leverage.
+  optional MarketMarginModeSpec margin_mode = 10;
+  // Absent when the host does not report positions in this market.
+  optional MarketPositionModeSpec position_mode = 11;
 }

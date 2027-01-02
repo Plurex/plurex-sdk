@@ -40,8 +40,8 @@ service AccountService {
   rpc ListOpenOrders(ListOpenOrdersRequest) returns (ListOpenOrdersResponse);
   // Lists the account's closed orders: filled, cancelled and rejected. Where the request is bounded by a time, the time
   // compared is whichever one the host keeps for an order, and the boundary is approximate: orders near it can be
-  // missing or repeated, so remove duplicates by order ID. Whether an order that closed with nothing traded is listed is
-  // for its market to say, in untraded_closed_orders_listed.
+  // missing or repeated, so remove duplicates by order ID. Whether an order that closed with nothing traded is listed
+  // is for its market to say, in untraded_closed_orders_listed.
   rpc ListClosedOrders(ListClosedOrdersRequest) returns (ListClosedOrdersResponse);
   // Lists the account's executions.
   rpc ListFills(ListFillsRequest) returns (ListFillsResponse);
@@ -51,15 +51,19 @@ service AccountService {
   rpc ListWallets(ListWalletsRequest) returns (ListWalletsResponse);
   // Lists the account's open positions.
   rpc ListOpenPositions(ListOpenPositionsRequest) returns (ListOpenPositionsResponse);
-  // Lists the totals for each of the account's margin groups. Refused with NOT_SUPPORTED when the host does not support
+  // Lists what the account owes of each asset it borrowed.
+  rpc ListLoans(ListLoansRequest) returns (ListLoansResponse);
+  // Lists the account's margin pools. Refused with NOT_SUPPORTED when the host does not support
   // the account's margin mode.
-  rpc ListMarginStates(ListMarginStatesRequest) returns (ListMarginStatesResponse);
+  rpc ListMarginPools(ListMarginPoolsRequest) returns (ListMarginPoolsResponse);
   // Reads the account's state in one market.
   rpc GetMarketState(GetMarketStateRequest) returns (GetMarketStateResponse);
   // Reads the account's leverage in one market.
   rpc GetMarketLeverage(GetMarketLeverageRequest) returns (GetMarketLeverageResponse);
   // Reads the account's position mode in one market.
   rpc GetMarketPositionMode(GetMarketPositionModeRequest) returns (GetMarketPositionModeResponse);
+  // Reads the account's margin mode in one market: cross or isolated.
+  rpc GetMarketMarginMode(GetMarketMarginModeRequest) returns (GetMarketMarginModeResponse);
 
   // Submits an order and answers once the host has accepted or refused it. A refusal comes back as an error. An
   // acceptance returns the accepted order, which is PENDING until the host reports it working.
@@ -74,10 +78,12 @@ service AccountService {
   // cancel for every order open in that scope. One may still fill, and an order placed meanwhile is not included.
   // Refused with CANCEL_ALL_FAILED if any cancel failed: reconcile with ListOpenOrders.
   rpc CancelAllOrders(CancelAllOrdersRequest) returns (CancelAllOrdersResponse);
-  // Sets the account's leverage in one market.
+  // Sets the account's leverage in one market. It never changes the margin mode.
   rpc SetMarketLeverage(SetMarketLeverageRequest) returns (SetMarketLeverageResponse);
   // Sets the account's position mode in one market.
   rpc SetMarketPositionMode(SetMarketPositionModeRequest) returns (SetMarketPositionModeResponse);
+  // Sets the account's margin mode in one market. It never changes the leverage.
+  rpc SetMarketMarginMode(SetMarketMarginModeRequest) returns (SetMarketMarginModeResponse);
 
   // Follows the account's orders: first a reset that holds all open orders, then an update for each change.
   rpc SubscribeToOrders(SubscribeToOrdersRequest) returns (stream SubscribeToOrdersResponse);
@@ -301,13 +307,24 @@ message ListOpenPositionsResponse {
   optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
 }
 
-message ListMarginStatesRequest {
+message ListLoansRequest {
   // next_cursor of the previous page; absent for the first page.
   optional string cursor = 1 [(buf.validate.field).string.min_len = 1];
 }
 
-message ListMarginStatesResponse {
-  repeated MarginState items = 1;
+message ListLoansResponse {
+  repeated Loan items = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListMarginPoolsRequest {
+  // next_cursor of the previous page; absent for the first page.
+  optional string cursor = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListMarginPoolsResponse {
+  repeated MarginPool items = 1;
   // Absent on the last page.
   optional string next_cursor = 2 [(buf.validate.field).string.min_len = 1];
 }
@@ -334,6 +351,17 @@ message GetMarketPositionModeRequest {
 
 message GetMarketPositionModeResponse {
   PositionMode mode = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+}
+
+message GetMarketMarginModeRequest {
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+}
+
+message GetMarketMarginModeResponse {
+  MarginMode mode = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
   ];
@@ -439,8 +467,7 @@ message CancelAllOrdersResponse {}
 // is refused with REJECTED; turn leverage on at the host.
 message SetMarketLeverageRequest {
   plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
-  // A multiple above zero, within the market's MarketLeverageSpec. A value of zero or less, outside the spec's min and
-  // max, or not on its step is refused with VALIDATION_FAILED.
+  // One of the supported_ratios of the market's leverage setting. Any other value is refused with VALIDATION_FAILED.
   string leverage = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.common.v1.decimal) = true,
@@ -462,6 +489,21 @@ message SetMarketPositionModeRequest {
 
 message SetMarketPositionModeResponse {
   PositionMode mode = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+}
+
+message SetMarketMarginModeRequest {
+  plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
+  MarginMode mode = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+}
+
+message SetMarketMarginModeResponse {
+  MarginMode mode = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum.defined_only = true
   ];

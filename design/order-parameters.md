@@ -1,7 +1,7 @@
 # The parameters of an order
 
-What an order must say, what it can leave out, and what happens then. It is a draft for review, and nothing here is
-built. In the definitions, `+` marks what is new, and `-` what goes.
+What an order must say, what it can leave out, and what happens then. The contract on this branch has it, and the
+gateway, the plugins and the clients do not follow it yet. In the definitions, `+` marks what is new, and `-` what goes.
 
 Today an order must state every parameter. So each parameter that is added breaks every program that submits an order.
 With this draft, an order can leave a parameter out where its market describes what then happens.
@@ -24,7 +24,8 @@ For each kind of order, a market describes each parameter in one of three ways:
    can have one too. It is one of the values that the market accepts.
 3. **The default is the same on every host, wherever the market accepts it.** The table below has it.
 4. **A parameter is required only where no default is safe**, because a wrong guess would trade something else.
-5. **The order that comes back has the value that was used.** A default is never hidden.
+5. **The order that comes back says what the host reports**, as it does today. It is never copied from what was sent. So
+   a default is read from the market, and not from the order.
 6. **A parameter that is added later is never required in a market that took orders without it.** Its default is what
    happened before.
 7. **No is always an answer.** `false` is accepted for reduce only and post only, and `none` for leverage, also where
@@ -60,7 +61,7 @@ this is a rule of the parameter itself, and it has no default.
 
 ```diff
 +// A parameter that is yes or no. Where a market does not have it, only false is accepted.
-+message FlagSpec {
++message OrderFlagSpec {
 +  // What an order that leaves it out takes; absent when an order must state it.
 +  optional bool default = 1;
 +}
@@ -81,16 +82,16 @@ this is a rule of the parameter itself, and it has no default.
 -  repeated LimitOrderTif supported_time_in_force = 2;
 -  bool supports_post_only = 3;
 +  // Absent when it is not applicable. So are the others.
-+  optional FlagSpec reduce_only = 5;
++  optional OrderFlagSpec reduce_only = 5;
 +  LimitOrderTifSpec time_in_force = 6;
-+  optional FlagSpec post_only = 7;
++  optional OrderFlagSpec post_only = 7;
    bool supports_position_effect = 4;
  }
 
  message MarketOrderOptionSupport {
 -  bool supports_reduce_only = 1;
 -  repeated MarketOrderTif supported_time_in_force = 2;
-+  optional FlagSpec reduce_only = 4;
++  optional OrderFlagSpec reduce_only = 4;
 +  MarketOrderTifSpec time_in_force = 5;
    bool supports_position_effect = 3;
  }

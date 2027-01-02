@@ -1,7 +1,8 @@
 # The margin model in the API
 
-What [the model](margin.md) changes in `plurex.execution.hosts.v1`. It is a draft for review, and nothing here is built.
-Rules of validation and most comments are left out. `+` marks what is new, and `-` what goes.
+What [the model](margin.md) changes in `plurex.execution.hosts.v1`, and why. The contract on this branch has these
+changes in full, with its rules of validation. The gateway, the plugins and the clients do not follow it yet. Here `+`
+marks what is new, and `-` what goes.
 
 ## Portfolio
 
@@ -254,14 +255,14 @@ Kotlin, `LeverageValues` is a sealed interface with `Range` and `ExplicitSet`.
 +// Whether an order uses leverage, and which.
 +message OrderLeverage {
 +  oneof choice {
-+    None none = 1;
++    NoLeverage none = 1;
 +    Market market = 2;
 +    // This ratio, for this order alone. Only where order_choice has supported ratios. It changes no setting.
 +    string ratio = 3;
 +  }
 +
 +  // The order uses only what the account has, and borrows nothing. Only where order_choice supports it.
-+  message None {}
++  message NoLeverage {}
 +
 +  // The order uses the market's base: the setting, or the fixed one. Only where the market has a base.
 +  message Market {}
@@ -340,9 +341,9 @@ own numbers, and is in no pool. So each position is behind one thing, and no mar
 
 ```diff
  message HostCapabilities {
-+  bool supports_list_loans = 19;
-+  bool supports_get_market_margin_mode = 20;
-+  bool supports_set_market_margin_mode = 21;
++  bool supports_get_market_margin_mode = 19;
++  bool supports_set_market_margin_mode = 20;
++  bool supports_list_loans = 21;
  }
 ```
 

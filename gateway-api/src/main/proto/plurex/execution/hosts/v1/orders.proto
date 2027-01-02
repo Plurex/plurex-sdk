@@ -150,8 +150,9 @@ message Order {
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
-  // The average execution price; absent when the host does not report it. In a contract sized in the quote asset, a host
-  // can work it out from a rounded amount of the base asset, so it can differ slightly from the prices of the fills.
+  // The average execution price; absent when the host does not report it. In a contract sized in the quote asset, a
+  // host can work it out from a rounded amount of the base asset, so it can differ slightly from the prices of the
+  // fills.
   optional string average_price = 7 [(buf.validate.field).string.(plurex.common.v1.decimal) = true];
   // Absent when the host does not report it.
   optional plurex.common.v1.AssetValue realized_pnl = 8;
@@ -168,6 +169,8 @@ message Order {
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
   ];
+  // Absent when the host does not report it.
+  optional OrderLeverage leverage = 19;
 
   oneof type {
     option (buf.validate.oneof).required = true;
@@ -245,8 +248,30 @@ message Order {
   }
 }
 
-// An order to submit. Nothing in it has a default: an order that leaves out reduce_only, its time in force, post_only
-// (for a limit) or its condition (for a trigger) is refused, not given a value.
+// Whether an order uses leverage, and which.
+message OrderLeverage {
+  oneof choice {
+    option (buf.validate.oneof).required = true;
+
+    NoLeverage none = 1;
+    Market market = 2;
+    // This ratio, for this order alone. Accepted only where the market's order_choice has supported_ratios.
+    string ratio = 3 [
+      (buf.validate.field).string.(plurex.common.v1.decimal) = true,
+      (buf.validate.field).string.(plurex.common.v1.positive) = true
+    ];
+  }
+
+  // The order uses only what the account has, and borrows nothing. In a market without leverage this is accepted too.
+  message NoLeverage {}
+
+  // The order uses the market's base: the account's setting, or the ratio that the host fixes. Accepted only where the
+  // market's leverage has a base.
+  message Market {}
+}
+
+// An order to submit. Where it leaves a parameter out, it takes the default that the market's description gives for
+// that kind of order. Where the description gives none, the order is refused with VALIDATION_FAILED.
 message NewOrder {
   plurex.common.v1.Instrument instrument = 1 [(buf.validate.field).required = true];
   plurex.common.v1.OrderSide side = 2 [
@@ -257,8 +282,8 @@ message NewOrder {
   // when you cannot tell whether its submit succeeded; it is not an idempotency key for retrying a call.
   optional string client_order_id = 3 [(buf.validate.field).string.min_len = 1];
   // Whether the order may only reduce a position.
-  optional bool reduce_only = 4 [(buf.validate.field).required = true];
-  // Accepted where the market's supports_position_effect is true. Leave it absent to let the host decide.
+  optional bool reduce_only = 4;
+  // Accepted where the market's supports_position_effect is true. An account in hedging mode must set it.
   optional PositionEffect position_effect = 5 [
     (buf.validate.field).enum.defined_only = true,
     (buf.validate.field).enum.not_in = 0
@@ -273,6 +298,10 @@ message NewOrder {
     TriggerMarket trigger_market = 9;
   }
 
+  // Whether the order uses leverage. In a market whose leverage has no order_choice, only none is accepted, and only in
+  // a spot market.
+  optional OrderLeverage leverage = 10;
+
   // A limit order: buy or sell the given size at the given price or better.
   message Limit {
     // In native contracts; see ContractDetails.
@@ -284,21 +313,20 @@ message NewOrder {
       (buf.validate.field).required = true,
       (buf.validate.field).string.(plurex.common.v1.decimal) = true
     ];
-    LimitOrderTif time_in_force = 3 [
-      (buf.validate.field).required = true,
-      (buf.validate.field).enum.defined_only = true
+    optional LimitOrderTif time_in_force = 3 [
+      (buf.validate.field).enum.defined_only = true,
+      (buf.validate.field).enum.not_in = 0
     ];
-    // Whether the order may only add liquidity, so it is refused if it would trade at once. You must set it, as with
-    // reduce_only.
-    optional bool post_only = 4 [(buf.validate.field).required = true];
+    // Whether the order may only add liquidity, so it is refused if it would trade at once.
+    optional bool post_only = 4;
   }
 
   // A market order: buy or sell immediately at the best available prices.
   message Market {
     MarketSizing sizing = 1 [(buf.validate.field).required = true];
-    MarketOrderTif time_in_force = 2 [
-      (buf.validate.field).required = true,
-      (buf.validate.field).enum.defined_only = true
+    optional MarketOrderTif time_in_force = 2 [
+      (buf.validate.field).enum.defined_only = true,
+      (buf.validate.field).enum.not_in = 0
     ];
   }
 
@@ -319,11 +347,11 @@ message NewOrder {
       (buf.validate.field).required = true,
       (buf.validate.field).string.(plurex.common.v1.decimal) = true
     ];
-    LimitOrderTif time_in_force = 3 [
-      (buf.validate.field).required = true,
-      (buf.validate.field).enum.defined_only = true
+    optional LimitOrderTif time_in_force = 3 [
+      (buf.validate.field).enum.defined_only = true,
+      (buf.validate.field).enum.not_in = 0
     ];
-    optional bool post_only = 4 [(buf.validate.field).required = true];
+    optional bool post_only = 4;
     // You must set the trigger's condition; see NewOrder.
     Trigger trigger = 5 [(buf.validate.field).required = true];
   }
@@ -337,9 +365,9 @@ message NewOrder {
     };
 
     MarketSizing sizing = 1 [(buf.validate.field).required = true];
-    MarketOrderTif time_in_force = 2 [
-      (buf.validate.field).required = true,
-      (buf.validate.field).enum.defined_only = true
+    optional MarketOrderTif time_in_force = 2 [
+      (buf.validate.field).enum.defined_only = true,
+      (buf.validate.field).enum.not_in = 0
     ];
     // You must set the trigger's condition; see NewOrder.
     Trigger trigger = 3 [(buf.validate.field).required = true];
