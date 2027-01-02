@@ -80,6 +80,7 @@ classDiagram
 - **Exposure**: what can lose money beyond what was paid for it, and so needs margin. There are two kinds:
   - a **position**: a contract that gains or loses with a price. Nothing is borrowed;
   - a **loan**: an asset that was borrowed, and is owed back with interest. A spot order on margin makes one.
+    Spot on margin is a loan and never a position.
 - **Initial margin**: what the pool must have free before an exposure is opened.
 - **Maintenance margin**: what the pool must keep. When its equity falls below this, the host can start closing
   positions. Some hosts also warn before that point.
@@ -138,9 +139,9 @@ An exchange differs in how many pools an account has, and in what each one draws
 
 ## What is not settled
 
-1. **Does a contract involve a loan?** This draft says no: a position and a loan are two kinds of exposure.
-2. **What is a spot purchase on margin?** On some exchanges it is a loan, and the asset bought goes into a wallet. On
-   Kraken it is a position, and the wallet does not change until the position is closed or settled.
+1. **Is a loan a thing of its own, or a wallet with a balance below zero?**
+2. **How does Kraken fit?** It reports spot bought on margin as a position, with the asset bought kept apart from the
+   account's balances. In this model that is a loan, and a wallet that holds what was bought with it.
 3. **Where does leverage belong?** It can be given on an order (Kraken), on a market (Binance), on a market for each
    margin mode and side (OKX), or nowhere (portfolio margin).
 4. **Who chooses the pool?** An order (OKX), a market's setting (Binance, Hyperliquid) or the account (Bybit).
