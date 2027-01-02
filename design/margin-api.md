@@ -83,32 +83,56 @@ Wallets do not change. What they hold is widened in the comment: a wallet holds 
 The margin mode of a derivative market is in its `position`, which is there even when no side is open. So it is said
 once. In a derivative market it is never absent.
 
-## Margin mode as a setting
+## One shape for leverage, margin mode and position mode
 
-It works as position mode does.
+A market describes the three in the same way, each with a `Spec` of its own:
+
+| Part | Says | Leverage | Margin mode | Position mode |
+|---|---|---|---|---|
+| base: `Fixed` | the host fixes it, at this value | yes | yes | yes |
+| base: `Setting` | the account has a setting: the supported values, its scope, and whether it can be read and set | yes | yes | yes |
+| `order_choice` | what an order can say for itself alone | yes | not now | no |
+
+All three are directly in `Market`, and `MarketSettingSpecs` goes, because not all of them are settings in every market.
+
+```diff
+-message MarketSettingSpecs { ... }
+
+ message Market {
+   ...
+-  MarketSettingSpecs setting_specs = 5;
++  // Absent where the market has no leverage. In a spot market, it is what says that leverage is offered.
++  optional MarketLeverageSpec leverage = 9;
++  // Absent where the market has no leverage.
++  optional MarketMarginModeSpec margin_mode = 10;
++  // Absent where the host does not report positions.
++  optional MarketPositionModeSpec position_mode = 11;
+ }
+```
+
+## Margin mode
 
 ```diff
 +message MarketMarginModeSpec {
-+  repeated MarginMode supported_modes = 1;
-+  // What shares the setting: this market, a group of markets, or the whole account.
-+  MarketSettingEffectScope scope = 2;
-+  bool supports_get = 3;
-+  bool supports_set = 4;
++  oneof base {
++    Fixed fixed = 1;
++    Setting setting = 2;
++  }
++
++  // The host fixes it.
++  message Fixed {
++    MarginMode mode = 1;
++  }
++
++  // The account has a setting.
++  message Setting {
++    repeated MarginMode supported_modes = 1;
++    // What shares the setting: this market, a group of markets, or the whole account.
++    MarketSettingEffectScope scope = 2;
++    bool supports_get = 3;
++    bool supports_set = 4;
++  }
 +}
-
- message MarketPositionModeSpec {
-   repeated PositionMode supported_modes = 1;
-   bool supports_get = 2;
--  optional MarketSettingEffectScope set_effect_scope = 3;
-+  MarketSettingEffectScope scope = 4;
-+  bool supports_set = 5;
- }
-
- message MarketSettingSpecs {
-   optional MarketLeverageSpec leverage = 1;
-   optional MarketPositionModeSpec position_mode = 2;
-+  optional MarketMarginModeSpec margin_mode = 3;
- }
 
  service AccountService {
 +  rpc GetMarketMarginMode(GetMarketMarginModeRequest) returns (GetMarketMarginModeResponse);
@@ -116,21 +140,46 @@ It works as position mode does.
  }
 ```
 
-## Leverage: what is possible, and what is set
+| Market | Base |
+|---|---|
+| Contracts on Binance | `Setting` of the market: cross, isolated |
+| Contracts on Bybit | `Setting` of the account: cross, isolated |
+| Contracts on Hyperliquid | `Setting` of the market, or `Fixed`: isolated, where a market takes no other |
+| Contracts on VALR, and every spot market with leverage | `Fixed`: cross |
 
-`MarketLeverageSpec` moves from the market's settings to the market, because leverage is not always a setting. It is
-absent where a market has no leverage. On a spot market, it is what says that margin is offered.
+- On OKX each order chooses the mode. An `order_choice` can be added later and breaks nothing. What is missing for it
+  is not the field: it is that a market could then have two positions at once, one in each mode.
+- On some hosts one call sets leverage and margin mode together. A change of one through this API never changes the
+  other. The plugin reads the one that stays, and sends it along.
+
+## Position mode
 
 ```diff
- message MarketSettingSpecs {
--  optional MarketLeverageSpec leverage = 1;
+ message MarketPositionModeSpec {
+-  repeated PositionMode supported_modes = 1;
+-  bool supports_get = 2;
+-  optional MarketSettingEffectScope set_effect_scope = 3;
++  oneof base {
++    Fixed fixed = 4;
++    Setting setting = 5;
++  }
++
++  message Fixed {
++    PositionMode mode = 1;
++  }
++
++  message Setting {
++    repeated PositionMode supported_modes = 1;
++    MarketSettingEffectScope scope = 2;
++    bool supports_get = 3;
++    bool supports_set = 4;
++  }
  }
+```
 
- message Market {
-   ...
-+  optional MarketLeverageSpec leverage = 9;
- }
+## Leverage
 
+```diff
  message MarketLeverageSpec {
 -  string min = 1;
 -  string max = 2;
@@ -155,7 +204,7 @@ absent where a market has no leverage. On a spot market, it is what says that ma
 +
 +  // The account has a setting.
 +  message Setting {
-+    LeverageValues values = 1;
++    LeverageValues supported_ratios = 1;
 +    // What shares the setting: this market, a group of markets, or the whole account.
 +    MarketSettingEffectScope scope = 2;
 +    bool supports_get = 3;
@@ -167,7 +216,7 @@ absent where a market has no leverage. On a spot market, it is what says that ma
 +    // The order can use no leverage, and so borrow nothing.
 +    bool supports_none = 1;
 +    // The order can give its own ratio, for itself alone. Absent where it cannot.
-+    optional LeverageValues ratio = 2;
++    optional LeverageValues supported_ratios = 2;
 +    // What an order that leaves it out takes; absent when an order must state it.
 +    optional OrderLeverage default = 3;
 +  }
@@ -207,7 +256,7 @@ Kotlin, `LeverageValues` is a sealed interface with `Range` and `ExplicitSet`.
 +  oneof choice {
 +    None none = 1;
 +    Market market = 2;
-+    // This ratio, for this order alone. Only where the market's order_choice has a ratio. It changes no setting.
++    // This ratio, for this order alone. Only where order_choice has supported ratios. It changes no setting.
 +    string ratio = 3;
 +  }
 +
@@ -268,6 +317,5 @@ Asset exposure is worked out in the clients from the three lists, and is not a c
 ## What breaks a program
 
 - `MarketState.SpotMargin` is no longer a state of its own. No provider sends it today.
-- `MarketLeverageSpec` is in a new place, and its range, `supports_get` and `set_effect_scope` are
-  inside its `Setting`.
+- `MarketSettingSpecs` goes. Leverage and position mode are directly in `Market`, in a new shape.
 - A market with a margin mode setting can hold isolated positions, where a program saw only cross.

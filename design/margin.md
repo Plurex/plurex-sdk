@@ -276,11 +276,10 @@ classDiagram
 |---|---|
 | The market | contracts on Binance and Hyperliquid |
 | The whole account | Bybit |
-| Nowhere: always cross | VALR, Alpaca |
+| Nowhere: the host fixes it | VALR, Alpaca and every spot market, as cross. Some markets on Hyperliquid, as isolated |
 | Each order | OKX. Not covered, see below |
 
-- It is a setting, read and changed as position mode is. A market says which modes it takes, and how far a change
-  reaches.
+- It is described as leverage is: a base that is fixed or a setting, and a scope for the setting.
 - An account has one mode in a market at a time. So a market's state has one collateral, one leverage and one position.
 - A host where each order chooses is used in cross only. A position there in the other mode, opened by another program,
   is listed with its own mode. The market's state is refused while there is one, because it cannot be told truthfully.

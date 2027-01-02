@@ -66,13 +66,13 @@ this is a rule of the parameter itself, and it has no default.
 +}
 
 +message LimitOrderTifSpec {
-+  repeated LimitOrderTif supported = 1;
-+  // One of the supported; absent when an order must state it.
++  repeated LimitOrderTif supported_values = 1;
++  // One of the supported values; absent when an order must state it.
 +  optional LimitOrderTif default = 2;
 +}
 
 +message MarketOrderTifSpec {
-+  repeated MarketOrderTif supported = 1;
++  repeated MarketOrderTif supported_values = 1;
 +  optional MarketOrderTif default = 2;
 +}
 
