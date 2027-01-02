@@ -34,8 +34,6 @@ enum class Fault {
   CHANGES_A_WALLET_ID,
   IGNORES_THE_WALLET_GROUP_ASKED_FOR,
   TAKES_A_WALLET_GROUP_IT_DOES_NOT_HAVE,
-  NAMES_A_WALLET_OF_ANOTHER_ASSET,
-  NAMES_A_COLLATERAL_WALLET_NOT_LISTED,
   OVERSTATES_A_MARKET_BALANCE,
   ANSWERS_FOR_AN_UNKNOWN_MARKET,
   IGNORES_THE_KINDS_OF_MARKET_ASKED_FOR,
@@ -414,31 +412,20 @@ class FakeExecutionHost(
     if (markets.none { it.instrument == instrument } &&
         Fault.ANSWERS_FOR_AN_UNKNOWN_MARKET in faults)
         return MarketState.Spot(
-            instrument, AssetBalance(BigDecimal.ZERO, null), AssetBalance(BigDecimal.ZERO, null))
+            instrument, AssetBalance(BigDecimal.ZERO), AssetBalance(BigDecimal.ZERO))
     val market = the(instrument)
     if (instrument == SPOT) {
+      // More than all the wallets of the asset hold.
       val more =
-          if (Fault.OVERSTATES_A_MARKET_BALANCE in faults) BigDecimal.ONE else BigDecimal.ZERO
+          if (Fault.OVERSTATES_A_MARKET_BALANCE in faults) BigDecimal(100) else BigDecimal.ZERO
       return MarketState.Spot(
-          instrument,
-          AssetBalance(balance("BTC"), walletId("BTC")),
-          AssetBalance(
-              balance("USDT") + more,
-              walletId(if (Fault.NAMES_A_WALLET_OF_ANOTHER_ASSET in faults) "BTC" else "USDT")))
+          instrument, AssetBalance(balance("BTC")), AssetBalance(balance("USDT") + more))
     }
     val asset = collateralAsset(instrument)
     return MarketState.Derivative(
         instrument,
         leverageSetting = market.settingSpecs.leverage?.let { leverageSetting(instrument) },
-        collateral =
-            MarketCollateral(
-                asset,
-                balance(asset),
-                balance(asset),
-                walletIds =
-                    listOf(
-                        if (Fault.NAMES_A_COLLATERAL_WALLET_NOT_LISTED in faults) "elsewhere"
-                        else walletId(asset))),
+        collateral = MarketCollateral(asset, balance(asset), balance(asset)),
         position = position(instrument))
   }
 

@@ -191,11 +191,8 @@ func (x *MarketPosition) GetMode() PositionMode {
 
 // The balance of one asset available to trade.
 type AssetBalance struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	Available string                 `protobuf:"bytes,1,opt,name=available,proto3" json:"available,omitempty"`
-	// The ID of the wallet that an order in the market takes this asset from and pays it into. It is given when the wallet
-	// is empty too. Absent only when the account has no wallet for the asset yet and the host has still to give it an ID.
-	WalletId      *string `protobuf:"bytes,2,opt,name=wallet_id,json=walletId,proto3,oneof" json:"wallet_id,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Available     string                 `protobuf:"bytes,1,opt,name=available,proto3" json:"available,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -233,13 +230,6 @@ func (*AssetBalance) Descriptor() ([]byte, []int) {
 func (x *AssetBalance) GetAvailable() string {
 	if x != nil {
 		return x.Available
-	}
-	return ""
-}
-
-func (x *AssetBalance) GetWalletId() string {
-	if x != nil && x.WalletId != nil {
-		return *x.WalletId
 	}
 	return ""
 }
@@ -343,13 +333,10 @@ func (x *MarginState) GetMaintenanceMarginUsage() string {
 // The collateral a new order in a market draws on, valued in value_asset. Other markets can draw on the same
 // collateral, so totals cannot be added across markets.
 type MarketCollateral struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	ValueAsset string                 `protobuf:"bytes,1,opt,name=value_asset,json=valueAsset,proto3" json:"value_asset,omitempty"`
-	Total      string                 `protobuf:"bytes,2,opt,name=total,proto3" json:"total,omitempty"`
-	Available  string                 `protobuf:"bytes,3,opt,name=available,proto3" json:"available,omitempty"`
-	// The IDs of the wallets that count towards this collateral. The wallet of the market's settlement asset is among them
-	// when it counts, even if it is empty. No IDs are given when the host does not report which wallets count.
-	WalletIds     []string `protobuf:"bytes,4,rep,name=wallet_ids,json=walletIds,proto3" json:"wallet_ids,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ValueAsset    string                 `protobuf:"bytes,1,opt,name=value_asset,json=valueAsset,proto3" json:"value_asset,omitempty"`
+	Total         string                 `protobuf:"bytes,2,opt,name=total,proto3" json:"total,omitempty"`
+	Available     string                 `protobuf:"bytes,3,opt,name=available,proto3" json:"available,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -403,13 +390,6 @@ func (x *MarketCollateral) GetAvailable() string {
 		return x.Available
 	}
 	return ""
-}
-
-func (x *MarketCollateral) GetWalletIds() []string {
-	if x != nil {
-		return x.WalletIds
-	}
-	return nil
 }
 
 // The account's state in one market. Its form depends on the kind of market.
@@ -520,7 +500,7 @@ func (*MarketState_Spot_) isMarketState_State() {}
 func (*MarketState_SpotMargin_) isMarketState_State() {}
 
 // A wallet holds one asset in an account. An account can have several wallets for the same asset, and money in one wallet
-// is not always available to trade in every market. GetMarketState says which wallets a market uses.
+// is not always available to trade in every market. GetMarketState says how much an account has for one market.
 type Wallet struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Identifies the wallet within the account, and is the same each time it is read. Treat it as opaque: read the asset
@@ -826,12 +806,9 @@ const file_plurex_execution_hosts_v1_portfolio_proto_rawDesc = "" +
 	"\n" +
 	"_long_sideB\r\n" +
 	"\v_short_sideB\a\n" +
-	"\x05_mode\"s\n" +
+	"\x05_mode\":\n" +
 	"\fAssetBalance\x12*\n" +
-	"\tavailable\x18\x01 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x04ȷ,\x01R\tavailable\x12)\n" +
-	"\twallet_id\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x00R\bwalletId\x88\x01\x01B\f\n" +
-	"\n" +
-	"_wallet_id\"\x91\x03\n" +
+	"\tavailable\x18\x01 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x04ȷ,\x01R\tavailable\"\x91\x03\n" +
 	"\vMarginState\x12.\n" +
 	"\x0fmargin_group_id\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\rmarginGroupId\x12'\n" +
 	"\vvalue_asset\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\n" +
@@ -841,14 +818,12 @@ const file_plurex_execution_hosts_v1_portfolio_proto_rawDesc = "" +
 	"\x12maintenance_margin\x18\x05 \x01(\tB\t\xbaH\x06r\x04ȷ,\x01H\x00R\x11maintenanceMargin\x88\x01\x01\x12H\n" +
 	"\x18maintenance_margin_usage\x18\x06 \x01(\tB\t\xbaH\x06r\x04ȷ,\x01H\x01R\x16maintenanceMarginUsage\x88\x01\x01B\x15\n" +
 	"\x13_maintenance_marginB\x1b\n" +
-	"\x19_maintenance_margin_usage\"\xba\x01\n" +
+	"\x19_maintenance_margin_usage\"\x8b\x01\n" +
 	"\x10MarketCollateral\x12'\n" +
 	"\vvalue_asset\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\n" +
 	"valueAsset\x12\"\n" +
 	"\x05total\x18\x02 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x04ȷ,\x01R\x05total\x12*\n" +
-	"\tavailable\x18\x03 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x04ȷ,\x01R\tavailable\x12-\n" +
-	"\n" +
-	"wallet_ids\x18\x04 \x03(\tB\x0e\xbaH\v\x92\x01\b\x18\x01\"\x04r\x02\x10\x01R\twalletIds\"\xe5\b\n" +
+	"\tavailable\x18\x03 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x04ȷ,\x01R\tavailable\"\xe5\b\n" +
 	"\vMarketState\x12D\n" +
 	"\n" +
 	"instrument\x18\x01 \x01(\v2\x1c.plurex.common.v1.InstrumentB\x06\xbaH\x03\xc8\x01\x01R\n" +
@@ -953,7 +928,6 @@ func file_plurex_execution_hosts_v1_portfolio_proto_init() {
 	file_plurex_execution_hosts_v1_markets_proto_init()
 	file_plurex_execution_hosts_v1_portfolio_proto_msgTypes[0].OneofWrappers = []any{}
 	file_plurex_execution_hosts_v1_portfolio_proto_msgTypes[1].OneofWrappers = []any{}
-	file_plurex_execution_hosts_v1_portfolio_proto_msgTypes[2].OneofWrappers = []any{}
 	file_plurex_execution_hosts_v1_portfolio_proto_msgTypes[3].OneofWrappers = []any{}
 	file_plurex_execution_hosts_v1_portfolio_proto_msgTypes[5].OneofWrappers = []any{
 		(*MarketState_Derivative_)(nil),

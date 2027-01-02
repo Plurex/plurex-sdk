@@ -231,43 +231,17 @@ class BinancePortfolioTest {
     spot as MarketState.Spot
     assertThat(spot.base.available).isNumber("1.00009")
     assertThat(spot.quote.available).isNumber("9949.9978031")
-    assertThat(listOf(spot.base.walletId, spot.quote.walletId))
-        .containsExactly("SPOT:BTC", "SPOT:USDT")
     derivative as MarketState.Derivative
     assertThat(derivative.leverageSetting)
         .isEqualTo(MarketLeverageSetting.Enabled(BigDecimal("21")))
     assertThat(derivative.collateral.valueAsset).isEqualTo("USDT")
     assertThat(derivative.collateral.total).isNumber("105")
     assertThat(derivative.collateral.available).isNumber("95")
-    assertThat(derivative.collateral.walletIds).containsExactly("USDM_FUTURES:USDT")
     // Binance returns no row for a market without a position, so its mode is unknown.
     assertThat(derivative.position.longSide).isNull()
     assertThat(derivative.position.mode).isNull()
     assertThat(binance.asked("GET", "v3/positionRisk").single().parameters)
         .isEqualTo(mapOf("symbol" to "BTCUSDT"))
-  }
-
-  @Test
-  fun `with multi-assets margin a market's collateral names every wallet the account holds`() {
-    binance.on("GET", BinanceProduct.usdm, "v3/account") {
-      usdmAccount
-          .replace("\"asset\":\"USDT\"", "\"asset\":\"BNB\"")
-          .replace("\"asset\":\"USDC\"", "\"asset\":\"USDT\"")
-    }
-    binance.on("GET", BinanceProduct.usdm, "v1/multiAssetsMargin") {
-      """{"multiAssetsMargin":true}"""
-    }
-    binance.on("GET", BinanceProduct.usdm, "v1/symbolConfig") {
-      """[{"symbol":"BTCUSDT","marginType":"CROSSED","isAutoAddMargin":false,"leverage":21,"maxNotionalValue":"1000000"}]"""
-    }
-    binance.on("GET", BinanceProduct.usdm, "v3/positionRisk") { "[]" }
-
-    val state = runBlocking { testObj.marketState(account, markets.get(perp)) }
-
-    val collateral = (state as MarketState.Derivative).collateral
-    assertThat(collateral.valueAsset).isEqualTo("USD")
-    // The account holds no USDT, which is what the market settles in.
-    assertThat(collateral.walletIds).containsExactly("USDM_FUTURES:BNB", "USDM_FUTURES:USDT")
   }
 
   @Test

@@ -52,9 +52,6 @@ message AssetBalance {
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
-  // The ID of the wallet that an order in the market takes this asset from and pays it into. It is given when the wallet
-  // is empty too. Absent only when the account has no wallet for the asset yet and the host has still to give it an ID.
-  optional string wallet_id = 2 [(buf.validate.field).string.min_len = 1];
 }
 
 // One margin group's totals, valued in value_asset. A margin group is a set of positions and debts, with the collateral
@@ -96,12 +93,6 @@ message MarketCollateral {
     (buf.validate.field).required = true,
     (buf.validate.field).string.(plurex.common.v1.decimal) = true
   ];
-  // The IDs of the wallets that count towards this collateral. The wallet of the market's settlement asset is among them
-  // when it counts, even if it is empty. No IDs are given when the host does not report which wallets count.
-  repeated string wallet_ids = 4 [
-    (buf.validate.field).repeated.unique = true,
-    (buf.validate.field).repeated.items.string.min_len = 1
-  ];
 }
 
 // The account's state in one market. Its form depends on the kind of market.
@@ -140,7 +131,7 @@ message MarketState {
 }
 
 // A wallet holds one asset in an account. An account can have several wallets for the same asset, and money in one wallet
-// is not always available to trade in every market. GetMarketState says which wallets a market uses.
+// is not always available to trade in every market. GetMarketState says how much an account has for one market.
 message Wallet {
   // Identifies the wallet within the account, and is the same each time it is read. Treat it as opaque: read the asset
   // and the group from their own fields.

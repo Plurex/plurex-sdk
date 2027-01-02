@@ -26,13 +26,7 @@ data class MarketPosition(
     val mode: PositionMode? = null,
 )
 
-/**
- * An account's balance of one asset in a market. [walletId] is the ID of the wallet that an order
- * in the market takes the asset from and pays it into, whether or not the wallet is empty. It is
- * null only when the account has no wallet for the asset yet and the host has still to give it an
- * ID.
- */
-data class AssetBalance(val available: BigDecimal, val walletId: String?)
+data class AssetBalance(val available: BigDecimal)
 
 /**
  * The totals of one margin group, valued in [valueAsset]. Groups can overlap, so their totals do
@@ -59,17 +53,11 @@ fun maintenanceMarginUsage(maintenance: BigDecimal, equity: BigDecimal): BigDeci
       else -> maintenance.divide(equity, MathContext.DECIMAL128)
     }
 
-/**
- * The collateral a new order in a market draws on, valued in [valueAsset]. [walletIds] are the IDs
- * of the wallets that count towards it. The wallet of the market's settlement asset is among them
- * when it counts, even if it is empty. The list is empty when the host does not report which
- * wallets count.
- */
+/** The collateral a new order in a market draws on, valued in [valueAsset]. */
 data class MarketCollateral(
     val valueAsset: String,
     val total: BigDecimal,
     val available: BigDecimal,
-    val walletIds: List<String>,
 )
 
 /** An account's state in one market. Its form depends on the kind of market. */

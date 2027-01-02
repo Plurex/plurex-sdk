@@ -132,8 +132,8 @@ class BinancePortfolio(
       val free = spotAccount(credential).balances.associate { it.asset to it.free }
       return MarketState.Spot(
           instrument = instrument,
-          base = free.balanceOf(instrument.base),
-          quote = free.balanceOf(instrument.quote),
+          base = AssetBalance(free[instrument.base] ?: BigDecimal.ZERO),
+          quote = AssetBalance(free[instrument.quote] ?: BigDecimal.ZERO),
       )
     }
     val account = account(credential, product)
@@ -145,10 +145,7 @@ class BinancePortfolio(
         if (product == BinanceProduct.usdm && marginsTogether(credential))
             account.asOne(product.name).let {
               MarketCollateral(
-                  valueAsset = USD,
-                  total = it.collateralValue,
-                  available = account.availableBalance.stated("available"),
-                  walletIds = account.heldWalletIds(product, asset))
+                  USD, it.collateralValue, account.availableBalance.stated("available"))
             }
         else
             account.assets
@@ -158,7 +155,6 @@ class BinancePortfolio(
                       valueAsset = asset,
                       total = it?.marginBalance ?: BigDecimal.ZERO,
                       available = it?.availableBalance ?: BigDecimal.ZERO,
-                      walletIds = listOf(product.walletId(asset)),
                   )
                 }
     return MarketState.Derivative(
@@ -244,21 +240,6 @@ private fun BinanceProduct.wallet(asset: String, total: BigDecimal, available: B
         available = available,
         group = walletGroup,
     )
-
-private fun Map<String, BigDecimal>.balanceOf(asset: String) =
-    AssetBalance(this[asset] ?: BigDecimal.ZERO, BinanceProduct.spot.walletId(asset))
-
-/**
- * The wallets that count with multi-assets margin: every asset the account holds, and the
- * [settlementAsset] of the market.
- */
-private fun BinanceFuturesAccount.heldWalletIds(
-    product: BinanceProduct,
-    settlementAsset: String,
-): List<String> =
-    (assets.filter { it.walletBalance.signum() != 0 }.map { it.asset } + settlementAsset)
-        .distinct()
-        .map { product.walletId(it) }
 
 /** Converts a USDⓈ-M account with multi-assets margin to its single margin group, valued in USD. */
 private fun BinanceFuturesAccount.asOne(group: String): MarginState {

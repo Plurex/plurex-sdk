@@ -268,10 +268,6 @@ class ConformanceTest {
           Fault.CHANGES_A_WALLET_ID to "The wallets are listed",
           Fault.IGNORES_THE_WALLET_GROUP_ASKED_FOR to "The wallets are listed",
           Fault.TAKES_A_WALLET_GROUP_IT_DOES_NOT_HAVE to "The wallets are listed",
-          Fault.NAMES_A_WALLET_OF_ANOTHER_ASSET to
-              "The balances of the wallets and of the markets agree",
-          Fault.NAMES_A_COLLATERAL_WALLET_NOT_LISTED to
-              "The balances of the wallets and of the markets agree",
           Fault.OVERSTATES_A_MARKET_BALANCE to
               "The balances of the wallets and of the markets agree",
           Fault.ANSWERS_FOR_AN_UNKNOWN_MARKET to "A market that does not exist is not found",

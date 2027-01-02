@@ -199,10 +199,8 @@ internal fun sameLeverage(one: MarketLeverageSetting, other: MarketLeverageSetti
     else one::class == other::class
 
 /**
- * The wallets that the account's state in a market names agree with the listing of wallets. For a
- * spot market, each of the base and the quote names a wallet of that asset, which has at least the
- * balance that the market reports. Where collateral is available and its wallets are named, the
- * listing has at least one of them.
+ * The balance that the account's state in a market reports as available is no more than the wallets
+ * hold. For a spot market, its base and quote are compared with the wallets of those assets.
  */
 class BalanceConsistencyCheck :
     Check("The balances of the wallets and of the markets agree", CheckScope.PORTFOLIO) {
@@ -217,57 +215,29 @@ class BalanceConsistencyCheck :
       val fault =
           context.await<String?>({ it == null }) {
             val state = context.host.getMarketState(context.credential, instrument)
-            val wallets = context.wallets()
-            when (state) {
-              is MarketState.Spot ->
-                  wrong(instrument, instrument.base, state.base, wallets)
-                      ?: wrong(instrument, instrument.quote, state.quote, wallets)
-              is MarketState.SpotMargin ->
-                  wrong(instrument, instrument.base, state.base, wallets)
-                      ?: wrong(instrument, instrument.quote, state.quote, wallets)
-                      ?: wrong(instrument, state.collateral, wallets)
-              is MarketState.Derivative -> wrong(instrument, state.collateral, wallets)
+            val wallets =
+                context
+                    .wallets()
+                    .groupBy { it.asset }
+                    .mapValues { (_, held) ->
+                      held.fold(BigDecimal.ZERO) { sum, wallet -> sum + wallet.available }
+                    }
+            fun held(asset: String) = wallets[asset] ?: BigDecimal.ZERO
+            when {
+              state !is MarketState.Spot -> null
+              state.base.available > held(instrument.base) ->
+                  "$instrument has ${state.base.available} ${instrument.base} " +
+                      "available, but the wallets have only ${held(instrument.base)}"
+              state.quote.available > held(instrument.quote) ->
+                  "$instrument has ${state.quote.available} ${instrument.quote} " +
+                      "available, but the wallets have only ${held(instrument.quote)}"
+              else -> null
             }
           }
       fault?.let { fail(it) }
       compared++
     }
     return "$compared markets agree with the wallets"
-  }
-
-  private fun wrong(
-      instrument: Instrument,
-      asset: String,
-      balance: AssetBalance,
-      wallets: List<Wallet>,
-  ): String? {
-    val id = balance.walletId
-    val wallet = wallets.firstOrNull { it.id == id }
-    return when {
-      id == null && balance.available.signum() > 0 ->
-          "$instrument has ${balance.available} $asset available, but names no wallet for it"
-      wallet != null && wallet.asset != asset ->
-          "$instrument names the wallet $id for its $asset, but that wallet holds ${wallet.asset}"
-      balance.available > (wallet?.available ?: BigDecimal.ZERO) ->
-          "$instrument has ${balance.available} $asset available, but the wallet $id has " +
-              if (wallet == null) "no entry in the listing" else "only ${wallet.available}"
-      else -> null
-    }
-  }
-
-  private fun wrong(
-      instrument: Instrument,
-      collateral: MarketCollateral,
-      wallets: List<Wallet>,
-  ): String? {
-    val named = collateral.walletIds
-    return when {
-      named.toSet().size != named.size ->
-          "The collateral of $instrument names a wallet twice: $named"
-      named.isNotEmpty() && collateral.available.signum() > 0 && wallets.none { it.id in named } ->
-          "$instrument has collateral available, but none of the wallets it names is listed: $named"
-      else -> null
-    }
   }
 }
 

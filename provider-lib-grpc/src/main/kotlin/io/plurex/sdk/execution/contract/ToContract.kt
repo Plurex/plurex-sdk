@@ -831,10 +831,7 @@ fun MarketPosition.toContract(): MarketPositionP =
         .build()
 
 fun AssetBalance.toContract(): AssetBalanceP =
-    AssetBalanceP.newBuilder()
-        .setAvailable(available.text())
-        .also { b -> walletId?.let { b.setWalletId(it) } }
-        .build()
+    AssetBalanceP.newBuilder().setAvailable(available.text()).build()
 
 fun MarginState.toContract(): MarginStateP =
     MarginStateP.newBuilder()
@@ -853,7 +850,6 @@ fun MarketCollateral.toContract(): MarketCollateralP =
         .setValueAsset(valueAsset)
         .setTotal(total.text())
         .setAvailable(available.text())
-        .addAllWalletIds(walletIds)
         .build()
 
 fun MarketState.toContract(): MarketStateP {

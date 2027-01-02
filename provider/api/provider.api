@@ -15,14 +15,12 @@ public final class io/plurex/sdk/execution/AllAtOnceKt {
 }
 
 public final class io/plurex/sdk/execution/AssetBalance {
-	public fun <init> (Ljava/math/BigDecimal;Ljava/lang/String;)V
+	public fun <init> (Ljava/math/BigDecimal;)V
 	public final fun component1 ()Ljava/math/BigDecimal;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/math/BigDecimal;Ljava/lang/String;)Lio/plurex/sdk/execution/AssetBalance;
-	public static synthetic fun copy$default (Lio/plurex/sdk/execution/AssetBalance;Ljava/math/BigDecimal;Ljava/lang/String;ILjava/lang/Object;)Lio/plurex/sdk/execution/AssetBalance;
+	public final fun copy (Ljava/math/BigDecimal;)Lio/plurex/sdk/execution/AssetBalance;
+	public static synthetic fun copy$default (Lio/plurex/sdk/execution/AssetBalance;Ljava/math/BigDecimal;ILjava/lang/Object;)Lio/plurex/sdk/execution/AssetBalance;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAvailable ()Ljava/math/BigDecimal;
-	public final fun getWalletId ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -855,18 +853,16 @@ public final class io/plurex/sdk/execution/MarketCatalogue : io/plurex/sdk/execu
 }
 
 public final class io/plurex/sdk/execution/MarketCollateral {
-	public fun <init> (Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/util/List;)V
+	public fun <init> (Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/math/BigDecimal;
 	public final fun component3 ()Ljava/math/BigDecimal;
-	public final fun component4 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/util/List;)Lio/plurex/sdk/execution/MarketCollateral;
-	public static synthetic fun copy$default (Lio/plurex/sdk/execution/MarketCollateral;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/util/List;ILjava/lang/Object;)Lio/plurex/sdk/execution/MarketCollateral;
+	public final fun copy (Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;)Lio/plurex/sdk/execution/MarketCollateral;
+	public static synthetic fun copy$default (Lio/plurex/sdk/execution/MarketCollateral;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;ILjava/lang/Object;)Lio/plurex/sdk/execution/MarketCollateral;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAvailable ()Ljava/math/BigDecimal;
 	public final fun getTotal ()Ljava/math/BigDecimal;
 	public final fun getValueAsset ()Ljava/lang/String;
-	public final fun getWalletIds ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

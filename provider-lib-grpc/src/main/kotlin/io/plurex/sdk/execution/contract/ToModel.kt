@@ -740,8 +740,7 @@ fun MarketPositionP.toModel(): MarketPosition =
         mode = if (hasMode()) mode.toModel() else null,
     )
 
-fun AssetBalanceP.toModel(): AssetBalance =
-    AssetBalance(available.decimal(), walletId.takeIf { hasWalletId() })
+fun AssetBalanceP.toModel(): AssetBalance = AssetBalance(available.decimal())
 
 fun MarginStateP.toModel(): MarginState =
     MarginState(
@@ -755,8 +754,7 @@ fun MarginStateP.toModel(): MarginState =
     )
 
 fun MarketCollateralP.toModel(): MarketCollateral =
-    MarketCollateral(
-        valueAsset, total.decimal(), available.decimal(), walletIds = walletIdsList.toList())
+    MarketCollateral(valueAsset, total.decimal(), available.decimal())
 
 fun MarketStateP.toModel(): MarketState {
   val instrument = instrument.toModel()
